@@ -1,0 +1,12 @@
+=== RUN   TestAllocationWorkerRunLoopBenchmark
+=== RUN   TestAllocationWorkerRunLoopBenchmark/scan
+=== RUN   TestAllocationWorkerRunLoopBenchmark/event
+=== NAME  TestAllocationWorkerRunLoopBenchmark
+    allocation_worker_runtime_integration_test.go:97: wrote D:\DATNCNTT\DATT-ai-driven-cross-platform\evidence\allocation-outbox-optimization\runtime-run-loop.json
+    allocation_worker_runtime_integration_test.go:100: scan Run idle: 18 queries / 500 ms (2159.2 queries/min), 3 buffer hits; latency p50/p95 projected 106.08/177.66 ms, applying 216.18/283.14 ms, verified 935.63/1033.44 ms; missing-event-to-projected 122.97 ms
+    allocation_worker_runtime_integration_test.go:100: event Run idle: 18 queries / 501 ms (2155.8 queries/min), 3 buffer hits; latency p50/p95 projected 138.21/206.84 ms, applying 211.78/281.10 ms, verified 984.68/1025.28 ms; missing-event-to-projected 1382.75 ms
+--- PASS: TestAllocationWorkerRunLoopBenchmark (34.29s)
+    --- PASS: TestAllocationWorkerRunLoopBenchmark/scan (17.37s)
+    --- PASS: TestAllocationWorkerRunLoopBenchmark/event (16.91s)
+PASS
+ok  	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing	34.445s

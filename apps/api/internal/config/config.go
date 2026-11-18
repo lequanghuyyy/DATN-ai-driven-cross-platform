@@ -2,10 +2,13 @@
 package config
 
 import (
+	"encoding/base64"
 	"fmt"
 	"net"
 	"net/url"
 	"os"
+	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -34,8 +37,8 @@ type Config struct {
 	// has no credential for.
 	SyncInterval time.Duration
 	SyncBatch    int32
-	// InventorySyncMode makes the benchmark mechanisms mutually exclusive. Running event
-	// delivery and polling against the same listing would measure their race, not either mode.
+	// InventorySyncMode selects Dispatcher delivery. The server also gates automatic Core
+	// discovery when this is disabled; explicit allocation plans remain available.
 	InventorySyncMode      string
 	PollInterval           time.Duration
 	AllocationWeights      map[string]int64
@@ -57,6 +60,71 @@ type Config struct {
 	WebViewOrigins   []string
 	AuthSessionTTL   time.Duration
 	OrderLoadEnabled bool
+	Shopify          ShopifyConfig
+	Ebay             EbayConfig
+	WooCommerce      WooCommerceConfig
+	Lazada           LazadaConfig
+}
+
+// LazadaConfig contains server-only credentials. Never serialize or log it.
+type LazadaConfig struct {
+	Enabled, WriteEnabled, ProductWriteEnabled, InventoryWriteEnabled, OrderWriteEnabled bool
+	AppKey, AppSecret, CallbackURL, Country                                              string
+	TokenEncryptionKey                                                                   []byte
+}
+
+// ShopifyConfig contains credentials only in process memory. Callers must never serialize or
+// log it; status APIs use the integration repository's redacted view instead.
+type ShopifyConfig struct {
+	Enabled                    bool
+	Environment                string
+	ShopDomain                 string
+	ClientID                   string
+	ClientSecret               string
+	APIVersion                 string
+	RequestedScopes            []string
+	WriteEnabled               bool
+	ProductWriteEnabled        bool
+	PublicationWriteEnabled    bool
+	InventoryActivationEnabled bool
+	SandboxAllowWrites         bool
+	LocationGID                string
+	WebhookPublicURL           string
+}
+
+// EbayConfig is Sandbox-only until an explicitly reviewed Production connector is built.
+// OAuth tokens are encrypted before persistence and must never be logged or serialized.
+type EbayConfig struct {
+	Enabled               bool
+	AppEnvironment        string
+	Environment           string
+	ClientID              string
+	ClientSecret          string
+	RedirectURI           string // eBay-issued RuName, not an arbitrary callback URL
+	MarketplaceID         string
+	TokenEncryptionKey    []byte
+	InventoryWriteEnabled bool
+	ProductPublishEnabled bool
+	OrderWriteEnabled     bool
+}
+
+// WooCommerceConfig contains a single self-hosted development store's credentials in
+// process memory only. Never serialize or log this value; API responses use the repository's
+// redacted connection view.
+type WooCommerceConfig struct {
+	Enabled                  bool
+	AppEnvironment           string
+	BaseURL                  string
+	DevelopmentInternalURL   string
+	ConsumerKey              string
+	ConsumerSecret           string
+	WebhookSecret            string
+	CallbackURL              string
+	DevelopmentHostAllowlist []string
+	ProductWriteEnabled      bool
+	InventoryWriteEnabled    bool
+	OrderWriteEnabled        bool
+	OrderImportEnabled       bool
 }
 
 func Load() (Config, error) { return From(os.Getenv) }
@@ -68,6 +136,11 @@ func From(get func(string) string) (Config, error) {
 			return v
 		}
 		return fallback
+	}
+	for _, removed := range []string{"ALLOCATION_TRIGGER_MODE", "ALLOCATION_RECOVERY_INTERVAL"} {
+		if strings.TrimSpace(get(removed)) != "" {
+			return Config{}, fmt.Errorf("%s is no longer supported; automatic allocation discovery is event-triggered", removed)
+		}
 	}
 	c := Config{Env: value("APP_ENV", "development"), HTTPAddr: value("HTTP_ADDR", "127.0.0.1:8080"), DBHost: value("DB_HOST", "127.0.0.1"), DBName: value("DB_NAME", "datt"), DBUser: value("DB_USER", "datt"), DBPassword: get("DB_PASSWORD"), DBSSLMode: value("DB_SSLMODE", "disable")}
 	if c.Env != "development" && c.Env != "test" && c.Env != "production" {
@@ -123,6 +196,7 @@ func From(get func(string) string) (Config, error) {
 	default:
 		return c, fmt.Errorf("INVENTORY_SYNC_MODE must be eda, polling or disabled")
 	}
+	// Automatic Core allocation discovery uses durable outbox and membership-revision signals.
 	c.PollInterval, err = time.ParseDuration(value("POLL_INTERVAL", "5s"))
 	if err != nil || c.PollInterval < 0 || c.PollInterval > 10*time.Minute {
 		return c, fmt.Errorf("POLL_INTERVAL must be >=0 and <=10m")
@@ -224,7 +298,382 @@ func From(get func(string) string) (Config, error) {
 	if err != nil || c.AuthSessionTTL < 5*time.Minute || c.AuthSessionTTL > 30*24*time.Hour {
 		return c, fmt.Errorf("AUTH_SESSION_TTL must be between 5m and 720h")
 	}
+	c.Shopify, err = parseShopifyConfig(get, c.Env)
+	if err != nil {
+		return c, err
+	}
+	c.Ebay, err = parseEbayConfig(get, c.Env)
+	if err != nil {
+		return c, err
+	}
+	c.WooCommerce, err = parseWooCommerceConfig(get, c.Env)
+	if err != nil {
+		return c, err
+	}
+	c.Lazada, err = parseLazadaConfig(get)
+	if err != nil {
+		return c, err
+	}
 	return c, nil
+}
+
+func parseLazadaConfig(get func(string) string) (LazadaConfig, error) {
+	c := LazadaConfig{AppKey: strings.TrimSpace(get("LAZADA_APP_KEY")), AppSecret: strings.TrimSpace(get("LAZADA_APP_SECRET")), CallbackURL: strings.TrimSpace(get("LAZADA_CALLBACK_URL")), Country: strings.ToLower(strings.TrimSpace(get("LAZADA_COUNTRY")))}
+	if c.Country == "" {
+		c.Country = "vn"
+	}
+	if c.Country != "vn" {
+		return c, fmt.Errorf("LAZADA_COUNTRY must be vn")
+	}
+	for _, flag := range []struct {
+		name   string
+		target *bool
+	}{{"LAZADA_ENABLED", &c.Enabled}, {"LAZADA_WRITE_ENABLED", &c.WriteEnabled}, {"LAZADA_PRODUCT_WRITE_ENABLED", &c.ProductWriteEnabled}, {"LAZADA_INVENTORY_WRITE_ENABLED", &c.InventoryWriteEnabled}, {"LAZADA_ORDER_WRITE_ENABLED", &c.OrderWriteEnabled}} {
+		value := strings.TrimSpace(get(flag.name))
+		if value == "" {
+			value = "false"
+		}
+		parsed, err := parseBool(value)
+		if err != nil {
+			return c, fmt.Errorf("%s must be true or false", flag.name)
+		}
+		*flag.target = parsed
+	}
+	if c.ProductWriteEnabled && !c.WriteEnabled || c.InventoryWriteEnabled && !c.WriteEnabled || c.OrderWriteEnabled && !c.WriteEnabled || c.WriteEnabled && !c.Enabled {
+		return c, fmt.Errorf("Lazada write flags require LAZADA_ENABLED and LAZADA_WRITE_ENABLED")
+	}
+	key := strings.TrimSpace(get("LAZADA_TOKEN_ENCRYPTION_KEY"))
+	if key != "" {
+		decoded, err := base64.RawURLEncoding.DecodeString(key)
+		if err != nil || len(decoded) != 32 {
+			return c, fmt.Errorf("LAZADA_TOKEN_ENCRYPTION_KEY must be a base64url encoded 32-byte key")
+		}
+		c.TokenEncryptionKey = decoded
+	}
+	if c.Enabled {
+		u, err := url.Parse(c.CallbackURL)
+		if c.AppKey == "" || c.AppSecret == "" || len(c.TokenEncryptionKey) != 32 || err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "/api/v1/integrations/lazada/oauth/callback" {
+			return c, fmt.Errorf("LAZADA_ENABLED requires app credentials, a 32-byte encryption key, and the exact HTTPS callback URL")
+		}
+	}
+	return c, nil
+}
+
+func parseWooCommerceConfig(get func(string) string, appEnv string) (WooCommerceConfig, error) {
+	value := func(key, fallback string) string {
+		if v := strings.TrimSpace(get(key)); v != "" {
+			return v
+		}
+		return fallback
+	}
+	c := WooCommerceConfig{AppEnvironment: appEnv}
+	var err error
+	if c.Enabled, err = parseBool(value("WOOCOMMERCE_ENABLED", "false")); err != nil {
+		return c, fmt.Errorf("WOOCOMMERCE_ENABLED must be true or false")
+	}
+	if c.ProductWriteEnabled, err = parseBool(value("WOOCOMMERCE_PRODUCT_WRITE_ENABLED", "false")); err != nil {
+		return c, fmt.Errorf("WOOCOMMERCE_PRODUCT_WRITE_ENABLED must be true or false")
+	}
+	if c.InventoryWriteEnabled, err = parseBool(value("WOOCOMMERCE_INVENTORY_WRITE_ENABLED", "false")); err != nil {
+		return c, fmt.Errorf("WOOCOMMERCE_INVENTORY_WRITE_ENABLED must be true or false")
+	}
+	if c.OrderWriteEnabled, err = parseBool(value("WOOCOMMERCE_ORDER_WRITE_ENABLED", "false")); err != nil {
+		return c, fmt.Errorf("WOOCOMMERCE_ORDER_WRITE_ENABLED must be true or false")
+	}
+	if c.OrderImportEnabled, err = parseBool(value("WOOCOMMERCE_ORDER_IMPORT_ENABLED", "false")); err != nil {
+		return c, fmt.Errorf("WOOCOMMERCE_ORDER_IMPORT_ENABLED must be true or false")
+	}
+	if c.OrderWriteEnabled {
+		if !c.Enabled {
+			return c, fmt.Errorf("WOOCOMMERCE_ORDER_WRITE_ENABLED requires WOOCOMMERCE_ENABLED=true")
+		}
+		if appEnv == "production" {
+			return c, fmt.Errorf("WooCommerce order lifecycle writes are limited to the development store")
+		}
+	}
+	c.BaseURL = strings.TrimRight(strings.TrimSpace(get("WOOCOMMERCE_BASE_URL")), "/")
+	c.DevelopmentInternalURL = strings.TrimRight(strings.TrimSpace(get("WOOCOMMERCE_DEVELOPMENT_INTERNAL_URL")), "/")
+	c.ConsumerKey = strings.TrimSpace(get("WOOCOMMERCE_CONSUMER_KEY"))
+	c.ConsumerSecret = strings.TrimSpace(get("WOOCOMMERCE_CONSUMER_SECRET"))
+	c.WebhookSecret = strings.TrimSpace(get("WOOCOMMERCE_WEBHOOK_SECRET"))
+	c.CallbackURL = strings.TrimSpace(get("WOOCOMMERCE_CALLBACK_URL"))
+	allowlist := value("WOOCOMMERCE_DEVELOPMENT_HOST_ALLOWLIST", "wordpress")
+	for _, host := range strings.Split(allowlist, ",") {
+		host = strings.ToLower(strings.TrimSpace(host))
+		if host == "" || strings.ContainsAny(host, "/:@?#") {
+			return c, fmt.Errorf("WOOCOMMERCE_DEVELOPMENT_HOST_ALLOWLIST must contain hostnames only")
+		}
+		c.DevelopmentHostAllowlist = append(c.DevelopmentHostAllowlist, host)
+	}
+	if c.Enabled {
+		if appEnv == "production" {
+			return c, fmt.Errorf("the WooCommerce development-store connector is disabled in APP_ENV=production")
+		}
+		if c.BaseURL == "" || c.ConsumerKey == "" || c.ConsumerSecret == "" || c.WebhookSecret == "" || c.CallbackURL == "" {
+			return c, fmt.Errorf("WOOCOMMERCE_ENABLED requires WOOCOMMERCE_BASE_URL, WOOCOMMERCE_CONSUMER_KEY, WOOCOMMERCE_CONSUMER_SECRET, WOOCOMMERCE_WEBHOOK_SECRET, and WOOCOMMERCE_CALLBACK_URL")
+		}
+		u, parseErr := url.Parse(c.BaseURL)
+		if parseErr != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") || (u.Scheme != "http" && u.Scheme != "https") {
+			return c, fmt.Errorf("WOOCOMMERCE_BASE_URL must be an HTTP(S) store origin without credentials, path, query, or fragment")
+		}
+		if u.Scheme == "http" && appEnv == "production" {
+			return c, fmt.Errorf("HTTP WooCommerce URLs are not allowed in production")
+		}
+		if c.DevelopmentInternalURL != "" {
+			internal, internalErr := url.Parse(c.DevelopmentInternalURL)
+			if appEnv == "production" || u.Scheme != "http" || internalErr != nil || internal == nil || internal.Scheme != "http" || internal.Hostname() == "" || internal.User != nil || internal.RawQuery != "" || internal.Fragment != "" || (internal.Path != "" && internal.Path != "/") || !containsString(c.DevelopmentHostAllowlist, strings.ToLower(internal.Hostname())) {
+				return c, fmt.Errorf("WOOCOMMERCE_DEVELOPMENT_INTERNAL_URL must be an allowlisted HTTP origin in non-production when the public store URL is HTTP")
+			}
+		} else if u.Scheme == "http" && !containsString(c.DevelopmentHostAllowlist, strings.ToLower(u.Hostname())) {
+			return c, fmt.Errorf("HTTP WooCommerce URLs are allowed only for an explicitly allowlisted development host or with an allowlisted development internal URL")
+		}
+		callback, callbackErr := url.Parse(c.CallbackURL)
+		internalCallback := callbackErr == nil && callback != nil && appEnv != "production" && callback.Scheme == "http" && strings.EqualFold(callback.Hostname(), "api") && callback.Port() == "8080" && callback.EscapedPath() == "/api/v1/webhooks/woocommerce" && callback.User == nil && callback.RawQuery == "" && callback.Fragment == ""
+		if !internalCallback && !validWooCallbackURL(c.CallbackURL) {
+			return c, fmt.Errorf("WOOCOMMERCE_CALLBACK_URL must be HTTPS, or the internal http://api callback in non-production")
+		}
+	}
+	if c.ProductWriteEnabled {
+		if !c.Enabled {
+			return c, fmt.Errorf("WOOCOMMERCE_PRODUCT_WRITE_ENABLED requires WOOCOMMERCE_ENABLED=true")
+		}
+		if appEnv == "production" {
+			return c, fmt.Errorf("WooCommerce product writes are limited to the verified development store")
+		}
+	}
+	if c.InventoryWriteEnabled && !c.Enabled {
+		return c, fmt.Errorf("WOOCOMMERCE_INVENTORY_WRITE_ENABLED requires WOOCOMMERCE_ENABLED=true")
+	}
+	if c.OrderImportEnabled && !c.Enabled {
+		return c, fmt.Errorf("WOOCOMMERCE_ORDER_IMPORT_ENABLED requires WOOCOMMERCE_ENABLED=true")
+	}
+	return c, nil
+}
+
+func validWooCallbackURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u == nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || !validPublicHTTPSURL(raw) {
+		return false
+	}
+	if ip := net.ParseIP(u.Hostname()); ip != nil && (ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsMulticast() || ip.IsUnspecified()) {
+		return false
+	}
+	return true
+}
+
+func containsString(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
+}
+
+func parseEbayConfig(get func(string) string, appEnv string) (EbayConfig, error) {
+	value := func(key, fallback string) string {
+		if v := strings.TrimSpace(get(key)); v != "" {
+			return v
+		}
+		return fallback
+	}
+	var c EbayConfig
+	c.AppEnvironment = appEnv
+	c.Environment = strings.ToLower(value("EBAY_ENVIRONMENT", "sandbox"))
+	if c.Environment != "sandbox" {
+		return c, fmt.Errorf("EBAY_ENVIRONMENT must be sandbox; Production is not supported by this connector")
+	}
+	var err error
+	if c.Enabled, err = parseBool(value("EBAY_ENABLED", "false")); err != nil {
+		return c, fmt.Errorf("EBAY_ENABLED must be true or false")
+	}
+	if c.InventoryWriteEnabled, err = parseBool(value("EBAY_INVENTORY_WRITE_ENABLED", "false")); err != nil {
+		return c, fmt.Errorf("EBAY_INVENTORY_WRITE_ENABLED must be true or false")
+	}
+	if c.ProductPublishEnabled, err = parseBool(value("EBAY_PRODUCT_PUBLISH_ENABLED", "false")); err != nil {
+		return c, fmt.Errorf("EBAY_PRODUCT_PUBLISH_ENABLED must be true or false")
+	}
+	if c.OrderWriteEnabled, err = parseBool(value("EBAY_ORDER_WRITE_ENABLED", "false")); err != nil {
+		return c, fmt.Errorf("EBAY_ORDER_WRITE_ENABLED must be true or false")
+	}
+	if c.ProductPublishEnabled && !c.Enabled {
+		return c, fmt.Errorf("EBAY_PRODUCT_PUBLISH_ENABLED requires EBAY_ENABLED=true")
+	}
+	if c.OrderWriteEnabled && !c.Enabled {
+		return c, fmt.Errorf("EBAY_ORDER_WRITE_ENABLED requires EBAY_ENABLED=true")
+	}
+	c.ClientID = strings.TrimSpace(get("EBAY_CLIENT_ID"))
+	c.ClientSecret = strings.TrimSpace(get("EBAY_CLIENT_SECRET"))
+	c.RedirectURI = strings.TrimSpace(get("EBAY_REDIRECT_URI"))
+	c.MarketplaceID = strings.ToUpper(value("EBAY_MARKETPLACE_ID", "EBAY_US"))
+	if !regexp.MustCompile(`^EBAY_[A-Z0-9_]{2,24}$`).MatchString(c.MarketplaceID) {
+		return c, fmt.Errorf("EBAY_MARKETPLACE_ID must be an eBay marketplace identifier such as EBAY_US")
+	}
+	key := strings.TrimSpace(get("EBAY_TOKEN_ENCRYPTION_KEY"))
+	if key != "" {
+		decoded, decodeErr := base64.RawURLEncoding.DecodeString(key)
+		if decodeErr != nil || len(decoded) != 32 {
+			return c, fmt.Errorf("EBAY_TOKEN_ENCRYPTION_KEY must be a base64url encoded 32-byte key")
+		}
+		c.TokenEncryptionKey = decoded
+	}
+	if c.Enabled {
+		if appEnv == "production" {
+			return c, fmt.Errorf("the eBay Sandbox connector is disabled in APP_ENV=production")
+		}
+		if c.ClientID == "" || c.ClientSecret == "" || c.RedirectURI == "" || len(c.TokenEncryptionKey) != 32 {
+			return c, fmt.Errorf("EBAY_ENABLED requires EBAY_CLIENT_ID, EBAY_CLIENT_SECRET, an eBay-issued EBAY_REDIRECT_URI RuName, and EBAY_TOKEN_ENCRYPTION_KEY")
+		}
+	}
+	// Sandbox write capabilities are opt-in and remain guarded by the adapter as well as by
+	// environment, seller verification, and OAuth scope checks. Never allow a misconfigured
+	// production process to enable the Sandbox writer.
+	if appEnv == "production" && (c.InventoryWriteEnabled || c.ProductPublishEnabled || c.OrderWriteEnabled) {
+		return c, fmt.Errorf("eBay Sandbox write flags cannot be enabled in APP_ENV=production")
+	}
+	return c, nil
+}
+
+func parseShopifyConfig(get func(string) string, appEnv string) (ShopifyConfig, error) {
+	value := func(key, fallback string) string {
+		if v := strings.TrimSpace(get(key)); v != "" {
+			return v
+		}
+		return fallback
+	}
+	var c ShopifyConfig
+	var err error
+	c.Environment = appEnv
+	c.Enabled, err = parseBool(value("SHOPIFY_ENABLED", "false"))
+	if err != nil {
+		return c, fmt.Errorf("SHOPIFY_ENABLED must be true or false")
+	}
+	c.WriteEnabled, err = parseBool(value("SHOPIFY_WRITE_ENABLED", "false"))
+	if err != nil {
+		return c, fmt.Errorf("SHOPIFY_WRITE_ENABLED must be true or false")
+	}
+	c.ProductWriteEnabled, err = parseBool(value("SHOPIFY_PRODUCT_WRITE_ENABLED", "false"))
+	if err != nil {
+		return c, fmt.Errorf("SHOPIFY_PRODUCT_WRITE_ENABLED must be true or false")
+	}
+	c.PublicationWriteEnabled, err = parseBool(value("SHOPIFY_PUBLICATION_WRITE_ENABLED", "false"))
+	if err != nil {
+		return c, fmt.Errorf("SHOPIFY_PUBLICATION_WRITE_ENABLED must be true or false")
+	}
+	c.InventoryActivationEnabled, err = parseBool(value("SHOPIFY_INVENTORY_ACTIVATION_ENABLED", "false"))
+	if err != nil {
+		return c, fmt.Errorf("SHOPIFY_INVENTORY_ACTIVATION_ENABLED must be true or false")
+	}
+	c.ShopDomain = strings.ToLower(value("SHOPIFY_SHOP_DOMAIN", ""))
+	c.ClientID = strings.TrimSpace(get("SHOPIFY_CLIENT_ID"))
+	c.ClientSecret = strings.TrimSpace(get("SHOPIFY_CLIENT_SECRET"))
+	c.APIVersion = value("SHOPIFY_API_VERSION", "2026-10")
+	c.RequestedScopes = parseScopeList(value("SHOPIFY_REQUESTED_SCOPES", ""))
+	c.SandboxAllowWrites, err = parseBool(value("SHOPIFY_SANDBOX_ALLOW_WRITES", "false"))
+	if err != nil {
+		return c, fmt.Errorf("SHOPIFY_SANDBOX_ALLOW_WRITES must be true or false")
+	}
+	c.LocationGID = value("SHOPIFY_LOCATION_GID", "")
+	c.WebhookPublicURL = value("SHOPIFY_WEBHOOK_PUBLIC_URL", "")
+
+	if c.ShopDomain != "" && !validShopifyDomain(c.ShopDomain) {
+		return c, fmt.Errorf("SHOPIFY_SHOP_DOMAIN must be a shop subdomain ending in .myshopify.com")
+	}
+	if !shopifyAPIVersion.MatchString(c.APIVersion) {
+		return c, fmt.Errorf("SHOPIFY_API_VERSION must be a supported quarterly version such as 2026-10")
+	}
+	if c.LocationGID != "" && !shopifyLocationGID.MatchString(c.LocationGID) {
+		return c, fmt.Errorf("SHOPIFY_LOCATION_GID must be a Shopify Location GID")
+	}
+	if c.WebhookPublicURL != "" && !validPublicHTTPSURL(c.WebhookPublicURL) {
+		return c, fmt.Errorf("SHOPIFY_WEBHOOK_PUBLIC_URL must be a public HTTPS URL without credentials, query, or fragment")
+	}
+	if c.WriteEnabled && !c.Enabled {
+		return c, fmt.Errorf("SHOPIFY_WRITE_ENABLED requires SHOPIFY_ENABLED=true")
+	}
+	if c.ProductWriteEnabled && !c.Enabled {
+		return c, fmt.Errorf("SHOPIFY_PRODUCT_WRITE_ENABLED requires SHOPIFY_ENABLED=true")
+	}
+	if c.PublicationWriteEnabled && (!c.Enabled || !c.ProductWriteEnabled) {
+		return c, fmt.Errorf("SHOPIFY_PUBLICATION_WRITE_ENABLED requires Shopify and product writes to be enabled")
+	}
+	if c.InventoryActivationEnabled && (!c.Enabled || !c.ProductWriteEnabled) {
+		return c, fmt.Errorf("SHOPIFY_INVENTORY_ACTIVATION_ENABLED requires Shopify and product writes to be enabled")
+	}
+	if c.InventoryActivationEnabled && !c.WriteEnabled {
+		return c, fmt.Errorf("SHOPIFY_INVENTORY_ACTIVATION_ENABLED requires SHOPIFY_WRITE_ENABLED so published listings can receive allocated ATS")
+	}
+	if c.SandboxAllowWrites && (!c.Enabled || (appEnv != "development" && appEnv != "test")) {
+		return c, fmt.Errorf("SHOPIFY_SANDBOX_ALLOW_WRITES requires Shopify enabled in a non-production environment")
+	}
+	if (c.WriteEnabled || c.InventoryActivationEnabled) && c.LocationGID == "" {
+		return c, fmt.Errorf("SHOPIFY_LOCATION_GID is required when Shopify writes are enabled")
+	}
+	if c.Enabled {
+		if appEnv == "production" {
+			return c, fmt.Errorf("the Shopify Dev Store connector is disabled in APP_ENV=production")
+		}
+		if c.ShopDomain == "" || c.ClientID == "" || c.ClientSecret == "" {
+			return c, fmt.Errorf("SHOPIFY_ENABLED requires SHOPIFY_SHOP_DOMAIN, SHOPIFY_CLIENT_ID, and SHOPIFY_CLIENT_SECRET")
+		}
+	}
+	return c, nil
+}
+
+func parseScopeList(raw string) []string {
+	seen := make(map[string]struct{})
+	scopes := make([]string, 0)
+	for _, item := range strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ',' || r == ' ' || r == '\t' || r == '\n' || r == '\r'
+	}) {
+		scope := strings.TrimSpace(item)
+		if scope == "" {
+			continue
+		}
+		if _, exists := seen[scope]; exists {
+			continue
+		}
+		seen[scope] = struct{}{}
+		scopes = append(scopes, scope)
+	}
+	sort.Strings(scopes)
+	return scopes
+}
+
+var (
+	shopifyAPIVersion  = regexp.MustCompile(`^20[0-9]{2}-(01|04|07|10)$`)
+	shopifyLocationGID = regexp.MustCompile(`^gid://shopify/Location/[1-9][0-9]*$`)
+)
+
+func validShopifyDomain(domain string) bool {
+	if len(domain) > 253 || !strings.HasSuffix(domain, ".myshopify.com") {
+		return false
+	}
+	subdomain := strings.TrimSuffix(domain, ".myshopify.com")
+	if subdomain == "" || len(subdomain) > 63 || subdomain[0] == '-' || subdomain[len(subdomain)-1] == '-' {
+		return false
+	}
+	for _, r := range subdomain {
+		if !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+func validPublicHTTPSURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return false
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		return false
+	}
+	return true
 }
 
 func parseBool(value string) (bool, error) {

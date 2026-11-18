@@ -89,15 +89,20 @@ FROM sync_events
 WHERE state IN ('pending','failed')
   AND next_attempt_at <= clock_timestamp()
   AND (lease_until IS NULL OR lease_until < clock_timestamp())
+  AND NOT EXISTS (SELECT 1 FROM allocation_plans p WHERE p.variant_id=sync_events.variant_id
+      AND p.status IN ('applying','paused','blocked'))
 ORDER BY id
 FOR UPDATE SKIP LOCKED
 LIMIT sqlc.arg(batch_size)::integer;
 
 -- name: LeaseSyncEvents :exec
+-- A claim costs an attempt, not a retry. The retry budget belongs to actual delivery
+-- failures (transport errors and channel deferrals); waiting for an allocation plan must not
+-- exhaust it, because a plan may legitimately hold the variant for longer than any reasonable
+-- transport backoff. attempts still counts every claim for the audit trail.
 UPDATE sync_events
 SET lease_until = clock_timestamp() + sqlc.arg(lease)::interval,
-    attempts = attempts + 1,
-    retry_attempts = retry_attempts + 1
+    attempts = attempts + 1
 WHERE id = ANY(sqlc.arg(ids)::bigint[]);
 
 -- name: DeliverSyncEvent :exec
@@ -108,10 +113,13 @@ WHERE id = sqlc.arg(id)::bigint AND state IN ('pending','failed');
 -- name: FailSyncEvent :one
 -- state is computed, not supplied: 'failed' while attempts remain and 'dead' once they do not,
 -- so no caller can mark an event dead early or keep retrying one that has exhausted its
--- budget. The backoff grows with each attempt and the jitter keeps a burst of events that all
+-- budget. The retry counter increments here rather than at claim time so allocation waits,
+-- which are deferred through DeferSyncEventForAllocation, never consume transport budget.
+-- The backoff grows with each attempt and the jitter keeps a burst of events that all
 -- failed together from retrying on the same tick.
 UPDATE sync_events
-SET state = CASE WHEN retry_attempts >= sqlc.arg(max_attempts)::integer THEN 'dead' ELSE 'failed' END,
+SET state = CASE WHEN retry_attempts + 1 >= sqlc.arg(max_attempts)::integer THEN 'dead' ELSE 'failed' END,
+    retry_attempts = retry_attempts + 1,
     last_error = sqlc.arg(last_error)::text,
     next_attempt_at = clock_timestamp()
                        + (sqlc.arg(backoff_seconds)::double precision
@@ -121,6 +129,18 @@ SET state = CASE WHEN retry_attempts >= sqlc.arg(max_attempts)::integer THEN 'de
 WHERE id = sqlc.arg(id)::bigint
   AND state IN ('pending','failed')
 RETURNING id, state, attempts, next_attempt_at;
+
+-- name: DeferSyncEventForAllocation :exec
+-- Waiting for an allocation plan is progress, not a transport failure. The event stays
+-- undelivered and claimable, keeps its retry budget, and is never made dead here. The
+-- selector/executor owns plan finalization; the dispatcher only records why it came back.
+UPDATE sync_events
+SET state = 'failed',
+    last_error = sqlc.arg(last_error)::text,
+    next_attempt_at = clock_timestamp() + sqlc.arg(delay)::text::interval,
+    lease_until = NULL
+WHERE id = sqlc.arg(id)::bigint
+  AND state IN ('pending','failed');
 
 -- name: StartSyncJob :one
 -- One job per (channel, event), reopened on every attempt. DO UPDATE rather than DO NOTHING:
@@ -191,11 +211,19 @@ WHERE id = (SELECT id FROM sync_job_attempts
 -- name: ListListingsForVariant :many
 -- Which channels currently carry this SKU. The dispatcher's fan-out list.
 SELECT l.id::text AS id, l.channel_id::text AS channel_id, c.code AS channel_code,
-       c.environment, l.external_sku, l.pushed_version, l.target_version
+       c.environment, l.external_sku, l.pushed_version, l.target_version,l.target_quantity,
+       l.allocation_state,
+       COALESCE(l.target_allocation_revision,0)::bigint AS target_allocation_revision,
+       COALESCE(s.current_revision,0)::bigint AS current_allocation_revision,
+       COALESCE(s.core_version,0)::bigint AS current_core_version
 FROM channel_listings l
 JOIN channels c ON c.id = l.channel_id
 JOIN product_variants v ON v.id = l.variant_id
-WHERE l.variant_id = sqlc.arg(variant_id)::text::uuid AND l.listed AND v.is_active
+LEFT JOIN variant_allocation_state s ON s.variant_id=l.variant_id
+WHERE l.variant_id = sqlc.arg(variant_id)::text::uuid
+  AND l.listed AND l.allocation_state IN ('participating','joining','leaving') AND v.is_active
+  AND NOT EXISTS (SELECT 1 FROM allocation_plans p WHERE p.variant_id=l.variant_id
+      AND p.status IN ('applying','paused','blocked'))
 ORDER BY c.code, l.id;
 
 -- name: ListPollingCandidates :many
@@ -205,27 +233,42 @@ ORDER BY c.code, l.id;
 SELECT l.id::text AS listing_id, l.channel_id::text AS channel_id,
        c.code AS channel_code, c.environment, l.variant_id::text AS variant_id,
        v.sku, l.external_sku, b.on_hand, b.reserved, b.safety_buffer,
-       b.version, b.updated_at, l.pushed_version, l.target_version
+       b.version, b.updated_at, l.pushed_version, l.target_version,l.target_quantity,
+       l.target_allocation_revision,COALESCE(s.current_revision,0)::bigint AS current_allocation_revision,
+       COALESCE(s.core_version,0)::bigint AS allocation_core_version
 FROM channel_listings l
 JOIN channels c ON c.id = l.channel_id
 JOIN product_variants v ON v.id = l.variant_id
 JOIN inventory_balances b ON b.variant_id = l.variant_id
-WHERE l.listed AND v.is_active
+JOIN variant_allocation_state s ON s.variant_id=l.variant_id
+WHERE (sqlc.narg(variant_id)::text::uuid IS NULL OR l.variant_id=sqlc.narg(variant_id)::text::uuid)
+  AND l.listed AND l.allocation_state='participating' AND v.is_active
+  AND s.core_version=b.version AND l.target_version=b.version
+  AND l.target_allocation_revision=s.current_revision AND l.target_quantity IS NOT NULL
+  AND (l.pushed_version<b.version OR l.pushed_allocation_revision<s.current_revision)
+  AND NOT EXISTS (SELECT 1 FROM allocation_plans p WHERE p.variant_id=l.variant_id
+      AND p.status IN ('applying','paused','blocked'))
 ORDER BY l.variant_id, c.code, l.id;
 
 -- name: RecordListingTarget :one
 -- Equal versions are allowed so a failed adapter call can be retried next cycle. Older
 -- snapshots and versions already pushed are refused before the adapter is called.
 UPDATE channel_listings
-SET target_quantity = sqlc.arg(target_quantity)::bigint,
-    target_version = sqlc.arg(target_version)::bigint,
-    target_at = clock_timestamp(),
-    updated_at = clock_timestamp()
-WHERE id = sqlc.arg(listing_id)::text::uuid
-  AND listed
-  AND target_version <= sqlc.arg(target_version)::bigint
-  AND pushed_version < sqlc.arg(target_version)::bigint
-RETURNING id::text AS id, target_quantity, target_version, target_at;
+SET target_at = target_at
+FROM inventory_balances b,variant_allocation_state s
+WHERE channel_listings.id = sqlc.arg(listing_id)::text::uuid
+  AND b.variant_id=channel_listings.variant_id AND s.variant_id=channel_listings.variant_id
+  AND channel_listings.listed
+  AND channel_listings.allocation_state='participating'
+  AND b.version=sqlc.arg(target_version)::bigint AND s.core_version=b.version
+  AND s.current_revision=sqlc.arg(allocation_revision)::bigint
+  AND channel_listings.target_quantity=sqlc.arg(target_quantity)::bigint
+  AND channel_listings.target_version=b.version
+  AND channel_listings.target_allocation_revision=s.current_revision
+  AND (channel_listings.pushed_version < b.version OR channel_listings.pushed_allocation_revision < s.current_revision)
+  AND NOT EXISTS (SELECT 1 FROM allocation_plans p WHERE p.variant_id=channel_listings.variant_id
+      AND p.status IN ('applying','paused','blocked'))
+RETURNING channel_listings.id::text AS id, target_quantity, target_version, target_at;
 
 -- name: StartPollAttempt :one
 INSERT INTO inventory_poll_attempts

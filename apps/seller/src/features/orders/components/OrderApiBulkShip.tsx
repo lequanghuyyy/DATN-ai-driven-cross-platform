@@ -15,8 +15,8 @@ export function OrderApiBulkShip({ open, orders, onClose, onApplied }: { open: b
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<number | null>(null);
   useEffect(() => { if (open) { setError(null); setSuccess(null); } }, [open]);
-  const eligible = orders.filter((order) => order.status === 'packed');
-  const ineligible = orders.filter((order) => order.status !== 'packed');
+  const eligible = orders.filter((order) => order.status === 'packed' && order.channelCode !== 'lazada');
+  const ineligible = orders.filter((order) => order.status !== 'packed' || order.channelCode === 'lazada');
   const submit = async () => {
     setBusy(true); setError(null); setSuccess(null);
     try {
@@ -32,7 +32,7 @@ export function OrderApiBulkShip({ open, orders, onClose, onApplied }: { open: b
     footer={<><Button variant="secondary" disabled={busy} onClick={onClose}>Đóng</Button><Button loading={busy} loadingLabel="Đang cập nhật…" disabled={orders.length===0 || ineligible.length>0 || orders.length>50} onClick={() => void submit()}>Ghi nhận bàn giao</Button></>}>
     <div className="grid gap-3">
       <p className="font-body text-body-sm text-on-surface">Đã chọn <strong>{orders.length}</strong> đơn · đủ điều kiện <strong>{eligible.length}</strong>. Chỉ đơn ở trạng thái Đã đóng gói được chuyển sang Đang giao.</p>
-      {ineligible.length ? <ul className="max-h-40 overflow-y-auto rounded-control border border-outline-variant p-3 font-body text-caption text-on-surface-variant">{ineligible.map((order) => <li key={order.id}>{order.reference}: hiện ở trạng thái {order.status}</li>)}</ul> : null}
+      {ineligible.length ? <ul className="max-h-40 overflow-y-auto rounded-control border border-outline-variant p-3 font-body text-caption text-on-surface-variant">{ineligible.map((order) => <li key={order.id}>{order.reference}: {order.channelCode === 'lazada' ? 'xử lý trên Lazada ở chi tiết đơn' : `hiện ở trạng thái ${order.status}`}</li>)}</ul> : null}
       {orders.length>50 ? <p className="font-body text-caption text-error">Mỗi lần chỉ được chọn tối đa 50 đơn.</p> : null}
       <p className="font-body text-caption text-graphite">Nếu một đơn không còn đủ điều kiện khi xác nhận, toàn bộ thao tác sẽ bị từ chối và không đơn nào đổi trạng thái.</p>
       {error ? <p role="alert" className="rounded-control bg-error-container p-3 font-body text-body-sm text-on-error-container">{error}</p> : null}

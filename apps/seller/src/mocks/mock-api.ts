@@ -21,7 +21,7 @@ import type { SyncFixture } from '../features/sync/sync.types';
 import type { ReportFixture } from '../features/reports/report.types';
 import type { PosFixture } from '../features/pos/pos.types';
 
-export type DemoMode = 'default' | 'loading' | 'empty' | 'error';
+export type DemoMode = 'default' | 'demo' | 'loading' | 'empty' | 'error';
 
 function pause(): Promise<void> {
   return new Promise(resolve => globalThis.setTimeout(resolve, 120));
@@ -36,7 +36,7 @@ async function respond<T>(value: T, mode: DemoMode): Promise<T> {
 
 export function demoMode(search: string): DemoMode {
   const value = new URLSearchParams(search).get('demo');
-  return value === 'loading' || value === 'empty' || value === 'error' ? value : 'default';
+  return value === 'demo' || value === 'loading' || value === 'empty' || value === 'error' ? value : 'default';
 }
 
 export function getProducts(mode: DemoMode): Promise<ProductCatalogItem[]> {

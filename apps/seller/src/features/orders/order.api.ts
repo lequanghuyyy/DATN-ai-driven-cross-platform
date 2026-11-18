@@ -42,17 +42,27 @@ export type ApiFulfillmentStatus =
   | 'returned';
 
 export interface OrderApiItem {
+  id?: string;
   variantId: string;
   reservationId: string;
+  productId?: string | null;
   sku: string;
   name: string;
+  color?: string | null;
+  size?: string | null;
+  primaryMediaId?: string | null;
   quantity: number;
   unitPriceMinor: number;
+  unitPriceFormatted: string;
   lineTotalMinor: number;
+  lineTotalFormatted: string;
+  returnedQuantity?: number;
 }
 
 export interface OrderApiRow {
   id: string;
+  channelId: string;
+  shopId: string;
   reference: string;
   /** The channel's own order id, when it supplied one. Empty is not the same as absent. */
   externalId: string;
@@ -60,6 +70,7 @@ export interface OrderApiRow {
    *  here: this screen has no channel lookup, and inventing a display name for a code it
    *  cannot verify is how a POS sale ends up captioned as a marketplace order. */
   channelCode: string;
+  manualPaymentConfirmationAllowed: boolean;
   status: ApiOrderStatus;
   paymentStatus: string;
   fulfillmentStatus: ApiFulfillmentStatus;
@@ -67,44 +78,92 @@ export interface OrderApiRow {
   itemCount: number;
   totalMinor: number;
   totalFormatted: string;
+  subtotalMinor?: number;
+  subtotalFormatted?: string;
+  discountMinor?: number;
+  discountFormatted?: string;
+  posPayment?: ApiOrder['pos_payment'];
+  manualPaymentConfirmation?: ApiOrder['manual_payment_confirmation'];
   customerName: string;
+  customerPhone?: string | null;
+  customerEmail?: string | null;
+  recipientName?: string | null;
+  recipientPhone?: string | null;
+  deliveryAddress?: string | null;
+  deliveryNote?: string | null;
+  deliveryMethod?: string | null;
   placedAt: string;
   updatedAt: string;
   cancelledReason: string;
   /** Empty on a LIST response, which is a summary by construction. Distinguishing "no lines"
    *  from "lines not requested" is what the ledger's missing-lines label exists for. */
   items: OrderApiItem[];
+  externalSnapshot?: ApiOrder['external_snapshot'];
+  externalLines: ApiOrder['external_lines'];
+  paymentObservations: NonNullable<ApiOrder['payment_observations']>;
+  unifiedShipping?: ApiOrder['unified_shipping'];
+  cancellationGuard?: ApiOrder['cancellation_guard'];
 }
 
 export function toOrderApiRow(order: ApiOrder): OrderApiRow {
+  const currency = order.currency;
   return {
     id: order.id,
+    channelId: order.channel_id ?? '',
+    shopId: order.shop_id ?? '',
     reference: order.reference,
     externalId: order.external_id ?? '',
     channelCode: order.channel_code,
+    manualPaymentConfirmationAllowed: order.manual_payment_confirmation_allowed ?? false,
     status: order.status,
     paymentStatus: order.payment_status,
     fulfillmentStatus: order.fulfillment_status,
-    currency: order.currency,
+    currency,
     itemCount: order.item_count,
     totalMinor: order.total_minor,
     // formatMinor is the ONLY place allowed to decide a currency's scale. VND has no
     // practical minor unit, so the amount is whole dong in an integer column, and summing or
     // formatting it in the browser is exactly the float rounding the contract forbids.
-    totalFormatted: formatMinor(order.total_minor, order.currency),
+    totalFormatted: formatMinor(order.total_minor, currency),
+    subtotalMinor: order.subtotal_minor,
+    subtotalFormatted: order.subtotal_minor == null ? undefined : formatMinor(order.subtotal_minor, currency),
+    discountMinor: order.discount_minor,
+    discountFormatted: order.discount_minor == null ? undefined : formatMinor(order.discount_minor, currency),
+    posPayment: order.pos_payment ?? null,
+    manualPaymentConfirmation: order.manual_payment_confirmation ?? null,
     customerName: order.customer_name ?? '',
+    customerPhone: order.customer_phone ?? null,
+    customerEmail: order.customer_email ?? null,
+    recipientName: order.recipient_name ?? null,
+    recipientPhone: order.recipient_phone ?? null,
+    deliveryAddress: order.delivery_address ?? null,
+    deliveryNote: order.delivery_note ?? null,
+    deliveryMethod: order.delivery_method ?? null,
     placedAt: order.placed_at,
     updatedAt: order.updated_at,
     cancelledReason: order.cancelled_reason ?? '',
     items: (order.items ?? []).map((item) => ({
+      id: item.id,
       variantId: item.variant_id,
       reservationId: item.reservation_id,
+      productId: item.product_id ?? null,
       sku: item.sku,
       name: item.name,
+      color: item.color ?? null,
+      size: item.size ?? null,
+      primaryMediaId: item.primary_media_id ?? null,
       quantity: item.quantity,
       unitPriceMinor: item.unit_price_minor,
+      unitPriceFormatted: formatMinor(item.unit_price_minor, currency),
       lineTotalMinor: item.line_total_minor,
+      lineTotalFormatted: formatMinor(item.line_total_minor, currency),
+      returnedQuantity: item.returned_quantity ?? 0,
     })),
+    externalSnapshot: order.external_snapshot ?? undefined,
+    externalLines: order.external_lines ?? [],
+    paymentObservations: order.payment_observations ?? [],
+    unifiedShipping: order.unified_shipping ?? undefined,
+    cancellationGuard: order.cancellation_guard ?? undefined,
   };
 }
 
@@ -126,6 +185,95 @@ export const apiFulfillmentLabels: Record<ApiFulfillmentStatus, string> = {
   returned: 'Đã trả hàng',
 };
 
+export const unifiedShippingStatusLabels: Record<string, { label: string; tone: 'neutral' | 'success' | 'warning' | 'danger' }> = {
+  pending_preparation: { label: 'Chờ chuẩn bị', tone: 'warning' },
+  ready_for_handover: { label: 'Chờ bàn giao', tone: 'neutral' },
+  handover_processing: { label: 'Đang bàn giao', tone: 'neutral' },
+  in_transit: { label: 'Đang vận chuyển', tone: 'neutral' },
+  delivered: { label: 'Đã giao hàng', tone: 'success' },
+  failed: { label: 'Giao thất bại / Lỗi', tone: 'danger' },
+  cancelled: { label: 'Đã hủy giao', tone: 'danger' },
+  pos_completed: { label: 'Mua tại quầy', tone: 'success' },
+};
+
+export const verificationSourceLabels: Record<string, string> = {
+  shopify_fulfillment: 'Shopify Fulfillment API',
+  ebay_fulfillment: 'eBay Fulfillment API',
+  woocommerce_channel: 'Kênh WooCommerce',
+  core_lifecycle: 'Quy trình nội bộ Core',
+  pos_direct: 'Bán trực tiếp tại quầy',
+};
+
+export function getChannelSyncState(order: OrderApiRow): {
+  status: 'pending' | 'processing' | 'confirmed' | 'failed' | 'reconcile' | 'not_applicable';
+  label: string;
+  tone: 'neutral' | 'success' | 'warning' | 'danger';
+  detail: string;
+} {
+  if (order.channelCode === 'pos') {
+    return {
+      status: 'not_applicable',
+      label: 'Không áp dụng',
+      tone: 'neutral',
+      detail: 'Đơn bán tại quầy POS, không cần đồng bộ sàn thương mại điện tử.',
+    };
+  }
+
+  // Check if diagnostic errors exist on fulfillment
+  if (order.unifiedShipping?.diagnostic_error) {
+    return {
+      status: 'failed',
+      label: 'Lỗi đồng bộ',
+      tone: 'danger',
+      detail: `Mã lỗi: ${order.unifiedShipping.diagnostic_error}`,
+    };
+  }
+
+  if (order.unifiedShipping?.remote_state === 'processing') {
+    return {
+      status: 'processing',
+      label: 'Đang xử lý',
+      tone: 'warning',
+      detail: 'Yêu cầu đang được sàn xử lý xác thực.',
+    };
+  }
+
+  if (order.unifiedShipping?.remote_state === 'conflict' || order.unifiedShipping?.remote_state === 'blocked') {
+    return {
+      status: 'reconcile',
+      label: 'Cần đối soát',
+      tone: 'danger',
+      detail: 'Xung đột trạng thái giữa Core và sàn, cần đối soát.',
+    };
+  }
+
+  if (order.externalSnapshot) {
+    if (order.externalSnapshot.amount_observation === 'observed') {
+      return {
+        status: 'confirmed',
+        label: 'Đã xác nhận',
+        tone: 'success',
+        detail: 'Dữ liệu đơn và thương mại đã được xác thực từ sàn.',
+      };
+    }
+    if (order.externalSnapshot.amount_observation === 'partial') {
+      return {
+        status: 'reconcile',
+        label: 'Cần đối soát',
+        tone: 'warning',
+        detail: 'Đã quan sát một phần dữ liệu sàn, cần đối soát thêm.',
+      };
+    }
+  }
+
+  return {
+    status: 'pending',
+    label: 'Chờ đồng bộ',
+    tone: 'neutral',
+    detail: 'Đang chờ webhook hoặc đợt đồng bộ tiếp theo từ sàn.',
+  };
+}
+
 const paymentLabels: Record<string, string> = {
   pending: 'Chờ thanh toán',
   paid: 'Đã thanh toán',
@@ -140,6 +288,9 @@ export function paymentLabel(status: string): string {
 
 const channelNames: Record<string, string> = {
   pos: 'Bán tại quầy',
+  shopify: 'Shopify',
+  woocommerce: 'WooCommerce',
+  ebay: 'eBay',
   shopee: 'Shopee',
   tiktok: 'TikTok Shop',
   lazada: 'Lazada',

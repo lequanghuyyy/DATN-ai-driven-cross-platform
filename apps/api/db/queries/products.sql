@@ -3,6 +3,11 @@
 -- would otherwise shift the window and silently duplicate or skip results.
 SELECT p.id::text AS id, p.name, p.category, p.brand, p.description, p.master_sku,
        p.currency, p.status,
+       COALESCE((SELECT media.id::text
+        FROM product_media media
+        WHERE media.product_id = p.id
+        ORDER BY (media.variant_id IS NULL) DESC, media.is_primary DESC, media.position, media.id
+        LIMIT 1), '')::text AS primary_media_id,
        count(v.id)::bigint AS variant_count,
        bool_or(v.id IS NOT NULL AND b.variant_id IS NULL)::boolean AS has_missing_balance,
        COALESCE(sum(b.on_hand), 0)::bigint AS total_on_hand,
@@ -47,7 +52,7 @@ ORDER BY v.sku, v.id;
 
 -- name: GetProduct :one
 SELECT p.id::text AS id, p.name, p.category, p.brand, p.description, p.master_sku,
-       p.currency, p.status,
+       p.currency, p.status, p.catalog_metadata, p.shopify_sync_version AS product_version,
        count(v.id)::bigint AS variant_count,
        COALESCE(sum(b.on_hand), 0)::bigint AS total_on_hand,
        COALESCE(sum(b.reserved), 0)::bigint AS total_reserved,
@@ -72,21 +77,57 @@ WHERE v.sku = sqlc.arg(sku)::text;
 -- name: ListInventoryRows :many
 -- Every variant gets a row. A missing balance is reported via has_balance so the caller
 -- can refuse the whole page (see the plan, D9) rather than inventing a zero-stock record.
+--
+-- Newest variants first: the inventory screen is where an operator checks a product they
+-- have just created, and a SKU-ordered walk can bury it pages deep behind older stock.
+-- (created_at, id) is a total order, so the keyset cursor can resume without skipping or
+-- repeating a row even when a whole product is inserted in one transaction.
 SELECT v.id::text AS variant_id, v.product_id::text AS product_id, v.sku, v.color, v.size,
-       p.name AS product_name, p.category, v.price_minor, p.currency,
+       v.created_at, p.name AS product_name, p.category, v.price_minor, p.currency,
+       COALESCE((SELECT media.id::text
+        FROM product_media media
+        WHERE media.product_id = v.product_id
+        ORDER BY (media.variant_id IS NULL) DESC, media.is_primary DESC, media.position, media.id
+        LIMIT 1), '')::text AS primary_media_id,
        (b.variant_id IS NOT NULL)::boolean AS has_balance,
        COALESCE(b.on_hand, 0)::bigint AS on_hand,
        COALESCE(b.reserved, 0)::bigint AS reserved,
        COALESCE(b.safety_buffer, 0)::bigint AS safety_buffer,
        (COALESCE(b.on_hand, 0)::bigint - COALESCE(b.reserved, 0)::bigint
           - COALESCE(b.safety_buffer, 0)::bigint)::bigint AS available_to_sell,
-       COALESCE(b.version, 0)::bigint AS version
+       COALESCE(b.version, 0)::bigint AS version,
+       (pos.variant_id IS NOT NULL)::boolean AS has_pos_allocation,
+       COALESCE(pos.mode, '')::text AS pos_mode, COALESCE(pos.desired_mode, '')::text AS desired_pos_mode,
+       COALESCE(pos.desired_quota, 0)::bigint AS desired_pos_quota, COALESCE(pos.active_quota, 0)::bigint AS active_pos_quota,
+       COALESCE(pos.remaining_quota, 0)::bigint AS pos_remaining, COALESCE(pos.revision, 0)::bigint AS pos_revision,
+       COALESCE(pos.transition_state, '')::text AS pos_transition_state,
+       CASE WHEN pos.transition_state = 'pending' THEN
+              GREATEST(0::bigint,
+                (COALESCE(b.on_hand, 0)::bigint - COALESCE(b.reserved, 0)::bigint - COALESCE(b.safety_buffer, 0)::bigint)
+                - CASE WHEN pos.desired_mode = 'dedicated' THEN pos.desired_quota ELSE 0 END)
+            WHEN pos.mode = 'dedicated' THEN
+              GREATEST(0::bigint,
+                (COALESCE(b.on_hand, 0)::bigint - COALESCE(b.reserved, 0)::bigint - COALESCE(b.safety_buffer, 0)::bigint)
+                - pos.remaining_quota)
+            ELSE (COALESCE(b.on_hand, 0)::bigint - COALESCE(b.reserved, 0)::bigint
+                  - COALESCE(b.safety_buffer, 0)::bigint)
+       END::bigint AS online_budget,
+       CASE WHEN pos.transition_state <> 'stable' THEN 0
+            WHEN pos.mode = 'dedicated' THEN LEAST(pos.remaining_quota,
+              (COALESCE(b.on_hand, 0)::bigint - COALESCE(b.reserved, 0)::bigint
+                - COALESCE(b.safety_buffer, 0)::bigint))
+            ELSE (COALESCE(b.on_hand, 0)::bigint - COALESCE(b.reserved, 0)::bigint
+                  - COALESCE(b.safety_buffer, 0)::bigint)::bigint
+       END::bigint AS pos_sellable
 FROM product_variants v
 JOIN products p ON p.id = v.product_id
 LEFT JOIN inventory_balances b ON b.variant_id = v.id
-WHERE (v.sku, v.id) > (sqlc.arg(cursor_sku)::text, sqlc.arg(cursor_id)::text::uuid)
-  AND (sqlc.narg(query)::text IS NULL OR v.sku ILIKE '%' || sqlc.narg(query)::text || '%')
-ORDER BY v.sku, v.id
+LEFT JOIN variant_pos_allocations pos ON pos.variant_id = v.id
+WHERE (v.created_at, v.id) < (sqlc.arg(cursor_created_at)::timestamptz, sqlc.arg(cursor_id)::text::uuid)
+  AND (sqlc.narg(query)::text IS NULL
+       OR v.sku ILIKE '%' || sqlc.narg(query)::text || '%'
+       OR p.name ILIKE '%' || sqlc.narg(query)::text || '%')
+ORDER BY v.created_at DESC, v.id DESC
 LIMIT sqlc.arg(page_limit)::integer;
 
 -- name: AdjustOnHand :one
@@ -211,7 +252,7 @@ SELECT v.sku, v.product_id::text AS product_id
 FROM product_variants v WHERE v.id = sqlc.arg(variant_id)::text::uuid;
 
 -- name: UpdateVariant :one
--- The only writer of a variant's own attributes, and the only one that may change its SKU.
+-- The only writer of a variant's catalog fields, and the only one that may change its SKU or price.
 --
 -- Renaming a SKU is allowed but NOT silent: order_items keeps a snapshot of the SKU taken at
 -- sale time, so sales history stays correct whatever happens here afterwards. What this
@@ -227,6 +268,8 @@ UPDATE product_variants
 SET sku        = COALESCE(sqlc.narg(new_sku)::text, sku),
     color      = COALESCE(sqlc.narg(new_color)::text, color),
     size       = COALESCE(sqlc.narg(new_size)::text, size),
+    price_minor = CASE WHEN sqlc.arg(set_price)::boolean
+                       THEN sqlc.narg(new_price_minor)::bigint ELSE price_minor END,
     is_active  = COALESCE(sqlc.narg(new_is_active)::boolean, is_active),
     updated_at = clock_timestamp()
 WHERE id = sqlc.arg(variant_id)::text::uuid
@@ -247,6 +290,63 @@ VALUES (sqlc.arg(variant_id)::text::uuid, sqlc.arg(from_sku)::text, sqlc.arg(to_
         sqlc.arg(from_color)::text, sqlc.arg(to_color)::text, sqlc.arg(from_size)::text, sqlc.arg(to_size)::text,
         sqlc.arg(reason)::text)
 RETURNING id::text AS id, changed_at;
+
+-- name: LockProductVersionForUpdate :one
+-- Serialize optimistic catalog updates on the same product. A blocked caller sees the latest
+-- committed revision after the lock is acquired, even when another variant was edited first.
+SELECT shopify_sync_version
+FROM products
+WHERE id = sqlc.arg(product_id)::text::uuid
+FOR UPDATE;
+
+-- name: LockProductCatalogForUpdate :one
+SELECT id::text AS id, name, category, brand, description, catalog_metadata,
+       shopify_sync_version AS product_version
+FROM products
+WHERE id = sqlc.arg(product_id)::text::uuid
+FOR UPDATE;
+
+-- name: UpdateProductCatalog :exec
+UPDATE products
+SET name = sqlc.arg(name)::text,
+    category = sqlc.arg(category)::text,
+    brand = sqlc.arg(brand)::text,
+    description = sqlc.arg(description)::text,
+    catalog_metadata = sqlc.arg(catalog_metadata)::jsonb,
+    updated_at = clock_timestamp()
+WHERE id = sqlc.arg(product_id)::text::uuid;
+
+-- name: RecordProductCatalogUpdate :exec
+INSERT INTO product_catalog_audit (
+    product_id, request_key, product_version_before, product_version_after,
+    before_state, after_state, actor_user_id, reason
+)
+VALUES (
+    sqlc.arg(product_id)::text::uuid,
+    sqlc.arg(request_key)::text,
+    sqlc.arg(product_version_before)::bigint,
+    sqlc.arg(product_version_after)::bigint,
+    sqlc.arg(before_state)::jsonb,
+    sqlc.arg(after_state)::jsonb,
+    sqlc.arg(actor_user_id)::text::uuid,
+    sqlc.arg(reason)::text
+);
+
+-- name: RecordProductPriceUpdate :exec
+INSERT INTO product_price_audit (
+    product_id, variant_id, request_key, from_price_minor, to_price_minor,
+    product_version_before, product_version_after, actor_user_id
+)
+VALUES (
+    sqlc.arg(product_id)::text::uuid,
+    sqlc.arg(variant_id)::text::uuid,
+    sqlc.arg(request_key)::text,
+    sqlc.narg(from_price_minor)::bigint,
+    sqlc.narg(to_price_minor)::bigint,
+    sqlc.arg(product_version_before)::bigint,
+    sqlc.arg(product_version_after)::bigint,
+    sqlc.arg(actor_user_id)::text::uuid
+);
 
 -- name: LockProductForVariantCreate :one
 SELECT id::text AS id, status FROM products
@@ -344,10 +444,10 @@ SELECT id FROM variant
 RETURNING variant_id::text AS id;
 
 -- name: CreateProduct :one
-INSERT INTO products (name, category, brand, description, master_sku, currency, status, is_active)
+INSERT INTO products (name, category, brand, description, master_sku, currency, status, is_active, catalog_metadata)
 VALUES (sqlc.arg(name)::text, sqlc.arg(category)::text, sqlc.arg(brand)::text,
         sqlc.arg(description)::text, sqlc.arg(master_sku)::text, sqlc.arg(currency)::text,
-        'draft', false)
+        'draft', false, sqlc.arg(catalog_metadata)::jsonb)
 RETURNING id::text AS id;
 
 -- name: RecordProductCreate :exec

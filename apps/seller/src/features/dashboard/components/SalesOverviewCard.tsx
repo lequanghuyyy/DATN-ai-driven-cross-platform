@@ -1,60 +1,25 @@
 import { useState } from 'react';
+import type { ReportSummary } from '../../../api/reports';
 import { Card } from '../../../components/ui/Card';
 import { Tabs, type TabItem } from '../../../components/ui/Tabs';
-import { salesChannels, salesMetricLabels, salesPoints } from '../dashboard.mock';
-import type { SalesMetric } from '../dashboard.types';
+import { formatMinor } from '../../../lib/money';
 
+type SalesMetric = 'value' | 'orders' | 'units';
 const metricTabs: readonly TabItem<SalesMetric>[] = [
-  { value: 'revenue', label: salesMetricLabels.revenue },
-  { value: 'orders', label: salesMetricLabels.orders },
-  { value: 'units', label: salesMetricLabels.units },
+  { value: 'value', label: 'Giá trị đơn' }, { value: 'orders', label: 'Đơn hàng' }, { value: 'units', label: 'Sản phẩm' },
 ];
 
-export function SalesOverviewCard() {
-  const [metric, setMetric] = useState<SalesMetric>('revenue');
-  const points = salesPoints[metric];
-  const maxTotal = Math.max(...points.map((point) => point.values.reduce((sum, value) => sum + value, 0)));
-
-  return (
-    <Card className="flex flex-col gap-5 p-5 sm:p-6">
-      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-        <div className="min-w-0">
-          <h2 className="whitespace-nowrap font-display text-lg font-bold tracking-tight text-on-surface">Tổng quan bán hàng theo kênh</h2>
-          <p className="mt-1 font-body text-body-sm text-graphite">Doanh số theo ngày của từng kênh bán.</p>
-        </div>
-        <div className="shrink-0">
-          <Tabs items={metricTabs} value={metric} onValueChange={setMetric} ariaLabel="Chọn chỉ số biểu đồ" />
-        </div>
-      </div>
-      <div className="flex flex-wrap gap-x-4 gap-y-2">
-        {salesChannels.map((channel) => (
-          <div className="flex items-center gap-1.5 font-body text-caption font-semibold text-on-surface" key={channel.id}>
-            <span className={`size-2.5 rounded-full ${channel.colorClass}`} aria-hidden="true" />
-            <span>{channel.label}{metric === 'revenue' ? ` (${channel.total})` : ''}</span>
-          </div>
-        ))}
-      </div>
-      <div className="rounded-card bg-surface-container-low p-3 sm:p-4">
-        <div className="flex h-56 items-end justify-between gap-2 sm:gap-3" role="img" aria-label={`Biểu đồ ${salesMetricLabels[metric].toLowerCase()} trong 7 ngày`}>
-          {points.map((point) => (
-            <div className="group flex h-full min-w-0 flex-1 flex-col items-center justify-end" key={point.label} title={`${point.label}: ${point.values.reduce((sum, value) => sum + value, 0)}`}>
-              <div className={`flex w-full max-w-9 flex-col-reverse overflow-hidden rounded-sm shadow-sm transition-transform motion-safe:group-hover:scale-[1.03] ${point.today ? 'ring-2 ring-primary ring-offset-2' : ''}`}>
-                {point.values.map((value, index) => {
-                  const channel = salesChannels[index];
-                  if (!channel) return null;
-                  const height = Math.max(4, Math.round((value / maxTotal) * 168));
-                  return <span key={channel.id} className={`w-full ${channel.colorClass}`} style={{ height }} />;
-                })}
-              </div>
-              <span className={`mt-2 truncate font-body text-[10px] sm:text-caption ${point.today ? 'font-bold text-primary' : 'font-medium text-graphite'}`}>{point.label}</span>
-            </div>
-          ))}
-        </div>
-        <div className="mt-3 flex flex-col justify-between gap-1 border-t border-outline-variant/50 pt-3 font-body text-caption text-graphite sm:flex-row">
-          <span>Giờ bán cao điểm: <strong className="text-on-surface">TikTok Shop · 14:00</strong></span>
-          <span className="font-semibold text-badge-progress-text">+22,4% so với tuần trước</span>
-        </div>
-      </div>
-    </Card>
-  );
+export function SalesOverviewCard({ summary }: { summary: ReportSummary }) {
+  const [metric, setMetric] = useState<SalesMetric>('value');
+  const valueOf = (day: ReportSummary['sales_by_day'][number]) => metric === 'value' ? day.non_cancelled_order_value_minor : metric === 'orders' ? day.order_count : day.units_sold;
+  const format = (value: number) => metric === 'value' ? formatMinor(value, summary.currency) : value.toLocaleString('vi-VN');
+  const max = Math.max(0, ...summary.sales_by_day.map(valueOf));
+  return <Card className="flex flex-col gap-5 p-5 sm:p-6">
+    <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div><h2 className="font-display text-lg font-bold text-on-surface">Bán hàng theo ngày</h2><p className="mt-1 font-body text-body-sm text-graphite">7 ngày theo giờ UTC · Giá trị và sản phẩm không tính đơn hủy.</p></div><Tabs items={metricTabs} value={metric} onValueChange={setMetric} ariaLabel="Chọn chỉ số bán hàng" /></div>
+    <p className="font-body text-caption text-graphite">Giá trị đơn gồm cả đơn chưa thanh toán; không phải tiền đã thu.</p>
+    {summary.sales_by_day.length ? <div className="grid gap-2" aria-label="Số liệu bán hàng theo ngày">{summary.sales_by_day.map((day) => {
+      const value = valueOf(day);
+      return <div key={day.date} className="grid grid-cols-[5.5rem_minmax(0,1fr)_auto] items-center gap-3 font-body text-caption sm:text-body-sm"><span className="text-graphite">{day.date}</span><div className="h-2 overflow-hidden rounded-full bg-surface-container"><div className="h-full rounded-full bg-primary" style={{ width: `${max > 0 ? value / max * 100 : 0}%` }} /></div><strong className="text-right tabular-nums text-on-surface">{format(value)}</strong></div>;
+    })}</div> : <p className="text-body-sm text-graphite">Chưa có dữ liệu bán hàng trong kỳ.</p>}
+  </Card>;
 }

@@ -1,0 +1,144 @@
+{
+  "generated_at": "2026-11-15T05:01:28Z",
+  "commit": "0af7245293558e7deb3a67ae043e50b903eeea8c",
+  "postgresql": "17.11",
+  "fixture": "1% Core changes with one delivered history event per variant; each changed variant has one version-2 pending event",
+  "note": "LIMIT 1 matches production discovery. Percentiles use 20 samples and are descriptive; buffer counts come only from the root EXPLAIN node. The test-only base fixture adds two demo variants.",
+  "scenarios": [
+    {
+      "variants": 5000,
+      "history_rows": 5050,
+      "changed_variants": 50,
+      "event_idle": {
+        "runs": 20,
+        "rows": 0,
+        "p50_ms": 20.2253,
+        "p95_ms": 25.9762,
+        "explain_execution_ms": 24.504,
+        "root_shared_buffer_hits": 67631,
+        "root_shared_buffer_reads": 0,
+        "variant_version_index_used": true
+      },
+      "legacy_idle": {
+        "runs": 20,
+        "rows": 0,
+        "p50_ms": 14.1461,
+        "p95_ms": 16.7735,
+        "explain_execution_ms": 15.876,
+        "root_shared_buffer_hits": 47520,
+        "root_shared_buffer_reads": 0,
+        "variant_version_index_used": false
+      },
+      "event_changed": {
+        "runs": 20,
+        "rows": 1,
+        "p50_ms": 20.7461,
+        "p95_ms": 23.5356,
+        "explain_execution_ms": 22.798,
+        "root_shared_buffer_hits": 67985,
+        "root_shared_buffer_reads": 0,
+        "variant_version_index_used": true
+      },
+      "legacy_changed": {
+        "runs": 20,
+        "rows": 1,
+        "p50_ms": 14.1608,
+        "p95_ms": 15.4262,
+        "explain_execution_ms": 26.802,
+        "root_shared_buffer_hits": 47924,
+        "root_shared_buffer_reads": 0,
+        "variant_version_index_used": false
+      }
+    },
+    {
+      "variants": 20000,
+      "history_rows": 20200,
+      "changed_variants": 200,
+      "event_idle": {
+        "runs": 20,
+        "rows": 0,
+        "p50_ms": 79.8177,
+        "p95_ms": 88.7958,
+        "explain_execution_ms": 95.053,
+        "root_shared_buffer_hits": 269414,
+        "root_shared_buffer_reads": 0,
+        "variant_version_index_used": true
+      },
+      "legacy_idle": {
+        "runs": 20,
+        "rows": 0,
+        "p50_ms": 63.01765,
+        "p95_ms": 83.5899,
+        "explain_execution_ms": 82.644,
+        "root_shared_buffer_hits": 188997,
+        "root_shared_buffer_reads": 0,
+        "variant_version_index_used": false
+      },
+      "event_changed": {
+        "runs": 20,
+        "rows": 1,
+        "p50_ms": 90.581,
+        "p95_ms": 167.2449,
+        "explain_execution_ms": 96.63,
+        "root_shared_buffer_hits": 270914,
+        "root_shared_buffer_reads": 0,
+        "variant_version_index_used": true
+      },
+      "legacy_changed": {
+        "runs": 20,
+        "rows": 1,
+        "p50_ms": 54.9297,
+        "p95_ms": 66.0397,
+        "explain_execution_ms": 72.463,
+        "root_shared_buffer_hits": 190697,
+        "root_shared_buffer_reads": 0,
+        "variant_version_index_used": false
+      }
+    },
+    {
+      "variants": 100000,
+      "history_rows": 101000,
+      "changed_variants": 1000,
+      "event_idle": {
+        "runs": 20,
+        "rows": 0,
+        "p50_ms": 683.2608,
+        "p95_ms": 804.7883,
+        "explain_execution_ms": 863.115,
+        "root_shared_buffer_hits": 2103592,
+        "root_shared_buffer_reads": 0,
+        "variant_version_index_used": true
+      },
+      "legacy_idle": {
+        "runs": 20,
+        "rows": 0,
+        "p50_ms": 426.86815,
+        "p95_ms": 458.2595,
+        "explain_execution_ms": 607.689,
+        "root_shared_buffer_hits": 1403662,
+        "root_shared_buffer_reads": 0,
+        "variant_version_index_used": false
+      },
+      "event_changed": {
+        "runs": 20,
+        "rows": 1,
+        "p50_ms": 735.9591,
+        "p95_ms": 827.73,
+        "explain_execution_ms": 900.062,
+        "root_shared_buffer_hits": 2082616,
+        "root_shared_buffer_reads": 0,
+        "variant_version_index_used": true
+      },
+      "legacy_changed": {
+        "runs": 20,
+        "rows": 1,
+        "p50_ms": 456.27115000000003,
+        "p95_ms": 692.616,
+        "explain_execution_ms": 485.361,
+        "root_shared_buffer_hits": 1389682,
+        "root_shared_buffer_reads": 0,
+        "variant_version_index_used": false
+      }
+    }
+  ]
+}

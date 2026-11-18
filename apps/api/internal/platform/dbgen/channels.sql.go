@@ -90,6 +90,86 @@ func (q *Queries) GetChannelByCode(ctx context.Context, arg GetChannelByCodePara
 	return i, err
 }
 
+const getChannelProductSummary = `-- name: GetChannelProductSummary :one
+WITH channel_variants AS (
+    SELECT DISTINCT l.variant_id, v.product_id
+    FROM channel_listings l JOIN product_variants v ON v.id = l.variant_id
+    WHERE l.channel_id = $1::text::uuid
+)
+SELECT count(DISTINCT cv.product_id)::bigint AS product_count,
+       count(cv.variant_id)::bigint AS variant_count,
+       count(cv.variant_id) FILTER (WHERE b.variant_id IS NULL)::bigint AS missing_balance_count,
+       COALESCE(sum(b.on_hand), 0)::bigint AS total_on_hand,
+       COALESCE(sum(b.reserved), 0)::bigint AS total_reserved,
+       (COALESCE(sum(b.on_hand), 0) - COALESCE(sum(b.reserved), 0)
+        - COALESCE(sum(b.safety_buffer), 0))::bigint AS total_available_to_sell,
+       (SELECT COALESCE(sum(i.accepted_quantity), 0)::bigint
+        FROM receipt_items i JOIN receipts r ON r.id = i.receipt_id
+        WHERE i.variant_id IN (SELECT variant_id FROM channel_variants)
+          AND r.status <> 'CANCELLED') AS total_received,
+       (SELECT COALESCE(sum(GREATEST(i.expected_quantity - i.received_quantity, 0)), 0)::bigint
+        FROM receipt_items i JOIN receipts r ON r.id = i.receipt_id
+        WHERE i.variant_id IN (SELECT variant_id FROM channel_variants)
+          AND r.status IN ('DRAFT','PARTIALLY_RECEIVED')) AS pending_inbound,
+       (SELECT COALESCE(sum(oi.quantity), 0)::bigint
+        FROM order_items oi JOIN orders o ON o.id = oi.order_id
+        JOIN channels c ON c.code = o.channel_code
+        WHERE c.id = $1::text::uuid
+          AND oi.variant_id IN (SELECT variant_id FROM channel_variants)
+          AND o.status = 'packed') AS awaiting_shipment,
+       (SELECT COALESCE(sum(oi.quantity), 0)::bigint
+        FROM order_items oi JOIN orders o ON o.id = oi.order_id
+        JOIN channels c ON c.code = o.channel_code
+        WHERE c.id = $1::text::uuid
+          AND oi.variant_id IN (SELECT variant_id FROM channel_variants)
+          AND o.status = 'shipped') AS in_transit,
+       (SELECT COALESCE(sum(ri.requested_quantity), 0)::bigint
+        FROM order_return_items ri JOIN order_items oi ON oi.id = ri.order_item_id
+        JOIN orders o ON o.id = oi.order_id JOIN channels c ON c.code = o.channel_code
+        JOIN order_returns ret ON ret.id = ri.return_id
+        WHERE c.id = $1::text::uuid
+          AND oi.variant_id IN (SELECT variant_id FROM channel_variants)
+          AND ret.status IN ('requested','received')) AS pending_return
+FROM channel_variants cv
+LEFT JOIN inventory_balances b ON b.variant_id = cv.variant_id
+`
+
+type GetChannelProductSummaryRow struct {
+	ProductCount         int64 `json:"product_count"`
+	VariantCount         int64 `json:"variant_count"`
+	MissingBalanceCount  int64 `json:"missing_balance_count"`
+	TotalOnHand          int64 `json:"total_on_hand"`
+	TotalReserved        int64 `json:"total_reserved"`
+	TotalAvailableToSell int64 `json:"total_available_to_sell"`
+	TotalReceived        int64 `json:"total_received"`
+	PendingInbound       int64 `json:"pending_inbound"`
+	AwaitingShipment     int64 `json:"awaiting_shipment"`
+	InTransit            int64 `json:"in_transit"`
+	PendingReturn        int64 `json:"pending_return"`
+}
+
+// Summary values cover every mapped variant in the channel, never just the current page.
+// If any mapped variant lacks a balance row, stock totals are NULL so the UI cannot present
+// an incomplete total as the channel's real inventory.
+func (q *Queries) GetChannelProductSummary(ctx context.Context, channelID string) (GetChannelProductSummaryRow, error) {
+	row := q.db.QueryRow(ctx, getChannelProductSummary, channelID)
+	var i GetChannelProductSummaryRow
+	err := row.Scan(
+		&i.ProductCount,
+		&i.VariantCount,
+		&i.MissingBalanceCount,
+		&i.TotalOnHand,
+		&i.TotalReserved,
+		&i.TotalAvailableToSell,
+		&i.TotalReceived,
+		&i.PendingInbound,
+		&i.AwaitingShipment,
+		&i.InTransit,
+		&i.PendingReturn,
+	)
+	return i, err
+}
+
 const listChannelMappings = `-- name: ListChannelMappings :many
 SELECT l.id::text AS id, l.channel_id::text AS channel_id,
        l.variant_id::text AS variant_id,
@@ -100,10 +180,70 @@ SELECT l.id::text AS id, l.channel_id::text AS channel_id,
        l.pushed_quantity, l.reported_quantity, l.quantity_basis, l.legacy_on_hand,
        b.on_hand AS core_on_hand, b.reserved AS core_reserved,
        b.safety_buffer AS core_safety_buffer, b.version AS core_version,
-       v.sku AS canonical_sku, v.is_active
+       v.sku AS canonical_sku, v.is_active,
+       p.id::text AS product_id, p.name AS product_name, p.category AS product_category,
+       p.brand AS product_brand, p.master_sku AS product_code, p.currency,
+       (SELECT count(*) FROM product_variants product_variant
+        WHERE product_variant.product_id = p.id)::bigint AS product_variant_count,
+       v.color AS variant_color, v.color_description, v.size AS variant_size,
+       v.barcode, v.price_minor,
+       receipt_stats.total_received, receipt_stats.pending_inbound,
+       order_stats.awaiting_shipment, order_stats.in_transit, order_stats.units_sold_30d,
+       return_stats.pending_return,
+       COALESCE(ev.verification_status, '') AS latest_sync_status,
+       ev.verified_at AS latest_sync_verified_at,
+       ev.created_at AS latest_sync_attempt_at,
+       ev.error_code AS latest_sync_error_code,
+       COALESCE(ev.requested_available, 0)::bigint AS latest_sync_requested_available,
+       ev.remote_after AS latest_sync_remote_after,
+       COALESCE(ev.core_version, 0)::bigint AS latest_sync_core_version,
+       COALESCE(ev.target_version, 0)::bigint AS latest_sync_target_version,
+       COALESCE(ev.mutation_acknowledged, false) AS latest_sync_mutation_acknowledged,
+       COALESCE(ev.evidence_id, 0)::bigint AS latest_sync_evidence_id,
+       EXISTS (SELECT 1 FROM sync_events pending
+               WHERE pending.channel_id=l.channel_id AND pending.variant_id=l.variant_id
+                 AND pending.state IN ('pending','failed')) AS sync_pending
 FROM channel_listings l
 JOIN product_variants v ON v.id = l.variant_id
+JOIN products p ON p.id = v.product_id
+JOIN channels c ON c.id = l.channel_id
 LEFT JOIN inventory_balances b ON b.variant_id = l.variant_id
+LEFT JOIN LATERAL (
+    SELECT COALESCE(sum(i.accepted_quantity) FILTER (WHERE r.status <> 'CANCELLED'), 0)::bigint AS total_received,
+           COALESCE(sum(GREATEST(i.expected_quantity - i.received_quantity, 0))
+                    FILTER (WHERE r.status IN ('DRAFT','PARTIALLY_RECEIVED')), 0)::bigint AS pending_inbound
+    FROM receipt_items i
+    JOIN receipts r ON r.id = i.receipt_id
+    WHERE i.variant_id = l.variant_id
+) receipt_stats ON true
+LEFT JOIN LATERAL (
+    SELECT COALESCE(sum(oi.quantity) FILTER (WHERE o.status = 'packed'), 0)::bigint AS awaiting_shipment,
+           COALESCE(sum(oi.quantity) FILTER (WHERE o.status = 'shipped'), 0)::bigint AS in_transit,
+           COALESCE(sum(oi.quantity) FILTER (
+               WHERE o.status <> 'cancelled' AND o.placed_at >= now() - interval '30 days'
+           ), 0)::bigint AS units_sold_30d
+    FROM order_items oi
+    JOIN orders o ON o.id = oi.order_id
+    WHERE oi.variant_id = l.variant_id AND o.channel_code = c.code
+) order_stats ON true
+LEFT JOIN LATERAL (
+    SELECT COALESCE(sum(ri.requested_quantity), 0)::bigint AS pending_return
+    FROM order_return_items ri
+    JOIN order_items oi ON oi.id = ri.order_item_id
+    JOIN orders o ON o.id = oi.order_id
+    JOIN order_returns ret ON ret.id = ri.return_id
+    WHERE oi.variant_id = l.variant_id AND o.channel_code = c.code
+      AND ret.status IN ('requested','received')
+) return_stats ON true
+LEFT JOIN LATERAL (
+    SELECT e.id AS evidence_id, e.verification_status, e.verified_at, e.created_at, e.error_code,
+           e.requested_available, e.remote_after, e.core_version, e.target_version,
+           e.attempt_count, e.mutation_acknowledged
+    FROM channel_sync_evidence e
+    WHERE e.listing_id = l.id
+    ORDER BY e.created_at DESC, e.id DESC
+    LIMIT 1
+) ev ON true
 WHERE l.channel_id = $1::text::uuid
   AND ($2::text::uuid IS NULL OR (l.external_sku, l.id) > ($3::text, $2::text::uuid))
 ORDER BY l.external_sku, l.id
@@ -118,31 +258,60 @@ type ListChannelMappingsParams struct {
 }
 
 type ListChannelMappingsRow struct {
-	ID                string             `json:"id"`
-	ChannelID         string             `json:"channel_id"`
-	VariantID         string             `json:"variant_id"`
-	ExternalSKU       string             `json:"external_sku"`
-	ExternalProductID pgtype.Text        `json:"external_product_id"`
-	ExternalVariantID pgtype.Text        `json:"external_variant_id"`
-	Listed            bool               `json:"listed"`
-	PushedVersion     int64              `json:"pushed_version"`
-	PushedOnHand      pgtype.Int8        `json:"pushed_on_hand"`
-	PushedAt          pgtype.Timestamptz `json:"pushed_at"`
-	ReportedOnHand    pgtype.Int8        `json:"reported_on_hand"`
-	ReportedAt        pgtype.Timestamptz `json:"reported_at"`
-	TargetQuantity    pgtype.Int8        `json:"target_quantity"`
-	TargetVersion     int64              `json:"target_version"`
-	TargetAt          pgtype.Timestamptz `json:"target_at"`
-	PushedQuantity    pgtype.Int8        `json:"pushed_quantity"`
-	ReportedQuantity  pgtype.Int8        `json:"reported_quantity"`
-	QuantityBasis     string             `json:"quantity_basis"`
-	LegacyOnHand      pgtype.Int8        `json:"legacy_on_hand"`
-	CoreOnHand        pgtype.Int8        `json:"core_on_hand"`
-	CoreReserved      pgtype.Int8        `json:"core_reserved"`
-	CoreSafetyBuffer  pgtype.Int8        `json:"core_safety_buffer"`
-	CoreVersion       pgtype.Int8        `json:"core_version"`
-	CanonicalSKU      string             `json:"canonical_sku"`
-	IsActive          bool               `json:"is_active"`
+	ID                             string             `json:"id"`
+	ChannelID                      string             `json:"channel_id"`
+	VariantID                      string             `json:"variant_id"`
+	ExternalSKU                    string             `json:"external_sku"`
+	ExternalProductID              pgtype.Text        `json:"external_product_id"`
+	ExternalVariantID              pgtype.Text        `json:"external_variant_id"`
+	Listed                         bool               `json:"listed"`
+	PushedVersion                  int64              `json:"pushed_version"`
+	PushedOnHand                   pgtype.Int8        `json:"pushed_on_hand"`
+	PushedAt                       pgtype.Timestamptz `json:"pushed_at"`
+	ReportedOnHand                 pgtype.Int8        `json:"reported_on_hand"`
+	ReportedAt                     pgtype.Timestamptz `json:"reported_at"`
+	TargetQuantity                 pgtype.Int8        `json:"target_quantity"`
+	TargetVersion                  int64              `json:"target_version"`
+	TargetAt                       pgtype.Timestamptz `json:"target_at"`
+	PushedQuantity                 pgtype.Int8        `json:"pushed_quantity"`
+	ReportedQuantity               pgtype.Int8        `json:"reported_quantity"`
+	QuantityBasis                  string             `json:"quantity_basis"`
+	LegacyOnHand                   pgtype.Int8        `json:"legacy_on_hand"`
+	CoreOnHand                     pgtype.Int8        `json:"core_on_hand"`
+	CoreReserved                   pgtype.Int8        `json:"core_reserved"`
+	CoreSafetyBuffer               pgtype.Int8        `json:"core_safety_buffer"`
+	CoreVersion                    pgtype.Int8        `json:"core_version"`
+	CanonicalSKU                   string             `json:"canonical_sku"`
+	IsActive                       bool               `json:"is_active"`
+	ProductID                      string             `json:"product_id"`
+	ProductName                    string             `json:"product_name"`
+	ProductCategory                string             `json:"product_category"`
+	ProductBrand                   string             `json:"product_brand"`
+	ProductCode                    pgtype.Text        `json:"product_code"`
+	Currency                       string             `json:"currency"`
+	ProductVariantCount            int64              `json:"product_variant_count"`
+	VariantColor                   string             `json:"variant_color"`
+	ColorDescription               string             `json:"color_description"`
+	VariantSize                    string             `json:"variant_size"`
+	Barcode                        pgtype.Text        `json:"barcode"`
+	PriceMinor                     pgtype.Int8        `json:"price_minor"`
+	TotalReceived                  int64              `json:"total_received"`
+	PendingInbound                 int64              `json:"pending_inbound"`
+	AwaitingShipment               int64              `json:"awaiting_shipment"`
+	InTransit                      int64              `json:"in_transit"`
+	UnitsSold30d                   int64              `json:"units_sold_30d"`
+	PendingReturn                  int64              `json:"pending_return"`
+	LatestSyncStatus               string             `json:"latest_sync_status"`
+	LatestSyncVerifiedAt           pgtype.Timestamptz `json:"latest_sync_verified_at"`
+	LatestSyncAttemptAt            pgtype.Timestamptz `json:"latest_sync_attempt_at"`
+	LatestSyncErrorCode            pgtype.Text        `json:"latest_sync_error_code"`
+	LatestSyncRequestedAvailable   int64              `json:"latest_sync_requested_available"`
+	LatestSyncRemoteAfter          pgtype.Int8        `json:"latest_sync_remote_after"`
+	LatestSyncCoreVersion          int64              `json:"latest_sync_core_version"`
+	LatestSyncTargetVersion        int64              `json:"latest_sync_target_version"`
+	LatestSyncMutationAcknowledged bool               `json:"latest_sync_mutation_acknowledged"`
+	LatestSyncEvidenceID           int64              `json:"latest_sync_evidence_id"`
+	SyncPending                    bool               `json:"sync_pending"`
 }
 
 // The mapping ledger plus BOTH sides of the comparison it exists to make. The core numbers
@@ -196,6 +365,35 @@ func (q *Queries) ListChannelMappings(ctx context.Context, arg ListChannelMappin
 			&i.CoreVersion,
 			&i.CanonicalSKU,
 			&i.IsActive,
+			&i.ProductID,
+			&i.ProductName,
+			&i.ProductCategory,
+			&i.ProductBrand,
+			&i.ProductCode,
+			&i.Currency,
+			&i.ProductVariantCount,
+			&i.VariantColor,
+			&i.ColorDescription,
+			&i.VariantSize,
+			&i.Barcode,
+			&i.PriceMinor,
+			&i.TotalReceived,
+			&i.PendingInbound,
+			&i.AwaitingShipment,
+			&i.InTransit,
+			&i.UnitsSold30d,
+			&i.PendingReturn,
+			&i.LatestSyncStatus,
+			&i.LatestSyncVerifiedAt,
+			&i.LatestSyncAttemptAt,
+			&i.LatestSyncErrorCode,
+			&i.LatestSyncRequestedAvailable,
+			&i.LatestSyncRemoteAfter,
+			&i.LatestSyncCoreVersion,
+			&i.LatestSyncTargetVersion,
+			&i.LatestSyncMutationAcknowledged,
+			&i.LatestSyncEvidenceID,
+			&i.SyncPending,
 		); err != nil {
 			return nil, err
 		}
@@ -277,7 +475,7 @@ SELECT l.id::text AS id, l.channel_id::text AS channel_id, l.variant_id::text AS
 FROM channel_listings l
 JOIN product_variants v ON v.id = l.variant_id
 JOIN inventory_balances b ON b.variant_id = l.variant_id
-WHERE l.listed
+WHERE l.listed AND l.allocation_state IN ('participating','leaving')
   AND (
     (l.quantity_basis = 'ats' AND (
          l.reported_quantity IS NULL
@@ -355,25 +553,33 @@ func (q *Queries) ListDriftedListings(ctx context.Context) ([]ListDriftedListing
 }
 
 const recordListingPush = `-- name: RecordListingPush :one
-UPDATE channel_listings
+UPDATE channel_listings l
 SET pushed_version = $1::bigint,
-    pushed_quantity = $2::bigint,
-    pushed_on_hand = $3::bigint,
+    pushed_allocation_revision = $2::bigint,
+    pushed_quantity = $3::bigint,
+    pushed_on_hand = $4::bigint,
     quantity_basis = 'ats',
     pushed_at = clock_timestamp(),
     updated_at = clock_timestamp()
-WHERE id = $4::text::uuid
-  AND pushed_version <= $1::bigint
-  AND target_version <= $1::bigint
-RETURNING id::text AS id, channel_id::text AS channel_id, variant_id::text AS variant_id,
+FROM inventory_balances b,variant_allocation_state s
+WHERE l.id = $5::text::uuid
+  AND b.variant_id=l.variant_id AND b.version=$1::bigint
+  AND s.variant_id=l.variant_id AND s.current_revision=$2::bigint
+  AND s.core_version=b.version
+  AND l.target_allocation_revision=s.current_revision
+  AND l.target_version=b.version
+  AND l.target_quantity=$3::bigint
+  AND l.pushed_version<=b.version AND l.pushed_allocation_revision<=s.current_revision
+RETURNING l.id::text AS id, l.channel_id::text AS channel_id, l.variant_id::text AS variant_id,
     pushed_version, pushed_quantity, pushed_on_hand
 `
 
 type RecordListingPushParams struct {
-	PushedVersion  int64  `json:"pushed_version"`
-	PushedQuantity int64  `json:"pushed_quantity"`
-	PushedOnHand   int64  `json:"pushed_on_hand"`
-	ListingID      string `json:"listing_id"`
+	PushedVersion      int64  `json:"pushed_version"`
+	AllocationRevision int64  `json:"allocation_revision"`
+	PushedQuantity     int64  `json:"pushed_quantity"`
+	PushedOnHand       int64  `json:"pushed_on_hand"`
+	ListingID          string `json:"listing_id"`
 }
 
 type RecordListingPushRow struct {
@@ -397,6 +603,7 @@ type RecordListingPushRow struct {
 func (q *Queries) RecordListingPush(ctx context.Context, arg RecordListingPushParams) (RecordListingPushRow, error) {
 	row := q.db.QueryRow(ctx, recordListingPush,
 		arg.PushedVersion,
+		arg.AllocationRevision,
 		arg.PushedQuantity,
 		arg.PushedOnHand,
 		arg.ListingID,
@@ -421,14 +628,19 @@ SET reported_quantity = $1::bigint,
 WHERE id = $2::text::uuid
   AND quantity_basis = 'ats'
   AND pushed_version = $3::bigint
+  AND pushed_allocation_revision = $4::bigint
+  AND target_allocation_revision = $4::bigint
+  AND EXISTS (SELECT 1 FROM variant_allocation_state s WHERE s.variant_id=channel_listings.variant_id
+      AND s.current_revision=$4::bigint AND s.core_version=$3::bigint)
 RETURNING id::text AS id, channel_id::text AS channel_id, variant_id::text AS variant_id,
     reported_quantity, reported_at
 `
 
 type RecordListingReportParams struct {
-	ReportedQuantity int64  `json:"reported_quantity"`
-	ListingID        string `json:"listing_id"`
-	ReportVersion    int64  `json:"report_version"`
+	ReportedQuantity   int64  `json:"reported_quantity"`
+	ListingID          string `json:"listing_id"`
+	ReportVersion      int64  `json:"report_version"`
+	AllocationRevision int64  `json:"allocation_revision"`
 }
 
 type RecordListingReportRow struct {
@@ -444,7 +656,12 @@ type RecordListingReportRow struct {
 // accept a write and still hold a different number, and copying the acknowledgement over the
 // pushed figure would make the drift detector mark its own homework.
 func (q *Queries) RecordListingReport(ctx context.Context, arg RecordListingReportParams) (RecordListingReportRow, error) {
-	row := q.db.QueryRow(ctx, recordListingReport, arg.ReportedQuantity, arg.ListingID, arg.ReportVersion)
+	row := q.db.QueryRow(ctx, recordListingReport,
+		arg.ReportedQuantity,
+		arg.ListingID,
+		arg.ReportVersion,
+		arg.AllocationRevision,
+	)
 	var i RecordListingReportRow
 	err := row.Scan(
 		&i.ID,

@@ -2,16 +2,47 @@
 -- One SELECT gives a consistent snapshot. A missing balance is an integrity error,
 -- not a zero-stock record or an unknown SKU.
 SELECT v.id::text AS variant_id, v.product_id::text AS product_id,
-       v.sku, v.color, v.size,
+       v.sku, v.color, v.size, p.name AS product_name, p.category,
+       p.status AS product_status, (v.is_active AND p.is_active)::boolean AS is_active,
+       COALESCE((SELECT media.id::text
+        FROM product_media media
+        WHERE media.product_id = v.product_id
+        ORDER BY (media.variant_id IS NULL) DESC, media.is_primary DESC, media.position, media.id
+        LIMIT 1), '')::text AS primary_media_id,
        (b.variant_id IS NOT NULL)::boolean AS has_balance,
        COALESCE(b.on_hand, 0)::bigint AS on_hand,
        COALESCE(b.reserved, 0)::bigint AS reserved,
        COALESCE(b.safety_buffer, 0)::bigint AS safety_buffer,
        (COALESCE(b.on_hand, 0)::bigint - COALESCE(b.reserved, 0)::bigint
           - COALESCE(b.safety_buffer, 0)::bigint)::bigint AS available_to_sell,
-       COALESCE(b.version, 0)::bigint AS version
+       COALESCE(b.version, 0)::bigint AS version, b.updated_at,
+       (pos.variant_id IS NOT NULL)::boolean AS has_pos_allocation,
+       COALESCE(pos.mode, '')::text AS pos_mode, COALESCE(pos.desired_mode, '')::text AS desired_pos_mode,
+       COALESCE(pos.desired_quota, 0)::bigint AS desired_pos_quota, COALESCE(pos.active_quota, 0)::bigint AS active_pos_quota,
+       COALESCE(pos.remaining_quota, 0)::bigint AS pos_remaining, COALESCE(pos.revision, 0)::bigint AS pos_revision,
+       COALESCE(pos.transition_state, '')::text AS pos_transition_state,
+       CASE WHEN pos.transition_state = 'pending' THEN
+              GREATEST(0::bigint,
+                (COALESCE(b.on_hand, 0)::bigint - COALESCE(b.reserved, 0)::bigint - COALESCE(b.safety_buffer, 0)::bigint)
+                - CASE WHEN pos.desired_mode = 'dedicated' THEN pos.desired_quota ELSE 0 END)
+            WHEN pos.mode = 'dedicated' THEN
+              GREATEST(0::bigint,
+                (COALESCE(b.on_hand, 0)::bigint - COALESCE(b.reserved, 0)::bigint - COALESCE(b.safety_buffer, 0)::bigint)
+                - pos.remaining_quota)
+            ELSE (COALESCE(b.on_hand, 0)::bigint - COALESCE(b.reserved, 0)::bigint
+                  - COALESCE(b.safety_buffer, 0)::bigint)
+       END::bigint AS online_budget,
+       CASE WHEN pos.transition_state <> 'stable' THEN 0
+            WHEN pos.mode = 'dedicated' THEN LEAST(pos.remaining_quota,
+              (COALESCE(b.on_hand, 0)::bigint - COALESCE(b.reserved, 0)::bigint
+                - COALESCE(b.safety_buffer, 0)::bigint))
+            ELSE (COALESCE(b.on_hand, 0)::bigint - COALESCE(b.reserved, 0)::bigint
+                  - COALESCE(b.safety_buffer, 0)::bigint)::bigint
+       END::bigint AS pos_sellable
 FROM product_variants v
+JOIN products p ON p.id=v.product_id
 LEFT JOIN inventory_balances b ON b.variant_id = v.id
+LEFT JOIN variant_pos_allocations pos ON pos.variant_id = v.id
 WHERE v.sku = $1;
 
 -- name: InventoryVariantID :one

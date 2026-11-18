@@ -165,6 +165,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/inventory/allocations/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create an immutable allocation preview for one Core variant
+         * @description Persists a projected plan and its listing targets without writing channel inventory or creating sync jobs.
+         */
+        post: operations["previewInventoryAllocation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inventory/allocations/{planId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read durable allocation execution status and evidence */
+        get: operations["getInventoryAllocationExecution"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inventory/allocations/{planId}/execute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Queue a projected allocation plan for safe rebalancing
+         * @description Idempotently activates the plan. A durable worker completes all verified decreases before sending increases.
+         */
+        post: operations["executeInventoryAllocation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/inventory/{sku}": {
         parameters: {
             query?: never;
@@ -197,6 +254,46 @@ export interface paths {
          * @description Adjustment history is written atomically with POST /api/v1/inventory/adjust. Older reservation/order movements are not synthesized into this endpoint until a full movement ledger exists.
          */
         get: operations["listInventoryAdjustmentLedger"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inventory/{sku}/movements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read operational stock movements for one SKU
+         * @description Reads recorded inventory and reservation movements, optionally filtered by operational group and time before keyset pagination. Legacy receipt, reservation, order, cancellation and return rows are included only when no matching outbox event exists. Missing historical values are omitted; no before/after values are inferred.
+         */
+        get: operations["listInventoryMovements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inventory/{sku}/receipts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read receiving documents for one SKU
+         * @description Returns one row per receipt containing the SKU. Drafts and open receipts do not change on-hand; rejected quantities are not sellable, and closed-short receipts have no pending quantity.
+         */
+        get: operations["listInventoryReceipts"];
         put?: never;
         post?: never;
         delete?: never;
@@ -325,6 +422,46 @@ export interface paths {
          * @description Creates one draft, effectively inactive product. Variants are individually active but remain effectively inactive until the product is activated. Every variant receives a zero inventory balance; this operation cannot accept or move stock. The product, variants, balances, audit record and idempotency response commit in one transaction.
          */
         post: operations["createProduct"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{productId}/prices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read channel price state for a product
+         * @description Returns Core prices and any channel override, desired value, latest pushed and verified values, revision, drift state, and safe error code. Amounts on channel prices are decimal major units with an explicit currency. No currency conversion is performed.
+         */
+        get: operations["listChannelPrices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{productId}/prices/{channelId}/{variantId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set a versioned channel price override
+         * @description Saves an audited desired price override for one variant and queues the channel product sync. Amounts use the explicitly entered currency; no FX conversion occurs. Shopify and WooCommerce require the override currency to match Core currency. Sync state becomes verified only after remote readback.
+         */
+        put: operations["setChannelPriceOverride"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -461,6 +598,60 @@ export interface paths {
          * @description The lifecycle edge list is enforced by one conditional UPDATE, so a concurrent transition of the same order cannot both succeed: the loser matches no row and gets 409. A cancellation returns every line to on_hand in the SAME transaction, after locking those variant balances in the same global ascending order every other writer uses. Cancelling is refused once an order is shipped or delivered, because the units are then with a courier and crediting them would invent stock nobody can pick - returns are a separate flow this API does not implement. Replaying the same key returns the stored response without restocking a second time; the same key against a different order is 409.
          */
         patch: operations["transitionOrder"];
+        trace?: never;
+    };
+    "/api/v1/orders/{orderId}/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List append-only private notes for an order */
+        get: operations["listOrderInternalNotes"];
+        put?: never;
+        /** Append a private operational note to an order */
+        post: operations["createOrderInternalNote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/{orderId}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List private order attachments and their audit events */
+        get: operations["listOrderAttachments"];
+        put?: never;
+        /** Store a private PDF, JPEG, or PNG document on an order */
+        post: operations["uploadOrderAttachment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/{orderId}/attachments/{attachmentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read private attachment content after authentication */
+        get: operations["getOrderAttachmentContent"];
+        put?: never;
+        post?: never;
+        /** Soft-delete an order attachment (admin only); retain its audit event */
+        delete: operations["deleteOrderAttachment"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/orders/{orderId}/returns": {
@@ -603,9 +794,143 @@ export interface paths {
         put?: never;
         /**
          * Record manual payment confirmation
-         * @description Staff records an internal manual confirmation. This is not verification by a payment provider and does not change inventory or fulfillment. The order must not be cancelled or already paid. The confirmation, actor audit, and idempotency response commit together.
+         * @description Staff records a manual confirmation; this is not payment-provider verification. Internal orders and eligible access-token Lazada test seller orders are supported. Lazada test confirmation requires a transaction reference and explicit received-payment acknowledgement; it updates Core only and preserves Lazada's observed unpaid status. Actor audit and idempotency response commit together.
          */
         post: operations["confirmOrderPayment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/woocommerce/product-media/{productId}/{mediaId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Serve a Core product image to WooCommerce through a short-lived signed URL
+         * @description No session is required. The signature grants access only to this product/media pair until expires; Core media remains private otherwise.
+         */
+        get: operations["getWooCommerceProductMedia"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/woocommerce/product-sync/{jobId}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry a failed WooCommerce product job
+         * @description Requires ADMIN, X-CSRF-Token, a new Idempotency-Key, and explicit confirm=true.
+         */
+        post: operations["retryWooCommerceProductSync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/woocommerce/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the redacted WooCommerce connection state */
+        get: operations["getWooCommerceStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/woocommerce/diagnostics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Perform safe read-only live diagnostics against WooCommerce */
+        get: operations["getWooCommerceDiagnostics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/woocommerce/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verify live WooCommerce identity/products/orders, then register one development channel
+         * @description Accepts no request body. REST credentials and callback configuration are read only from server environment/secrets. Requires ADMIN and X-CSRF-Token.
+         */
+        post: operations["connectWooCommerceStore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/woocommerce/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Recheck an already registered WooCommerce store with real read-only requests
+         * @description Accepts no request body. Requires ADMIN and X-CSRF-Token.
+         */
+        post: operations["verifyWooCommerceStore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/woocommerce/disconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark WooCommerce disconnected while retaining non-secret identity history
+         * @description Accepts no request body. Requires ADMIN and X-CSRF-Token.
+         */
+        post: operations["disconnectWooCommerceStore"];
         delete?: never;
         options?: never;
         head?: never;
@@ -657,6 +982,159 @@ export interface paths {
         get: operations["listChannelMappings"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Core catalogue with normalized publication and sync state for a channel */
+        get: operations["listChannelProducts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/products/{productId}/inventory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Core stock and channel delivery state for each product SKU */
+        get: operations["readChannelProductInventory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/orders/ingestion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Order ingestion counts and canonical inbound events */
+        get: operations["listChannelOrderIngestion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Unified catalog, price, inventory and inbound order activity */
+        get: operations["listChannelActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/activity/{activityId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read a channel activity record */
+        get: operations["readChannelActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read sanitized connector configuration and capability gates */
+        get: operations["readChannelSettings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/orders/poll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue one connector poll using its checkpoint and overlap lock */
+        post: operations["pollChannelOrders"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/inventory/{listingId}/reconcile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read and compare one exact listing without mutating Core or the marketplace */
+        post: operations["reconcileChannelListingInventory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/inventory/{listingId}/resync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue an idempotent resync for one verified listing through the stock outbox */
+        post: operations["requestChannelListingInventoryResync"];
         delete?: never;
         options?: never;
         head?: never;
@@ -757,6 +1235,40 @@ export interface paths {
         };
         /** Server-sent stream of committed stock changes */
         get: operations["streamSyncEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/api-capabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the latest verified API capability matrix for a channel */
+        get: operations["getChannelAPICapabilities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/api-verifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read recent Shopify API verification runs for a channel */
+        get: operations["getChannelAPIVerifications"];
         put?: never;
         post?: never;
         delete?: never;
@@ -996,6 +1508,314 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/products/{productId}/woocommerce": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read WooCommerce product mapping, publication, and inventory activation state
+         * @description Requires STAFF or ADMIN. Product writes are disabled by default and limited to the verified development store.
+         */
+        get: operations["getWooCommerceProductState"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{productId}/woocommerce/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read recent WooCommerce product sync jobs */
+        get: operations["listWooCommerceProductJobs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{productId}/woocommerce/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Queue a versioned WooCommerce product action
+         * @description Requires ADMIN, X-CSRF-Token, Idempotency-Key, and confirmation for draft, publish, or inventory activation. Product creation starts as Draft and never sends Core stock. Inventory activation explicitly enables tracking from a verified zero baseline. Order lifecycle writes are handled separately through the verified order progress workflow.
+         */
+        post: operations["queueWooCommerceProductAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{productId}/publications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read product state across sales channels
+         * @description Publication, remote mapping, catalog delivery, and inventory delivery are returned as separate state dimensions. Shopify writes are feature-flagged and publication or inventory activation requires per-request confirmation.
+         */
+        get: operations["listProductPublications"];
+        put?: never;
+        /**
+         * Request a channel product action
+         * @description Preflights the current Core revision and saves an audited, idempotent request. Shopify publish, unpublish, and inventory activation require confirmation. Inventory activation starts at zero and does not set Core stock.
+         */
+        post: operations["createProductPublicationRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{productId}/publication-workflows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read multi-channel publication workflow history */
+        get: operations["listProductPublicationWorkflows"];
+        put?: never;
+        /**
+         * Publish a product across selected channels
+         * @description Saves one durable workflow after a read-only allocation preview. Existing connector workers publish at zero stock; the allocation orchestrator distributes inventory only after independent connector verification.
+         */
+        post: operations["createProductPublicationWorkflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{productId}/publication-workflows/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview multi-channel publication and inventory allocation
+         * @description Read-only calculation. Does not create allocation plans or sync jobs, call marketplace write APIs, or change stock.
+         */
+        post: operations["previewProductPublicationWorkflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{productId}/publication-workflows/{workflowId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one publication workflow and its channel progress */
+        get: operations["getProductPublicationWorkflow"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{productId}/publication-workflows/{workflowId}/channels/{channelId}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry one failed channel without republishing completed channels */
+        post: operations["retryPublicationWorkflowChannel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{productId}/publications/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview a channel action without sending data */
+        post: operations["previewProductPublication"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{productId}/publications/{channelId}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read publication requests, attempts, and evidence */
+        get: operations["getProductPublicationHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{productId}/publications/{channelId}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry a failed Shopify draft after confirmation */
+        post: operations["retryProductPublication"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{productId}/media": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read private product and variant images
+         * @description Returns image metadata and authenticated content paths. Image bytes stay private in PostgreSQL; no user-supplied URL is fetched or exposed.
+         */
+        get: operations["listProductMedia"];
+        put?: never;
+        /**
+         * Upload a validated product image
+         * @description Accepts JPEG or PNG bytes up to 5 MB and 40 megapixels, with a 50 MB aggregate cap per product. The upload is private, idempotent, actor-audited, product-version checked, and advances the catalog sync revision without changing inventory.
+         */
+        post: operations["uploadProductMedia"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{productId}/media/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Set image order and representative image within one scope
+         * @description The media_ids list must contain every image in the selected product or variant scope exactly once. A non-empty scope requires one primary_media_id.
+         */
+        patch: operations["reorderProductMedia"];
+        trace?: never;
+    };
+    "/api/v1/products/{productId}/media/{mediaId}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read image bytes through an authenticated route */
+        get: operations["getProductMediaContent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{productId}/media/{mediaId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a product image
+         * @description Deletes the image, promotes the next image in that scope if needed, records the actor and before/after state, and advances the product sync revision. Inventory is untouched.
+         */
+        delete: operations["deleteProductMedia"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{productId}/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update marketplace-facing product fields
+         * @description Replaces the product's editable catalog fields using expected_product_version. A stale revision returns 409. The update, actor audit, product revision, Shopify catalog queue, and idempotency response are transactional; inventory balances are untouched. Weight is stored in grams and dimensions in millimeters. Attributes are optional string key/value pairs. Condition remains unspecified unless the seller selects a supported value.
+         */
+        patch: operations["updateProductCatalog"];
+        trace?: never;
+    };
     "/api/v1/products/{productId}/variants": {
         parameters: {
             query?: never;
@@ -1030,8 +1850,8 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Change one variant's own attributes
-         * @description The only writer of a variant's colour, size, SKU and active flag. It does NOT move stock: a catalogue edit that changed on_hand would be a stock change with no outbox event, and the event log would then describe a history that never happened. Stock moves only through the reservation engine or an adjustment, both of which write an event in the same transaction.\n\nRenaming a SKU requires a reason. order_items keeps a snapshot of the SKU taken at sale time, so sales history stays correct after a rename — but a renamed SKU is the field a human reads aloud at the till, so the reason is stored. Deactivating a variant that has been sold is refused with 409: its SKU stays on historical order lines, and hiding it from the catalogue makes 'what did we sell in March' stop matching the catalogue.\n\nA replay of the same key returns the stored response. The same key against different attributes is 409 IDEMPOTENCY_CONFLICT.
+         * Change one variant's catalog attributes or price
+         * @description Updates only supplied fields and never moves inventory. price_minor accepts a non-negative integer, including zero, or null to clear the price; omission leaves the current price unchanged. Any price change must include expected_product_version from the latest ProductDetail. A stale revision returns 409 PRODUCT_REVISION_STALE. Price history, actor, time, and product revision are recorded in the same transaction, and the existing versioned Shopify catalog queue receives the new catalog revision when configured. Catalog edits do not change inventory_balances.version or create stock movements.\n\nRenaming a SKU requires a reason. order_items keeps a snapshot of the SKU taken at sale time, so sales history stays correct after a rename. Deactivating a variant that has been sold is refused with 409.\n\nA replay of the same key returns the stored response. The same key against different fields is 409 IDEMPOTENCY_CONFLICT.
          */
         patch: operations["updateProductVariant"];
         trace?: never;
@@ -1129,7 +1949,8 @@ export interface paths {
         };
         /** Read one goods receipt with its items and event batches */
         get: operations["getReceipt"];
-        put?: never;
+        /** Update an existing draft goods receipt */
+        put: operations["updateReceiptDraft"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1154,6 +1975,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/receipts/{receiptId}/receive/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview stock changes and validate receive items against current inventory without committing */
+        post: operations["previewReceiveReceipt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/receipts/{receiptId}/cancel": {
         parameters: {
             query?: never;
@@ -1166,6 +2004,127 @@ export interface paths {
         /** Cancel a draft goods receipt */
         post: operations["cancelReceipt"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/receipts/{receiptId}/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List audit history for a goods receipt */
+        get: operations["listReceiptAudit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/receipts/{receiptId}/close-short": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Close a partially received goods receipt short */
+        post: operations["closeShortReceipt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/receipts/{receiptId}/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export goods receipt details and items in formula-injection-safe CSV format with UTF-8 BOM */
+        get: operations["exportReceiptCSV"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/receipts/{receiptId}/rejections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List item rejection discrepancies and resolution history for a receipt */
+        get: operations["listReceiptRejections"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/receipts/{receiptId}/rejections/{rejectionId}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Perform a resolution action on a rejection discrepancy */
+        post: operations["handleReceiptRejectionAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/receipts/{receiptId}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List metadata for all documents attached to a receipt */
+        get: operations["listReceiptAttachments"];
+        put?: never;
+        /** Upload a document attachment (PDF, PNG, JPEG up to 10MB) */
+        post: operations["uploadReceiptAttachment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/receipts/{receiptId}/attachments/{attachmentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download or view attachment file binary content */
+        get: operations["getReceiptAttachmentContent"];
+        put?: never;
+        post?: never;
+        /** Soft-delete an attachment from a receipt */
+        delete: operations["deleteReceiptAttachment"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1242,10 +2201,1593 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/integrations/shopify/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Shopify Dev Store integration status */
+        get: operations["getShopifyStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/shopify/publications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read available Shopify publications
+         * @description Read-only. Requires the Shopify read_publications scope and never changes remote state.
+         */
+        get: operations["listShopifyPublications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/shopify/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify credentials and register the Shopify Dev Store */
+        post: operations["connectShopifyStore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/shopify/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Recheck Shopify credentials, scopes and webhooks */
+        post: operations["verifyShopifyStore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/shopify/verify-capabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run a read-only Shopify permission and API capability check */
+        post: operations["verifyShopifyCapabilities"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/shopify/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one cursor-paginated page of Shopify product variants */
+        get: operations["listShopifyVariants"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/shopify/products/{productId}/push": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue one Core product revision for a Shopify sync with read-back */
+        post: operations["pushShopifyProduct"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/shopify/product-sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Shopify product sync status and verified history */
+        get: operations["listShopifyProductSyncJobs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/shopify/product-sync/{jobId}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry an administrator-approved failed or conflicted product sync job */
+        post: operations["retryShopifyProductSync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/shopify/mappings/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import exact SKU matches from Shopify into channel listings */
+        post: operations["importShopifyMappings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/shopify/orders/reconcile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Recover Shopify orders using the durable updated_at checkpoint */
+        post: operations["reconcileShopifyOrders"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/shopify/orders/receipts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List safe Shopify webhook and polling order receipts */
+        get: operations["listShopifyOrderReceipts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/shopify/reconciliation-evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List safe product and inventory webhook reconciliation evidence */
+        get: operations["listShopifyReconciliationEvidence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/shopify/orders/receipts/{receiptId}/reprocess": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reprocess an eligible Shopify webhook or polling receipt as administrator */
+        post: operations["reprocessShopifyOrderReceipt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/shopify/orders/{orderId}/fulfillment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Shopify fulfillment eligibility and verified state for a Core order */
+        get: operations["getShopifyOrderFulfillment"];
+        put?: never;
+        /** Create a Shopify fulfillment for an eligible shipped Core order as administrator */
+        post: operations["createShopifyOrderFulfillment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/shopify/orders/{orderId}/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue a retry of a confirmed Core order's Shopify progress request */
+        post: operations["reportShopifyOrderProgress"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/shopify/webhook-receipts/{receiptId}/reprocess": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Requeue a quarantined or failed Shopify webhook receipt */
+        post: operations["reprocessShopifyWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/shopify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Receive HMAC-verified Shopify order, product, inventory and uninstall webhooks */
+        post: operations["receiveShopifyWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/ebay/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read eBay Sandbox connection status
+         * @description Returns redacted seller connection status and configured Sandbox capability flags. Inventory, product lifecycle, and shipment fulfillment writes are separately gated by feature flags, seller scopes, mappings, version checks, and remote read-back.
+         */
+        get: operations["getEbayStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/ebay/oauth/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start eBay Seller Sandbox authorization
+         * @description Admin-only and CSRF-protected. Creates a short-lived one-use OAuth state and returns the eBay Sandbox Authorization Code URL using the eBay-issued RuName configured on the server.
+         */
+        post: operations["startEbayOAuth"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/ebay/oauth/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Complete eBay Sandbox authorization
+         * @description Unauthenticated eBay RuName callback. A short-lived one-use OAuth state provides CSRF and replay protection. Authorization codes and tokens are never returned to the browser.
+         */
+        get: operations["completeEbayOAuth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/ebay/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verify eBay Sandbox seller and read capabilities
+         * @description Admin-only, CSRF-protected, read-only verification. No eBay mutation is sent.
+         */
+        post: operations["verifyEbayChannel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/ebay/capabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read latest eBay capability evidence */
+        get: operations["getEbayCapabilities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/ebay/verifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read eBay verification history */
+        get: operations["getEbayVerifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/ebay/inventory-items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read eBay Sandbox inventory items
+         * @description Read-only paginated Inventory API query.
+         */
+        get: operations["getEbayInventoryItems"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/ebay/offers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read eBay Sandbox offers for a SKU
+         * @description Read-only offer lookup scoped to one exact eBay inventory SKU.
+         */
+        get: operations["getEbayOffers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/ebay/offers/{offerId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read eBay Sandbox offer details
+         * @description Read-only detail for one exact eBay Offer ID. Offer, Listing, SKU, marketplace, and location identifiers remain distinct.
+         */
+        get: operations["getEbayOffer"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/ebay/inventory-locations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read eBay Sandbox inventory locations */
+        get: operations["getEbayInventoryLocations"];
+        put?: never;
+        /** Create a confirmed eBay Sandbox inventory location */
+        post: operations["createEbayInventoryLocation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/ebay/inventory-locations/{merchantLocationKey}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Enable or disable a confirmed eBay Sandbox inventory location */
+        post: operations["setEbayInventoryLocationEnabled"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/ebay/policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read eBay business policies and opt-in state */
+        get: operations["getEbayBusinessPolicies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/ebay/category-tree": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the default eBay Taxonomy category tree for a marketplace */
+        get: operations["getEbayCategoryTree"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/ebay/category-suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search eBay Taxonomy category suggestions */
+        get: operations["getEbayCategorySuggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/ebay/category-aspects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read required and recommended aspects for an eBay category */
+        get: operations["getEbayCategoryAspects"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/ebay/products/{productId}/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read eBay listing, mapping and catalogue sync evidence */
+        get: operations["getEbayProductState"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/ebay/products/{productId}/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read recent durable eBay product actions */
+        get: operations["getEbayProductJobs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/ebay/products/{productId}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Queue an explicitly confirmed eBay Sandbox product action
+         * @description Admin-only, CSRF-protected, versioned and idempotent. Writes remain disabled unless eBay Sandbox product publishing is enabled.
+         */
+        post: operations["queueEbayProductAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/ebay/mappings/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview exact eBay SKU mappings
+         * @description Admin-only, CSRF-protected, read-only preview. Re-reads selected Inventory Items, Offers, marketplace, locations, and exact canonical SKU matches. Does not write mappings.
+         */
+        post: operations["previewEbayMappings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/ebay/mappings/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import confirmed exact eBay SKU mappings
+         * @description Admin-only, CSRF-protected Core database write. Re-reads and re-evaluates selected remote data inside the operation; never replaces a conflicting mapping and never writes to eBay.
+         */
+        post: operations["importEbayMappings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/ebay/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read eBay Sandbox orders
+         * @description Read-only Fulfillment API view enriched with eBay polling/ingestion evidence. Searches are limited to a rolling 90-day window.
+         */
+        get: operations["getEbayOrders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/ebay/orders/{orderId}/fulfillments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read eBay Sandbox shipping fulfillments for an order
+         * @description Reads current remote fulfillment and tracking evidence. It does not change Core order state.
+         */
+        get: operations["getEbayShippingFulfillments"];
+        put?: never;
+        /**
+         * Create and verify eBay Sandbox shipping fulfillment
+         * @description Admin-only, explicitly confirmed full-order shipment. Requires an imported paid eBay order, Core packed state, granted Fulfillment scope, carrier/tracking, exact line-item quantities, idempotency key, and successful remote readback before Core moves to shipped.
+         */
+        post: operations["createEbayShippingFulfillment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/ebay/operational-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read eBay polling and inventory sync evidence */
+        get: operations["getEbayOperationalStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/ebay/order-failures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List eBay malformed order failures */
+        get: operations["listEbayOrderFailures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/ebay/order-failures/{failureId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read eBay malformed order evidence */
+        get: operations["getEbayOrderFailure"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/ebay/order-failures/{failureId}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Fetch and safely reprocess one malformed eBay order */
+        post: operations["retryEbayOrderFailure"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/woocommerce/mappings/issues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read mapping issues from the latest WooCommerce catalog refresh
+         * @description Returns only minimized product identity, SKU and status evidence. Requires STAFF or ADMIN.
+         */
+        get: operations["listWooCommerceMappingIssues"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/woocommerce/mappings/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview simple products and variable product variations for exact SKU mapping
+         * @description Accepts no request body. Requires ADMIN and X-CSRF-Token. Matching is exact SKU plus stable WooCommerce product or variation identity; product names are never used.
+         */
+        post: operations["previewWooCommerceMappings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/woocommerce/mappings/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import verified WooCommerce SKU mappings transactionally
+         * @description Accepts no request body. Requires ADMIN and X-CSRF-Token. Matching is exact SKU plus stable WooCommerce product or variation identity; product names are never used.
+         */
+        post: operations["importWooCommerceMappings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/woocommerce/mappings/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh WooCommerce mappings and mark disappeared listings stale
+         * @description Accepts no request body. Requires ADMIN and X-CSRF-Token. Matching is exact SKU plus stable WooCommerce product or variation identity; product names are never used.
+         */
+        post: operations["refreshWooCommerceMappings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/woocommerce/{channelId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Persist an HMAC-verified WooCommerce order webhook receipt
+         * @description Accepts order.created and order.updated only. Signature is base64 HMAC-SHA256 over the exact raw body. Payload and personal data are not retained; a durable receipt is committed before 202.
+         */
+        post: operations["receiveWooCommerceOrderWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/woocommerce/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read WooCommerce order recovery and Core import status
+         * @description Returns minimized per-order receipts without buyer PII. Requires STAFF or ADMIN.
+         */
+        get: operations["listWooCommerceOrderReceipts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/woocommerce/orders/{externalOrderId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read detailed WooCommerce order and optional notes
+         * @description Requires ADMIN. Contact addresses, payment method, discounts, taxes, line prices, and notes are fetched live from WooCommerce and are not stored in webhook receipts or application logs.
+         */
+        get: operations["getWooCommerceOrderDetail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/{orderId}/woocommerce-lifecycle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read WooCommerce lifecycle sync status for a Core order
+         * @description Reads the current WooCommerce order status and the durable write/read-back result. Requires STAFF or ADMIN.
+         */
+        get: operations["getWooCommerceOrderLifecycle"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/{orderId}/woocommerce-lifecycle/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry a WooCommerce lifecycle write
+         * @description Retries the current Core fulfillment step with the original operation ID. Requires STAFF or ADMIN and X-CSRF-Token.
+         */
+        post: operations["retryWooCommerceOrderLifecycle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/{orderId}/woocommerce-payment/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record manual payment receipt for a WooCommerce order
+         * @description Staff records a payment confirmation for an unpaid WooCommerce order of any payment method, including the local payment simulator. OctoFlow stores the actor, transaction/reference value, and optional note, calls WooCommerce payment completion, verifies the returned order, and does not change Core fulfillment progress.
+         */
+        post: operations["confirmWooCommerceOrderPayment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/woocommerce/webhook-receipts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read minimized WooCommerce webhook delivery receipts */
+        get: operations["listWooCommerceWebhookReceipts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/woocommerce/retry-audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read manual WooCommerce order retry history
+         * @description Returns retry time and queued receipt types without buyer data or internal actor identity. Requires STAFF or ADMIN.
+         */
+        get: operations["listWooCommerceRetryAudit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/woocommerce/webhook-health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check active WooCommerce webhook subscriptions and polling fallback
+         * @description Remote delivery failure history is not exposed by the WooCommerce REST API and is reported as unavailable.
+         */
+        get: operations["getWooCommerceWebhookHealth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/woocommerce/reconciliation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read recent WooCommerce inventory reconciliation evidence
+         * @description Returns target, before/after quantities, remote observation revisions and safe status. Raw errors and secrets are omitted.
+         */
+        get: operations["listWooCommerceReconciliationEvidence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/woocommerce/orders/{externalOrderId}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Queue a failed WooCommerce order receipt for manual retry
+         * @description Requires ADMIN, X-CSRF-Token, and explicit confirm=true. Retry is asynchronous and audited.
+         */
+        post: operations["retryWooCommerceOrderReceipt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        EbayShippingFulfillmentLineItem: {
+            line_item_id: string;
+            quantity: number;
+        };
+        EbayShippingFulfillmentInput: {
+            /** @enum {boolean} */
+            confirm: true;
+            shipping_carrier_code: string;
+            tracking_number: string;
+            /** Format: date-time */
+            shipped_date?: string;
+            line_items: components["schemas"]["EbayShippingFulfillmentLineItem"][];
+        };
+        EbayShippingFulfillment: {
+            fulfillmentId?: string;
+            orderId?: string;
+            /** Format: date-time */
+            shippedDate?: string;
+            shippingCarrierCode?: string;
+            trackingNumber?: string;
+            lineItems?: {
+                lineItemId: string;
+                quantity: number;
+            }[];
+        };
+        EbayShippingFulfillmentResult: {
+            external_order_id: string;
+            /** Format: uuid */
+            core_order_id: string;
+            /** @enum {string} */
+            core_order_status: "shipped";
+            /** @enum {string} */
+            state: "succeeded";
+            shipping_carrier_code: string;
+            tracking_number: string;
+            line_items: components["schemas"]["EbayShippingFulfillmentLineItem"][];
+            remote_fulfillment_id: string;
+            /** Format: date-time */
+            remote_shipped_date: string;
+            /** Format: date-time */
+            verified_at: string;
+            reconciled: boolean;
+        };
+        EbayProductAction: {
+            /** @enum {string} */
+            operation: "draft" | "sync" | "price_sync" | "publish" | "withdraw";
+            /** Format: int64 */
+            expected_product_version: number;
+            /** @enum {boolean} */
+            confirm: true;
+            spec?: components["schemas"]["EbayProductSpec"];
+        };
+        EbayProductSpec: {
+            category_id?: string;
+            condition?: string;
+            condition_description?: string;
+            aspects?: {
+                [key: string]: string[];
+            };
+            image_urls?: string[];
+            merchant_location_key?: string;
+            payment_policy_id?: string;
+            fulfillment_policy_id?: string;
+            return_policy_id?: string;
+            price_currency?: string;
+            prices?: {
+                [key: string]: string;
+            };
+            variation_aspects?: {
+                [key: string]: "color" | "size";
+            };
+        };
+        EbayProductSyncJob: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            channel_id: string;
+            /** Format: uuid */
+            product_id: string;
+            /** Format: int64 */
+            product_version: number;
+            operation: string;
+            state: string;
+            attempt_count: number;
+            safe_error_code?: string;
+            remote_listing_id?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        EbayProductPublicationState: {
+            /** Format: uuid */
+            channel_id: string;
+            /** Format: uuid */
+            product_id: string;
+            /** Format: int64 */
+            product_version: number;
+            marketplace_id: string;
+            publication_state: string;
+            mapping_state: string;
+            catalog_sync_state: string;
+            inventory_item_group_key?: string;
+            remote_listing_id?: string;
+            category_id?: string;
+            merchant_location_key?: string;
+            price_currency?: string;
+            last_error_code?: string;
+            configuration: components["schemas"]["EbayProductSpec"];
+            channel_connected: boolean;
+            product_publish_enabled: boolean;
+            inventory_write_enabled: boolean;
+        };
+        WooCommerceProductAction: {
+            /** @enum {string} */
+            operation: "sync" | "draft" | "publish" | "inventory_activate";
+            /** Format: int64 */
+            expected_product_version: number;
+            /** @description Required true for draft, publish, and inventory activation. */
+            confirm?: boolean;
+        };
+        WooCommerceProductSyncJob: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            product_id: string;
+            /** Format: int64 */
+            product_version: number;
+            operation: string;
+            /** @enum {string} */
+            state: "pending" | "processing" | "retrying" | "succeeded" | "failed" | "conflict" | "blocked" | "superseded";
+            attempt_count: number;
+            safe_error_code?: string;
+            /** Format: int64 */
+            remote_product_id?: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        WooCommerceProductPublicationState: {
+            /** Format: uuid */
+            product_id: string;
+            /** Format: int64 */
+            product_version: number;
+            /** Format: int64 */
+            remote_product_id?: number;
+            publication_state: string;
+            mapping_state: string;
+            catalog_sync_state: string;
+            inventory_activation_state: string;
+            inventory_sync_state: string;
+            allocation_states: string[];
+            inventory_tracking_ready: boolean;
+            ready_to_sell: boolean;
+            last_error_code?: string;
+            latest_job?: components["schemas"]["WooCommerceProductSyncJob"];
+            channel_connected: boolean;
+            product_write_enabled: boolean;
+            inventory_write_enabled: boolean;
+        };
+        WooCommerceAddress: {
+            first_name?: string;
+            last_name?: string;
+            company?: string;
+            address_1?: string;
+            address_2?: string;
+            city?: string;
+            state?: string;
+            postcode?: string;
+            country?: string;
+            email?: string;
+            phone?: string;
+        };
+        WooCommerceOrderLineTax: {
+            /** Format: int64 */
+            id: number;
+            subtotal: string;
+            total: string;
+        };
+        WooCommerceOrderLineItem: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            product_id: number;
+            /** Format: int64 */
+            variation_id: number;
+            name: string;
+            sku: string;
+            /** Format: int64 */
+            quantity: number;
+            price: string;
+            subtotal: string;
+            subtotal_tax: string;
+            total: string;
+            total_tax: string;
+            taxes: components["schemas"]["WooCommerceOrderLineTax"][];
+        };
+        WooCommerceOrderTaxLine: {
+            /** Format: int64 */
+            id: number;
+            rate_code: string;
+            label: string;
+            tax_total: string;
+            shipping_tax_total: string;
+        };
+        WooCommerceOrderShippingLine: {
+            /** Format: int64 */
+            id: number;
+            method_id: string;
+            method_title: string;
+            total: string;
+            total_tax: string;
+        };
+        WooCommerceOrderCouponLine: {
+            /** Format: int64 */
+            id: number;
+            code: string;
+            discount: string;
+            discount_tax: string;
+        };
+        WooCommerceOrderFeeLine: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            tax_class: string;
+            tax_status: string;
+            total: string;
+            total_tax: string;
+        };
+        WooCommerceOrderNote: {
+            /** Format: int64 */
+            id: number;
+            note: string;
+            customer_note: boolean;
+            /** Format: date-time */
+            date_created_gmt: string | null;
+        };
+        WooCommerceRemoteOrder: {
+            /** Format: int64 */
+            id: number;
+            status: string;
+            /** Format: date-time */
+            date_created_gmt: string | null;
+            /** Format: date-time */
+            date_modified_gmt: string | null;
+            currency: string;
+            total: string;
+            total_tax: string;
+            cart_tax: string;
+            discount_tax: string;
+            shipping_total: string;
+            shipping_tax: string;
+            discount_total: string;
+            payment_method: string;
+            payment_method_title: string;
+            customer_note: string;
+            billing: components["schemas"]["WooCommerceAddress"];
+            shipping: components["schemas"]["WooCommerceAddress"];
+            line_items: components["schemas"]["WooCommerceOrderLineItem"][];
+            tax_lines: components["schemas"]["WooCommerceOrderTaxLine"][];
+            shipping_lines: components["schemas"]["WooCommerceOrderShippingLine"][];
+            coupon_lines: components["schemas"]["WooCommerceOrderCouponLine"][];
+            fee_lines: components["schemas"]["WooCommerceOrderFeeLine"][];
+        } & {
+            [key: string]: unknown;
+        };
+        WooCommerceOrderDetail: {
+            order: components["schemas"]["WooCommerceRemoteOrder"];
+            notes: components["schemas"]["WooCommerceOrderNote"][];
+            notes_available: boolean;
+        };
+        WooCommerceOrderLifecycleView: {
+            /** Format: uuid */
+            order_id: string;
+            /** @enum {string} */
+            core_status: "placed" | "confirmed" | "packed" | "shipped" | "delivered" | "cancelled";
+            woocommerce_status?: string;
+            woocommerce_fulfillment_status?: string;
+            /** @enum {string} */
+            remote_read_state: "live" | "last_verified" | "unavailable";
+            /** @enum {string} */
+            sync_state: "pending" | "processing" | "verified" | "failed" | "blocked" | "conflict" | "not_eligible" | "superseded" | "not_required" | "not_tracked";
+            attempt_count: number;
+            error_code?: string;
+            /** Format: date-time */
+            last_verified_at?: string;
+            /** Format: date-time */
+            last_attempt_at?: string;
+            /** Format: date-time */
+            remote_read_at?: string;
+            can_retry: boolean;
+        };
+        WooCommerceOrderPaymentConfirmation: {
+            /** Format: uuid */
+            order_id: string;
+            /** @enum {string} */
+            woocommerce_status: "processing";
+            transaction_reference: string;
+            /** Format: date-time */
+            confirmed_at: string;
+        };
+        WooCommerceOrderReceipt: {
+            external_order_id: string;
+            /** Format: uuid */
+            core_order_id?: string;
+            woocommerce_status: string;
+            core_status?: string;
+            import_result: string;
+            /** Format: date-time */
+            last_modified_at?: string | null;
+            /** Format: date-time */
+            last_seen_at: string;
+            /** @enum {string} */
+            source: "webhook" | "polling";
+            quarantine_reason?: string;
+            retry_count: number;
+            manual_retry_count: number;
+        };
+        WooCommerceWebhookReceipt: {
+            /** Format: uuid */
+            id: string;
+            external_order_id: string;
+            delivery_id?: string;
+            topic: string;
+            state: string;
+            safe_error_code?: string;
+            attempt_count: number;
+            /** Format: date-time */
+            received_at: string;
+            /** Format: date-time */
+            processed_at?: string | null;
+        };
+        WooCommerceWebhookHealth: {
+            callback_configured: boolean;
+            active: boolean;
+            status: string;
+            expected_topics: string[];
+            active_topics: string[];
+            /** Format: date-time */
+            last_successful_at?: string | null;
+            failed_receipts: number;
+            dead_receipts: number;
+            polling_enabled: boolean;
+            /** Format: date-time */
+            last_poll_at?: string | null;
+            poll_error_code?: string;
+            remote_check: string;
+            remote_failure_history_available: boolean;
+        };
+        WooCommerceRetryResult: {
+            external_order_id: string;
+            webhook_queued: boolean;
+            polling_queued: boolean;
+            confirmed: boolean;
+        };
+        WooCommerceRetryAudit: {
+            /** Format: uuid */
+            id: string;
+            external_order_id: string;
+            retried_webhook: boolean;
+            retried_poll: boolean;
+            /** Format: date-time */
+            requested_at: string;
+        };
+        WooCommerceReconciliationEvidence: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            listing_id: string;
+            canonical_sku: string;
+            external_sku: string;
+            reason: string;
+            action: string;
+            /** Format: int64 */
+            core_version: number;
+            /** Format: int64 */
+            target: number;
+            /** Format: int64 */
+            pushed_before?: number | null;
+            /** Format: int64 */
+            reported_before?: number | null;
+            /** Format: int64 */
+            observed_before?: number | null;
+            /** Format: int64 */
+            observed_after?: number | null;
+            /** Format: int64 */
+            remote_revision_before?: number | null;
+            /** Format: int64 */
+            remote_revision_after?: number | null;
+            status: string;
+            attempt_count: number;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            finished_at?: string | null;
+        };
+        EbayOrderFailure: {
+            /** Format: uuid */
+            id?: string;
+            /** Format: uuid */
+            channel_id?: string;
+            external_order_id?: string;
+            fingerprint?: string;
+            safe_error_code?: string;
+            /** Format: date-time */
+            first_seen_at?: string;
+            /** Format: date-time */
+            last_seen_at?: string;
+            /** @enum {string} */
+            recovery_status?: "open" | "retrying" | "resolved" | "blocked";
+            retry_count?: number;
+            latest_result_code?: string;
+            /** @enum {string} */
+            latest_attempt_state?: "retrying" | "recovered" | "retryable" | "blocked";
+            /** Format: date-time */
+            latest_attempt_at?: string;
+            /** Format: date-time */
+            resolved_at?: string;
+            metadata?: {
+                [key: string]: unknown;
+            };
+        };
+        EbayOrderFailurePage: {
+            failures: components["schemas"]["EbayOrderFailure"][];
+            limit: number;
+            offset: number;
+        };
+        EbayOrderFailureRetryResult: {
+            failure: components["schemas"]["EbayOrderFailure"];
+            recovered: boolean;
+        };
+        EbayOperationalStatus: {
+            orders_imported: number;
+            orders_processing: number;
+            orders_quarantined: number;
+            orders_failed: number;
+            malformed_failures_open: number;
+            /** Format: date-time */
+            last_successful_order_poll?: string;
+            last_order_poll_error?: string;
+            pending_sync_jobs: number;
+            blocked_sync_jobs: number;
+            /** Format: date-time */
+            last_verified_readback?: string;
+        };
+        EbayMappingRequest: {
+            skus: string[];
+        };
+        EbayMappingCandidate: {
+            external_sku?: string;
+            title?: string;
+            canonical_sku?: string;
+            /** Format: uuid */
+            core_variant_id?: string;
+            marketplace_id?: string;
+            offer_id?: string;
+            listing_id?: string;
+            offer_status?: string;
+            merchant_location_key?: string;
+            listed?: boolean;
+            /** @enum {string} */
+            status?: "eligible" | "already_mapped" | "imported" | "issue";
+            reason?: string;
+        };
+        EbayMappingPlan: {
+            items?: components["schemas"]["EbayMappingCandidate"][];
+            eligible?: number;
+            already_mapped?: number;
+            conflicts?: number;
+            unmapped?: number;
+            imported?: number;
+        };
+        EbayOffer: {
+            offerId?: string;
+            sku?: string;
+            marketplaceId?: string;
+            format?: string;
+            status?: string;
+            categoryId?: string;
+            merchantLocationKey?: string;
+            listingDescription?: string;
+            availableQuantity?: number;
+            pricingSummary?: {
+                [key: string]: unknown;
+            };
+            listingPolicies?: {
+                [key: string]: unknown;
+            };
+            listing?: {
+                [key: string]: unknown;
+            };
+        };
         LoginRequest: {
             /** Format: email */
             email: string;
@@ -1347,6 +3889,17 @@ export interface components {
             variant_id: string;
             /** Format: uuid */
             product_id: string;
+            product_name?: string;
+            category?: string;
+            /** @enum {string} */
+            product_status?: "draft" | "active" | "out_of_stock" | "archived";
+            /** @description Whether both the product and variant are active. */
+            is_active: boolean;
+            /**
+             * Format: uuid
+             * @description Authenticated catalogue image id; omitted when no image exists.
+             */
+            primary_media_id?: string;
             sku: string;
             color: string;
             size: string;
@@ -1358,8 +3911,43 @@ export interface components {
             safety_buffer: number;
             /** Format: int64 */
             available_to_sell: number;
+            /**
+             * @description Effective POS mode. Shared mode uses Core ATS and is not protected from online over-publication.
+             * @enum {string}
+             */
+            pos_mode?: "shared" | "dedicated";
+            /** @enum {string} */
+            desired_pos_mode?: "shared" | "dedicated";
+            /** Format: int64 */
+            desired_pos_quota?: number;
+            /** Format: int64 */
+            active_pos_quota?: number;
+            /**
+             * Format: int64
+             * @description Effective remaining POS grant. Does not imply any marketplace write has completed.
+             */
+            pos_remaining?: number;
+            /** Format: int64 */
+            pos_revision?: number;
+            /** @enum {string} */
+            pos_transition_state?: "stable" | "pending";
+            /**
+             * Format: int64
+             * @description Backend-computed online allocation budget after the active or pending POS quota.
+             */
+            online_budget?: number;
+            /**
+             * Format: int64
+             * @description Backend-approved POS quantity; zero while quota transition is pending.
+             */
+            pos_sellable?: number;
             /** Format: int64 */
             version: number;
+            /**
+             * Format: date-time
+             * @description Time of the last committed balance update.
+             */
+            updated_at: string;
         };
         InventoryList: {
             items: {
@@ -1370,6 +3958,11 @@ export interface components {
                 sku: string;
                 product_name?: string;
                 category?: string;
+                /**
+                 * Format: uuid
+                 * @description Product-level primary image, or the first primary variant image when no product-level image exists. Omitted when the product has no image.
+                 */
+                primary_media_id?: string;
                 color?: string;
                 size?: string;
                 /**
@@ -1386,6 +3979,36 @@ export interface components {
                 safety_buffer: number;
                 /** Format: int64 */
                 available_to_sell: number;
+                /**
+                 * @description Effective POS mode. Shared mode uses Core ATS and is not protected from online over-publication.
+                 * @enum {string}
+                 */
+                pos_mode?: "shared" | "dedicated";
+                /** @enum {string} */
+                desired_pos_mode?: "shared" | "dedicated";
+                /** Format: int64 */
+                desired_pos_quota?: number;
+                /** Format: int64 */
+                active_pos_quota?: number;
+                /**
+                 * Format: int64
+                 * @description Effective remaining POS grant. Does not imply any marketplace write has completed.
+                 */
+                pos_remaining?: number;
+                /** Format: int64 */
+                pos_revision?: number;
+                /** @enum {string} */
+                pos_transition_state?: "stable" | "pending";
+                /**
+                 * Format: int64
+                 * @description Backend-computed online allocation budget after the active or pending POS quota.
+                 */
+                online_budget?: number;
+                /**
+                 * Format: int64
+                 * @description Backend-approved POS quantity; zero while quota transition is pending.
+                 */
+                pos_sellable?: number;
                 /** Format: int64 */
                 version: number;
             }[];
@@ -1406,6 +4029,82 @@ export interface components {
             available_to_sell: number;
             /** Format: int64 */
             version: number;
+        };
+        SKUReceipt: {
+            /** Format: uuid */
+            id: string;
+            receipt_number: string;
+            supplier_name: string;
+            /** @enum {string} */
+            status: "DRAFT" | "PARTIALLY_RECEIVED" | "RECEIVED" | "CLOSED_SHORT" | "CANCELLED";
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            received_at?: string | null;
+            expected_quantity: number;
+            accepted_quantity: number;
+            rejected_quantity: number;
+            /** @description Zero for closed, received or cancelled receipts; open receipts show expected minus received. */
+            pending_quantity: number;
+        };
+        SKUReceiptPage: {
+            items: components["schemas"]["SKUReceipt"][];
+            next_cursor?: string;
+        };
+        MovementSnapshot: {
+            /** Format: int64 */
+            on_hand?: number;
+            /** Format: int64 */
+            reserved?: number;
+            /** Format: int64 */
+            safety_buffer?: number;
+            /** Format: int64 */
+            available_to_sell?: number;
+        };
+        InventoryMovement: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            variant_id: string;
+            sku: string;
+            operation: string;
+            source: string;
+            /** @enum {string} */
+            kind: "physical" | "reservation";
+            /**
+             * Format: int64
+             * @description Omitted when historical records did not preserve this delta.
+             */
+            on_hand_delta?: number;
+            /**
+             * Format: int64
+             * @description Omitted when historical records did not preserve this delta.
+             */
+            reserved_delta?: number;
+            before?: components["schemas"]["MovementSnapshot"];
+            after?: components["schemas"]["MovementSnapshot"];
+            /** @enum {string} */
+            snapshot_state: "complete" | "partial" | "missing";
+            /**
+             * Format: int64
+             * @description Omitted for historical adjustment rows whose version was not recorded.
+             */
+            version?: number;
+            /** Format: uuid */
+            correlation_id?: string;
+            reason?: string;
+            actor_email?: string;
+            source_reference?: string;
+            /** @enum {string} */
+            source_type?: "receipt" | "return" | "order";
+            source_href?: string;
+            /** Format: date-time */
+            occurred_at: string;
+        };
+        InventoryMovementPage: {
+            items: components["schemas"]["InventoryMovement"][];
+            /** @description Opaque timestamp and event ID keyset cursor; omitted when the page is final. */
+            next_cursor?: string;
         };
         InventoryAdjustmentLedger: {
             items: components["schemas"]["InventoryAdjustmentLedgerEntry"][];
@@ -1440,9 +4139,27 @@ export interface components {
             size: string;
             /**
              * Format: int64
-             * @description Integer minor units of the shop currency (VND, whose minor unit is the dong). Optional: a variant created without a price cannot be sold through POST /api/v1/orders until a price is set.
+             * @description Integer minor units of the shop currency (VND, whose minor unit is the dong).
              */
             price_minor?: number;
+            barcode?: string;
+            package?: {
+                length_cm: string;
+                width_cm: string;
+                height_cm: string;
+                weight_kg: string;
+            };
+            awaiting_image?: boolean;
+        };
+        CreateProductDraftVariantRequest: {
+            sku: string;
+            color: string;
+            size: string;
+            /**
+             * Format: int64
+             * @description Required integer price in VND for this product variant.
+             */
+            price_minor: number;
             barcode?: string;
         };
         CreateProductRequest: {
@@ -1451,12 +4168,446 @@ export interface components {
             category: string;
             brand?: string;
             description?: string;
+            short_description?: string;
+            /** @description Optional marketplace attributes stored as string values. */
+            attributes?: {
+                [key: string]: string;
+            };
+            /** Format: int64 */
+            weight_grams?: number | null;
+            /** Format: int64 */
+            length_mm?: number | null;
+            /** Format: int64 */
+            width_mm?: number | null;
+            /** Format: int64 */
+            height_mm?: number | null;
+            /**
+             * @description Optional generic condition. Leave absent when the seller has not verified it.
+             * @enum {string}
+             */
+            condition?: "new" | "used" | "refurbished" | "for_parts";
             /**
              * @default VND
              * @enum {string}
              */
             currency: "VND";
-            variants: components["schemas"]["CreateProductVariantRequest"][];
+            variants: components["schemas"]["CreateProductDraftVariantRequest"][];
+        };
+        UpdateProductCatalogRequest: {
+            name: string;
+            category: string;
+            brand: string;
+            description: string;
+            short_description: string;
+            attributes: {
+                [key: string]: string;
+            };
+            /** Format: int64 */
+            weight_grams: number | null;
+            /** Format: int64 */
+            length_mm: number | null;
+            /** Format: int64 */
+            width_mm: number | null;
+            /** Format: int64 */
+            height_mm: number | null;
+            /** @enum {string} */
+            condition: "" | "new" | "used" | "refurbished" | "for_parts";
+            /** Format: int64 */
+            expected_product_version: number;
+            reason?: string;
+        };
+        PublicationWorkflowChannelSelection: {
+            /** Format: uuid */
+            channel_id: string;
+            publication_id?: string;
+            ebay_spec?: components["schemas"]["EbayProductSpec"];
+        };
+        PublicationWorkflowPreviewRequest: {
+            /** Format: int64 */
+            expected_product_version: number;
+            variant_ids: string[];
+            channels: components["schemas"]["PublicationWorkflowChannelSelection"][];
+        };
+        PublicationWorkflowCreateRequest: {
+            /** Format: int64 */
+            expected_product_version: number;
+            variant_ids: string[];
+            channels: components["schemas"]["PublicationWorkflowChannelSelection"][];
+            /** @enum {boolean} */
+            confirm: true;
+        };
+        PublicationWorkflowRetryRequest: {
+            /** @enum {boolean} */
+            confirm: true;
+        };
+        PublicationWorkflowBlocker: {
+            code: string;
+            message: string;
+            /** Format: uuid */
+            channel_id?: string;
+            /** Format: uuid */
+            variant_id?: string;
+        };
+        PublicationWorkflowVariantPreview: {
+            /** Format: uuid */
+            variant_id: string;
+            sku: string;
+            color?: string;
+            size?: string;
+            /** Format: int64 */
+            on_hand: number;
+            /** Format: int64 */
+            reserved: number;
+            /** Format: int64 */
+            safety_buffer: number;
+            /** Format: int64 */
+            available_to_sell: number;
+            /** Format: int64 */
+            core_version: number;
+            /** Format: int64 */
+            allocation_revision: number;
+            sellable: boolean;
+            selected: boolean;
+            issues: components["schemas"]["PublicationWorkflowBlocker"][];
+        };
+        PublicationWorkflowChannelPreview: {
+            /** Format: uuid */
+            channel_id: string;
+            channel_code: string;
+            channel_name: string;
+            environment: string;
+            channel_status: string;
+            connection_verified: boolean;
+            inventory_write_enabled: boolean;
+            publication_id?: string;
+            ebay_spec?: components["schemas"]["EbayProductSpec"];
+            already_listed: boolean;
+            mapping_state: string;
+            publication_state: string;
+            ready: boolean;
+            issues: components["schemas"]["PublicationWorkflowBlocker"][];
+        };
+        PublicationWorkflowAllocationItem: {
+            listing_id: string;
+            /** Format: uuid */
+            channel_id: string;
+            channel_code: string;
+            external_sku: string;
+            existing: boolean;
+            selected: boolean;
+            already_listed: boolean;
+            participating: boolean;
+            eligible: boolean;
+            /** Format: int64 */
+            current_target?: number;
+            /** Format: int64 */
+            proposed_target: number;
+            /** Format: int64 */
+            delta?: number;
+            change: string;
+            issues: string[];
+            required_changes: string[];
+        };
+        PublicationWorkflowAllocation: {
+            /** Format: uuid */
+            variant_id: string;
+            sku: string;
+            /** Format: int64 */
+            available_to_sell: number;
+            policy_type: string;
+            weights: {
+                [key: string]: number;
+            };
+            items: components["schemas"]["PublicationWorkflowAllocationItem"][];
+            can_execute: boolean;
+            issues: string[];
+        };
+        PublicationWorkflowPreview: {
+            /** Format: uuid */
+            product_id: string;
+            product_name: string;
+            currency: string;
+            /** Format: int64 */
+            product_version: number;
+            selected_variant_ids: string[];
+            variants: components["schemas"]["PublicationWorkflowVariantPreview"][];
+            channels: components["schemas"]["PublicationWorkflowChannelPreview"][];
+            allocations: components["schemas"]["PublicationWorkflowAllocation"][];
+            blockers: components["schemas"]["PublicationWorkflowBlocker"][];
+            can_start: boolean;
+        };
+        PublicationWorkflowChannelState: {
+            /** Format: uuid */
+            channel_id: string;
+            channel_code: string;
+            channel_name: string;
+            position: number;
+            state: string;
+            configuration: components["schemas"]["PublicationWorkflowChannelSelection"];
+            /** Format: uuid */
+            draft_request_id?: string;
+            draft_job_id?: string;
+            /** Format: uuid */
+            publish_request_id?: string;
+            publish_job_id?: string;
+            attempt_count: number;
+            last_error_code?: string;
+            last_error_message?: string;
+            /** Format: date-time */
+            started_at?: string;
+            /** Format: date-time */
+            prepared_at?: string;
+            /** Format: date-time */
+            published_at?: string;
+            /** Format: date-time */
+            verified_at?: string;
+            /** Format: date-time */
+            finished_at?: string;
+        };
+        PublicationWorkflowVariantState: {
+            /** Format: uuid */
+            variant_id: string;
+            sku: string;
+            /** Format: int64 */
+            on_hand: number;
+            /** Format: int64 */
+            reserved: number;
+            /** Format: int64 */
+            safety_buffer: number;
+            /** Format: int64 */
+            available_to_sell: number;
+            /** Format: int64 */
+            core_version: number;
+            /** Format: int64 */
+            allocation_revision: number;
+            policy_type: string;
+            weights: {
+                [key: string]: number;
+            };
+            /** Format: uuid */
+            allocation_plan_id?: string;
+            allocation_state: string;
+            last_error_code?: string;
+            last_error_message?: string;
+        };
+        PublicationWorkflowEvent: {
+            /** Format: int64 */
+            id: number;
+            /** Format: uuid */
+            channel_id?: string;
+            /** Format: uuid */
+            variant_id?: string;
+            event_type: string;
+            message: string;
+            evidence: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            created_at: string;
+        };
+        PublicationWorkflowDetail: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            product_id: string;
+            /** Format: int64 */
+            product_version: number;
+            state: string;
+            selected_variant_ids: string[];
+            blockers: components["schemas"]["PublicationWorkflowBlocker"][];
+            attempts: number;
+            last_error_code?: string;
+            /** Format: date-time */
+            started_at?: string;
+            /** Format: date-time */
+            finished_at?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            variants: components["schemas"]["PublicationWorkflowVariantState"][];
+            channels: components["schemas"]["PublicationWorkflowChannelState"][];
+            events: components["schemas"]["PublicationWorkflowEvent"][];
+            can_retry: boolean;
+        };
+        PublicationWorkflowSummary: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            product_id: string;
+            /** Format: int64 */
+            product_version: number;
+            state: string;
+            channels: components["schemas"]["PublicationWorkflowChannelState"][];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        PublicationWorkflowList: {
+            items: components["schemas"]["PublicationWorkflowSummary"][];
+        };
+        PublicationPreflightIssue: {
+            code: string;
+            message: string;
+            field?: string;
+        };
+        PublicationActionRequest: {
+            /** Format: uuid */
+            channel_id: string;
+            /** @enum {string} */
+            operation: "draft" | "publish" | "unpublish" | "catalog_sync" | "price_sync" | "inventory_sync" | "inventory_activate";
+            /** Format: int64 */
+            expected_product_version: number;
+            publication_id?: string;
+            confirm?: boolean;
+        };
+        PublicationRetryRequest: {
+            /** Format: uuid */
+            request_id: string;
+            /** @enum {boolean} */
+            confirm: true;
+        };
+        PublicationPreview: {
+            /** Format: uuid */
+            product_id: string;
+            /** Format: uuid */
+            channel_id: string;
+            operation: string;
+            /** Format: int64 */
+            product_version: number;
+            supported: boolean;
+            ready: boolean;
+            issues: components["schemas"]["PublicationPreflightIssue"][];
+        };
+        ProductChannelPublication: {
+            /** Format: uuid */
+            channel_id: string;
+            channel_code: string;
+            channel_name: string;
+            environment: string;
+            connection_state: string;
+            /** @enum {string} */
+            publication_state: "not_exported" | "draft" | "preflight_failed" | "queued" | "publishing" | "published" | "unpublished" | "sync_pending" | "sync_failed" | "conflict" | "verification_pending" | "verified" | "blocked";
+            /** @enum {string} */
+            mapping_state: "unmapped" | "mapped" | "conflict" | "verification_pending" | "verified";
+            /** @enum {string} */
+            catalog_sync_state: "not_synced" | "sync_pending" | "syncing" | "sync_failed" | "conflict" | "verification_pending" | "verified" | "blocked";
+            /** @enum {string} */
+            inventory_sync_state: "not_synced" | "sync_pending" | "syncing" | "sync_failed" | "conflict" | "verification_pending" | "verified" | "blocked";
+            /** Format: int64 */
+            product_version: number;
+            remote_product_id?: string;
+            remote_listing_id?: string;
+            remote_publication_id?: string;
+            last_error_code?: string;
+            can_create_draft: boolean;
+            can_publish: boolean;
+            can_unpublish: boolean;
+            can_activate_inventory: boolean;
+            /** Format: date-time */
+            updated_at?: string;
+        };
+        ProductPublicationCollection: {
+            /** Format: uuid */
+            product_id: string;
+            /** Format: int64 */
+            product_version: number;
+            channels: components["schemas"]["ProductChannelPublication"][];
+        };
+        ShopifyPublicationOption: {
+            id: string;
+            name: string;
+        };
+        ShopifyPublicationCollection: {
+            publications: components["schemas"]["ShopifyPublicationOption"][];
+        };
+        PublicationRequestResult: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            product_id: string;
+            /** Format: uuid */
+            channel_id: string;
+            operation: string;
+            /** Format: int64 */
+            product_version: number;
+            state: string;
+            publication_state: string;
+            catalog_sync_state: string;
+            /** Format: uuid */
+            shopify_product_sync_job_id?: string;
+            publication_id?: string;
+            /** Format: uuid */
+            correlation_id: string;
+            attempt_count: number;
+            last_error_code?: string;
+            idempotent_replay?: boolean;
+            issues: components["schemas"]["PublicationPreflightIssue"][];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        PublicationHistoryRequest: {
+            /** Format: uuid */
+            id: string;
+            operation: string;
+            /** Format: int64 */
+            product_version: number;
+            state: string;
+            attempt_count: number;
+            last_error_code?: string;
+            /** Format: uuid */
+            correlation_id: string;
+            /** Format: uuid */
+            actor_user_id?: string;
+            issues: components["schemas"]["PublicationPreflightIssue"][];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** Format: date-time */
+            verified_at?: string;
+        };
+        PublicationAttempt: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            request_id?: string;
+            operation: string;
+            attempt_number: number;
+            state: string;
+            safe_error_code?: string;
+            /** Format: uuid */
+            correlation_id: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            started_at?: string;
+            /** Format: date-time */
+            finished_at?: string;
+        };
+        PublicationEvidence: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            attempt_id: string;
+            evidence_type: string;
+            evidence: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            recorded_at: string;
+        };
+        ProductPublicationHistory: {
+            /** Format: uuid */
+            product_id: string;
+            /** Format: uuid */
+            channel_id: string;
+            requests: components["schemas"]["PublicationHistoryRequest"][];
+            attempts: components["schemas"]["PublicationAttempt"][];
+            evidence: components["schemas"]["PublicationEvidence"][];
         };
         ProductTotals: {
             /** Format: int64 */
@@ -1473,6 +4624,42 @@ export interface components {
              */
             available_to_sell: number;
         };
+        ProductMedia: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            product_id: string;
+            /** Format: uuid */
+            variant_id?: string;
+            position: number;
+            is_primary: boolean;
+            /** @enum {string} */
+            mime_type: "image/jpeg" | "image/png";
+            byte_size: number;
+            sha256: string;
+            /** @description Authenticated API path; not a public marketplace URL. */
+            content_path: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        ProductMediaCollection: {
+            /** Format: int64 */
+            product_version: number;
+            media: components["schemas"]["ProductMedia"][];
+        };
+        ProductMediaOrderRequest: {
+            /** Format: int64 */
+            expected_product_version: number;
+            /** Format: uuid */
+            variant_id?: string;
+            media_ids: string[];
+            /**
+             * Format: uuid
+             * @description Required when media_ids is non-empty.
+             */
+            primary_media_id?: string;
+            reason?: string;
+        };
         ProductSummary: {
             /** Format: uuid */
             id: string;
@@ -1480,8 +4667,27 @@ export interface components {
             category: string;
             brand?: string;
             description?: string;
+            short_description?: string;
+            attributes?: {
+                [key: string]: string;
+            };
+            /** Format: int64 */
+            weight_grams?: number | null;
+            /** Format: int64 */
+            length_mm?: number | null;
+            /** Format: int64 */
+            width_mm?: number | null;
+            /** Format: int64 */
+            height_mm?: number | null;
+            /** @enum {string} */
+            condition?: "new" | "used" | "refurbished" | "for_parts";
             /** @description Business code only. Never parse attributes out of it; the variant row is the only source of colour and size. */
             master_sku?: string;
+            /**
+             * Format: uuid
+             * @description Product-level primary image, or the first primary variant image when no product-level image exists. Omitted when the product has no image.
+             */
+            primary_media_id?: string;
             currency: string;
             /** @enum {string} */
             status: "active" | "draft" | "archived" | "out_of_stock";
@@ -1523,6 +4729,11 @@ export interface components {
             available_to_sell: number;
         };
         ProductDetail: components["schemas"]["ProductSummary"] & {
+            /**
+             * Format: int64
+             * @description Monotonic Core catalog revision. Independent of inventory_balances.version.
+             */
+            product_version: number;
             variants: components["schemas"]["ProductVariant"][];
         };
         ProductList: {
@@ -1532,16 +4743,24 @@ export interface components {
         };
         OrderItem: {
             /** Format: uuid */
+            id?: string;
+            /** Format: uuid */
             variant_id: string;
             /**
              * Format: uuid
              * @description The hold that moved this stock, and the link from the sale to its audit trail.
              */
             reservation_id: string;
+            /** Format: uuid */
+            product_id?: string | null;
             /** @description Snapshot at sale time. Renaming a SKU later does not rewrite this history. */
             sku: string;
             /** @description Snapshot at sale time. */
             name: string;
+            color?: string | null;
+            size?: string | null;
+            /** Format: uuid */
+            primary_media_id?: string | null;
             /** Format: int32 */
             quantity: number;
             /**
@@ -1554,14 +4773,22 @@ export interface components {
              * @description Integer minor units, generated by the database as unit_price_minor * quantity so no writer can make it disagree. Clients must not perform money arithmetic in floating point.
              */
             line_total_minor: number;
+            /** Format: int32 */
+            returned_quantity?: number;
         };
         Order: {
             /** Format: uuid */
             id: string;
             reference: string;
             external_id?: string | null;
+            /** Format: uuid */
+            shop_id?: string | null;
+            /** Format: uuid */
+            channel_id?: string | null;
             /** @description The key string the write arrived with, recorded verbatim. It is NOT resolved against a channel here: a client that wants a display name must read GET /api/v1/channels, and inventing one from the code would let a POS sale be captioned as a marketplace order. */
             channel_code: string;
+            /** @description True only for an active Lazada test seller connected with an access-only token. */
+            manual_payment_confirmation_allowed?: boolean;
             /** @enum {string} */
             status: "placed" | "confirmed" | "packed" | "shipped" | "delivered" | "cancelled";
             /**
@@ -1576,6 +4803,12 @@ export interface components {
             fulfillment_status: "pending" | "picking" | "shipped" | "delivered" | "returned";
             customer_name?: string | null;
             customer_phone?: string | null;
+            customer_email?: string | null;
+            recipient_name?: string | null;
+            recipient_phone?: string | null;
+            delivery_address?: string | null;
+            delivery_note?: string | null;
+            delivery_method?: string | null;
             currency: string;
             /**
              * Format: int32
@@ -1584,9 +4817,16 @@ export interface components {
             item_count: number;
             /**
              * Format: int64
-             * @description Integer minor units, always the sum of line_total_minor. Clients must not perform money arithmetic in floating point.
+             * @description Integer minor units after the persisted POS discount. Clients must not perform money arithmetic in floating point.
              */
             total_minor: number;
+            /** Format: int64 */
+            subtotal_minor?: number;
+            /** Format: int64 */
+            discount_minor?: number;
+            pos_payment?: components["schemas"]["POSPaymentDetails"] | null;
+            /** @description Employee-recorded payment confirmation. It is not bank or processor settlement verification. */
+            manual_payment_confirmation?: components["schemas"]["ManualPaymentConfirmation"] | null;
             /** Format: date-time */
             placed_at: string;
             /** Format: date-time */
@@ -1595,6 +4835,142 @@ export interface components {
             cancelled_reason?: string | null;
             /** @description Present on a create or a single-order read. Omitted from the list, which is a summary view. */
             items?: components["schemas"]["OrderItem"][];
+            /** @description Latest observed marketplace commercial snapshot. Nullable amounts are unknown, not zero. */
+            external_snapshot?: components["schemas"]["ExternalOrderSnapshot"] | null;
+            external_lines?: components["schemas"]["ExternalOrderLine"][];
+            /** @description External/manual payment evidence; marketplace payment state does not imply seller settlement. */
+            payment_observations?: components["schemas"]["PaymentObservation"][];
+            unified_shipping?: components["schemas"]["UnifiedShippingDetails"] | null;
+            cancellation_guard?: components["schemas"]["MarketplaceCancellationGuard"] | null;
+        };
+        ExternalOrderSnapshot: {
+            external_order_number?: string | null;
+            /** Format: date-time */
+            external_created_at?: string | null;
+            /** Format: date-time */
+            external_updated_at?: string | null;
+            /** Format: date-time */
+            last_observed_at: string;
+            /** @enum {string} */
+            source: "webhook" | "polling" | "simulator";
+            external_revision?: string | null;
+            fingerprint: string;
+            external_status: string;
+            currency: string;
+            core_currency?: string;
+            /** Format: int64 */
+            core_catalogue_total_minor?: number;
+            /** @enum {string} */
+            amount_observation: "unknown" | "partial" | "observed";
+            items_subtotal?: string | null;
+            discount_total?: string | null;
+            shipping_total?: string | null;
+            tax_total?: string | null;
+            extra_charges?: string | null;
+            marketplace_total?: string | null;
+            payment_status?: string | null;
+            payment_method?: string | null;
+            payment_provider?: string | null;
+            amount_paid?: string | null;
+            amount_due?: string | null;
+            /** Format: date-time */
+            payment_observed_at?: string | null;
+            payment_observation_source?: string | null;
+            settlement_status?: string | null;
+        };
+        ExternalOrderLine: {
+            external_line_id: string;
+            external_product_id?: string | null;
+            external_variant_id?: string | null;
+            sku?: string | null;
+            product_name?: string | null;
+            quantity: number;
+            currency: string;
+            original_unit_price?: string | null;
+            discount_total?: string | null;
+            final_line_total?: string | null;
+            tax_total?: string | null;
+            source: string;
+            revision?: string | null;
+            /** Format: date-time */
+            observed_at: string;
+        };
+        PaymentObservation: {
+            /** @enum {string} */
+            source: "webhook" | "polling" | "manual";
+            external_status?: string | null;
+            payment_method?: string | null;
+            provider?: string | null;
+            currency: string;
+            amount_paid?: string | null;
+            amount_due?: string | null;
+            transaction_reference?: string | null;
+            note?: string;
+            /** Format: date-time */
+            observed_at: string;
+            actor_email?: string | null;
+            evidence_fingerprint: string;
+        };
+        POSPaymentDetails: {
+            /** @enum {string} */
+            method: "cash" | "bank_transfer" | "cod";
+            currency: string;
+            /** Format: int64 */
+            amount_due_minor: number;
+            /** Format: int64 */
+            cash_received_minor?: number | null;
+            /** Format: int64 */
+            change_minor?: number | null;
+            recorded_by_email?: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        ManualPaymentConfirmation: {
+            note: string;
+            confirmed_by_email?: string | null;
+            /** Format: date-time */
+            confirmed_at: string;
+        };
+        RefundObservation: {
+            external_refund_id: string;
+            status: string;
+            amount?: string | null;
+            currency: string;
+            /** @enum {string} */
+            source: "webhook" | "polling" | "simulator";
+            /** Format: date-time */
+            observed_at: string;
+        };
+        UnifiedShippingDetails: {
+            carrier?: string | null;
+            tracking_number?: string | null;
+            tracking_url?: string | null;
+            /** Format: date-time */
+            handover_date?: string | null;
+            /** Format: date-time */
+            shipped_date?: string | null;
+            /** Format: date-time */
+            delivered_date?: string | null;
+            /** @enum {string} */
+            delivery_status: "pending_preparation" | "ready_for_handover" | "handover_processing" | "in_transit" | "delivered" | "failed" | "cancelled" | "pos_completed";
+            /** @enum {string} */
+            verification_source: "shopify_fulfillment" | "ebay_fulfillment" | "woocommerce_channel" | "core_lifecycle" | "pos_direct";
+            remote_fulfillment_id?: string | null;
+            remote_state?: string | null;
+            diagnostic_error?: string | null;
+            delivery_method?: string | null;
+            recipient_name?: string | null;
+            recipient_phone?: string | null;
+            delivery_address?: string | null;
+            delivery_note?: string | null;
+        };
+        MarketplaceCancellationGuard: {
+            can_cancel: boolean;
+            blocked_reason?: string | null;
+            requires_remote: boolean;
+            channel_code: string;
+            remote_cancelled: boolean;
+            has_fulfillment: boolean;
         };
         OrderList: {
             orders: components["schemas"]["Order"][];
@@ -1645,6 +5021,8 @@ export interface components {
         ReturnsSummary: {
             returns: components["schemas"]["OrderReturn"][];
             returnable_items: components["schemas"]["ReturnableItem"][];
+            /** @description Refund evidence observed from the marketplace. This does not mean money has settled to the seller or that Core stock was returned. */
+            refund_observations: components["schemas"]["RefundObservation"][];
         };
         ReturnableItem: {
             /** Format: uuid */
@@ -1669,6 +5047,14 @@ export interface components {
                 return_item_id: string;
                 sellable_quantity: number;
                 condition_note?: string;
+            }[];
+        };
+        ReturnReceiveRequest: {
+            /** @description Exact number physically received for each requested line. At least one quantity must be greater than zero. */
+            items: {
+                /** Format: uuid */
+                return_item_id: string;
+                received_quantity: number;
             }[];
         };
         ReturnCloseRequest: {
@@ -1700,6 +5086,8 @@ export interface components {
             name: string;
             sold_quantity: number;
             requested_quantity: number;
+            /** @description Physical quantity confirmed received before inspection. */
+            received_quantity: number;
             sellable_quantity: number;
             condition_note: string;
         };
@@ -1710,6 +5098,7 @@ export interface components {
             to_status: string;
             /** Format: uuid */
             actor_user_id: string;
+            actor_email?: string | null;
             reason?: string | null;
             /** Format: date-time */
             changed_at: string;
@@ -1724,8 +5113,55 @@ export interface components {
             reason?: string | null;
             /** Format: uuid */
             actor_user_id?: string | null;
+            actor_email?: string | null;
             /** Format: date-time */
             changed_at: string;
+        };
+        OrderInternalNoteCreateRequest: {
+            body: string;
+            is_attention?: boolean;
+        };
+        OrderInternalNote: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            order_id: string;
+            body: string;
+            is_attention: boolean;
+            /** Format: uuid */
+            created_by_user_id?: string;
+            created_by_email: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        OrderAttachment: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            order_id: string;
+            file_name: string;
+            /** @enum {string} */
+            mime_type: "application/pdf" | "image/jpeg" | "image/png";
+            byte_size: number;
+            sha256: string;
+            description: string;
+            uploaded_by_email: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        OrderAttachmentEvent: {
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            action: "uploaded" | "removed";
+            file_name: string;
+            actor_email: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        OrderAttachments: {
+            attachments: components["schemas"]["OrderAttachment"][];
+            events: components["schemas"]["OrderAttachmentEvent"][];
         };
         Reservation: {
             /** Format: uuid */
@@ -1783,6 +5219,72 @@ export interface components {
             reservations: components["schemas"]["ReservationView"][];
             /** @description Opaque. Omitted entirely when the page was not full; never construct one. */
             next_cursor?: string;
+            /**
+             * Format: int64
+             * @description Exact active reservation count for variant-filtered reads, independent of page size.
+             */
+            active_count?: number;
+        };
+        ProductChannelInventoryPage: {
+            items: components["schemas"]["ProductChannelInventoryRow"][];
+        };
+        ProductChannelInventoryRow: {
+            listing_id: string;
+            sku: string;
+            has_balance: boolean;
+            /** Format: int64 */
+            on_hand: number;
+            /** Format: int64 */
+            reserved: number;
+            /** Format: int64 */
+            safety_buffer: number;
+            /** Format: int64 */
+            available_to_sell: number;
+            channel_code: string;
+            channel_name: string;
+            shop_name: string;
+            channel_status: string;
+            /** @enum {string} */
+            mapping_status: "unmapped" | "unverified" | "verified" | "needs_attention" | "stale";
+            issue_reason?: string;
+            external_sku?: string;
+            external_product_id?: string;
+            external_variant_id?: string;
+            external_inventory_item_id?: string;
+            external_location_id?: string;
+            listed: boolean;
+            inventory_tracking_enabled: boolean;
+            /** @enum {string} */
+            quantity_basis?: "" | "ats" | "legacy";
+            /** Format: date-time */
+            mapping_verified_at?: string;
+            /** Format: date-time */
+            target_at?: string;
+            /** Format: date-time */
+            reported_at?: string;
+            /** Format: int64 */
+            target_quantity: number | null;
+            /** Format: int64 */
+            preview_quantity: number | null;
+            /** Format: int64 */
+            preview_delta: number | null;
+            preview_issue?: string;
+            /** Format: int64 */
+            core_version: number;
+            /** Format: int64 */
+            reported_quantity: number | null;
+            has_baseline: boolean;
+            latest_sync_status?: string;
+            /** Format: date-time */
+            latest_sync_verified_at?: string;
+            /** Format: date-time */
+            latest_sync_attempt_at?: string;
+            latest_sync_error_code?: string;
+            latest_sync_job_id?: string;
+            latest_job_id?: string;
+            latest_job_status?: string;
+            write_enabled: boolean;
+            ready: boolean;
         };
         /** @description The four canonical stock numbers at one instant, as stored on a sync event. available_to_sell is computed, never stored separately: a snapshot whose arithmetic does not match its own fields is refused by the reader rather than rendered as history. */
         StockSnapshot: {
@@ -1807,10 +5309,10 @@ export interface components {
             /** @enum {string} */
             type: "pos" | "marketplace" | "website" | "simulator";
             /**
-             * @description `simulated` means this deployment's own adapter stands in for the channel. No marketplace credential has been granted to this project, so no row reading sandbox or production has ever been written to.
+             * @description `simulated` means this deployment's own adapter stands in for the channel. `development` means a self-hosted WooCommerce development store; it is distinct from a simulator and a marketplace sandbox.
              * @enum {string}
              */
-            environment: "sandbox" | "production" | "simulated";
+            environment: "sandbox" | "production" | "simulated" | "development";
             /** @enum {string} */
             status: "connected" | "disconnected" | "syncing" | "error";
             /** @description Present if and only if status is `error`. A channel that says it failed without saying why is a row an operator cannot act on. */
@@ -1822,6 +5324,89 @@ export interface components {
              * @description Mapped SKUs, counted in SQL so it describes the whole channel rather than the page a client happens to be holding.
              */
             mapping_count: number;
+        };
+        WooCommerceCapabilities: {
+            store_identity_read: boolean;
+            products_read: boolean;
+            orders_read: boolean;
+            currency_vnd: boolean;
+        };
+        WooCommerceReadEvidence: {
+            succeeded: boolean;
+            items_read: number;
+            /** Format: int64 */
+            total_items: number;
+            /** Format: int64 */
+            total_pages: number;
+        };
+        WooCommerceStoreEvidence: {
+            /** Format: uri */
+            store_origin: string;
+            store_name: string;
+            /** Format: uri */
+            home_url: string;
+            /** Format: uri */
+            site_url: string;
+            /** @enum {string} */
+            currency: "VND";
+            wp_version: string;
+            wc_version: string;
+            products: components["schemas"]["WooCommerceReadEvidence"];
+            orders: components["schemas"]["WooCommerceReadEvidence"];
+            /** Format: date-time */
+            verified_at: string;
+        };
+        WooCommerceStatus: {
+            enabled: boolean;
+            configured: boolean;
+            connected: boolean;
+            /** @enum {string} */
+            connection_status: "connected" | "disconnected" | "error";
+            /** Format: uuid */
+            channel_id?: string;
+            /** @enum {string} */
+            channel_status: "connected" | "disconnected" | "syncing" | "error";
+            /** @enum {string} */
+            environment: "development";
+            store_origin?: string;
+            store_name?: string;
+            /** Format: uri */
+            home_url?: string;
+            /** Format: uri */
+            site_url?: string;
+            currency?: string;
+            core_currency?: string;
+            currency_compatible: boolean;
+            wp_version?: string;
+            wc_version?: string;
+            capabilities: components["schemas"]["WooCommerceCapabilities"];
+            /** @enum {string} */
+            auth_mode: "unconfigured" | "oauth1a_header" | "basic_tls";
+            callback_configured: boolean;
+            /** @description Server-side inventory write feature flag; each mutation still requires verified mapping, channel, stock read-back and version checks. */
+            write_enabled: boolean;
+            /** @description Server-side WooCommerce inbound order recovery and import flag. */
+            order_import_enabled: boolean;
+            /** @description Server-side product write flag; currently required to remain false. */
+            product_write_enabled: boolean;
+            /** @description Server-side order write flag; currently required to remain false. */
+            order_write_enabled: boolean;
+            /** Format: date-time */
+            last_verified_at?: string;
+            last_error_code?: string;
+        };
+        WooCommerceDiagnostic: {
+            ok: boolean;
+            enabled: boolean;
+            endpoint_host?: string;
+            /** @enum {string} */
+            auth_mode: "unconfigured" | "oauth1a_header" | "basic_tls";
+            /** Format: date-time */
+            last_verified_at?: string;
+            error_code?: string;
+            /** @enum {string} */
+            failed_step?: "system_status" | "currency" | "products" | "orders" | "connection";
+            evidence?: components["schemas"]["WooCommerceStoreEvidence"];
         };
         ChannelList: {
             channels: components["schemas"]["Channel"][];
@@ -1840,7 +5425,42 @@ export interface components {
             external_sku: string;
             external_product_id?: string;
             external_variant_id?: string;
+            external_inventory_item_id?: string;
+            external_location_id?: string;
+            inventory_tracking_enabled: boolean;
+            /** @enum {string} */
+            mapping_status: "verified" | "unverified" | "needs_attention" | "stale";
+            issue_reason?: string;
+            /** Format: date-time */
+            last_verified_at?: string;
             canonical_sku: string;
+            /** Format: uuid */
+            product_id: string;
+            product_name: string;
+            product_category: string;
+            product_brand?: string;
+            product_code?: string | null;
+            /** Format: int64 */
+            product_variant_count: number;
+            variant_color?: string;
+            color_description?: string;
+            variant_size?: string;
+            barcode?: string | null;
+            /** Format: int64 */
+            price_minor?: number | null;
+            currency: string;
+            /** Format: int64 */
+            total_received: number;
+            /** Format: int64 */
+            pending_inbound: number;
+            /** Format: int64 */
+            awaiting_shipment: number;
+            /** Format: int64 */
+            in_transit: number;
+            /** Format: int64 */
+            units_sold_30d: number;
+            /** Format: int64 */
+            pending_return: number;
             listed: boolean;
             variant_is_active: boolean;
             /**
@@ -1870,6 +5490,18 @@ export interface components {
              * @description What the channel last reported back. Distinct from pushed_on_hand: a channel that has not answered yet and a channel that answered differently are different states, and only the second is drift.
              */
             reported_on_hand?: number | null;
+            /**
+             * Format: date-time
+             * @description When the channel quantity was last read back.
+             */
+            reported_at?: string | null;
+            /**
+             * Format: int64
+             * @description Opaque local observation token derived from WooCommerce modified time and stock quantity; WooCommerce REST does not provide atomic compare-and-swap.
+             */
+            woocommerce_remote_revision?: number | null;
+            /** Format: date-time */
+            woocommerce_remote_observed_at?: string | null;
             /**
              * Format: int64
              * @description The available-to-sell figure last pushed to the channel (on_hand - reserved - safety_buffer). This is the number a channel should hold, and the value the comparison uses when quantity_basis is 'ats'. Null on a row that was never pushed on the ATS basis.
@@ -1901,6 +5533,35 @@ export interface components {
             core_safety_buffer?: number | null;
             /** Format: int64 */
             core_version?: number | null;
+            /**
+             * @description Result of the most recent Shopify inventory attempt. VERIFIED is stored only after independent Shopify read-back and Core version checks pass.
+             * @enum {string}
+             */
+            latest_sync_status?: "VERIFIED" | "MISMATCH" | "UNVERIFIED" | "DEFERRED" | "SUPERSEDED" | "BLOCKED";
+            /**
+             * Format: date-time
+             * @description Time the most recent attempt was independently verified; absent for every non-VERIFIED attempt.
+             */
+            latest_sync_verified_at?: string;
+            /** Format: date-time */
+            latest_sync_attempt_at?: string;
+            /** @description Sanitized status code for the latest failed or deferred attempt. */
+            latest_sync_error_code?: string;
+            /** Format: int64 */
+            latest_sync_requested_available?: number | null;
+            /**
+             * Format: int64
+             * @description Available quantity observed by independent read-back after the latest attempt, when a read-back completed.
+             */
+            latest_sync_remote_after?: number | null;
+            /** Format: int64 */
+            latest_sync_core_version?: number | null;
+            /** Format: int64 */
+            latest_sync_target_version?: number | null;
+            /** @description Whether Shopify acknowledged the mutation request. This does not imply verification; remote read-back is the confirmation. */
+            latest_sync_mutation_acknowledged?: boolean | null;
+            /** @description True while this channel and variant still have a pending or retryable inventory outbox event. A prior verified read-back is stale while this is true. */
+            sync_pending: boolean;
             /** @description Whether the channel disagrees with the core or with what was pushed to it. Independent of push_state: a listing can be both late and wrong, and the two are fixed by different actions. */
             drifted: boolean;
             /**
@@ -1912,6 +5573,344 @@ export interface components {
         ChannelMappingList: {
             mappings: components["schemas"]["ChannelMapping"][];
             next_cursor?: string | null;
+            /** Format: int64 */
+            total_count: number;
+            summary: components["schemas"]["ChannelProductSummary"];
+            issues: components["schemas"]["ChannelMappingIssue"][];
+            /** Format: int64 */
+            issue_count: number;
+            next_issue_cursor?: string | null;
+        };
+        ChannelProductSummary: {
+            /** Format: int64 */
+            product_count: number;
+            /** Format: int64 */
+            variant_count: number;
+            /** Format: int64 */
+            missing_balance_count: number;
+            /** Format: int64 */
+            total_on_hand: number | null;
+            /** Format: int64 */
+            total_reserved: number | null;
+            /** Format: int64 */
+            total_available_to_sell: number | null;
+            /** Format: int64 */
+            total_received: number;
+            /** Format: int64 */
+            pending_inbound: number;
+            /** Format: int64 */
+            awaiting_shipment: number;
+            /** Format: int64 */
+            in_transit: number;
+            /** Format: int64 */
+            pending_return: number;
+        };
+        ChannelMappingIssue: {
+            external_variant_id: string;
+            external_product_id: string;
+            sku?: string;
+            product_title?: string;
+            reason: string;
+            /** Format: date-time */
+            last_seen_at: string;
+        };
+        ShopifyIntegrationStatus: {
+            enabled: boolean;
+            connected: boolean;
+            connector_configured: boolean;
+            connector_connected: boolean;
+            shop_domain?: string;
+            shop_name?: string;
+            shop_plan_name?: string;
+            partner_development: boolean;
+            api_version?: string;
+            shop_currency?: string;
+            core_currency?: string;
+            currency_compatible: boolean;
+            /** @enum {string} */
+            environment: "unknown" | "sandbox";
+            channel_status: string;
+            /** Format: uuid */
+            channel_id?: string;
+            /** Format: int64 */
+            mapping_count: number;
+            /** Format: int64 */
+            unmapped_count: number;
+            /** Format: int64 */
+            conflict_count: number;
+            /** Format: int64 */
+            stale_mapping_count: number;
+            /** Format: int64 */
+            pushed_quantity: number;
+            /** Format: int64 */
+            reported_quantity: number;
+            /** Format: int64 */
+            drift_count: number;
+            /** Format: date-time */
+            last_verified_at?: string;
+            /** Format: date-time */
+            last_successful_sync?: string;
+            last_error?: string;
+            webhook_status: string;
+            webhook_url_configured: boolean;
+            write_enabled: boolean;
+            product_write_enabled: boolean;
+            product_sync_configured: boolean;
+            product_sync_available: boolean;
+            inventory_write_configured: boolean;
+            inventory_delivery_verified: boolean;
+            fulfillment_supported: boolean;
+            fulfillment_permission_verified: boolean;
+            location_configured: boolean;
+            order_polling_enabled: boolean;
+            order_polling_configured: boolean;
+            order_polling_runtime_available: boolean;
+            /** Format: date-time */
+            order_polling_last_success?: string;
+            order_polling_last_error?: string;
+            /** Format: int64 */
+            order_polling_imported: number;
+            /** Format: int64 */
+            order_polling_quarantined: number;
+            /** Format: int64 */
+            order_polling_failed: number;
+        };
+        ShopifyProductSyncRequest: {
+            /** Format: uuid */
+            job_id: string;
+            /** Format: uuid */
+            product_id: string;
+            /** Format: int64 */
+            product_version: number;
+            /** @enum {string} */
+            state: "pending" | "processing" | "retrying" | "succeeded" | "failed" | "conflict" | "blocked" | "superseded";
+        };
+        ShopifyProductSyncJob: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            product_id: string;
+            /** Format: int64 */
+            product_version: number;
+            /** @enum {string} */
+            state: "pending" | "processing" | "retrying" | "succeeded" | "failed" | "conflict" | "blocked" | "superseded";
+            attempt_count: number;
+            safe_error_code?: string;
+            remote_product_id?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            started_at?: string;
+            /** Format: date-time */
+            finished_at?: string;
+            /** Format: date-time */
+            verified_at?: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ShopifyProductSyncList: {
+            jobs: components["schemas"]["ShopifyProductSyncJob"][];
+        };
+        ShopifyOrderReceipt: {
+            /** Format: uuid */
+            id: string;
+            shopify_order_id: string;
+            /** Format: uuid */
+            core_order_id?: string;
+            /** Format: uuid */
+            channel_id: string;
+            /** @enum {string} */
+            source: "webhook" | "polling";
+            status: string;
+            safe_error_code?: string;
+            payment_status: string;
+            fulfillment_status: string;
+            /** Format: int32 */
+            attempt_count: number;
+            /** Format: int64 */
+            processing_time_ms?: number | null;
+            /** Format: date-time */
+            last_seen_at: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            processed_at?: string | null;
+            reprocessable: boolean;
+        };
+        ShopifyOrderReceiptPage: {
+            items: components["schemas"]["ShopifyOrderReceipt"][];
+            page: number;
+            limit: number;
+            /** Format: int64 */
+            total: number;
+        };
+        ShopifyWebhookReconciliationEvidence: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            channel_id: string;
+            /** @enum {string} */
+            topic: "products/create" | "products/update" | "products/delete" | "inventory_levels/update" | "inventory_items/update";
+            event_id: string;
+            external_resource_id: string;
+            /** @enum {string} */
+            state: "observed" | "verified" | "conflict" | "unmapped" | "failed";
+            safe_error_code?: string;
+            evidence: {
+                state?: string;
+                safe_error_code?: string;
+                /** Format: date-time */
+                observed_at?: string;
+                /** Format: int64 */
+                core_version?: number;
+                remote?: {
+                    [key: string]: unknown;
+                };
+                expected?: {
+                    [key: string]: unknown;
+                };
+            };
+            /** Format: date-time */
+            checked_at: string;
+        };
+        ShopifyWebhookReconciliationEvidencePage: {
+            items: components["schemas"]["ShopifyWebhookReconciliationEvidence"][];
+            page: number;
+            limit: number;
+            /** Format: int64 */
+            total: number;
+        };
+        ShopifyFulfillmentRequest: {
+            tracking_company?: string;
+            tracking_number?: string;
+            /** Format: uri */
+            tracking_url?: string;
+        };
+        ShopifyFulfillmentView: {
+            /** Format: uuid */
+            order_id: string;
+            shopify_order_id: string;
+            core_status: string;
+            core_fulfillment_status: string;
+            shopify_fulfillment_status: string;
+            /** @enum {string} */
+            shopify_delivery_status?: "DELIVERED";
+            /** @enum {string} */
+            shopify_shipment_status?: "IN_TRANSIT";
+            eligible: boolean;
+            blocked_reason?: string;
+            handover_eligible: boolean;
+            handover_blocked_reason?: string;
+            fulfillment_recovery_eligible: boolean;
+            progress_eligible: boolean;
+            progress_synchronized: boolean;
+            progress_blocked_reason?: string;
+            /** @enum {string} */
+            progress_state?: "pending" | "processing" | "verified" | "failed" | "blocked" | "conflict";
+            progress_attempt_count: number;
+            progress_error_code?: string;
+            /** Format: date-time */
+            progress_next_attempt_at?: string;
+            /** Format: date-time */
+            progress_verified_at?: string;
+            fulfillment_order_ids?: string[];
+            /** @enum {string} */
+            sync_state: "in_sync" | "pending" | "failed" | "blocked" | "conflict" | "not_applicable";
+            remote_read_error?: string;
+            tracking_company?: string;
+            tracking_number?: string;
+            /** Format: uri */
+            tracking_url?: string;
+            /** @enum {string} */
+            record_state?: "processing" | "succeeded" | "failed" | "blocked" | "conflict";
+            remote_fulfillment_id?: string;
+            remote_fulfillment_status?: string;
+            safe_error_code?: string;
+            permission_verified: boolean;
+            /** Format: date-time */
+            verified_at?: string;
+        };
+        ShopifyMappingImportIssue: {
+            sku?: string;
+            product_title?: string;
+            external_product_id?: string;
+            external_variant_id?: string;
+            reason: string;
+        };
+        ShopifyMappingImportResult: {
+            remote_variants: number;
+            mapped: number;
+            unmapped: number;
+            conflicts: number;
+            stale: number;
+            issues: components["schemas"]["ShopifyMappingImportIssue"][];
+        };
+        ShopifyCapabilityReport: {
+            run: components["schemas"]["ShopifyVerificationRun"];
+            capabilities: components["schemas"]["ShopifyCapabilityEvidence"][];
+            sandbox_skus: components["schemas"]["ShopifySandboxSKU"][];
+        };
+        ShopifyVerificationRun: {
+            /** @description Empty when no API verification run has been recorded yet. */
+            id: string;
+            /** @description Empty when no API verification run has been recorded yet. */
+            channel_id: string;
+            /** @enum {string} */
+            provider: "shopify";
+            shop_domain: string;
+            shop_gid?: string;
+            shop_currency?: string;
+            /** @enum {string} */
+            environment: "unknown" | "sandbox" | "production";
+            api_version: string;
+            shop_plan_name?: string;
+            partner_development?: boolean;
+            requested_scopes: string[];
+            granted_scopes: string[];
+            /** @enum {string} */
+            status: "success" | "partial" | "failed";
+            /** Format: date-time */
+            verified_at: string;
+        };
+        ShopifyCapabilityEvidence: {
+            /** @enum {string} */
+            provider: "shopify";
+            shop_domain: string;
+            /** @enum {string} */
+            environment: "unknown" | "sandbox" | "production";
+            capability_key: string;
+            api_version: string;
+            endpoint: string;
+            operation: string;
+            required_scopes: string[];
+            requested_scopes: string[];
+            granted_scopes: string[];
+            /** @enum {string} */
+            verification_status: "NOT_CONFIGURED" | "NOT_REQUESTED" | "NOT_GRANTED" | "GRANTED_UNTESTED" | "VERIFIED" | "DENIED" | "FAILED" | "NOT_SUPPORTED";
+            http_status?: number;
+            graphql_errors: {
+                code: string;
+                path?: string[];
+            }[];
+            request_id?: string;
+            /** Format: date-time */
+            verified_at?: string;
+            rate_limit: {
+                [key: string]: unknown;
+            };
+            retry_after?: string;
+            evidence_reference: string;
+            reason?: string;
+        };
+        ShopifySandboxSKU: {
+            canonical_sku: string;
+            /** Format: uuid */
+            core_variant_id?: string;
+            external_product_id?: string;
+            external_variant_id?: string;
+            external_inventory_item_id?: string;
+            verification_status: string;
+            reason?: string;
         };
         /** @description One recorded stock change. Written in the SAME transaction as the change itself, so a committed sale and its event commit together or neither does. */
         SyncEvent: {
@@ -2263,6 +6262,16 @@ export interface components {
              */
             non_cancelled_order_value_minor: number;
             currency: string;
+            /**
+             * Format: int64
+             * @description Sellable units recorded by inspection for completed returns in the period.
+             */
+            returned_sellable_units: number;
+            /**
+             * Format: int64
+             * @description Returns inspected and completed in the period.
+             */
+            completed_returns: number;
         };
         ReportDayBucket: {
             /** Format: date */
@@ -2382,6 +6391,8 @@ export interface components {
             sales_by_day: components["schemas"]["ReportDayBucket"][];
             top_skus: components["schemas"]["ReportSkuRow"][];
             channels: components["schemas"]["ReportChannelShare"][];
+            /** @description Observed marketplace totals and payment evidence grouped by currency and source. Simulator observations remain explicitly labeled. */
+            external_currency_values: components["schemas"]["ExternalCurrencyValue"][];
             inventory: components["schemas"]["ReportInventoryHealth"];
             sync: components["schemas"]["ReportSyncHealth"];
             drift: components["schemas"]["ReportListingDrift"];
@@ -2392,6 +6403,19 @@ export interface components {
              * @description non_cancelled_order_value_minor divided by the non-cancelled orders, in integer minor units of the shop currency. 0 when the period has no non-cancelled order rather than null, so a card can render a number.
              */
             average_order_value_minor: number;
+        };
+        ExternalCurrencyValue: {
+            currency: string;
+            /** @enum {string} */
+            source: "webhook" | "polling" | "simulator";
+            /** Format: int64 */
+            orders_observed: number;
+            /** @description Decimal amount in the row currency; null when no external total was observed. */
+            marketplace_total?: string | null;
+            /** Format: int64 */
+            payment_evidence_count: number;
+            /** @description Decimal payment evidence amount in the row currency; never a settlement total. */
+            payment_evidence_amount?: string | null;
         };
         /** @description What the core recorded. Stored facts only. */
         AIObservation: {
@@ -2602,7 +6626,7 @@ export interface components {
             imported_at: string;
         };
         /** @enum {string} */
-        ReceiptStatus: "DRAFT" | "PARTIALLY_RECEIVED" | "RECEIVED" | "CANCELLED";
+        ReceiptStatus: "DRAFT" | "PARTIALLY_RECEIVED" | "RECEIVED" | "CLOSED_SHORT" | "CANCELLED";
         ReceiptItem: {
             /** Format: uuid */
             id: string;
@@ -2613,10 +6637,18 @@ export interface components {
             sku: string;
             product_name: string;
             expected_quantity: number;
+            /**
+             * Format: int64
+             * @description Optional supplier unit cost in Core currency minor units. Null means unknown; zero is valid. This value does not change inventory.
+             */
+            unit_cost_minor: number | null;
             received_quantity: number;
+            inspected_quantity: number;
             accepted_quantity: number;
             rejected_quantity: number;
             remaining_quantity: number;
+            replaced_quantity: number;
+            short_quantity: number;
             /** Format: date-time */
             created_at: string;
         };
@@ -2660,6 +6692,10 @@ export interface components {
             created_by_user_id?: string;
             created_by_email: string;
             cancelled_reason?: string;
+            closed_short_reason?: string;
+            closed_short_by_email?: string;
+            /** Format: date-time */
+            closed_short_at?: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -2669,6 +6705,13 @@ export interface components {
             item_count: number;
             total_expected: number;
             total_received: number;
+            total_inspected: number;
+            total_accepted: number;
+            total_rejected: number;
+            total_remaining: number;
+            pending_rejection_count: number;
+            /** Format: int64 */
+            version: number;
         };
         Receipt: {
             /** Format: uuid */
@@ -2682,6 +6725,12 @@ export interface components {
             created_by_user_id?: string;
             created_by_email: string;
             cancelled_reason?: string;
+            closed_short_reason?: string;
+            /** Format: uuid */
+            closed_short_by_user_id?: string;
+            closed_short_by_email?: string;
+            /** Format: date-time */
+            closed_short_at?: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -2691,8 +6740,16 @@ export interface components {
             item_count: number;
             total_expected: number;
             total_received: number;
+            total_inspected: number;
+            total_accepted: number;
+            total_rejected: number;
+            total_remaining: number;
             items: components["schemas"]["ReceiptItem"][];
             events: components["schemas"]["ReceiptEvent"][];
+            rejections: components["schemas"]["ReceiptRejection"][];
+            attachments: components["schemas"]["ReceiptAttachment"][];
+            /** Format: int64 */
+            version: number;
         };
         ReceiptsPage: {
             items: components["schemas"]["ReceiptSummary"][];
@@ -2701,6 +6758,11 @@ export interface components {
         CreateItemInput: {
             sku: string;
             expected_quantity: number;
+            /**
+             * Format: int64
+             * @description Optional supplier unit cost in Core currency minor units. Omit when unknown; zero is valid.
+             */
+            unit_cost_minor?: number;
         };
         CreateReceiptRequest: {
             receipt_number?: string;
@@ -2714,6 +6776,8 @@ export interface components {
             accepted_quantity: number;
             rejected_quantity: number;
             rejection_reason?: string;
+            /** Format: int64 */
+            expected_inventory_version?: number;
         };
         ReceiveRequest: {
             note?: string;
@@ -2721,6 +6785,143 @@ export interface components {
         };
         CancelReceiptRequest: {
             reason: string;
+        };
+        UpdateReceiptRequest: {
+            supplier_name: string;
+            reference_number?: string;
+            note?: string;
+            /** Format: int64 */
+            expected_version?: number;
+            items: components["schemas"]["CreateItemInput"][];
+        };
+        ReceivePreviewItem: {
+            sku: string;
+            product_name: string;
+            /** Format: uuid */
+            variant_id: string;
+            expected_quantity: number;
+            received_quantity_before: number;
+            accepted_quantity: number;
+            rejected_quantity: number;
+            rejection_reason?: string;
+            remaining_before: number;
+            remaining_after: number;
+            /** Format: int64 */
+            current_on_hand: number;
+            /** Format: int64 */
+            projected_on_hand: number;
+            /** Format: int64 */
+            inventory_version: number;
+            valid: boolean;
+            errors: string[];
+        };
+        ReceivePreviewResult: {
+            /** Format: uuid */
+            receipt_id: string;
+            receipt_number: string;
+            supplier_name: string;
+            receipt_status: components["schemas"]["ReceiptStatus"];
+            total_skus: number;
+            total_accepted: number;
+            total_rejected: number;
+            total_remaining_after: number;
+            items: components["schemas"]["ReceivePreviewItem"][];
+            valid: boolean;
+            errors: string[];
+        };
+        ReceiptAuditEntry: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            receipt_id: string;
+            action: string;
+            /** Format: uuid */
+            actor_user_id?: string;
+            actor_email: string;
+            changes: unknown;
+            /** Format: date-time */
+            created_at: string;
+        };
+        CloseShortReceiptRequest: {
+            reason: string;
+            /** Format: int64 */
+            expected_version?: number;
+        };
+        ReceiptRejectionAction: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            rejection_id: string;
+            /** Format: uuid */
+            receipt_id: string;
+            action_type: string;
+            quantity: number;
+            accepted_quantity: number;
+            rejected_quantity: number;
+            rejection_reason: string;
+            note: string;
+            /** Format: uuid */
+            actor_user_id?: string;
+            actor_email: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        ReceiptRejection: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            receipt_id: string;
+            /** Format: uuid */
+            receipt_item_id: string;
+            /** Format: uuid */
+            event_id: string;
+            /** Format: uuid */
+            variant_id: string;
+            sku: string;
+            product_name: string;
+            rejected_quantity: number;
+            rejection_reason: string;
+            /** @enum {string} */
+            status: "PENDING" | "REPLACEMENT_REQUESTED" | "PARTIALLY_REPLACED" | "RESOLVED" | "RETURNED" | "CLOSED";
+            replacement_requested_quantity: number;
+            replacement_accepted_quantity: number;
+            replacement_rejected_quantity: number;
+            returned_quantity: number;
+            closed_quantity: number;
+            unresolved_quantity: number;
+            created_by_user_id?: string;
+            created_by_email: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            actions: components["schemas"]["ReceiptRejectionAction"][];
+        };
+        RejectionActionRequest: {
+            /** @enum {string} */
+            action_type: "REQUEST_REPLACEMENT" | "RECEIVE_REPLACEMENT" | "RETURN_SUPPLIER" | "CLOSE_WITHOUT_REPLACEMENT";
+            quantity?: number;
+            accepted_quantity?: number;
+            rejected_quantity?: number;
+            rejection_reason?: string;
+            note?: string;
+            /** Format: int64 */
+            expected_inventory_version?: number;
+        };
+        ReceiptAttachment: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            receipt_id: string;
+            file_name: string;
+            mime_type: string;
+            byte_size: number;
+            sha256: string;
+            description: string;
+            uploaded_by_user_id?: string;
+            uploaded_by_email: string;
+            /** Format: date-time */
+            created_at: string;
         };
         BulkAdjustmentLine: {
             sku: string;
@@ -2754,6 +6955,28 @@ export interface components {
             /** Format: uuid */
             batch_id: string;
             items: components["schemas"]["Adjustment"][];
+        };
+        WooCommerceMappingIssue: {
+            external_identity: string;
+            external_product_id: string;
+            external_variant_id: string;
+            sku?: string;
+            product_title?: string;
+            reason: string;
+            /** Format: date-time */
+            last_seen_at: string;
+        };
+        WooCommerceMappingReport: {
+            remote_products: number;
+            remote_listings: number;
+            mapped: number;
+            would_map: number;
+            conflicts: number;
+            unmapped: number;
+            stale: number;
+            issues: components["schemas"]["WooCommerceMappingIssue"][];
+            /** Format: date-time */
+            refreshed_at: string;
         };
     };
     responses: {
@@ -3135,6 +7358,123 @@ export interface operations {
             };
         };
     };
+    previewInventoryAllocation: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    variant_id: string;
+                    listing_ids: string[];
+                    weights?: {
+                        [key: string]: number;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description Persisted projected allocation plan */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["WriteBadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    getInventoryAllocationExecution: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                planId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Plan status, current phase, and per-listing execution evidence */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            400: components["responses"]["WriteBadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            /** @description ALLOCATION_PLAN_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    executeInventoryAllocation: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                planId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Plan accepted for durable execution */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            400: components["responses"]["WriteBadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description ALLOCATION_PLAN_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description ALLOCATION_PLAN_BLOCKED or ALLOCATION_PLAN_STALE */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
     getInventoryBySKU: {
         parameters: {
             query?: never;
@@ -3248,6 +7588,110 @@ export interface operations {
             };
         };
     };
+    listInventoryMovements: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+                kind?: "physical" | "reservation";
+                operation_group?: "receipt" | "sale" | "cancel_restore" | "return" | "adjustment" | "reservation";
+                from?: string;
+                to?: string;
+            };
+            header?: never;
+            path: {
+                sku: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description SKU movement history, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryMovementPage"];
+                };
+            };
+            /** @description INVALID_SKU or VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description SKU_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description AUTH_UNAVAILABLE, INVENTORY_UNAVAILABLE or INVENTORY_INCONSISTENT */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listInventoryReceipts: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+                status?: "all" | "open" | "history";
+            };
+            header?: never;
+            path: {
+                sku: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description SKU receipts, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SKUReceiptPage"];
+                };
+            };
+            /** @description INVALID_SKU or VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description AUTH_UNAVAILABLE or RECEIVING_UNAVAILABLE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     adjustInventory: {
         parameters: {
             query?: never;
@@ -3268,8 +7712,13 @@ export interface operations {
                      * @description Signed. Positive is a receipt, negative is an issue. Zero is refused: an adjustment that changes nothing is a mistake, not a no-op, and accepting it would write an audit row that claims stock moved when it did not. Spelled as `enum` rather than `const` because OpenAPI 3.0.3 schemas validate against the JSON Schema draft-04 subset, where `const` does not exist.
                      */
                     delta: number;
-                    /** @description Required. The operator's justification, stored on the inventory_commands row written alongside this request. It is required rather than optional because this is one of only two routes in the API that write on_hand with no reservation behind it: an unexplained 40-unit drop is indistinguishable from a bug until you have the sentence that came with it. Whitespace alone is refused, and the text is truncated at 500 rather than rejected, so a client that sends more still gets its movement recorded. This field used to be accepted and then silently dropped — the row held only a SHA-256 fingerprint, which proves a replay carried the same reason and says nothing about what it said. */
+                    /** @description Required stocktake reason, stored with the adjustment audit. */
                     reason: string;
+                    /**
+                     * Format: int64
+                     * @description The balance version shown during preview. A mismatch returns STALE_INVENTORY and makes the operator review the new balance.
+                     */
+                    expected_version: number;
                 };
             };
         };
@@ -3303,7 +7752,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description INSUFFICIENT_BUFFER or IDEMPOTENCY_CONFLICT */
+            /** @description INSUFFICIENT_BUFFER, IDEMPOTENCY_CONFLICT or STALE_INVENTORY */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3583,6 +8032,111 @@ export interface operations {
             409: components["responses"]["WriteConflict"];
             413: components["responses"]["TooLarge"];
             415: components["responses"]["MediaType"];
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    listChannelPrices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Channel price state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        product_id: string;
+                        prices: {
+                            /** Format: uuid */
+                            channel_id: string;
+                            channel_code: string;
+                            /** Format: uuid */
+                            variant_id: string;
+                            sku: string;
+                            /** Format: int64 */
+                            core_price_minor?: number;
+                            core_currency: string;
+                            currency: string;
+                            override_amount?: string;
+                            desired_amount: string;
+                            last_pushed_amount?: string;
+                            last_verified_amount?: string;
+                            /** Format: int64 */
+                            revision: number;
+                            sync_state: string;
+                            last_error_code?: string;
+                            write_enabled: boolean;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["WriteValidation"];
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    setChannelPriceOverride: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path: {
+                productId: string;
+                channelId: string;
+                variantId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    currency: string;
+                    amount: string;
+                    expected_revision: number;
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Desired channel price saved */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        channel_id?: string;
+                        channel_code?: string;
+                        /** Format: uuid */
+                        variant_id?: string;
+                        sku?: string;
+                        currency?: string;
+                        override_amount?: string;
+                        desired_amount?: string;
+                        /** Format: int64 */
+                        revision?: number;
+                        sync_state?: string;
+                    };
+                };
+            };
+            400: components["responses"]["WriteValidation"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["WriteNotFound"];
+            409: components["responses"]["WriteConflict"];
             503: components["responses"]["WriteUnavailable"];
         };
     };
@@ -3902,6 +8456,28 @@ export interface operations {
                     channel_code?: string;
                     customer_name?: string;
                     customer_phone?: string;
+                    customer_email?: string;
+                    recipient_name?: string;
+                    recipient_phone?: string;
+                    delivery_address?: string;
+                    delivery_note?: string;
+                    delivery_method?: string;
+                    /**
+                     * Format: int64
+                     * @description POS-only fixed discount in currency minor units. ADMIN role and a reason are required when nonzero.
+                     */
+                    discount_minor?: number;
+                    discount_reason?: string;
+                    /**
+                     * @description Optional POS payment instrument recorded for audit. This does not call a payment gateway.
+                     * @enum {string}
+                     */
+                    payment_method?: "cash" | "bank_transfer" | "cod";
+                    /**
+                     * Format: int64
+                     * @description Required with cash method; server validates it against the authoritative discounted total and computes change.
+                     */
+                    cash_received_minor?: number;
                     /** @description At most 50 lines: each locked variant row is held until commit, so this bounds the blast radius of one transaction. */
                     lines: {
                         sku: string;
@@ -4135,7 +8711,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description STATE_CONFLICT or IDEMPOTENCY_CONFLICT */
+            /** @description STATE_CONFLICT, MARKETPLACE_CANCELLATION_BLOCKED or IDEMPOTENCY_CONFLICT */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4164,6 +8740,283 @@ export interface operations {
             };
             /** @description AUTH_UNAVAILABLE, ORDERS_UNAVAILABLE, ORDERS_INCONSISTENT or INVENTORY_INCONSISTENT */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listOrderInternalNotes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Internal notes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderInternalNote"][];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description ORDER_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description ORDERS_UNAVAILABLE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    createOrderInternalNote: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderInternalNoteCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Note appended */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderInternalNote"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description ORDER_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description ORDERS_UNAVAILABLE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listOrderAttachments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Active attachments and persisted history */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderAttachments"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description ORDER_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    uploadOrderAttachment: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                    description?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Attachment stored in private database storage */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderAttachment"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description ATTACHMENT_LIMIT_REACHED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description FILE_TOO_LARGE */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description UNSUPPORTED_MEDIA_TYPE */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getOrderAttachmentContent: {
+        parameters: {
+            query?: {
+                download?: "1";
+            };
+            header?: never;
+            path: {
+                orderId: string;
+                attachmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Private attachment bytes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                    "image/jpeg": string;
+                    "image/png": string;
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    deleteOrderAttachment: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                orderId: string;
+                attachmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Attachment hidden from active list */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description NOT_FOUND */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4267,7 +9120,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ReturnReceiveRequest"];
+            };
+        };
         responses: {
             /** @description Return marked received; stock is unchanged */
             200: {
@@ -4559,6 +9416,10 @@ export interface operations {
             content: {
                 "application/json": {
                     note?: string;
+                    /** @description Required only for eligible Lazada test seller orders. */
+                    transaction_reference?: string;
+                    /** @description Required only for eligible Lazada test seller orders. */
+                    confirm_received?: boolean;
                 };
             };
         };
@@ -4611,6 +9472,334 @@ export interface operations {
             };
         };
     };
+    getWooCommerceProductMedia: {
+        parameters: {
+            query: {
+                expires: number;
+                signature: string;
+            };
+            header?: never;
+            path: {
+                productId: string;
+                mediaId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Private product image bytes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
+                };
+            };
+            /** @description Signature expired, invalid, or image not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    retryWooCommerceProductSync: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path: {
+                jobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {boolean} */
+                    confirm: true;
+                };
+            };
+        };
+        responses: {
+            /** @description Retry queued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WooCommerceProductSyncJob"];
+                };
+            };
+            400: components["responses"]["WriteValidation"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["WriteConflict"];
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    getWooCommerceStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description WooCommerce status; never contains REST credentials or webhook secrets */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WooCommerceStatus"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description STAFF or ADMIN role required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Integration unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getWooCommerceDiagnostics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Safe diagnostic status and redacted read evidence */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WooCommerceDiagnostic"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description ADMIN role required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Diagnostics unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    connectWooCommerceStore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Live verification evidence was recorded; re-connection is idempotent */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WooCommerceStatus"];
+                };
+            };
+            /** @description Request body or endpoint safety validation failed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description ADMIN role or CSRF token required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Store, currency, or OctoFlow shop conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description WooCommerce rejected credentials or live verification failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Integration unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    verifyWooCommerceStore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Fresh live verification evidence */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WooCommerceStatus"];
+                };
+            };
+            /** @description Request body or endpoint safety validation failed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description ADMIN role or CSRF token required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Store is not registered or currency/shop conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description WooCommerce verification failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Integration unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    disconnectWooCommerceStore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Disconnected WooCommerce status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WooCommerceStatus"];
+                };
+            };
+            /** @description Request body rejected */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description ADMIN role or CSRF token required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Integration unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     listChannels: {
         parameters: {
             query?: {
@@ -4618,6 +9807,8 @@ export interface operations {
                 limit?: number;
                 /** @description Opaque keyset cursor. A cursor this server cannot read is refused with 400 and is NEVER treated as 'start from the beginning': a silently-reset cursor makes page 2 look like page 1 and hides rows with no visible error. */
                 cursor?: string;
+                /** @description Opaque keyset cursor for mapping issues, independent from the mapped-listing cursor. */
+                issue_cursor?: string;
             };
             header?: never;
             path?: never;
@@ -4781,6 +9972,447 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Error"];
                 };
+            };
+        };
+    };
+    listChannelProducts: {
+        parameters: {
+            query?: {
+                state?: "all" | "not_published" | "draft" | "syncing" | "active" | "needs_attention" | "stopped";
+                q?: string;
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Channel products */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            /** @description Invalid filter or cursor */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Channel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Channel product storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readChannelProductInventory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Per-SKU inventory and mapping readiness */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductChannelInventoryPage"];
+                };
+            };
+            /** @description Invalid channel or product identity */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Product inventory unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listChannelOrderIngestion: {
+        parameters: {
+            query?: {
+                state?: "all" | "imported" | "pending" | "quarantined" | "failed";
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Order ingestion overview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            /** @description Invalid filter or cursor */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Channel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Order ingestion storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listChannelActivity: {
+        parameters: {
+            query?: {
+                domain?: "catalog" | "price" | "inventory" | "order";
+                state?: string;
+                product_id?: string;
+                since?: string;
+                until?: string;
+                q?: string;
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Channel activity page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            /** @description Invalid filter or cursor */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Channel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Channel activity storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readChannelActivity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+                activityId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Activity detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            /** @description Invalid activity identifier */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Activity not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Channel activity storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readChannelSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Channel settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            /** @description Invalid channel id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Channel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Channel settings storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    pollChannelOrders: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Poll job accepted; completion is available in channel activity */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            /** @description Invalid channel or idempotency key */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Administrator permission or CSRF token required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Channel is not connected or already has a queued/recent poll */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Connector does not support manual polling */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Poll worker or storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    reconcileChannelListingInventory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+                listingId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Read-only reconciliation result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            /** @description Invalid identity */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Listing not found in channel */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Inventory read or reconciliation unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    requestChannelListingInventoryResync: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                /** @description The quantity explicitly confirmed by the seller; send together with X-Preview-Version. */
+                "X-Preview-Quantity"?: number;
+                /** @description The Core version returned by the read-only inventory preview. */
+                "X-Preview-Version"?: number;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                channelId: string;
+                listingId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Resync accepted; remote success remains pending worker verification */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            /** @description Invalid identity or idempotency key */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Administrator permission or CSRF token required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Verified listing not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Listing is stale or already has an active/recent resync */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Inventory writes or dispatcher unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -5084,6 +10716,110 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Error"];
                 };
+            };
+        };
+    };
+    getChannelAPICapabilities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Latest verification report or an empty report when none exists */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Shopify channel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Capability evidence unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getChannelAPIVerifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recent verification runs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Shopify channel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Verification history unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -5738,6 +11474,738 @@ export interface operations {
             };
         };
     };
+    getWooCommerceProductState: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description WooCommerce product lifecycle state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WooCommerceProductPublicationState"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Product not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Lifecycle state unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listWooCommerceProductJobs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Product job history */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["WooCommerceProductSyncJob"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Product job history unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    queueWooCommerceProductAction: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WooCommerceProductAction"];
+            };
+        };
+        responses: {
+            /** @description Product action queued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WooCommerceProductSyncJob"];
+                };
+            };
+            400: components["responses"]["WriteValidation"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["WriteNotFound"];
+            409: components["responses"]["WriteConflict"];
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    listProductPublications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Channel publication state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductPublicationCollection"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Core product not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    createProductPublicationRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicationActionRequest"];
+            };
+        };
+        responses: {
+            /** @description Queued connector work or audited preflight refusal */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicationRequestResult"];
+                };
+            };
+            400: components["responses"]["WriteValidation"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["WriteNotFound"];
+            409: components["responses"]["WriteConflict"];
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    listProductPublicationWorkflows: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Publication workflow history */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicationWorkflowList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Product not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    createProductPublicationWorkflow: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicationWorkflowCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Durable workflow accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicationWorkflowDetail"];
+                };
+            };
+            400: components["responses"]["WriteValidation"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["WriteNotFound"];
+            /** @description Readiness, stale product version, active workflow, or idempotency conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    previewProductPublicationWorkflow: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicationWorkflowPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Current and proposed listing targets */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicationWorkflowPreview"];
+                };
+            };
+            400: components["responses"]["WriteValidation"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["WriteNotFound"];
+            409: components["responses"]["WriteConflict"];
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    getProductPublicationWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+                workflowId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Workflow state, allocation plans, events, and retryability */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicationWorkflowDetail"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["WriteNotFound"];
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    retryPublicationWorkflowChannel: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path: {
+                productId: string;
+                workflowId: string;
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicationWorkflowRetryRequest"];
+            };
+        };
+        responses: {
+            /** @description Failed channel retry accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicationWorkflowDetail"];
+                };
+            };
+            400: components["responses"]["WriteValidation"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["WriteNotFound"];
+            409: components["responses"]["WriteConflict"];
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    previewProductPublication: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicationActionRequest"];
+            };
+        };
+        responses: {
+            /** @description Action support and actionable preflight issues */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicationPreview"];
+                };
+            };
+            400: components["responses"]["WriteValidation"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["WriteNotFound"];
+            409: components["responses"]["WriteConflict"];
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    getProductPublicationHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Publication history */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductPublicationHistory"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    retryProductPublication: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path: {
+                productId: string;
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicationRetryRequest"];
+            };
+        };
+        responses: {
+            /** @description Confirmed retry queued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicationRequestResult"];
+                };
+            };
+            400: components["responses"]["WriteValidation"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["WriteNotFound"];
+            409: components["responses"]["WriteConflict"];
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    listProductMedia: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Product media ordered by scope and position */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductMediaCollection"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description PRODUCT_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Media storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    uploadProductMedia: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+                "X-Expected-Product-Version": number;
+                /** @description If supplied, associates this image with a variant of the path product. */
+                "X-Product-Variant-ID"?: string;
+                "X-Change-Reason"?: string;
+            };
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/jpeg": string;
+                "image/png": string;
+            };
+        };
+        responses: {
+            /** @description Stored image and current product media */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductMediaCollection"];
+                };
+            };
+            /** @description Invalid request headers or product identifiers */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Stale product revision, media limit, or idempotency conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Image exceeds 5 MB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            415: components["responses"]["MediaType"];
+            /** @description Image bytes, format, or dimensions are invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    reorderProductMedia: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProductMediaOrderRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated ordered media */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductMediaCollection"];
+                };
+            };
+            /** @description Incomplete, duplicate, or out-of-scope media list */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Stale product revision or idempotency conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    getProductMediaContent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+                mediaId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Private image bytes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Product or image not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    deleteProductMedia: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+                "X-Expected-Product-Version": number;
+                "X-Change-Reason"?: string;
+            };
+            path: {
+                productId: string;
+                mediaId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Updated ordered media */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductMediaCollection"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Product or image not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Stale product revision or idempotency conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    updateProductCatalog: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateProductCatalogRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated product detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductDetail"];
+                };
+            };
+            400: components["responses"]["WriteValidation"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["WriteNotFound"];
+            409: components["responses"]["WriteConflict"];
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
     createProductVariant: {
         parameters: {
             query?: never;
@@ -5800,6 +12268,16 @@ export interface operations {
                     sku?: string;
                     color?: string;
                     size?: string;
+                    /**
+                     * Format: int64
+                     * @description Omit to leave unchanged, null to clear, or a non-negative integer in the Core currency's minor unit. Requires expected_product_version.
+                     */
+                    price_minor?: number | null;
+                    /**
+                     * Format: int64
+                     * @description The product_version read from ProductDetail. Required with price_minor; stale values are rejected.
+                     */
+                    expected_product_version?: number;
                     is_active?: boolean;
                     /** @description Mandatory when sku changes. Stored on variant_update_audit in the same transaction. */
                     reason?: string;
@@ -5834,7 +12312,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description Variant has sales history and cannot be deactivated; or another variant already uses that SKU or colour/size; or the key was reused with different attributes. */
+            /** @description Product revision is stale; variant has sales history and cannot be deactivated; another variant already uses that SKU or colour/size; or the key was reused with different fields. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6151,6 +12629,74 @@ export interface operations {
             };
         };
     };
+    updateReceiptDraft: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path: {
+                receiptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateReceiptRequest"];
+            };
+        };
+        responses: {
+            /** @description Receipt updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Receipt"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description STATE_CONFLICT, STALE_RECEIPT, or IDEMPOTENCY_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description RECEIVING_UNAVAILABLE or INCONSISTENT_STATE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     receiveReceipt: {
         parameters: {
             query?: never;
@@ -6199,7 +12745,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description STATE_CONFLICT, EXCESS_QUANTITY or IDEMPOTENCY_CONFLICT */
+            /** @description STATE_CONFLICT, EXCESS_QUANTITY, STALE_INVENTORY or IDEMPOTENCY_CONFLICT */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6209,6 +12755,64 @@ export interface operations {
                 };
             };
             /** @description RECEIVING_UNAVAILABLE or INCONSISTENT_STATE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    previewReceiveReceipt: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                receiptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReceiveRequest"];
+            };
+        };
+        responses: {
+            /** @description Stock balance and item validation preview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceivePreviewResult"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description RECEIVING_UNAVAILABLE */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -6277,6 +12881,487 @@ export interface operations {
                 };
             };
             /** @description RECEIVING_UNAVAILABLE or INCONSISTENT_STATE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listReceiptAudit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                receiptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Audit trail entries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceiptAuditEntry"][];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description RECEIVING_UNAVAILABLE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    closeShortReceipt: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path: {
+                receiptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CloseShortReceiptRequest"];
+            };
+        };
+        responses: {
+            /** @description Receipt closed short */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Receipt"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description STATE_CONFLICT, STALE_RECEIPT or IDEMPOTENCY_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description RECEIVING_UNAVAILABLE or INCONSISTENT_STATE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    exportReceiptCSV: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                receiptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CSV export file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description RECEIVING_UNAVAILABLE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listReceiptRejections: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                receiptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List of receipt rejections */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceiptRejection"][];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description RECEIVING_UNAVAILABLE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    handleReceiptRejectionAction: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path: {
+                receiptId: string;
+                rejectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RejectionActionRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated rejection discrepancy record */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceiptRejection"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description STATE_CONFLICT, STALE_INVENTORY or IDEMPOTENCY_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description RECEIVING_UNAVAILABLE or INCONSISTENT_STATE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listReceiptAttachments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                receiptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List of receipt attachments */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceiptAttachment"][];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description RECEIVING_UNAVAILABLE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    uploadReceiptAttachment: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                receiptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                    description?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Attachment uploaded successfully */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceiptAttachment"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description STATE_CONFLICT or ATTACHMENT_LIMIT_REACHED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description FILE_TOO_LARGE */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description UNSUPPORTED_MEDIA_TYPE */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description RECEIVING_UNAVAILABLE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getReceiptAttachmentContent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                receiptId: string;
+                attachmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Raw binary file content with appropriate Content-Type */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description RECEIVING_UNAVAILABLE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    deleteReceiptAttachment: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                receiptId: string;
+                attachmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Attachment deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description RECEIVING_UNAVAILABLE */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -6496,6 +13581,3164 @@ export interface operations {
                 };
             };
             503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    getShopifyStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopifyIntegrationStatus"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Integration unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listShopifyPublications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Shopify publication options */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopifyPublicationCollection"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Required read scope is missing */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Integration unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    connectShopifyStore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopifyIntegrationStatus"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Shopify verification failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Integration unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    verifyShopifyStore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopifyIntegrationStatus"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Shopify verification failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Integration unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    verifyShopifyCapabilities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Capability report with operation-level status and evidence */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopifyCapabilityReport"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Admin role or CSRF token required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Shopify channel is not connected */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Shopify verification failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Integration unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listShopifyVariants: {
+        parameters: {
+            query?: {
+                after?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Shopify read failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Integration unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    pushShopifyProduct: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Product sync job queued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopifyProductSyncRequest"];
+                };
+            };
+            /** @description Invalid product identifier */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Core product not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Product export is disabled or currency and product data are not ready */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Product sync request failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Product sync is unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Product sync request timed out */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listShopifyProductSyncJobs: {
+        parameters: {
+            query?: {
+                product_id?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Product sync jobs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopifyProductSyncList"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Product sync history unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    retryShopifyProductSync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                jobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Product sync job queued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Job is not retryable */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Admin role or CSRF token required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Product sync job not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Product sync unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    importShopifyMappings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopifyMappingImportResult"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Shop identity, development-store, location, or required permission could not be verified */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Shopify import failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Integration unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Shopify listing snapshot did not finish before the import timeout */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    reconcileShopifyOrders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recovery poll completed */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        scanned: number;
+                        /** @enum {string} */
+                        status: "completed";
+                    };
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Shopify order recovery failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Order recovery is unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Shopify order recovery timed out */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listShopifyOrderReceipts: {
+        parameters: {
+            query?: {
+                shopify_order_id?: string;
+                core_order_id?: string;
+                channel_id?: string;
+                status?: string;
+                source?: "webhook" | "polling";
+                payment_status?: string;
+                fulfillment_status?: string;
+                safe_error_code?: string;
+                page?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Safe order receipt page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopifyOrderReceiptPage"];
+                };
+            };
+            /** @description Invalid filter or pagination request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Shopify order receipts unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listShopifyReconciliationEvidence: {
+        parameters: {
+            query: {
+                channel_id: string;
+                topic?: "products/create" | "products/update" | "products/delete" | "inventory_levels/update" | "inventory_items/update";
+                state?: "observed" | "verified" | "conflict" | "unmapped" | "failed";
+                page?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Safe, paginated reconciliation evidence without webhook payloads */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopifyWebhookReconciliationEvidencePage"];
+                };
+            };
+            /** @description Invalid filter or pagination request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Shopify reconciliation evidence unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    reprocessShopifyOrderReceipt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                receiptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Receipt requeued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid receipt */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Admin role or CSRF token required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Receipt not reprocessable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Integration unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getShopifyOrderFulfillment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Core and Shopify fulfillment evidence */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopifyFulfillmentView"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Core or Shopify order not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Shopify fulfillment read failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Shopify fulfillment unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Shopify fulfillment read timed out */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createShopifyOrderFulfillment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShopifyFulfillmentRequest"];
+            };
+        };
+        responses: {
+            /** @description Shopify mutation independently read back and verified */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopifyFulfillmentView"];
+                };
+            };
+            /** @description Invalid tracking information */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Admin role or CSRF token required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Core or Shopify order not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Order is not eligible or a fulfillment is already processing */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Shopify fulfillment mutation or read-back failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Shopify fulfillment unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Shopify fulfillment timed out */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    reportShopifyOrderProgress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Durable progress request queued; the worker verifies Shopify by read-back */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        status?: "pending";
+                    };
+                };
+            };
+            /** @description Invalid Core order ID */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Admin role or CSRF token required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No retryable progress request exists for this order */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Progress queue or Shopify write configuration unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    reprocessShopifyWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                receiptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Receipt requeued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Receipt not reprocessable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Integration unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    receiveShopifyWebhook: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Shopify-Hmac-Sha256": string;
+                "X-Shopify-Shop-Domain": string;
+                "X-Shopify-Topic": string;
+                "X-Shopify-Webhook-Id": string;
+                "X-Shopify-Event-Id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Duplicate receipt already accepted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Durable receipt accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid webhook */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid HMAC */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Store is not verified */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Delivery identity conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Receipt storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getEbayStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        enabled?: boolean;
+                        /** @enum {string} */
+                        environment?: "sandbox";
+                        marketplace_id?: string;
+                        inventory_write_enabled?: boolean;
+                        product_publish_enabled?: boolean;
+                        order_write_enabled?: boolean;
+                        connections?: {
+                            /** Format: uuid */
+                            channel_id?: string;
+                            seller_user_id?: string;
+                            seller_username?: string;
+                            display_name?: string;
+                            registration_marketplace_id?: string;
+                            marketplace_id?: string;
+                            environment?: string;
+                            connection_status?: string;
+                            granted_scopes?: string[];
+                            /** Format: date-time */
+                            last_verified_at?: string;
+                            last_error_code?: string;
+                            /** Format: date-time */
+                            access_token_expires_at?: string;
+                            /** Format: date-time */
+                            refresh_token_expires_at?: string;
+                            mapping_count?: number;
+                        }[];
+                    };
+                };
+            };
+            /** @description Integration storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    startEbayOAuth: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF token for the authenticated session */
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uri */
+                        authorization_url?: string;
+                        expires_in_seconds?: number;
+                        /** @enum {string} */
+                        environment?: "sandbox";
+                    };
+                };
+            };
+            /** @description Admin role or CSRF token required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description eBay Sandbox is not configured */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    completeEbayOAuth: {
+        parameters: {
+            query: {
+                /** @description One-use OAuth state */
+                state: string;
+                /** @description Authorization code */
+                code?: string;
+                /** @description Provider denial code */
+                error?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Redirect to the OctoFlow channel list with a safe result code */
+            303: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid, expired, or replayed OAuth state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    verifyEbayChannel: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF token */
+                "X-CSRF-Token": string;
+            };
+            path: {
+                /** @description Core channel UUID */
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id?: string;
+                        /** Format: uuid */
+                        channel_id?: string;
+                        seller_user_id?: string;
+                        marketplace_id?: string;
+                        environment?: string;
+                        seller_registration_completed?: boolean | null;
+                        /** @enum {string} */
+                        status?: "VERIFIED" | "FAILED" | "DENIED";
+                        safe_error_code?: string;
+                        /** Format: date-time */
+                        verified_at?: string;
+                    };
+                };
+            };
+            /** @description Admin role or CSRF token required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Seller is not connected */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Read verification failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getEbayCapabilities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Core channel UUID */
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        capability_key?: string;
+                        operation?: string;
+                        required_scopes?: string[];
+                        granted_scopes?: string[];
+                        /** @enum {string} */
+                        verification_status?: "VERIFIED" | "GRANTED_UNTESTED" | "NOT_GRANTED" | "NOT_REQUESTED" | "NOT_CONFIGURED" | "NOT_SUPPORTED" | "FAILED" | "DENIED";
+                        http_status?: number;
+                        request_id?: string;
+                        safe_error_code?: string;
+                        evidence_reference?: string;
+                        /** Format: date-time */
+                        verified_at?: string;
+                    }[];
+                };
+            };
+            /** @description Evidence unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getEbayVerifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Core channel UUID */
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        verifications?: {
+                            /** Format: uuid */
+                            id?: string;
+                            /** Format: uuid */
+                            channel_id?: string;
+                            seller_user_id?: string;
+                            marketplace_id?: string;
+                            environment?: string;
+                            status?: string;
+                            /** Format: date-time */
+                            verified_at?: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description Evidence unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getEbayInventoryItems: {
+        parameters: {
+            query?: {
+                /** @description Page size */
+                limit?: number;
+                /** @description Page offset */
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Core channel UUID */
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        inventoryItems?: {
+                            sku?: string;
+                            condition?: string;
+                            availability?: {
+                                [key: string]: unknown;
+                            };
+                            product?: {
+                                [key: string]: unknown;
+                            };
+                        }[];
+                        total?: number;
+                        limit?: number;
+                        offset?: number;
+                        next?: string;
+                    };
+                };
+            };
+            /** @description Seller is not connected */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description eBay read failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getEbayOffers: {
+        parameters: {
+            query: {
+                /** @description Exact eBay inventory item SKU */
+                sku: string;
+                /** @description Page size */
+                limit?: number;
+                /** @description Page offset */
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Core channel UUID */
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        offers?: {
+                            offerId?: string;
+                            sku?: string;
+                            marketplaceId?: string;
+                            format?: string;
+                            availableQuantity?: number;
+                            listing?: {
+                                [key: string]: unknown;
+                            };
+                        }[];
+                        total?: number;
+                        limit?: number;
+                        offset?: number;
+                        next?: string;
+                    };
+                };
+            };
+            /** @description A valid SKU is required */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Seller is not connected */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description eBay read failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getEbayOffer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+                offerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Offer details */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EbayOffer"];
+                };
+            };
+            /** @description Invalid offer ID */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Seller or offer not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description eBay read failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getEbayInventoryLocations: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description eBay inventory locations */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description eBay read failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createEbayInventoryLocation: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    merchant_location_key: string;
+                    name: string;
+                    city?: string;
+                    state_or_province?: string;
+                    postal_code?: string;
+                    country: string;
+                    /** @constant */
+                    confirm: true;
+                };
+            };
+        };
+        responses: {
+            /** @description Created or reconciled location */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Product writes disabled or key belongs to a different location */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Location readback failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    setEbayInventoryLocationEnabled: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                channelId: string;
+                merchantLocationKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    enabled: boolean;
+                    /** @constant */
+                    confirm: true;
+                };
+            };
+        };
+        responses: {
+            /** @description Location state confirmed by readback */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Product writes disabled */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Location state readback failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getEbayBusinessPolicies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Seller policy readiness */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description eBay read failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getEbayCategoryTree: {
+        parameters: {
+            query?: {
+                marketplace_id?: string;
+            };
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Default category tree */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description eBay Taxonomy read failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getEbayCategorySuggestions: {
+        parameters: {
+            query: {
+                tree_id: string;
+                q: string;
+            };
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Category suggestions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description eBay Taxonomy read failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getEbayCategoryAspects: {
+        parameters: {
+            query: {
+                tree_id: string;
+                category_id: string;
+            };
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Category aspects */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description eBay Taxonomy read failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getEbayProductState: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description eBay product state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EbayProductPublicationState"];
+                };
+            };
+            /** @description eBay channel or Core product not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getEbayProductJobs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recent product actions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        jobs: components["schemas"]["EbayProductSyncJob"][];
+                    };
+                };
+            };
+        };
+    };
+    queueEbayProductAction: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path: {
+                channelId: string;
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EbayProductAction"];
+            };
+        };
+        responses: {
+            /** @description Durable eBay action queued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EbayProductSyncJob"];
+                };
+            };
+            /** @description Invalid product configuration or confirmation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Admin role or CSRF token required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Revision, seller, marketplace or publication state conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Action queue unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    previewEbayMappings: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EbayMappingRequest"];
+            };
+        };
+        responses: {
+            /** @description Exact SKU preview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EbayMappingPlan"];
+                };
+            };
+            /** @description Invalid SKU selection */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Admin role or CSRF token required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Seller is not connected */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description eBay read failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    importEbayMappings: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EbayMappingRequest"];
+            };
+        };
+        responses: {
+            /** @description Mapping import result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EbayMappingPlan"];
+                };
+            };
+            /** @description Invalid SKU selection */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Admin role or CSRF token required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Seller is not connected */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description eBay read failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Mapping transaction unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getEbayOrders: {
+        parameters: {
+            query?: {
+                /** @description RFC3339 start time */
+                modified_from?: string;
+                /** @description RFC3339 end time */
+                modified_to?: string;
+                /** @description Page size */
+                limit?: number;
+                /** @description Page offset */
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Core channel UUID */
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        orders?: {
+                            orderId?: string;
+                            /** Format: date-time */
+                            creationDate?: string;
+                            /** Format: date-time */
+                            lastModifiedDate?: string;
+                            orderFulfillmentStatus?: string;
+                            orderPaymentStatus?: string;
+                            cancelStatus?: {
+                                cancelState?: string;
+                                cancelRequests?: {
+                                    cancelRequestState?: string;
+                                    cancelReason?: string;
+                                }[];
+                            };
+                            /** @enum {string} */
+                            core_import_status?: "processing" | "imported" | "quarantined" | "skipped" | "failed";
+                            core_import_error?: string;
+                            /** Format: uuid */
+                            core_order_id?: string;
+                            pricingSummary?: {
+                                [key: string]: unknown;
+                            };
+                            lineItems?: {
+                                [key: string]: unknown;
+                            }[];
+                        }[];
+                        total?: number;
+                        limit?: number;
+                        offset?: number;
+                        next?: string;
+                        ingestion_summary?: {
+                            imported?: number;
+                            processing?: number;
+                            quarantined?: number;
+                            skipped?: number;
+                            failed?: number;
+                            /** Format: date-time */
+                            last_successful_poll_at?: string;
+                            last_error_code?: string;
+                        };
+                    };
+                };
+            };
+            /** @description Invalid or over-90-day date range */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Seller is not connected */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description eBay read failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Order ingestion evidence unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getEbayShippingFulfillments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Remote fulfillment records */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        order_id?: string;
+                        fulfillments?: components["schemas"]["EbayShippingFulfillment"][];
+                        http_status?: number;
+                        request_id?: string;
+                    };
+                };
+            };
+            /** @description Invalid eBay order ID */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Seller is not connected */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description eBay read failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description eBay integration unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createEbayShippingFulfillment: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                channelId: string;
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EbayShippingFulfillmentInput"];
+            };
+        };
+        responses: {
+            /** @description Remote fulfillment verified and Core transition applied */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EbayShippingFulfillmentResult"];
+                };
+            };
+            /** @description Invalid input or missing idempotency key */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Admin or Fulfillment scope required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflicting, processing, or unreconciled fulfillment */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Order or shipment is not eligible */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description eBay fulfillment could not be verified */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description eBay integration unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getEbayOperationalStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current database-backed operational evidence */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EbayOperationalStatus"];
+                };
+            };
+            /** @description Evidence unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listEbayOrderFailures: {
+        parameters: {
+            query?: {
+                status?: "open" | "retrying" | "resolved" | "blocked";
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Failure ledger */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EbayOrderFailurePage"];
+                };
+            };
+            /** @description Invalid filter */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Failure ledger unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getEbayOrderFailure: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+                failureId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Failure evidence */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EbayOrderFailure"];
+                };
+            };
+            /** @description Failure not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Failure evidence unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    retryEbayOrderFailure: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                channelId: string;
+                failureId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Order recovered and imported */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EbayOrderFailureRetryResult"];
+                };
+            };
+            /** @description Admin role or CSRF token required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Recovery blocked, busy, or order not imported */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Recovery unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listWooCommerceMappingIssues: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current WooCommerce mapping issues */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        issues: components["schemas"]["WooCommerceMappingIssue"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Mapping issue storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    previewWooCommerceMappings: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Read-only mapping preview; no database rows are changed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WooCommerceMappingReport"];
+                };
+            };
+            /** @description Invalid request or unsafe endpoint */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Connection, shop, or mapping identity conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description WooCommerce catalog read failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description WooCommerce mapping service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    importWooCommerceMappings: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Idempotent SKU mappings imported; conflicts remain untouched */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WooCommerceMappingReport"];
+                };
+            };
+            /** @description Invalid request or unsafe endpoint */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Connection, shop, or mapping identity conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description WooCommerce catalog read failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description WooCommerce mapping service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    refreshWooCommerceMappings: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Mappings refreshed; disappeared listings remain in history but are no longer active */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WooCommerceMappingReport"];
+                };
+            };
+            /** @description Invalid request or unsafe endpoint */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Connection, shop, or mapping identity conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description WooCommerce catalog read failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description WooCommerce mapping service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    receiveWooCommerceOrderWebhook: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-WC-Webhook-Topic": "order.created" | "order.updated";
+                "X-WC-Webhook-Signature": string;
+                "X-WC-Webhook-Delivery-ID"?: string;
+            };
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    id: number;
+                } & {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Verified webhook receipt committed for asynchronous processing */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid topic, payload, delivery identifier, or HMAC signature */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Channel does not belong to the verified WooCommerce store */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Webhook payload exceeds 256 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Receipt storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listWooCommerceOrderReceipts: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Order import and recovery receipts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["WooCommerceOrderReceipt"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description WooCommerce channel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Receipt storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getWooCommerceOrderDetail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+                externalOrderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Remote order details with notes availability */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WooCommerceOrderDetail"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Channel or remote order not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Remote WooCommerce order read failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description WooCommerce order detail unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getWooCommerceOrderLifecycle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Core and WooCommerce lifecycle status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WooCommerceOrderLifecycleView"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description WooCommerce Core order not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Lifecycle status unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    retryWooCommerceOrderLifecycle: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Lifecycle sync retry queued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Current lifecycle state is not retryable */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Lifecycle sync queue unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    confirmWooCommerceOrderPayment: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+                "Idempotency-Key": string;
+            };
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    transaction_reference: string;
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Verified WooCommerce payment confirmation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WooCommerceOrderPaymentConfirmation"];
+                };
+            };
+            /** @description Invalid transaction reference or idempotency key */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description WooCommerce order not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Order is not eligible or the idempotency key conflicts */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description WooCommerce update or read-back failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description WooCommerce order writes are unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listWooCommerceWebhookReceipts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Webhook receipts without raw payload or secrets */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["WooCommerceWebhookReceipt"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description WooCommerce channel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Receipt storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listWooCommerceRetryAudit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Audited manual retry requests */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["WooCommerceRetryAudit"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description WooCommerce channel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Retry history unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getWooCommerceWebhookHealth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Webhook and poller health */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WooCommerceWebhookHealth"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description WooCommerce channel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Health information unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listWooCommerceReconciliationEvidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recent WooCommerce reconciliation attempts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["WooCommerceReconciliationEvidence"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description WooCommerce channel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Reconciliation evidence unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    retryWooCommerceOrderReceipt: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                channelId: string;
+                externalOrderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {boolean} */
+                    confirm: true;
+                };
+            };
+        };
+        responses: {
+            /** @description Manual retry queued */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WooCommerceRetryResult"];
+                };
+            };
+            /** @description Confirmation or identity invalid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No failed receipt is eligible for retry */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Retry queue unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
 }

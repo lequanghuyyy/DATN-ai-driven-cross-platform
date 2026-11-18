@@ -30,12 +30,12 @@ export function MobileNavigation({ onNavigate, route, user }: MobileNavigationPr
           <button
             aria-label={item.label}
             aria-current={active ? 'page' : undefined}
-            className={cn('grid min-h-12 place-items-center gap-0.5 rounded-control font-body text-[10px]', active ? 'bg-surface-container text-on-surface' : 'text-graphite')}
+            className={cn('group grid min-h-12 place-items-center gap-0.5 rounded-control font-body text-[10px] transition-colors', active ? 'bg-charcoal text-channel-paper' : 'text-graphite hover:bg-charcoal hover:text-channel-paper')}
             key={item.name}
             type="button"
             onClick={() => navigateAndClose(href({ name: item.name }))}
           >
-            <span className="material-symbols-outlined text-xl" aria-hidden="true">{item.icon}</span>
+            <span className={cn('material-symbols-outlined text-xl transition-colors', active ? 'text-channel-paper' : 'text-carbon group-hover:text-channel-paper')} aria-hidden="true">{item.icon}</span>
             {item.label}
           </button>
         );
@@ -45,11 +45,11 @@ export function MobileNavigation({ onNavigate, route, user }: MobileNavigationPr
           aria-label="Thêm"
           aria-expanded={moreOpen}
           aria-controls="mobile-more-menu"
-          className={cn('grid min-h-12 w-full place-items-center gap-0.5 rounded-control font-body text-[10px]', moreActive ? 'bg-surface-container text-on-surface' : 'text-graphite')}
+          className={cn('group grid min-h-12 w-full place-items-center gap-0.5 rounded-control font-body text-[10px] transition-colors', moreActive ? 'bg-charcoal text-channel-paper' : 'text-graphite hover:bg-charcoal hover:text-channel-paper')}
           type="button"
           onClick={() => setMoreOpen((open) => !open)}
         >
-          <span className="material-symbols-outlined text-xl" aria-hidden="true">more_horiz</span>
+          <span className={cn('material-symbols-outlined text-xl transition-colors', moreActive ? 'text-channel-paper' : 'text-carbon group-hover:text-channel-paper')} aria-hidden="true">more_horiz</span>
           Thêm
         </button>
         {moreOpen ? (
@@ -57,13 +57,13 @@ export function MobileNavigation({ onNavigate, route, user }: MobileNavigationPr
             {secondaryItems.map((item) => (
               <button
                 aria-label={item.label}
-                className="flex min-h-10 items-center gap-2 rounded-control bg-surface-container-low px-3 text-left font-body text-body-sm text-on-surface"
+                className="group flex min-h-10 items-center gap-2 rounded-control bg-surface-container-low px-3 text-left font-body text-body-sm text-on-surface transition-colors hover:bg-charcoal hover:text-channel-paper"
                 key={item.name}
                 role="menuitem"
                 type="button"
                 onClick={() => navigateAndClose(href({ name: item.name }))}
               >
-                <span className="material-symbols-outlined text-lg" aria-hidden="true">{item.icon}</span>
+                <span className="material-symbols-outlined text-lg text-carbon transition-colors group-hover:text-channel-paper" aria-hidden="true">{item.icon}</span>
                 {item.label}
               </button>
             ))}

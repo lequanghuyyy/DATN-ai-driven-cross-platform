@@ -199,7 +199,12 @@ func (s *Service) hydrate(ctx context.Context, q *dbgen.Queries, id string) (Det
 		Status: row.Status, VariantCount: row.VariantCount, TotalOnHand: row.TotalOnHand,
 		TotalReserved: row.TotalReserved, TotalSafetyBuffer: row.TotalSafetyBuffer,
 		TotalAvailableToSell: row.TotalAvailableToSell,
-	})}
+	}), ProductVersion: row.ProductVersion}
+	fields, err := decodeCatalogFields(row.CatalogMetadata)
+	if err != nil {
+		return Detail{}, err
+	}
+	detail.Product.ProductCatalogFields = fields
 	variants, err := q.ListProductVariants(ctx, row.ID)
 	if err != nil {
 		return Detail{}, err

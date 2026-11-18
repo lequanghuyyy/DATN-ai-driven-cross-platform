@@ -110,6 +110,9 @@ type ReservationList struct {
 	Reservations []ReservationView `json:"reservations"`
 	// NextCursor is empty when the page was not full, i.e. there is nothing more to walk.
 	NextCursor string `json:"next_cursor,omitempty"`
+	// ActiveCount is populated for variant-filtered reads and counts all ACTIVE rows,
+	// independently of the page limit and status filter.
+	ActiveCount *int64 `json:"active_count,omitempty"`
 }
 
 // reservationStatuses is the single source for the status vocabulary shared by the CHECK in

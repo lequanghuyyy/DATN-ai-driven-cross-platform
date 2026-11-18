@@ -11,6 +11,10 @@ export interface InventoryChannel {
 
 export interface InventoryLedgerRow {
   id: string;
+  /** Present on API rows; the fixture has no catalogue image to load. */
+  productId?: string;
+  /** Authenticated primary image id, used with `productId` to render the thumbnail. */
+  primaryMediaId?: string;
   productName: string;
   variantLabel: string;
   icon: string;
@@ -41,17 +45,7 @@ export interface InventoryLedgerRow {
 
 export interface InventoryFilters {
   query: string;
-  product: string;
   status: 'all' | InventoryStatus | 'reserved_only';
   channel: 'all' | InventoryChannel['id'];
-  /**
-   * `'all'` means the filter does not apply, which is the default.
-   *
-   * It has to be the default: GET /api/v1/inventory has no location column at all, so an
-   * exact match against a warehouse name would drop every live row and leave the screen
-   * showing only the fixture. Fixture rows are all `'central'`, so defaulting to `'all'`
-   * keeps fixture behaviour identical while stopping the API rows from vanishing.
-   */
-  location: 'all' | 'central' | 'east' | 'west';
   quick: InventoryQuickFilter;
 }

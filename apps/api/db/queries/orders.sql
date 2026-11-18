@@ -78,6 +78,18 @@ LIMIT sqlc.arg(page_limit)::integer;
 -- the decision rests on.
 SELECT status FROM orders WHERE id = sqlc.arg(order_id)::text::uuid;
 
+-- name: GetOrderStatusForUpdate :one
+-- Cancellation must serialize with an external fulfillment claim so an order cannot be
+-- cancelled after a carrier shipment has started remotely.
+SELECT status FROM orders WHERE id = sqlc.arg(order_id)::text::uuid FOR UPDATE;
+
+-- name: HasUnresolvedEbayFulfillment :one
+SELECT EXISTS (
+    SELECT 1 FROM ebay_fulfillment_records
+    WHERE core_order_id = sqlc.arg(order_id)::text::uuid
+      AND state IN ('processing','blocked','conflict')
+);
+
 -- name: TransitionOrderStatus :one
 -- The whole transition guard lives in the WHERE clause so the decision and the write are
 -- ONE statement. A service that read the row, decided in Go, then wrote would leave a gap

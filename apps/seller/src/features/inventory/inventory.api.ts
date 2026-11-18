@@ -75,6 +75,9 @@ export function toInventoryLedgerRow(row: ApiInventoryRow, source: 'api' | 'fixt
 
   return {
     id: row.variant_id,
+    // Only live rows carry a catalogue image. The fallback icon stays on the row so fixture
+    // rows and products without media still render something meaningful.
+    ...(source === 'api' ? { productId: row.product_id, primaryMediaId: row.primary_media_id } : {}),
     productName: row.product_name ?? row.sku,
     variantLabel: variantLabelOf(row),
     icon: fallback?.icon ?? iconByCategory[row.category ?? ''] ?? 'qr_code_2',
@@ -85,13 +88,13 @@ export function toInventoryLedgerRow(row: ApiInventoryRow, source: 'api' | 'fixt
     safetyBuffer: row.safety_buffer,
     availableToSell: row.available_to_sell,
     ...(source === 'api' ? { version: row.version } : {}),
-    channels: channelLookup(fallback?.channels.map((channel) => channel.id) ?? []),
+    channels: source === 'api' ? [] : channelLookup(fallback?.channels.map((channel) => channel.id) ?? []),
     status: inventoryStatusOf(row),
-    syncState: fallback?.syncState ?? inventorySyncStateOf(source),
+    syncState: source === 'api' ? 'unavailable' : fallback?.syncState ?? inventorySyncStateOf(source),
     updatedLabel: source === 'api' ? 'Vừa cập nhật' : (fallback?.updatedLabel ?? 'Chưa rõ'),
     location: 'central',
     customBuffer,
-    syncConflict,
+    syncConflict: source === 'api' ? false : syncConflict,
     reservedNote: fallback?.reservedNote,
     ...(source === 'api' ? { priceLabel: formatMinor(row.price_minor, row.currency) } : {}),
   };

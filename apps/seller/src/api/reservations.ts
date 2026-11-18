@@ -17,6 +17,7 @@ export type { Reservation, ReservationView };
  * route exists to remove.
  */
 export type Hold = Omit<ReservationView, never>;
+export type HoldPage = Page<Hold> & { activeCount?: number };
 
 export type HoldStatus = 'ACTIVE' | 'CONFIRMED' | 'RELEASED' | 'EXPIRED' | 'CANCELLED';
 
@@ -50,7 +51,7 @@ export async function getReservation(reservationId: string, signal?: AbortSignal
   return data as unknown as Hold;
 }
 
-export async function listReservations(query: HoldQuery = {}, signal?: AbortSignal): Promise<Page<Hold>> {
+export async function listReservations(query: HoldQuery = {}, signal?: AbortSignal): Promise<HoldPage> {
   const client = createApiClient();
   const { data, error, response } = await client.GET('/api/v1/reservations', {
     params: { query: { ...query } }, signal, cache: 'no-store',
@@ -60,7 +61,9 @@ export async function listReservations(query: HoldQuery = {}, signal?: AbortSign
     throw new Error('Không kết nối được sổ giữ chỗ. Hãy thử lại sau.');
   }
   if (!data) throw new Error('Dữ liệu sổ giữ chỗ nhận về không hợp lệ.');
-  return pageOf<Hold>(data as unknown as Record<string, unknown>, 'reservations');
+  const record = data as unknown as Record<string, unknown>;
+  const page = pageOf<Hold>(record, 'reservations');
+  return { ...page, ...(typeof record.active_count === 'number' ? { activeCount: record.active_count } : {}) };
 }
 
 const command = async (

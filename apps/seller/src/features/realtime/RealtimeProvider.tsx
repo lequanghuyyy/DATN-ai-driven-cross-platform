@@ -86,6 +86,7 @@ export function useRealtime(): RealtimeContextValue {
 export interface RealtimeRefreshOptions {
   match?: (change: RealtimeChange) => boolean;
   pollWhileDegradedMs?: number;
+  refreshOnResync?: boolean;
 }
 
 function isDomainMatch(domains: readonly string[], change: RealtimeChange): boolean {
@@ -100,8 +101,10 @@ export function useRealtimeRefresh(
   const realtime = useRealtime();
   const refreshRef = useRef(refresh);
   const matchRef = useRef(options.match);
+  const refreshOnResyncRef = useRef(options.refreshOnResync ?? true);
   refreshRef.current = refresh;
   matchRef.current = options.match;
+  refreshOnResyncRef.current = options.refreshOnResync ?? true;
   const key = domains.join('|');
   const subscribe = realtime.subscribeChange;
   const available = realtime.available;
@@ -115,6 +118,8 @@ export function useRealtimeRefresh(
       if (signal.type === 'change') {
         if (!isDomainMatch(domains, signal)) return;
         if (matchRef.current && !matchRef.current(signal)) return;
+      } else if (!refreshOnResyncRef.current) {
+        return;
       }
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {

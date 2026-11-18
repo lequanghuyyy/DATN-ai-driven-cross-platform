@@ -2,22 +2,21 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { href, navigate } from '../../app/routes';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { Button } from '../../components/ui/Button';
+import { listChannels } from '../../api/channels';
 import { exportOrdersCSV, listOrders, type OrderExportQuery, type OrderMetrics } from '../../api/orders';
 import { getOrders, type DemoMode } from '../../mocks/mock-api';
 import { useRealtimeRefresh } from '../realtime/RealtimeProvider';
 import { useApiPage } from '../shared/useApiPage';
-import { OrderDetailPanel } from './components/OrderDetailPanel';
-import { OrderApiDetailPanel } from './components/OrderApiDetailPanel';
+import { invalidateOrderDetailCache } from './components/OrderApiInlinePreview';
 import { OrderApiLedger } from './components/OrderApiLedger';
 import { OrderApiBulkShip } from './components/OrderApiBulkShip';
 import { OrderApiMetricsGrid } from './components/OrderApiMetricsGrid';
 import { OrderFiltersPanel, type ApiOrderFilters } from './components/OrderFiltersPanel';
-import { OrderGuardrails } from './components/OrderGuardrails';
 import { OrderMetricsGrid } from './components/OrderMetricsGrid';
 import { OrdersHeader } from './components/OrdersHeader';
 import { OrdersLedger } from './components/OrdersLedger';
 import { OrderStatusTabs, type OrderStatusTab, type OrderStatusTabApi } from './components/OrderStatusTabs';
-import { filterOrderApiRows, toOrderApiRow, type OrderApiRow } from './order.api';
+import { channelName, filterOrderApiRows, toOrderApiRow, type OrderApiRow } from './order.api';
 import type { Order, OrderFilters } from './order.types';
 import { filterOrders, initialOrderFilters } from './order.utils';
 
@@ -37,6 +36,8 @@ export function OrdersPage({ mode }: { mode: DemoMode }) {
   const [activeId, setActiveId] = useState<string>();
   const [serverQuery, setServerQuery] = useState('');
   const [apiMetrics, setApiMetrics] = useState<OrderMetrics | null>(null);
+  const [channelOptions, setChannelOptions] = useState<Array<{ code: string; label: string }>>(() => [{ code: 'pos', label: channelName('pos') }]);
+  const [previewRevision, setPreviewRevision] = useState(0);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -80,9 +81,58 @@ export function OrdersPage({ mode }: { mode: DemoMode }) {
     { requestKey, getRowKey: (row) => row.id },
   );
 
-  useRealtimeRefresh(['orders'], page.revalidate, { pollWhileDegradedMs: 15_000 });
+  const refreshOrders = useCallback(() => {
+    invalidateOrderDetailCache();
+    setPreviewRevision((revision) => revision + 1);
+    page.revalidate();
+  }, [page.revalidate]);
+  useRealtimeRefresh(['orders'], refreshOrders, { pollWhileDegradedMs: 15_000 });
+
+  // Imported marketplace orders can arrive through the server recovery poll even when
+  // the live feed is unavailable in this browser session. Refresh the visible list.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') refreshOrders();
+    }, 20_000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refreshOrders();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [refreshOrders]);
 
   const isApi = page.source === 'api';
+  // The filter must describe the shop's current connections, not a catalogue of every
+  // marketplace the product could theoretically support. Walk the bounded channel pages so a
+  // channel that has no orders yet is still offered, and keep POS because it is the built-in
+  // till rather than an external connection.
+  useEffect(() => {
+    if (!isApi) return;
+    const controller = new AbortController();
+    const options = new Map<string, { code: string; label: string }>();
+    options.set('pos', { code: 'pos', label: channelName('pos') });
+    const applyOptions = () => {
+      if (controller.signal.aborted) return;
+      setChannelOptions([...options.values()].sort((left, right) => left.label.localeCompare(right.label, 'vi')));
+    };
+    void (async () => {
+      let cursor: string | null = null;
+      do {
+        const response = await listChannels({ limit: 100, ...(cursor === null ? {} : { cursor }) }, controller.signal);
+        if (controller.signal.aborted) return;
+        for (const channel of response.items) {
+          if (channel.status !== 'connected' || options.has(channel.code)) continue;
+          options.set(channel.code, { code: channel.code, label: channel.name || channelName(channel.code) });
+        }
+        cursor = response.nextCursor;
+      } while (cursor !== null);
+      applyOptions();
+    })().catch(applyOptions);
+    return () => controller.abort();
+  }, [isApi]);
   const loading = page.loading;
   // Only the fixture's OWN failure is fatal. When the API failed and the fixture answered,
   // the fallback is on screen and a page-level error block would contradict the numbers
@@ -98,8 +148,15 @@ export function OrdersPage({ mode }: { mode: DemoMode }) {
   const filteredApi = useMemo(() => filterOrderApiRows(apiRows, { ...filters, query: serverQuery, fulfillment: 'all', date: 'all' }, apiStatus), [apiRows, apiStatus, filters, serverQuery]);
   const filteredFixture = useMemo(() => filterOrders(fixtureRows, filters, status), [fixtureRows, filters, status]);
   const filteredCount = isApi ? filteredApi.length : filteredFixture.length;
-  const activeApiRow = filteredApi.find((order) => order.id === activeId) ?? filteredApi[0];
-  const activeFixture = filteredFixture.find((order) => order.id === activeId) ?? filteredFixture[0];
+  const activeApiRow = filteredApi.find((order) => order.id === activeId);
+  const activeFixture = filteredFixture.find((order) => order.id === activeId);
+  const activeOrderStillVisible = isApi
+    ? filteredApi.some((order) => order.id === activeId)
+    : filteredFixture.some((order) => order.id === activeId);
+  useEffect(() => {
+    if (activeId && !activeOrderStillVisible) setActiveId(undefined);
+  }, [activeId, activeOrderStillVisible]);
+  useEffect(() => setActiveId(undefined), [mode]);
 
   const filtersActive = isApi
     ? apiStatus !== 'all' || filters.query.trim() !== '' || filters.channel !== 'all' || apiFilters.fulfillment !== 'all' || apiFilters.placedFrom !== '' || apiFilters.placedTo !== ''
@@ -111,13 +168,12 @@ export function OrdersPage({ mode }: { mode: DemoMode }) {
     return { ...counts, all: page.statusCounts ? all : page.totalCount ?? filteredApi.length };
   }, [filteredApi.length, page.statusCounts, page.totalCount]);
 
-  const apiChannels = useMemo(() => [...new Set(['pos', 'shopee', 'tiktok', 'lazada', 'web', ...apiRows.map((order) => order.channelCode)])].sort(), [apiRows]);
-
   const toggleOrder = useCallback((id: string) => setSelectedIds((current) => {
     const next = new Set(current);
     if (next.has(id)) next.delete(id); else next.add(id);
     return next;
   }), []);
+  const togglePreview = useCallback((id: string) => setActiveId((current) => current === id ? undefined : id), []);
   const toggleAll = useCallback(() => setSelectedIds((current) => {
     const rows = isApi ? filteredApi : filteredFixture;
     const next = new Set(current);
@@ -163,7 +219,7 @@ export function OrdersPage({ mode }: { mode: DemoMode }) {
       onApiChange={setApiStatus}
       apiCounts={apiStatusCounts}
     />
-    <OrderFiltersPanel filters={filters} onChange={setFilters} isApi={isApi} channels={apiChannels} apiFilters={apiFilters} onApiChange={setApiFilters} />
+    <OrderFiltersPanel filters={filters} onChange={setFilters} isApi={isApi} channels={channelOptions} apiFilters={apiFilters} onApiChange={setApiFilters} />
     <div className="flex flex-wrap items-center justify-between gap-3"><p className="font-body text-body-sm text-graphite"><strong className="text-on-surface">{matchingCount}</strong> đơn hàng phù hợp</p>{filtersActive ? <Button variant="ghost" size="sm" onClick={resetFilters}>Đặt lại bộ lọc</Button> : null}</div>
     {exportError ? <p role="alert" className="rounded-control bg-error-container px-4 py-3 font-body text-body-sm text-on-error-container">Xuất CSV thất bại: {exportError}</p> : null}
     {bulkNotice ? <p role="status" className="rounded-control bg-secondary-fixed px-4 py-3 font-body text-body-sm text-on-surface">{bulkNotice}</p> : null}
@@ -172,37 +228,25 @@ export function OrdersPage({ mode }: { mode: DemoMode }) {
     {!loading && !error && hasNoOrders ? <EmptyState title="Chưa có đơn hàng" detail="Chưa có đơn nào. Hãy bán một đơn ở màn Bán tại quầy trước." /> : null}
     {!loading && !error && hasNoMatches ? <div className="grid gap-3"><EmptyState title="Không có đơn phù hợp" detail="Thử đổi bộ lọc hoặc từ khóa tìm kiếm." /><Button variant="secondary" onClick={resetFilters} className="justify-self-start">Đặt lại bộ lọc</Button></div> : null}
     {!loading && !error && filteredCount > 0 && isApi ? (
-      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
-        <div className="xl:col-span-8">
-          <OrderApiLedger
-            orders={filteredApi}
-            totalRows={page.totalCount ?? totalRows}
-            hasMore={page.hasMore}
-            loadingMore={page.loadingMore}
-            loadMoreError={page.loadingMore ? null : page.error}
-            onLoadMore={page.loadMore}
-            selectedIds={selectedIds}
-            activeId={activeApiRow?.id}
-            onToggle={toggleOrder}
-            onToggleAll={toggleAll}
-            onExportSelected={() => void runExport([...selectedIds])}
-            onBulkSelected={() => { setBulkNotice(null); setBulkOpen(true); }}
-            onPreview={setActiveId}
-            onOpen={openOrder}
-          />
-        </div>
-        <div className="xl:sticky xl:top-5 xl:col-span-4">
-          {activeApiRow ? <OrderApiDetailPanel order={activeApiRow} onOpenDetail={() => openOrder(activeApiRow.id)} /> : null}
-        </div>
-      </div>
+      <OrderApiLedger
+        orders={filteredApi}
+        totalRows={page.totalCount ?? totalRows}
+        hasMore={page.hasMore}
+        loadingMore={page.loadingMore}
+        loadMoreError={page.loadingMore ? null : page.error}
+        onLoadMore={page.loadMore}
+        selectedIds={selectedIds}
+        activeId={activeApiRow?.id}
+        previewRevision={previewRevision}
+        onToggle={toggleOrder}
+        onToggleAll={toggleAll}
+        onExportSelected={() => void runExport([...selectedIds])}
+        onBulkSelected={() => { setBulkNotice(null); setBulkOpen(true); }}
+        onPreview={togglePreview}
+        onOpen={openOrder}
+      />
     ) : null}
-    {!loading && !error && filteredCount > 0 && !isApi && activeFixture ? (
-      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
-        <div className="xl:col-span-8"><OrdersLedger orders={filteredFixture} selectedIds={selectedIds} activeId={activeFixture.id} onToggle={toggleOrder} onToggleAll={toggleAll} onPreview={setActiveId} onOpen={openOrder} /></div>
-        <div className="xl:sticky xl:top-5 xl:col-span-4"><OrderDetailPanel order={activeFixture} onOpenDetail={() => openOrder(activeFixture.id)} /></div>
-      </div>
-    ) : null}
-    <OrderGuardrails />
-    <OrderApiBulkShip open={bulkOpen} orders={selectedApiOrders} onClose={() => setBulkOpen(false)} onApplied={(count) => { setBulkOpen(false); setSelectedIds(new Set()); setBulkNotice(`Đã ghi nhận bàn giao cho ${count} đơn.`); void page.revalidate(); }} />
+    {!loading && !error && filteredCount > 0 && !isApi ? <OrdersLedger orders={filteredFixture} selectedIds={selectedIds} activeId={activeFixture?.id} onToggle={toggleOrder} onToggleAll={toggleAll} onPreview={togglePreview} onOpen={openOrder} /> : null}
+    <OrderApiBulkShip open={bulkOpen} orders={selectedApiOrders} onClose={() => setBulkOpen(false)} onApplied={(count) => { setBulkOpen(false); setSelectedIds(new Set()); setBulkNotice(`Đã ghi nhận bàn giao cho ${count} đơn.`); refreshOrders(); }} />
   </section>;
 }

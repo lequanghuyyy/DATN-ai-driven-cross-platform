@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/posquota"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/cursor"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/httpjson"
@@ -50,14 +51,19 @@ type ReturnManager interface {
 	CloseReturn(context.Context, string, string, string, ReturnCloseRequest) (OrderReturn, error)
 }
 
+type ReturnReceiverWithQuantities interface {
+	ReceiveReturnWithInput(context.Context, string, string, ReturnReceiveRequest) (OrderReturn, error)
+}
+
 type Handler struct {
-	Service  Commands
-	History  HistoryReader
-	Payments PaymentWriter
-	Exporter Exporter
-	Bulk     BulkWriter
-	Returns  ReturnManager
-	Timeout  time.Duration
+	Service            Commands
+	History            HistoryReader
+	Payments           PaymentWriter
+	Exporter           Exporter
+	Bulk               BulkWriter
+	Returns            ReturnManager
+	OperationalRecords OperationalRecordManager
+	Timeout            time.Duration
 }
 
 func (h Handler) ConfirmPayment(w http.ResponseWriter, r *http.Request) {
@@ -69,7 +75,7 @@ func (h Handler) ConfirmPayment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input PaymentConfirmRequest
-	if !httpjson.Object(w, r, &input, map[string]bool{"note": true}, func(s int, c, m string) { httpjson.WriteError(w, s, c, m) }) {
+	if !httpjson.Object(w, r, &input, map[string]bool{"note": true, "transaction_reference": true, "confirm_received": true}, func(s int, c, m string) { httpjson.WriteError(w, s, c, m) }) {
 		return
 	}
 	if h.Payments == nil {
@@ -232,9 +238,28 @@ func (h Handler) ReceiveReturn(w http.ResponseWriter, r *http.Request) {
 		httpjson.WriteError(w, 503, "ORDERS_UNAVAILABLE", "Order returns are unavailable")
 		return
 	}
+	var input ReturnReceiveRequest
+	hasBody := r.ContentLength != 0
+	if hasBody {
+		if !httpjson.Object(w, r, &input, map[string]bool{"items": true}, func(s int, c, m string) { httpjson.WriteError(w, s, c, m) }) {
+			return
+		}
+		input.Explicit = true
+	}
 	ctx, cancel := h.context(r)
 	defer cancel()
-	ret, err := h.Returns.ReceiveReturn(ctx, chi.URLParam(r, "returnId"), key)
+	var ret OrderReturn
+	var err error
+	if hasBody {
+		receiver, ok := h.Returns.(ReturnReceiverWithQuantities)
+		if !ok {
+			httpjson.WriteError(w, 503, "ORDERS_UNAVAILABLE", "Return quantity intake is unavailable")
+			return
+		}
+		ret, err = receiver.ReceiveReturnWithInput(ctx, chi.URLParam(r, "returnId"), key, input)
+	} else {
+		ret, err = h.Returns.ReceiveReturn(ctx, chi.URLParam(r, "returnId"), key)
+	}
 	writeReturnResult(w, ret, err)
 }
 func (h Handler) InspectReturn(w http.ResponseWriter, r *http.Request) {
@@ -323,7 +348,11 @@ func (h Handler) Create(w http.ResponseWriter, r *http.Request) {
 	var input CreateRequest
 	allowed := map[string]bool{
 		"reference": true, "external_id": true, "channel_code": true,
-		"customer_name": true, "customer_phone": true, "lines": true,
+		"customer_name": true, "customer_phone": true, "customer_email": true,
+		"recipient_name": true, "recipient_phone": true, "delivery_address": true,
+		"delivery_note": true, "delivery_method": true, "lines": true,
+		"discount_minor": true, "discount_reason": true,
+		"payment_method": true, "cash_received_minor": true,
 	}
 	if !httpjson.Object(w, r, &input, allowed, func(status int, code, message string) {
 		httpjson.WriteError(w, status, code, message)
@@ -346,6 +375,15 @@ func (h Handler) Create(w http.ResponseWriter, r *http.Request) {
 		fail(404, "SKU_NOT_FOUND", "A canonical SKU in this order was not found")
 	case errors.Is(err, reservations.ErrInsufficientStock):
 		fail(409, "INSUFFICIENT_STOCK", "Available stock is insufficient for one or more lines")
+	case errors.Is(err, posquota.ErrQuotaExceeded):
+		fail(409, "POS_QUOTA_INSUFFICIENT", "POS quota is insufficient for one or more lines")
+	case errors.Is(err, posquota.ErrTransitionPending):
+		fail(409, "POS_ALLOCATION_TRANSITIONING", "POS allocation is changing; wait for remote inventory verification")
+	case errors.Is(err, posquota.ErrOnlineBudgetConflict), errors.Is(err, posquota.ErrRemoteNotObserved),
+		errors.Is(err, posquota.ErrCoreQuotaExceeded), errors.Is(err, posquota.ErrRevisionConflict), errors.Is(err, posquota.ErrNotFound):
+		fail(409, "POS_ALLOCATION_NOT_READY", "POS allocation is not safe to use yet; reconcile the inventory allocation")
+	case errors.Is(err, posquota.ErrInconsistent):
+		fail(503, "INVENTORY_INCONSISTENT", "POS allocation state needs reconciliation")
 	case errors.Is(err, ErrStateConflict):
 		fail(409, "STATE_CONFLICT", "A line is inactive or has no price")
 	case errors.Is(err, ErrIdempotencyConflict):
@@ -469,11 +507,14 @@ func (h Handler) Update(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := h.context(r)
 	defer cancel()
 	order, err := h.Service.Transition(ctx, chi.URLParam(r, "orderId"), keys[0], input)
+	var mErr MarketplaceCancellationError
 	switch {
 	case errors.Is(err, ErrValidation):
 		fail(400, "VALIDATION_ERROR", "Order id must be a UUID; status must be one of confirmed, packed, shipped, delivered or cancelled, and cancelling requires a reason")
 	case errors.Is(err, ErrNotFound):
 		fail(404, "ORDER_NOT_FOUND", "Order was not found")
+	case errors.As(err, &mErr):
+		fail(409, "MARKETPLACE_CANCELLATION_BLOCKED", mErr.Error())
 	case errors.Is(err, ErrStateConflict):
 		fail(409, "STATE_CONFLICT", "This order cannot move to that status from where it is now")
 	case errors.Is(err, ErrIdempotencyConflict):

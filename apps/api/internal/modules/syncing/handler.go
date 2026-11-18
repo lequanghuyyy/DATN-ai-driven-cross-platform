@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/posquota"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/cursor"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/httpjson"
 )
@@ -31,12 +32,231 @@ type HistoryReader interface {
 	RetryHistory(context.Context, string) ([]RetryHistoryEntry, error)
 }
 
+type InventoryReconciler interface {
+	ReconcileListing(context.Context, string, string) (ReconciliationResult, error)
+}
+
+type InventoryResyncer interface {
+	RequestInventoryResync(context.Context, string, string, string, string, ...ResyncExpectation) (InventoryResyncRequest, error)
+	ProductInventory(context.Context, string, string) ([]ProductInventoryRow, error)
+}
+
+type AllocationPreviewer interface {
+	PreviewAllocation(context.Context, AllocationPreviewRequest) (AllocationPlanPreview, error)
+}
+
+type AllocationExecutor interface {
+	StartAllocation(context.Context, string) (AllocationExecution, error)
+	GetAllocationExecution(context.Context, string) (AllocationExecution, error)
+}
+
+func (h Handler) ProductInventory(w http.ResponseWriter, r *http.Request) {
+	if h.InventoryWriter == nil {
+		httpjson.WriteError(w, 503, "INVENTORY_RESYNC_UNAVAILABLE", "Inventory is unavailable")
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	items, err := h.InventoryWriter.ProductInventory(ctx, chi.URLParam(r, "channelId"), chi.URLParam(r, "productId"))
+	switch {
+	case errors.Is(err, ErrValidation):
+		httpjson.WriteError(w, 400, "VALIDATION_ERROR", "Invalid channel or product identity")
+	case err != nil:
+		httpjson.WriteError(w, 503, "INVENTORY_UNAVAILABLE", "Product inventory is unavailable")
+	default:
+		_ = httpjson.Encode(w, map[string]any{"items": items})
+	}
+}
+
 type Handler struct {
-	Reader  Reader
-	Retryer Retryer
-	History HistoryReader
-	Hub     *Hub
-	Timeout time.Duration
+	Reader          Reader
+	Retryer         Retryer
+	History         HistoryReader
+	Inventory       InventoryReconciler
+	InventoryWriter InventoryResyncer
+	Allocation      AllocationPreviewer
+	AllocationRun   AllocationExecutor
+	Hub             *Hub
+	Timeout         time.Duration
+}
+
+func (h Handler) StartAllocation(w http.ResponseWriter, r *http.Request) {
+	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
+	if h.AllocationRun == nil {
+		fail(http.StatusServiceUnavailable, "ALLOCATION_EXECUTION_UNAVAILABLE", "Allocation execution is unavailable")
+		return
+	}
+	principal, ok := auth.PrincipalFromContext(r.Context())
+	if !ok {
+		fail(http.StatusUnauthorized, "UNAUTHENTICATED", "Authentication is required")
+		return
+	}
+	if principal.Role != auth.RoleAdmin {
+		fail(http.StatusForbidden, "FORBIDDEN", "Only administrators can execute an allocation plan")
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	result, err := h.AllocationRun.StartAllocation(ctx, chi.URLParam(r, "planId"))
+	switch {
+	case errors.Is(err, ErrValidation):
+		fail(http.StatusBadRequest, "VALIDATION_ERROR", "Allocation plan id is invalid")
+	case errors.Is(err, ErrNotFound):
+		fail(http.StatusNotFound, "ALLOCATION_PLAN_NOT_FOUND", "Allocation plan was not found")
+	case errors.Is(err, ErrAllocationPlanBlocked):
+		fail(http.StatusConflict, "ALLOCATION_PLAN_BLOCKED", "The allocation plan has unresolved prerequisites")
+	case errors.Is(err, ErrAllocationPlanConflict):
+		fail(http.StatusConflict, "ALLOCATION_PLAN_STALE", "The allocation plan is stale or no longer executable")
+	case err != nil:
+		fail(http.StatusServiceUnavailable, "ALLOCATION_EXECUTION_FAILED", "The allocation plan could not be queued")
+	default:
+		w.WriteHeader(http.StatusAccepted)
+		_ = httpjson.Encode(w, result)
+	}
+}
+
+func (h Handler) ReadAllocationExecution(w http.ResponseWriter, r *http.Request) {
+	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
+	if h.AllocationRun == nil {
+		fail(http.StatusServiceUnavailable, "ALLOCATION_EXECUTION_UNAVAILABLE", "Allocation execution is unavailable")
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	result, err := h.AllocationRun.GetAllocationExecution(ctx, chi.URLParam(r, "planId"))
+	switch {
+	case errors.Is(err, ErrValidation):
+		fail(http.StatusBadRequest, "VALIDATION_ERROR", "Allocation plan id is invalid")
+	case errors.Is(err, ErrNotFound):
+		fail(http.StatusNotFound, "ALLOCATION_PLAN_NOT_FOUND", "Allocation plan was not found")
+	case err != nil:
+		fail(http.StatusServiceUnavailable, "ALLOCATION_EXECUTION_UNAVAILABLE", "Allocation execution state is unavailable")
+	default:
+		_ = httpjson.Encode(w, result)
+	}
+}
+
+func (h Handler) PreviewAllocation(w http.ResponseWriter, r *http.Request) {
+	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
+	if h.Allocation == nil {
+		fail(http.StatusServiceUnavailable, "ALLOCATION_PREVIEW_UNAVAILABLE", "Allocation preview is unavailable")
+		return
+	}
+	var request AllocationPreviewRequest
+	if !httpjson.Object(w, r, &request, map[string]bool{
+		"variant_id": true, "listing_ids": true, "weights": true, "pos_revision": true,
+		"desired_pos_mode": true, "desired_pos_quota": true, "adjustment": true,
+	}, fail) {
+		return
+	}
+	if request.DesiredPOSMode != nil || request.DesiredPOSQuota != nil {
+		principal, ok := auth.PrincipalFromContext(r.Context())
+		if !ok || principal.Role != auth.RoleAdmin {
+			fail(http.StatusForbidden, "FORBIDDEN", "Only administrators can change a POS quota")
+			return
+		}
+		request.ActorUserID = principal.User.ID
+	}
+	request.Interactive = true
+	ctx, cancel := h.context(r)
+	defer cancel()
+	plan, err := h.Allocation.PreviewAllocation(ctx, request)
+	switch {
+	case errors.Is(err, ErrValidation):
+		fail(http.StatusBadRequest, "VALIDATION_ERROR", "Provide a valid variant, listing set, and allocation policy")
+	case errors.Is(err, posquota.ErrValidation):
+		fail(http.StatusBadRequest, "VALIDATION_ERROR", "Provide a valid POS mode, quota, and revision")
+	case errors.Is(err, posquota.ErrRevisionConflict):
+		fail(http.StatusConflict, "POS_ALLOCATION_STALE", "The POS quota changed; refresh the allocation preview")
+	case errors.Is(err, ErrAllocationPlanConflict):
+		fail(http.StatusConflict, "PLAN_STALE", "Inventory allocation changed; refresh before adjusting")
+	case errors.Is(err, posquota.ErrNotFound):
+		fail(http.StatusNotFound, "POS_ALLOCATION_NOT_FOUND", "The POS allocation was not found for this variant")
+	case errors.Is(err, ErrNotFound):
+		fail(http.StatusNotFound, "ALLOCATION_INPUT_NOT_FOUND", "The Core variant or one of its listings was not found")
+	case err != nil:
+		fail(http.StatusServiceUnavailable, "ALLOCATION_PREVIEW_FAILED", "Allocation preview could not be saved")
+	default:
+		_ = httpjson.Encode(w, plan)
+	}
+}
+
+func (h Handler) ReconcileListing(w http.ResponseWriter, r *http.Request) {
+	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
+	if h.Inventory == nil {
+		fail(http.StatusServiceUnavailable, "INVENTORY_RECONCILIATION_UNAVAILABLE", "Read-only inventory reconciliation is unavailable")
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	result, err := h.Inventory.ReconcileListing(ctx, chi.URLParam(r, "channelId"), chi.URLParam(r, "listingId"))
+	switch {
+	case errors.Is(err, ErrValidation):
+		fail(http.StatusBadRequest, "VALIDATION_ERROR", "Channel or listing identity is invalid")
+	case errors.Is(err, ErrNotFound):
+		fail(http.StatusNotFound, "LISTING_NOT_FOUND", "Channel listing was not found")
+	case errors.Is(err, ErrUnavailable):
+		fail(http.StatusServiceUnavailable, "INVENTORY_RECONCILIATION_UNAVAILABLE", "A remote inventory reader is not available for this channel")
+	case err != nil:
+		fail(http.StatusServiceUnavailable, "INVENTORY_RECONCILIATION_FAILED", "Inventory could not be reconciled")
+	default:
+		_ = httpjson.Encode(w, result)
+	}
+}
+
+// RequestInventoryResync accepts an explicit, idempotent write request. The service only
+// commits an event and a queued job; the existing inventory dispatcher performs the write and
+// records its independent read-back.
+func (h Handler) RequestInventoryResync(w http.ResponseWriter, r *http.Request) {
+	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
+	if h.InventoryWriter == nil {
+		fail(http.StatusServiceUnavailable, "INVENTORY_RESYNC_UNAVAILABLE", "Inventory resync is not available for this channel")
+		return
+	}
+	principal, ok := auth.PrincipalFromContext(r.Context())
+	if !ok {
+		fail(http.StatusUnauthorized, "UNAUTHENTICATED", "Authentication is required")
+		return
+	}
+	if principal.Role != auth.RoleAdmin {
+		fail(http.StatusForbidden, "FORBIDDEN", "Only administrators can request inventory resync")
+		return
+	}
+	key := r.Header.Get("Idempotency-Key")
+	if len(key) == 0 || len(key) > 128 || !idempotencyKeyPattern.MatchString(key) {
+		fail(http.StatusBadRequest, "VALIDATION_ERROR", "A valid Idempotency-Key is required")
+		return
+	}
+	var expected []ResyncExpectation
+	quantityHeader, versionHeader := r.Header.Get("X-Preview-Quantity"), r.Header.Get("X-Preview-Version")
+	if quantityHeader != "" || versionHeader != "" {
+		quantity, quantityErr := strconv.ParseInt(quantityHeader, 10, 64)
+		version, versionErr := strconv.ParseInt(versionHeader, 10, 64)
+		if quantityErr != nil || versionErr != nil || quantity < 0 || version < 1 {
+			fail(http.StatusBadRequest, "VALIDATION_ERROR", "A valid preview quantity and Core version are required")
+			return
+		}
+		expected = append(expected, ResyncExpectation{Quantity: quantity, CoreVersion: version})
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	request, err := h.InventoryWriter.RequestInventoryResync(ctx, chi.URLParam(r, "channelId"),
+		chi.URLParam(r, "listingId"), key, principal.User.ID, expected...)
+	switch {
+	case errors.Is(err, ErrValidation):
+		fail(http.StatusBadRequest, "VALIDATION_ERROR", "Invalid channel, listing, actor or idempotency key")
+	case errors.Is(err, ErrNotFound):
+		fail(http.StatusNotFound, "LISTING_NOT_FOUND", "A verified active listing was not found for this channel")
+	case errors.Is(err, ErrResyncConflict):
+		fail(http.StatusConflict, "INVENTORY_RESYNC_CONFLICT", "The listing is disconnected, stale, or already has a resync in progress")
+	case errors.Is(err, ErrResyncUnavailable):
+		fail(http.StatusServiceUnavailable, "INVENTORY_RESYNC_UNAVAILABLE", "Inventory writes are disabled or the connector is unavailable")
+	case err != nil:
+		fail(http.StatusServiceUnavailable, "INVENTORY_RESYNC_UNAVAILABLE", "Could not queue inventory resync")
+	default:
+		w.WriteHeader(http.StatusAccepted)
+		_ = httpjson.Encode(w, request)
+	}
 }
 
 func (h Handler) RetryHistory(w http.ResponseWriter, r *http.Request) {

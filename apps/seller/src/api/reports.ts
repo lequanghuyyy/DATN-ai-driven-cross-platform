@@ -13,6 +13,17 @@ export type ReportMetrics = {
   gross_order_value_minor: number;
   non_cancelled_order_value_minor: number;
   currency: string;
+  returned_sellable_units: number;
+  completed_returns: number;
+};
+
+export type ExternalCurrencyValue = {
+  currency: string;
+  source: string;
+  orders_observed: number;
+  marketplace_total?: string;
+  payment_evidence_count: number;
+  payment_evidence_amount?: string;
 };
 
 export type ReportDayBucket = {
@@ -80,6 +91,7 @@ export type ReportSummary = {
   sales_by_day: ReportDayBucket[];
   top_skus: ReportSkuRow[];
   channels: ReportChannelShare[];
+  external_currency_values: ExternalCurrencyValue[];
   inventory: ReportInventoryHealth;
   /** Non-cancelled order value over the non-cancelled orders, computed server-side so two clients cannot round it differently. */
   average_order_value_minor: number;

@@ -1,0 +1,122 @@
+{
+  "generated_at": "2026-11-15T02:01:49Z",
+  "fixture": "20,000 active variants, 2,000 changed, 242,000 historical events",
+  "history_rows_before": 242000,
+  "history_rows_after": 302000,
+  "scenarios": [
+    {
+      "name": "idle_no_new_events",
+      "limit": 1,
+      "runs": 30,
+      "rows": 0,
+      "latency_ms": {
+        "p50": 81.4982,
+        "p95": 92.5076,
+        "min": 76.4922,
+        "max": 104.593
+      },
+      "explain_execution_ms": 95.209,
+      "buffers_hit": 2701003,
+      "buffers_read": 0,
+      "index_used": true,
+      "index_scan_delta": 400600,
+      "database_buffer_hits_delta": 5989953,
+      "database_buffer_reads_delta": 51
+    },
+    {
+      "name": "large_history_no_new_events",
+      "limit": 1,
+      "runs": 30,
+      "rows": 0,
+      "latency_ms": {
+        "p50": 81.5579,
+        "p95": 93.6462,
+        "min": 79.3117,
+        "max": 99.7265
+      },
+      "explain_execution_ms": 94.943,
+      "buffers_hit": 2701003,
+      "buffers_read": 0,
+      "index_used": true,
+      "index_scan_delta": 460690,
+      "database_buffer_hits_delta": 6683772,
+      "database_buffer_reads_delta": 4
+    },
+    {
+      "name": "thousands_events_one_sku",
+      "limit": 1,
+      "runs": 20,
+      "rows": 1,
+      "latency_ms": {
+        "p50": 81.8546,
+        "p95": 87.9327,
+        "min": 78.466,
+        "max": 91.5823
+      },
+      "explain_execution_ms": 98.658,
+      "buffers_hit": 2701048,
+      "buffers_read": 0,
+      "index_used": true,
+      "index_scan_delta": 420630,
+      "database_buffer_hits_delta": 6246342,
+      "database_buffer_reads_delta": 1
+    },
+    {
+      "name": "many_concurrent_skus_limit1",
+      "limit": 1,
+      "runs": 20,
+      "rows": 1,
+      "latency_ms": {
+        "p50": 84.0168,
+        "p95": 90.159,
+        "min": 81.4454,
+        "max": 108.5688
+      },
+      "explain_execution_ms": 101.005,
+      "buffers_hit": 2734800,
+      "buffers_read": 0,
+      "index_used": true,
+      "index_scan_delta": 480720,
+      "database_buffer_hits_delta": 7285927,
+      "database_buffer_reads_delta": 1
+    },
+    {
+      "name": "many_concurrent_skus_limit1000",
+      "limit": 1000,
+      "runs": 10,
+      "rows": 1000,
+      "latency_ms": {
+        "p50": 91.5204,
+        "p95": 99.5811,
+        "min": 82.6534,
+        "max": 106.0914
+      },
+      "explain_execution_ms": 106.343,
+      "buffers_hit": 2734800,
+      "buffers_read": 0,
+      "index_used": true,
+      "index_scan_delta": 220330,
+      "database_buffer_hits_delta": 3285187,
+      "database_buffer_reads_delta": 0
+    },
+    {
+      "name": "many_variants_low_change_rate",
+      "limit": 1,
+      "runs": 20,
+      "rows": 1,
+      "latency_ms": {
+        "p50": 80.9728,
+        "p95": 97.9734,
+        "min": 72.4082,
+        "max": 117.755
+      },
+      "explain_execution_ms": 80.521,
+      "buffers_hit": 501328,
+      "buffers_read": 0,
+      "index_used": true,
+      "index_scan_delta": 440660,
+      "database_buffer_hits_delta": 6494429,
+      "database_buffer_reads_delta": 32
+    }
+  ]
+}

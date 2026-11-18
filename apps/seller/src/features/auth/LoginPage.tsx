@@ -1,8 +1,8 @@
 import { useRef, useState, type FormEvent } from 'react';
 import octoflowMark from '../../assets/octoflow-mark-dark.svg';
-import octoflowWordmark from '../../assets/octoflow-wordmark-dark.svg';
 import { ApiRequestError, presentApiError } from '../../core/api-error';
 import { useAuth } from './AuthProvider';
+import './LoginPage.css';
 
 export function LoginPage({ onSuccess }: { onSuccess: () => void }) {
   const { login } = useAuth();
@@ -35,219 +35,137 @@ export function LoginPage({ onSuccess }: { onSuccess: () => void }) {
     : error ? presentApiError(error) : null;
 
   return (
-    <main className="relative min-h-dvh overflow-x-hidden bg-[#090A0E] text-[#F5F2ED] selection:bg-[#F59E0B]/30 selection:text-[#F5F2ED]">
-      {/* Ambient background meshes and technical telemetry grid */}
-      <div
-        className="pointer-events-none absolute -top-44 left-1/2 -translate-x-1/2 h-[580px] w-[960px] rounded-full bg-[radial-gradient(circle_at_center,rgba(238,90,41,0.16)_0%,rgba(245,158,11,0.06)_45%,transparent_70%)] blur-3xl motion-reduce:opacity-50"
-        aria-hidden="true"
-      />
-      <div
-        className="pointer-events-none absolute -bottom-36 left-4 h-96 w-96 rounded-full bg-[radial-gradient(circle_at_center,rgba(245,158,11,0.07)_0%,transparent_70%)] blur-3xl motion-reduce:opacity-50"
-        aria-hidden="true"
-      />
-      <div
-        className="pointer-events-none absolute inset-0 opacity-[0.035] bg-[radial-gradient(#F5F2ED_1px,transparent_1px)] [background-size:24px_24px]"
-        aria-hidden="true"
-      />
+    <main className="login-page">
+      <div className="login-page__texture" aria-hidden="true" />
 
-      <div className="relative mx-auto grid min-h-dvh max-w-7xl grid-cols-1 items-center px-4 py-8 sm:px-6 lg:grid-cols-12 lg:gap-12 lg:px-8 xl:gap-16">
-        {/* Left Column: Brand Thesis & Mission-Critical Telemetry (Desktop) */}
-        <section className="hidden lg:col-span-6 xl:col-span-7 lg:flex lg:flex-col lg:justify-between py-10 pr-4">
-          <div>
-            <div className="flex items-center gap-3">
-              <img
-                src={octoflowWordmark}
-                alt="Octoflow Wordmark"
-                className="h-11 w-auto max-w-[260px] object-contain drop-shadow-sm"
-              />
-            </div>
-
-            <div className="mt-8 inline-flex items-center gap-2 rounded-full border border-amber-500/25 bg-amber-500/10 px-3.5 py-1 text-xs font-mono font-medium text-amber-300">
-              <span className="size-2 rounded-full bg-amber-400 animate-pulse motion-reduce:animate-none" />
-              QUẢN LÝ BÁN HÀNG ĐA KÊNH
-            </div>
-
-            <h2 className="mt-5 font-display text-4xl xl:text-5xl font-extrabold tracking-tight text-[#F5F2ED] leading-[1.14]">
-              Tồn kho thông minh.
-              <span className="block mt-1 bg-gradient-to-r from-[#EE5A29] via-[#F59E0B] to-[#D97706] bg-clip-text text-transparent">
-                Cơ hội lớn hơn.
-              </span>
-            </h2>
-
-            <p className="mt-5 max-w-xl font-body text-sm xl:text-base text-[#9CA3AF] leading-relaxed">
-              Quản lý tồn kho tập trung cho mọi kênh bán. Số lượng có thể bán luôn được cập nhật, giúp bạn tránh bán vượt tồn giữa các sàn thương mại điện tử và cửa hàng.
-            </p>
-
-            {/* Architectural Telemetry Cards */}
-            <div className="mt-8 grid max-w-xl grid-cols-3 gap-3">
-              <div className="rounded-xl border border-white/10 bg-[#12141A]/80 p-3.5 backdrop-blur-md">
-                <span className="material-symbols-outlined text-amber-400 text-xl" aria-hidden="true">bolt</span>
-                <p className="mt-2 font-display text-xs font-bold text-[#F5F2ED]">Đồng bộ nhanh</p>
-                <p className="mt-1 text-[11px] text-[#9CA3AF] leading-tight">Cập nhật tồn kho giữa các kênh</p>
-              </div>
-
-              <div className="rounded-xl border border-white/10 bg-[#12141A]/80 p-3.5 backdrop-blur-md">
-                <span className="material-symbols-outlined text-amber-400 text-xl" aria-hidden="true">lock</span>
-                <p className="mt-2 font-display text-xs font-bold text-[#F5F2ED]">Bảo mật</p>
-                <p className="mt-1 text-[11px] text-[#9CA3AF] leading-tight">Phiên đăng nhập được bảo vệ</p>
-              </div>
-
-              <div className="rounded-xl border border-white/10 bg-[#12141A]/80 p-3.5 backdrop-blur-md">
-                <span className="material-symbols-outlined text-amber-400 text-xl" aria-hidden="true">layers</span>
-                <p className="mt-2 font-display text-xs font-bold text-[#F5F2ED]">Giữ hàng</p>
-                <p className="mt-1 text-[11px] text-[#9CA3AF] leading-tight">Tránh bán vượt tồn</p>
-              </div>
-            </div>
+      <header className="login-header">
+        <div className="login-header__inner">
+          <div className="login-brand" aria-label="OctoFlow">
+            <span className="login-brand__mark">
+              <img src={octoflowMark} alt="" />
+            </span>
+            <span className="login-brand__name">OctoFlow</span>
           </div>
+        </div>
+      </header>
 
-          {/* Active Connected Nodes */}
-          <div className="mt-12 border-t border-white/10 pt-6">
-            <p className="text-[11px] font-mono uppercase tracking-widest text-zinc-500">Các kênh bán được hỗ trợ:</p>
-            <div className="mt-3 flex flex-wrap items-center gap-3 text-xs font-mono text-[#9CA3AF]">
-              <span className="inline-flex items-center gap-1.5 rounded-md bg-white/5 px-2.5 py-1 border border-white/10">
-                <span className="size-1.5 rounded-full bg-emerald-400" />Shopee
-              </span>
-              <span className="inline-flex items-center gap-1.5 rounded-md bg-white/5 px-2.5 py-1 border border-white/10">
-                <span className="size-1.5 rounded-full bg-emerald-400" />TikTok Shop
-              </span>
-              <span className="inline-flex items-center gap-1.5 rounded-md bg-white/5 px-2.5 py-1 border border-white/10">
-                <span className="size-1.5 rounded-full bg-emerald-400" />Lazada
-              </span>
-              <span className="inline-flex items-center gap-1.5 rounded-md bg-white/5 px-2.5 py-1 border border-white/10">
-                <span className="size-1.5 rounded-full bg-emerald-400" />Bán tại quầy
-              </span>
-            </div>
-          </div>
+      <div className="login-content">
+        <section className="login-intro" aria-labelledby="login-welcome">
+          <p className="login-kicker"><span aria-hidden="true" /> Quản lý bán hàng đa kênh</p>
+          <h1 id="login-welcome">
+            Tồn kho chính xác.
+            <span>Bán hàng thông suốt.</span>
+          </h1>
+          <p className="login-intro__description">
+            Theo dõi hàng hóa trên mọi kênh bán, giảm sai lệch và tránh bán vượt tồn.
+          </p>
         </section>
 
-        {/* Right Column: Precision Authentication Terminal (Mobile & Desktop) */}
-        <div className="lg:col-span-6 xl:col-span-5 flex justify-center py-4 sm:py-8">
-          <section
-            className="w-full max-w-[440px] rounded-2xl border border-white/15 bg-[#12141A]/95 p-6 sm:p-9 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.85)] backdrop-blur-xl ring-1 ring-white/5 relative"
-            aria-labelledby="login-title"
-          >
-            {/* Mobile Header with Wordmark */}
-            <div className="mb-6 flex lg:hidden items-center justify-between">
-              <img
-                src={octoflowWordmark}
-                alt="Octoflow"
-                className="h-9 w-auto max-w-[200px] object-contain"
-              />
-            </div>
+        <section className="login-card" aria-labelledby="login-title">
+          <div className="login-card__heading">
+            <h2 id="login-title">Đăng nhập OctoFlow</h2>
+            <p>Sử dụng email và mật khẩu tài khoản được cấp.</p>
+          </div>
 
-            {/* Desktop Brand Badge */}
-            <div className="hidden lg:flex items-center justify-between mb-5">
-              <div className="flex items-center gap-3">
-                <div className="grid size-11 place-items-center rounded-xl border border-white/10 bg-white/5 p-1 shadow-inner">
-                  <img src={octoflowMark} alt="Octoflow Mark" className="size-8 object-contain" />
-                </div>
-                <div>
-                  <span className="block font-display text-sm font-bold tracking-tight text-[#F5F2ED]">Octoflow</span>
-                  <span className="block font-mono text-[10px] tracking-wider text-[#9CA3AF] uppercase">Cửa hàng của bạn</span>
-                </div>
+          <form className="login-form" onSubmit={event => void submit(event)}>
+            <div className="login-field">
+              <label htmlFor="email">Email</label>
+              <div className="login-field__control">
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none">
+                  <path d="M4 6.75h16v10.5H4z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
+                  <path d="m4.75 7.5 7.25 5.75 7.25-5.75" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                <input
+                  id="email"
+                  type="email"
+                  autoComplete="username"
+                  required
+                  value={email}
+                  onChange={event => {
+                    setEmail(event.target.value);
+                    setError(null);
+                  }}
+                  placeholder="you@example.com"
+                />
               </div>
             </div>
 
-            <h1 id="login-title" className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#F5F2ED]">
-              Đăng nhập vào hệ thống
-            </h1>
-            <p className="mt-2 font-body text-xs text-[#9CA3AF] leading-relaxed">
-              Nhập email và mật khẩu để tiếp tục.
-            </p>
-
-            <form className="mt-6 grid gap-4" onSubmit={event => void submit(event)}>
-              {/* Email Input */}
-              <div className="grid gap-1.5 font-body text-xs">
-                <label htmlFor="email" className="font-semibold uppercase tracking-wider text-[#A1A7B5]">
-                  Email
-                </label>
-                <div className="relative flex items-center">
-                  <span className="material-symbols-outlined pointer-events-none absolute left-3.5 text-lg text-zinc-400" aria-hidden="true">
-                    mail
-                  </span>
-                  <input
-                    id="email"
-                    type="email"
-                    autoComplete="username"
-                    required
-                    value={email}
-                    onChange={event => setEmail(event.target.value)}
-                    placeholder="admin@example.test"
-                    className="min-h-12 w-full rounded-xl border border-white/15 bg-[#090A0E]/80 pl-11 pr-4 font-body text-sm text-[#F5F2ED] placeholder:text-zinc-600 focus:border-amber-500 focus:bg-[#090A0E] focus:outline-none focus:ring-2 focus:ring-amber-500/20 transition-all"
-                  />
-                </div>
-              </div>
-
-              {/* Password Input */}
-              <div className="grid gap-1.5 font-body text-xs">
-                <div className="flex items-center justify-between">
-                  <label htmlFor="password" className="font-semibold uppercase tracking-wider text-[#A1A7B5]">
-                    Mật khẩu
-                  </label>
-
-                </div>
-                <div className="relative flex items-center">
-                  <span className="material-symbols-outlined pointer-events-none absolute left-3.5 text-lg text-zinc-400" aria-hidden="true">
-                    lock
-                  </span>
-                  <input
-                    id="password"
-                    type={showPassword ? 'text' : 'password'}
-                    autoComplete="current-password"
-                    required
-                    value={password}
-                    onChange={event => setPassword(event.target.value)}
-                    placeholder="••••••••••••"
-                    className="min-h-12 w-full rounded-xl border border-white/15 bg-[#090A0E]/80 pl-11 pr-11 font-body text-sm text-[#F5F2ED] placeholder:text-zinc-600 focus:border-amber-500 focus:bg-[#090A0E] focus:outline-none focus:ring-2 focus:ring-amber-500/20 transition-all font-mono"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(prev => !prev)}
-                    aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                    className="absolute right-3.5 p-1 text-zinc-400 hover:text-zinc-200 focus:outline-none focus:text-amber-400 transition-colors"
-                  >
-                    <span className="material-symbols-outlined text-lg" aria-hidden="true">
-                      {showPassword ? 'visibility_off' : 'visibility'}
-                    </span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Error Alert */}
-              {message ? (
-                <div
-                  role="alert"
-                  className="rounded-xl border border-red-500/35 bg-red-500/10 p-3.5 text-xs text-red-200 flex items-start gap-2.5 animate-fadeIn"
+            <div className="login-field">
+              <label htmlFor="password">Mật khẩu</label>
+              <div className="login-field__control">
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none">
+                  <rect x="5" y="10" width="14" height="10" rx="2" stroke="currentColor" strokeWidth="1.7" />
+                  <path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v2" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+                </svg>
+                <input
+                  id="password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  required
+                  value={password}
+                  onChange={event => {
+                    setPassword(event.target.value);
+                    setError(null);
+                  }}
+                  placeholder="Nhập mật khẩu"
+                />
+                <button
+                  className="login-password-toggle"
+                  type="button"
+                  onClick={() => setShowPassword(previous => !previous)}
+                  aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                  aria-controls="password"
+                  aria-pressed={showPassword}
                 >
-                  <span className="material-symbols-outlined text-red-400 text-lg shrink-0 mt-0.5" aria-hidden="true">
-                    error
-                  </span>
-                  <div>
-                    <strong className="block font-semibold text-red-200">{message.title}</strong>
-                    <p className="mt-0.5 text-red-300/90 leading-relaxed">{message.detail}</p>
-                  </div>
-                </div>
-              ) : null}
+                  {showPassword ? (
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none">
+                      <path d="M3 3l18 18M10.6 10.7a2 2 0 0 0 2.7 2.7" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+                      <path d="M9.9 5.2A10.7 10.7 0 0 1 12 5c4.5 0 8.2 2.9 9.5 7a10.8 10.8 0 0 1-3.2 4.6M6.2 6.3A10.8 10.8 0 0 0 2.5 12c.6 2 1.9 3.7 3.5 4.9a10.5 10.5 0 0 0 6 2.1c1.1 0 2.2-.2 3.2-.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  ) : (
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none">
+                      <path d="M2.5 12s3.4-7 9.5-7 9.5 7 9.5 7-3.4 7-9.5 7-9.5-7-9.5-7Z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
+                      <circle cx="12" cy="12" r="2.5" stroke="currentColor" strokeWidth="1.7" />
+                    </svg>
+                  )}
+                </button>
+              </div>
+            </div>
 
-              {/* Submit Button */}
-              <button
-                type="submit"
-                disabled={submitting || !email.trim() || !password}
-                className="group relative mt-2 inline-flex min-h-12 w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-[#EE5A29] via-[#F59E0B] to-[#D97706] px-5 font-body text-sm font-semibold text-white shadow-[0_4px_22px_rgba(238,90,41,0.35)] transition-all hover:brightness-110 hover:shadow-[0_6px_28px_rgba(245,158,11,0.45)] active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:brightness-100 disabled:hover:shadow-none"
-              >
-                {submitting ? (
-                  <>
-                    <span className="size-4 animate-spin rounded-full border-2 border-white border-r-transparent motion-reduce:animate-none" aria-hidden="true" />
-                    <span>Đang đăng nhập…</span>
-                  </>
-                ) : (
+            {message ? (
+              <div className="login-error" role="alert">
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none">
+                  <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.7" />
+                  <path d="M12 8v4m0 4h.01" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+                </svg>
+                <span>
+                  <strong>{message.title}</strong>
+                  <span>{message.detail}</span>
+                </span>
+              </div>
+            ) : null}
+
+            <button
+              className="login-submit"
+              type="submit"
+              disabled={submitting || !email.trim() || !password}
+            >
+              {submitting ? (
+                <>
+                  <span className="login-submit__spinner" aria-hidden="true" />
+                  <span>Đang đăng nhập…</span>
+                </>
+              ) : (
+                <>
                   <span>Đăng nhập</span>
-                )}
-              </button>
-            </form>
-
-          </section>
-        </div>
+                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none">
+                    <path d="M5 12h14m-6-6 6 6-6 6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </>
+              )}
+            </button>
+          </form>
+        </section>
       </div>
     </main>
   );

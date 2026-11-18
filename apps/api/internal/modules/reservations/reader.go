@@ -84,6 +84,13 @@ func (s *Service) List(ctx context.Context, page ListParams) (ReservationList, e
 		return ReservationList{}, err
 	}
 	list := ReservationList{Reservations: make([]ReservationView, 0, len(rows))}
+	if page.VariantID != "" {
+		activeCount, err := dbgen.New(s.pool).CountActiveReservationsByVariant(ctx, page.VariantID)
+		if err != nil {
+			return ReservationList{}, err
+		}
+		list.ActiveCount = &activeCount
+	}
 	for _, row := range rows {
 		list.Reservations = append(list.Reservations, toListView(row))
 	}

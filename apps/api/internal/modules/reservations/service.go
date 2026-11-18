@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/posquota"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
 )
@@ -144,7 +145,7 @@ func (s *Service) Reserve(ctx context.Context, key string, input ReserveRequest)
 	if err != nil {
 		return Reservation{}, err
 	}
-	return s.execute(ctx, "reserve", key, hash, func(_ pgx.Tx, q *dbgen.Queries) (outcome, error) {
+	return s.execute(ctx, "reserve", key, hash, func(tx pgx.Tx, q *dbgen.Queries) (outcome, error) {
 		variant, err := q.LookupReservableVariant(ctx, input.SKU)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return outcome{}, inventory.ErrNotFound
@@ -156,6 +157,12 @@ func (s *Service) Reserve(ctx context.Context, key string, input ReserveRequest)
 			return outcome{}, ErrStateConflict
 		}
 		engine := s.engine(q)
+		if _, err := engine.LockBalances(ctx, []string{variant.VariantID}); err != nil {
+			return outcome{}, err
+		}
+		if err := guardStandaloneSale(ctx, tx, variant.VariantID); err != nil {
+			return outcome{}, err
+		}
 		r, err := engine.Hold(ctx, variant.VariantID, input.OrderID, input.Quantity,
 			time.Duration(*input.TTLSeconds)*time.Second)
 		if errors.Is(err, ErrExpired) {
@@ -177,9 +184,9 @@ func (s *Service) Confirm(ctx context.Context, key string, input ConfirmRequest)
 	if err != nil {
 		return Reservation{}, err
 	}
-	return s.execute(ctx, "sell", key, hash, func(_ pgx.Tx, q *dbgen.Queries) (outcome, error) {
+	return s.execute(ctx, "sell", key, hash, func(tx pgx.Tx, q *dbgen.Queries) (outcome, error) {
 		// Identity lookup is non-locking. Variant/quantity are immutable in this API.
-		// Every state transition must lock balance BEFORE locking the reservation row.
+		// Active sells lock Core balance, then POS allocation, then the reservation row.
 		variantID, err := q.ReservationVariantID(ctx, input.ReservationID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return outcome{}, ErrNotFound
@@ -188,7 +195,7 @@ func (s *Service) Confirm(ctx context.Context, key string, input ConfirmRequest)
 			return outcome{}, err
 		}
 		engine := s.engine(q)
-		// Lock order is NOT negotiable: balance first, then the reservation row.
+		// Lock order is NOT negotiable: balance first, then POS allocation, then the reservation row.
 		// lockBalance() itself reads reservations while holding the balance lock, so
 		// taking the reservation lock first creates a real cycle — the confirmation
 		// and expiry contention tests deadlock the moment it is reversed.
@@ -200,6 +207,17 @@ func (s *Service) Confirm(ctx context.Context, key string, input ConfirmRequest)
 		// once the state is known, so the check is neither skipped nor duplicated.
 		if _, err := engine.lockBalancesRelaxed(ctx, []string{variantID}); err != nil {
 			return outcome{}, err
+		}
+		var status string
+		if err := tx.QueryRow(ctx, `SELECT status FROM reservations WHERE id=$1::uuid`, input.ReservationID).Scan(&status); errors.Is(err, pgx.ErrNoRows) {
+			return outcome{}, ErrNotFound
+		} else if err != nil {
+			return outcome{}, err
+		}
+		if status == "ACTIVE" {
+			if err := guardStandaloneSale(ctx, tx, variantID); err != nil {
+				return outcome{}, err
+			}
 		}
 		// A replayed key or a row that already reached a terminal state is a no-op
 		// success, not a failure.
@@ -229,6 +247,22 @@ func (s *Service) Confirm(ctx context.Context, key string, input ConfirmRequest)
 		}
 		return outcome{reservation: r}, nil
 	})
+}
+
+// The reservation endpoints have no POS order identity, so they cannot consume a
+// dedicated POS grant. SHARED variants retain the legacy reservation lifecycle.
+func guardStandaloneSale(ctx context.Context, tx pgx.Tx, variantID string) error {
+	state, err := posquota.NewRepository(tx).Lock(ctx, variantID)
+	if err != nil {
+		return err
+	}
+	if state.TransitionState == posquota.Pending {
+		return posquota.ErrTransitionPending
+	}
+	if state.Mode == posquota.Dedicated {
+		return posquota.ErrCheckoutRequired
+	}
+	return nil
 }
 
 // Release returns held quantity without changing physical on_hand.

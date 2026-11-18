@@ -11,6 +11,18 @@ export type InventoryRow = components['schemas']['InventoryList']['items'][numbe
 // Derived from the generated contract rather than hand-written, so a change to a ledger
 // row's shape in openapi.json fails typecheck here instead of at runtime.
 export type InventoryAdjustmentLedgerEntry = components['schemas']['InventoryAdjustmentLedgerEntry'];
+export type InventoryMovement = components['schemas']['InventoryMovement'];
+export type InventoryMovementPage = components['schemas']['InventoryMovementPage'];
+export interface InventoryMovementQuery {
+  limit?: number;
+  cursor?: string;
+  kind?: 'physical' | 'reservation';
+  operation_group?: 'receipt' | 'sale' | 'cancel_restore' | 'return' | 'adjustment' | 'reservation';
+  from?: string;
+  to?: string;
+}
+export type SKUReceiptPage = components['schemas']['SKUReceiptPage'];
+export type SKUReceipt = components['schemas']['SKUReceipt'];
 
 async function responseError(response: Response): Promise<never> {
   if (!response.headers.get('content-type')?.includes('application/json')) {
@@ -74,9 +86,32 @@ export async function listInventory(query: InventoryQuery = {}, signal?: AbortSi
   return pageOf<InventoryRow>(data as unknown as Record<string, unknown>, 'items');
 }
 
+/**
+ * Read the current price and available-to-sell value for a canonical SKU from one inventory
+ * row. The single-SKU balance endpoint intentionally omits price, while the inventory list
+ * exposes both values from the same server query. Search can match names as well as SKUs, so
+ * return only an exact SKU match and walk the cursor when a broad search has many results.
+ */
+export async function getInventoryRowBySku(sku: string, signal?: AbortSignal): Promise<InventoryRow> {
+  let cursor: string | undefined;
+  const seenCursors = new Set<string>();
+  do {
+    const page = await listInventory({ limit: 100, q: sku, ...(cursor ? { cursor } : {}) }, signal);
+    const match = page.items.find((item) => item.sku === sku);
+    if (match) return match;
+    const next = page.nextCursor;
+    if (!next) break;
+    if (seenCursors.has(next)) throw new Error('Danh sách tồn kho trả về con trỏ lặp khi đọc giá theo SKU.');
+    seenCursors.add(next);
+    cursor = next;
+  } while (true);
+  throw new Error(`Không còn tìm thấy SKU ${sku} trong danh sách tồn kho.`);
+}
+
 export interface AdjustInput {
   sku: string;
   delta: number;
+  expected_version: number;
   /**
    * Required, and this is not optional for the sake of the type checker: an adjustment is the
    * only write in this API that can remove stock with nothing else explaining it, so the API
@@ -166,4 +201,34 @@ export async function getInventoryAdjustmentLedger(sku: string, signal?: AbortSi
   }
   if (!data) throw new Error('Dữ liệu nhật ký tồn kho nhận về không hợp lệ.');
   return data.items;
+}
+
+export async function getInventoryMovements(sku: string, query: InventoryMovementQuery = {}, signal?: AbortSignal): Promise<InventoryMovementPage> {
+  const client = createApiClient();
+  const { data, error, response } = await client.GET('/api/v1/inventory/{sku}/movements', {
+    params: { path: { sku }, query },
+    signal,
+    cache: 'no-store',
+  });
+  if (!response.ok) {
+    if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
+    return responseError(response);
+  }
+  if (!data) throw new Error('Dữ liệu lịch sử biến động tồn kho nhận về không hợp lệ.');
+  return data;
+}
+
+export async function getInventoryReceipts(sku: string, query: { limit?: number; cursor?: string; status?: 'all' | 'open' | 'history' } = {}, signal?: AbortSignal): Promise<SKUReceiptPage> {
+  const client = createApiClient();
+  const { data, error, response } = await client.GET('/api/v1/inventory/{sku}/receipts', {
+    params: { path: { sku }, query },
+    signal,
+    cache: 'no-store',
+  });
+  if (!response.ok) {
+    if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
+    return responseError(response);
+  }
+  if (!data) throw new Error('Dữ liệu phiếu nhập theo SKU nhận về không hợp lệ.');
+  return data;
 }

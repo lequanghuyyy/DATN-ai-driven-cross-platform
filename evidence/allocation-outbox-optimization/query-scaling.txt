@@ -1,0 +1,15 @@
+=== RUN   TestAllocationCandidateQueryScaling
+=== RUN   TestAllocationCandidateQueryScaling/variants_5000
+=== RUN   TestAllocationCandidateQueryScaling/variants_20000
+=== RUN   TestAllocationCandidateQueryScaling/variants_100000
+=== NAME  TestAllocationCandidateQueryScaling
+    allocation_candidate_scaling_integration_test.go:75: wrote D:\DATNCNTT\DATT-ai-driven-cross-platform\evidence\allocation-outbox-optimization\query-scaling.json
+    allocation_candidate_scaling_integration_test.go:78: variants=5000 history=5050 changed=50 event idle 20.23ms/67631 hits legacy idle 14.15ms/47520 hits event changed 20.75ms/67985 hits legacy changed 14.16ms/47924 hits
+    allocation_candidate_scaling_integration_test.go:78: variants=20000 history=20200 changed=200 event idle 79.82ms/269414 hits legacy idle 63.02ms/188997 hits event changed 90.58ms/270914 hits legacy changed 54.93ms/190697 hits
+    allocation_candidate_scaling_integration_test.go:78: variants=100000 history=101000 changed=1000 event idle 683.26ms/2103592 hits legacy idle 426.87ms/1403662 hits event changed 735.96ms/2082616 hits legacy changed 456.27ms/1389682 hits
+--- PASS: TestAllocationCandidateQueryScaling (332.98s)
+    --- PASS: TestAllocationCandidateQueryScaling/variants_5000 (6.61s)
+    --- PASS: TestAllocationCandidateQueryScaling/variants_20000 (22.33s)
+    --- PASS: TestAllocationCandidateQueryScaling/variants_100000 (304.03s)
+PASS
+ok  	github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing	333.099s

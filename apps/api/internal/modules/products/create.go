@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -16,21 +17,31 @@ import (
 var barcodePattern = regexp.MustCompile(`^[0-9]{8,14}$`)
 
 type CreateProductRequest struct {
-	Name        string                 `json:"name"`
-	MasterSKU   string                 `json:"master_sku"`
-	Category    string                 `json:"category"`
-	Brand       string                 `json:"brand,omitempty"`
-	Description string                 `json:"description,omitempty"`
-	Currency    string                 `json:"currency,omitempty"`
-	Variants    []CreateVariantRequest `json:"variants"`
+	Name        string `json:"name"`
+	MasterSKU   string `json:"master_sku"`
+	Category    string `json:"category"`
+	Brand       string `json:"brand,omitempty"`
+	Description string `json:"description,omitempty"`
+	Currency    string `json:"currency,omitempty"`
+	ProductCatalogFields
+	Variants []CreateVariantRequest `json:"variants"`
+}
+
+type VariantPackage struct {
+	Length string `json:"length_cm"`
+	Width  string `json:"width_cm"`
+	Height string `json:"height_cm"`
+	Weight string `json:"weight_kg"`
 }
 
 type CreateVariantRequest struct {
-	SKU        string  `json:"sku"`
-	Color      string  `json:"color"`
-	Size       string  `json:"size"`
-	PriceMinor *int64  `json:"price_minor,omitempty"`
-	Barcode    *string `json:"barcode,omitempty"`
+	SKU           string          `json:"sku"`
+	Color         string          `json:"color"`
+	Size          string          `json:"size"`
+	PriceMinor    *int64          `json:"price_minor,omitempty"`
+	Barcode       *string         `json:"barcode,omitempty"`
+	Package       *VariantPackage `json:"package,omitempty"`
+	AwaitingImage bool            `json:"awaiting_image,omitempty"`
 }
 
 func (v CreateVariantRequest) normalized() (CreateVariantRequest, error) {
@@ -48,7 +59,34 @@ func (v CreateVariantRequest) normalized() (CreateVariantRequest, error) {
 		}
 		v.Barcode = &barcode
 	}
+	if v.Package != nil {
+		pkg := *v.Package
+		for _, value := range []*string{&pkg.Length, &pkg.Width, &pkg.Height, &pkg.Weight} {
+			*value = strings.TrimSpace(*value)
+			if !regexp.MustCompile(`^[0-9]+(\.[0-9]{1,2})?$`).MatchString(*value) || len(*value) > 12 {
+				return v, ErrValidation
+			}
+			n, err := strconv.ParseFloat(*value, 64)
+			if err != nil || n <= 0 || n > 100000 {
+				return v, ErrValidation
+			}
+		}
+		v.Package = &pkg
+	}
 	return v, nil
+}
+
+func saveVariantDetails(ctx context.Context, tx pgx.Tx, id string, variant CreateVariantRequest) error {
+	metadata := []byte(`{}`)
+	if variant.Package != nil {
+		var err error
+		metadata, err = json.Marshal(variant.Package)
+		if err != nil {
+			return err
+		}
+	}
+	_, err := tx.Exec(ctx, `UPDATE product_variants SET package_metadata=$2::jsonb,awaiting_image=$3 WHERE id=$1::uuid`, id, metadata, variant.AwaitingImage)
+	return err
 }
 
 func (r CreateProductRequest) normalized() (CreateProductRequest, error) {
@@ -58,10 +96,16 @@ func (r CreateProductRequest) normalized() (CreateProductRequest, error) {
 	r.Brand = strings.TrimSpace(r.Brand)
 	r.Description = strings.TrimSpace(r.Description)
 	r.Currency = strings.TrimSpace(r.Currency)
+	fields, err := r.ProductCatalogFields.normalized()
+	if err != nil {
+		return r, err
+	}
+	r.ProductCatalogFields = fields
 	if r.Currency == "" {
 		r.Currency = "VND"
 	}
-	if r.Name == "" || utf8.RuneCountInString(r.Name) > 200 || r.Category == "" ||
+	if r.Name == "" || utf8.RuneCountInString(r.Name) > 200 || r.Category == "" || utf8.RuneCountInString(r.Category) > 200 ||
+		utf8.RuneCountInString(r.Brand) > 200 || utf8.RuneCountInString(r.Description) > 10_000 ||
 		!variantSKUPattern.MatchString(r.MasterSKU) || r.Currency != "VND" || len(r.Variants) == 0 {
 		return r, ErrValidation
 	}
@@ -75,6 +119,9 @@ func (r CreateProductRequest) normalized() (CreateProductRequest, error) {
 			return r, err
 		}
 		*variant = normalized
+		if variant.PriceMinor == nil {
+			return r, ErrValidation
+		}
 		attributes := variant.Color + "\x00" + variant.Size
 		if seenSKU[variant.SKU] || seenAttributes[attributes] {
 			return r, ErrProductConflict
@@ -106,6 +153,10 @@ func (s *Service) Create(ctx context.Context, key string, input CreateProductReq
 		return Detail{}, err
 	}
 	hash, err := fingerprint(input)
+	if err != nil {
+		return Detail{}, err
+	}
+	catalogMetadata, err := json.Marshal(input.ProductCatalogFields)
 	if err != nil {
 		return Detail{}, err
 	}
@@ -142,6 +193,7 @@ func (s *Service) Create(ctx context.Context, key string, input CreateProductReq
 	productID, err := q.CreateProduct(ctx, dbgen.CreateProductParams{
 		Name: input.Name, Category: input.Category, Brand: input.Brand,
 		Description: input.Description, MasterSKU: input.MasterSKU, Currency: input.Currency,
+		CatalogMetadata: catalogMetadata,
 	})
 	if err != nil {
 		if isUniqueViolation(err) {
@@ -150,7 +202,7 @@ func (s *Service) Create(ctx context.Context, key string, input CreateProductReq
 		return Detail{}, err
 	}
 	for _, variant := range input.Variants {
-		_, err = q.CreateProductVariant(ctx, dbgen.CreateProductVariantParams{
+		variantID, err := q.CreateProductVariant(ctx, dbgen.CreateProductVariantParams{
 			ProductID: productID, SKU: variant.SKU, Color: variant.Color, Size: variant.Size,
 			PriceMinor: optionalInt64(variant.PriceMinor), Barcode: narg(variant.Barcode),
 		})
@@ -158,6 +210,9 @@ func (s *Service) Create(ctx context.Context, key string, input CreateProductReq
 			if isUniqueViolation(err) {
 				return Detail{}, ErrProductConflict
 			}
+			return Detail{}, err
+		}
+		if err := saveVariantDetails(ctx, tx, variantID, variant); err != nil {
 			return Detail{}, err
 		}
 	}

@@ -114,7 +114,12 @@ func (r *Repository) Get(ctx context.Context, productID string) (Detail, error) 
 		Status: row.Status, VariantCount: row.VariantCount, TotalOnHand: row.TotalOnHand,
 		TotalReserved: row.TotalReserved, TotalSafetyBuffer: row.TotalSafetyBuffer,
 		TotalAvailableToSell: row.TotalAvailableToSell,
-	})}
+	}), ProductVersion: row.ProductVersion}
+	fields, err := decodeCatalogFields(row.CatalogMetadata)
+	if err != nil {
+		return Detail{}, err
+	}
+	detail.Product.ProductCatalogFields = fields
 	variants, err := r.queries.ListProductVariants(ctx, row.ID)
 	if err != nil {
 		return Detail{}, err
@@ -147,6 +152,7 @@ func toProduct(row dbgen.ListProductsRow) Product {
 	if row.MasterSKU.Valid {
 		p.MasterSKU = row.MasterSKU.String
 	}
+	p.PrimaryMediaID = row.PrimaryMediaID
 	return p
 }
 

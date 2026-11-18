@@ -42,8 +42,21 @@ func (r *Repository) Get(ctx context.Context, sku string) (Snapshot, error) {
 	}
 	b := Balance{OnHand: row.OnHand, Reserved: row.Reserved, SafetyBuffer: row.SafetyBuffer}
 	ats, err := b.AvailableToSell()
-	if !row.HasBalance || row.Version < 1 || err != nil || ats != row.AvailableToSell {
+	if !row.HasBalance || !row.HasPosAllocation || row.Version < 1 || err != nil || ats != row.AvailableToSell {
 		return Snapshot{}, ErrInconsistent
 	}
-	return Snapshot{VariantID: row.VariantID, ProductID: row.ProductID, SKU: row.SKU, Color: row.Color, Size: row.Size, Balance: b, AvailableToSell: ats, Version: row.Version}, nil
+	if !row.UpdatedAt.Valid {
+		return Snapshot{}, ErrInconsistent
+	}
+	updatedAt := row.UpdatedAt.Time.UTC()
+	return Snapshot{
+		VariantID: row.VariantID, ProductID: row.ProductID, SKU: row.SKU,
+		ProductName: row.ProductName, Category: row.Category, ProductStatus: row.ProductStatus,
+		IsActive: row.IsActive, PrimaryMediaID: row.PrimaryMediaID,
+		Color: row.Color, Size: row.Size, UpdatedAt: &updatedAt,
+		Balance: b, AvailableToSell: ats, Version: row.Version,
+		POSMode: row.PosMode, DesiredPOSMode: row.DesiredPosMode, DesiredPOSQuota: row.DesiredPosQuota,
+		ActivePOSQuota: row.ActivePosQuota, POSRemaining: row.PosRemaining, POSRevision: row.PosRevision,
+		POSTransition: row.PosTransitionState, OnlineBudget: row.OnlineBudget, POSSellable: row.PosSellable,
+	}, nil
 }

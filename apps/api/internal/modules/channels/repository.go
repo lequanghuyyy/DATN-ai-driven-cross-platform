@@ -16,12 +16,22 @@ import (
 // Repository is read-only by construction. A channel is a fact about the shop's topology;
 // changing one is an integration task with its own transaction, not a field edit.
 type Repository struct {
-	db      dbgen.DBTX
-	queries *dbgen.Queries
+	db       dbgen.DBTX
+	queries  *dbgen.Queries
+	features RuntimeFeatures
 }
 
 func NewRepository(db dbgen.DBTX) *Repository {
 	return &Repository{db: db, queries: dbgen.New(db)}
+}
+
+// WithRuntimeFeatures supplies server-side write gates for capability and action summaries.
+// It does not enable any write route; those routes retain their connector-specific checks.
+func (r *Repository) WithRuntimeFeatures(features RuntimeFeatures) *Repository {
+	if r != nil {
+		r.features = features
+	}
+	return r
 }
 
 func (r *Repository) List(ctx context.Context, page ListParams) (ChannelList, error) {
@@ -109,7 +119,7 @@ func (r *Repository) Mappings(ctx context.Context, channelID string, page ListPa
 	if err != nil {
 		return MappingList{}, err
 	}
-	list := MappingList{Mappings: make([]Mapping, 0, len(rows))}
+	list := MappingList{Mappings: make([]Mapping, 0, len(rows)), Issues: make([]MappingIssue, 0)}
 	for _, row := range rows {
 		// The query filters by channel_id in SQL, before LIMIT. It used to be filtered here,
 		// after the page came back, with a `break` on the first foreign row — which is not a
@@ -121,7 +131,166 @@ func (r *Repository) Mappings(ctx context.Context, channelID string, page ListPa
 		last := rows[len(rows)-1]
 		list.NextCursor = cursor.Encode(last.ExternalSKU, last.ID)
 	}
+	list.TotalCount, err = r.mappingCount(ctx, channelID)
+	if err != nil {
+		return MappingList{}, err
+	}
+	summary, err := r.queries.GetChannelProductSummary(ctx, strings.ToLower(channelID))
+	if err != nil {
+		return MappingList{}, err
+	}
+	list.Summary = ChannelProductSummary{
+		ProductCount:        summary.ProductCount,
+		VariantCount:        summary.VariantCount,
+		MissingBalanceCount: summary.MissingBalanceCount,
+		TotalReceived:       summary.TotalReceived,
+		PendingInbound:      summary.PendingInbound,
+		AwaitingShipment:    summary.AwaitingShipment,
+		InTransit:           summary.InTransit,
+		PendingReturn:       summary.PendingReturn,
+	}
+	if summary.MissingBalanceCount == 0 {
+		list.Summary.TotalOnHand = &summary.TotalOnHand
+		list.Summary.TotalReserved = &summary.TotalReserved
+		list.Summary.TotalAvailableToSell = &summary.TotalAvailableToSell
+	}
+	if err := r.enrichMappings(ctx, channelID, list.Mappings); err != nil {
+		return MappingList{}, err
+	}
+	list.IssueCount, err = r.mappingIssueCount(ctx, channelID)
+	if err != nil {
+		return MappingList{}, err
+	}
+	issues, nextIssueCursor, err := r.mappingIssues(ctx, channelID, page.IssueCursor, limit)
+	if err != nil {
+		return MappingList{}, err
+	}
+	list.Issues, list.NextIssueCursor = issues, nextIssueCursor
 	return list, nil
+}
+
+func (r *Repository) mappingCount(ctx context.Context, channelID string) (int64, error) {
+	var count int64
+	err := r.db.QueryRow(ctx, `SELECT count(*) FROM channel_listings WHERE channel_id=$1::uuid`, channelID).Scan(&count)
+	return count, err
+}
+
+func (r *Repository) mappingIssueCount(ctx context.Context, channelID string) (int64, error) {
+	var count int64
+	err := r.db.QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM shopify_mapping_issues WHERE channel_id=$1::uuid)+
+		(SELECT count(*) FROM ebay_mapping_issues WHERE channel_id=$1::uuid)+
+		(SELECT count(*) FROM woocommerce_mapping_issues WHERE channel_id=$1::uuid)`, channelID).Scan(&count)
+	return count, err
+}
+
+func (r *Repository) enrichMappings(ctx context.Context, channelID string, mappings []Mapping) error {
+	if len(mappings) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(mappings))
+	byID := make(map[string]*Mapping, len(mappings))
+	for i := range mappings {
+		ids = append(ids, mappings[i].ID)
+		byID[mappings[i].ID] = &mappings[i]
+	}
+	rows, err := r.db.Query(ctx, `SELECT l.id::text,COALESCE(l.external_inventory_item_id,''),
+		COALESCE(l.external_location_id,''),COALESCE(l.woocommerce_stock_managed,l.inventory_tracking_enabled),l.external_verified_at,
+		COALESCE(i.reason,wi.reason,''),l.woocommerce_remote_revision,l.woocommerce_remote_observed_at
+		FROM channel_listings l
+		LEFT JOIN shopify_mapping_issues i ON i.channel_id=l.channel_id AND i.external_variant_id=l.external_variant_id
+		LEFT JOIN woocommerce_mapping_issues wi ON wi.channel_id=l.channel_id AND wi.external_variant_id=l.external_variant_id
+		WHERE l.channel_id=$1::uuid AND l.id::text=ANY($2::text[])`, channelID, ids)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, inventoryID, locationID, issueReason string
+		var tracked pgtype.Bool
+		var verified, remoteObserved pgtype.Timestamptz
+		var remoteRevision pgtype.Int8
+		if err := rows.Scan(&id, &inventoryID, &locationID, &tracked, &verified, &issueReason, &remoteRevision, &remoteObserved); err != nil {
+			return err
+		}
+		mapping := byID[id]
+		if mapping == nil {
+			continue
+		}
+		mapping.ExternalInventoryItem = inventoryID
+		mapping.ExternalLocation = locationID
+		mapping.InventoryTracked = tracked.Valid && tracked.Bool
+		if remoteRevision.Valid {
+			value := remoteRevision.Int64
+			mapping.WooRemoteRevision = &value
+		}
+		if remoteObserved.Valid {
+			mapping.WooRemoteObservedAt = remoteObserved.Time.UTC().Format(time.RFC3339Nano)
+		}
+		mapping.MappingStatus = "unverified"
+		if verified.Valid {
+			mapping.LastVerifiedAt = verified.Time.UTC().Format(time.RFC3339Nano)
+			mapping.MappingStatus = "verified"
+		}
+		if issueReason != "" {
+			mapping.IssueReason = issueReason
+			mapping.MappingStatus = "needs_attention"
+			if issueReason == "stale_shopify_listing" {
+				mapping.MappingStatus = "stale"
+			}
+		}
+	}
+	return rows.Err()
+}
+
+func (r *Repository) mappingIssues(ctx context.Context, channelID, issueCursor string, limit int) ([]MappingIssue, string, error) {
+	var afterTime any
+	afterID := ""
+	if issueCursor != "" {
+		encodedTime, id, err := cursor.DecodeOpaque(issueCursor)
+		if err != nil {
+			return nil, "", err
+		}
+		parsedTime, err := time.Parse(time.RFC3339Nano, encodedTime)
+		if err != nil {
+			return nil, "", cursor.ErrInvalid
+		}
+		afterTime, afterID = parsedTime.UTC(), id
+	}
+	rows, err := r.db.Query(ctx, `WITH issues AS (
+		SELECT external_variant_id,external_product_id,COALESCE(sku,'') AS sku,product_title,reason,last_seen_at
+		FROM shopify_mapping_issues WHERE channel_id=$1::uuid
+		UNION ALL
+		SELECT inventory_item_sku AS external_variant_id,'' AS external_product_id,
+			inventory_item_sku AS sku,'' AS product_title,reason,last_seen_at
+		FROM ebay_mapping_issues WHERE channel_id=$1::uuid
+	)
+	SELECT external_variant_id,external_product_id,sku,product_title,reason,last_seen_at FROM issues
+		WHERE ($2::timestamptz IS NULL OR (last_seen_at,external_variant_id)<($2::timestamptz,$3::text))
+		ORDER BY last_seen_at DESC,external_variant_id DESC LIMIT $4`, channelID, afterTime, afterID, limit)
+	if err != nil {
+		return nil, "", err
+	}
+	defer rows.Close()
+	issues := make([]MappingIssue, 0, limit)
+	for rows.Next() {
+		var issue MappingIssue
+		var seen time.Time
+		if err := rows.Scan(&issue.ExternalVariantID, &issue.ExternalProductID, &issue.SKU,
+			&issue.ProductTitle, &issue.Reason, &seen); err != nil {
+			return nil, "", err
+		}
+		issue.LastSeenAt = seen.UTC().Format(time.RFC3339Nano)
+		issues = append(issues, issue)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, "", err
+	}
+	if len(issues) < limit {
+		return issues, "", nil
+	}
+	last := issues[len(issues)-1]
+	return issues, cursor.EncodeOpaque(last.LastSeenAt, last.ExternalVariantID), nil
 }
 
 func toChannel(row dbgen.ListChannelsRow) Channel {
@@ -141,10 +310,26 @@ func toChannel(row dbgen.ListChannelsRow) Channel {
 func toMapping(row dbgen.ListChannelMappingsRow) Mapping {
 	m := Mapping{
 		ID: row.ID, ChannelID: row.ChannelID, VariantID: row.VariantID,
+		ProductID: row.ProductID, ProductName: row.ProductName, ProductCategory: row.ProductCategory,
+		ProductBrand: row.ProductBrand, ProductVariantCount: row.ProductVariantCount,
+		Currency: strings.TrimSpace(row.Currency), VariantColor: row.VariantColor,
+		ColorDescription: row.ColorDescription, VariantSize: row.VariantSize,
+		TotalReceived: row.TotalReceived, PendingInbound: row.PendingInbound,
+		AwaitingShipment: row.AwaitingShipment, InTransit: row.InTransit,
+		UnitsSold30Days: row.UnitsSold30d, PendingReturn: row.PendingReturn,
 		ExternalSKU: row.ExternalSKU, CanonicalSKU: row.CanonicalSKU,
 		Listed: row.Listed, VariantIsActive: row.IsActive, PushedVersion: row.PushedVersion,
 		TargetVersion: row.TargetVersion,
 	}
+	if row.ProductCode.Valid {
+		productCode := row.ProductCode.String
+		m.ProductCode = &productCode
+	}
+	if row.Barcode.Valid {
+		barcode := row.Barcode.String
+		m.Barcode = &barcode
+	}
+	m.PriceMinor = int8Ptr(row.PriceMinor)
 	if row.ExternalProductID.Valid {
 		m.ExternalProduct = row.ExternalProductID.String
 	}
@@ -157,6 +342,9 @@ func toMapping(row dbgen.ListChannelMappingsRow) Mapping {
 	}
 	m.PushedOnHand = int8Ptr(row.PushedOnHand)
 	m.ReportedOnHand = int8Ptr(row.ReportedOnHand)
+	if row.ReportedAt.Valid {
+		m.ReportedAt = row.ReportedAt.Time.UTC().Format(time.RFC3339Nano)
+	}
 	m.PushedQuantity = int8Ptr(row.PushedQuantity)
 	m.ReportedQuantity = int8Ptr(row.ReportedQuantity)
 	m.LegacyOnHand = int8Ptr(row.LegacyOnHand)
@@ -171,6 +359,28 @@ func toMapping(row dbgen.ListChannelMappingsRow) Mapping {
 	m.CoreReserved = int8Ptr(row.CoreReserved)
 	m.CoreSafetyBuffer = int8Ptr(row.CoreSafetyBuffer)
 	m.CoreVersion = int8Ptr(row.CoreVersion)
+	if row.LatestSyncEvidenceID != 0 {
+		m.LatestSyncStatus = row.LatestSyncStatus
+		requested := row.LatestSyncRequestedAvailable
+		m.LatestSyncRequestedAvailable = &requested
+		coreVersion := row.LatestSyncCoreVersion
+		m.LatestSyncCoreVersion = &coreVersion
+		targetVersion := row.LatestSyncTargetVersion
+		m.LatestSyncTargetVersion = &targetVersion
+		acknowledged := row.LatestSyncMutationAcknowledged
+		m.LatestSyncMutationAcknowledged = &acknowledged
+		if row.LatestSyncVerifiedAt.Valid {
+			m.LatestSyncVerifiedAt = row.LatestSyncVerifiedAt.Time.UTC().Format(time.RFC3339Nano)
+		}
+		if row.LatestSyncAttemptAt.Valid {
+			m.LatestSyncAttemptAt = row.LatestSyncAttemptAt.Time.UTC().Format(time.RFC3339Nano)
+		}
+		if row.LatestSyncErrorCode.Valid {
+			m.LatestSyncErrorCode = row.LatestSyncErrorCode.String
+		}
+		m.LatestSyncRemoteAfter = int8Ptr(row.LatestSyncRemoteAfter)
+	}
+	m.SyncPending = row.SyncPending
 	m.Drifted, m.PushState = classify(m)
 	return m
 }

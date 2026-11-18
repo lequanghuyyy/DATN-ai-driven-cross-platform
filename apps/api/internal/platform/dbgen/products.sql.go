@@ -161,20 +161,21 @@ func (q *Queries) CreateImportedProduct(ctx context.Context, arg CreateImportedP
 }
 
 const createProduct = `-- name: CreateProduct :one
-INSERT INTO products (name, category, brand, description, master_sku, currency, status, is_active)
+INSERT INTO products (name, category, brand, description, master_sku, currency, status, is_active, catalog_metadata)
 VALUES ($1::text, $2::text, $3::text,
         $4::text, $5::text, $6::text,
-        'draft', false)
+        'draft', false, $7::jsonb)
 RETURNING id::text AS id
 `
 
 type CreateProductParams struct {
-	Name        string `json:"name"`
-	Category    string `json:"category"`
-	Brand       string `json:"brand"`
-	Description string `json:"description"`
-	MasterSKU   string `json:"master_sku"`
-	Currency    string `json:"currency"`
+	Name            string `json:"name"`
+	Category        string `json:"category"`
+	Brand           string `json:"brand"`
+	Description     string `json:"description"`
+	MasterSKU       string `json:"master_sku"`
+	Currency        string `json:"currency"`
+	CatalogMetadata []byte `json:"catalog_metadata"`
 }
 
 func (q *Queries) CreateProduct(ctx context.Context, arg CreateProductParams) (string, error) {
@@ -185,6 +186,7 @@ func (q *Queries) CreateProduct(ctx context.Context, arg CreateProductParams) (s
 		arg.Description,
 		arg.MasterSKU,
 		arg.Currency,
+		arg.CatalogMetadata,
 	)
 	var id string
 	err := row.Scan(&id)
@@ -287,7 +289,7 @@ func (q *Queries) FindVariantBySKU(ctx context.Context, sku string) (FindVariant
 
 const getProduct = `-- name: GetProduct :one
 SELECT p.id::text AS id, p.name, p.category, p.brand, p.description, p.master_sku,
-       p.currency, p.status,
+       p.currency, p.status, p.catalog_metadata, p.shopify_sync_version AS product_version,
        count(v.id)::bigint AS variant_count,
        COALESCE(sum(b.on_hand), 0)::bigint AS total_on_hand,
        COALESCE(sum(b.reserved), 0)::bigint AS total_reserved,
@@ -310,6 +312,8 @@ type GetProductRow struct {
 	MasterSKU            pgtype.Text `json:"master_sku"`
 	Currency             string      `json:"currency"`
 	Status               string      `json:"status"`
+	CatalogMetadata      []byte      `json:"catalog_metadata"`
+	ProductVersion       int64       `json:"product_version"`
 	VariantCount         int64       `json:"variant_count"`
 	TotalOnHand          int64       `json:"total_on_hand"`
 	TotalReserved        int64       `json:"total_reserved"`
@@ -329,6 +333,8 @@ func (q *Queries) GetProduct(ctx context.Context, productID string) (GetProductR
 		&i.MasterSKU,
 		&i.Currency,
 		&i.Status,
+		&i.CatalogMetadata,
+		&i.ProductVersion,
 		&i.VariantCount,
 		&i.TotalOnHand,
 		&i.TotalReserved,
@@ -422,53 +428,101 @@ func (q *Queries) GetVariantForUpdate(ctx context.Context, variantID string) (Ge
 
 const listInventoryRows = `-- name: ListInventoryRows :many
 SELECT v.id::text AS variant_id, v.product_id::text AS product_id, v.sku, v.color, v.size,
-       p.name AS product_name, p.category, v.price_minor, p.currency,
+       v.created_at, p.name AS product_name, p.category, v.price_minor, p.currency,
+       COALESCE((SELECT media.id::text
+        FROM product_media media
+        WHERE media.product_id = v.product_id
+        ORDER BY (media.variant_id IS NULL) DESC, media.is_primary DESC, media.position, media.id
+        LIMIT 1), '')::text AS primary_media_id,
        (b.variant_id IS NOT NULL)::boolean AS has_balance,
        COALESCE(b.on_hand, 0)::bigint AS on_hand,
        COALESCE(b.reserved, 0)::bigint AS reserved,
        COALESCE(b.safety_buffer, 0)::bigint AS safety_buffer,
        (COALESCE(b.on_hand, 0)::bigint - COALESCE(b.reserved, 0)::bigint
           - COALESCE(b.safety_buffer, 0)::bigint)::bigint AS available_to_sell,
-       COALESCE(b.version, 0)::bigint AS version
+       COALESCE(b.version, 0)::bigint AS version,
+       (pos.variant_id IS NOT NULL)::boolean AS has_pos_allocation,
+       COALESCE(pos.mode, '')::text AS pos_mode, COALESCE(pos.desired_mode, '')::text AS desired_pos_mode,
+       COALESCE(pos.desired_quota, 0)::bigint AS desired_pos_quota, COALESCE(pos.active_quota, 0)::bigint AS active_pos_quota,
+       COALESCE(pos.remaining_quota, 0)::bigint AS pos_remaining, COALESCE(pos.revision, 0)::bigint AS pos_revision,
+       COALESCE(pos.transition_state, '')::text AS pos_transition_state,
+       CASE WHEN pos.transition_state = 'pending' THEN
+              GREATEST(0::bigint,
+                (COALESCE(b.on_hand, 0)::bigint - COALESCE(b.reserved, 0)::bigint - COALESCE(b.safety_buffer, 0)::bigint)
+                - CASE WHEN pos.desired_mode = 'dedicated' THEN pos.desired_quota ELSE 0 END)
+            WHEN pos.mode = 'dedicated' THEN
+              GREATEST(0::bigint,
+                (COALESCE(b.on_hand, 0)::bigint - COALESCE(b.reserved, 0)::bigint - COALESCE(b.safety_buffer, 0)::bigint)
+                - pos.remaining_quota)
+            ELSE (COALESCE(b.on_hand, 0)::bigint - COALESCE(b.reserved, 0)::bigint
+                  - COALESCE(b.safety_buffer, 0)::bigint)
+       END::bigint AS online_budget,
+       CASE WHEN pos.transition_state <> 'stable' THEN 0
+            WHEN pos.mode = 'dedicated' THEN LEAST(pos.remaining_quota,
+              (COALESCE(b.on_hand, 0)::bigint - COALESCE(b.reserved, 0)::bigint
+                - COALESCE(b.safety_buffer, 0)::bigint))
+            ELSE (COALESCE(b.on_hand, 0)::bigint - COALESCE(b.reserved, 0)::bigint
+                  - COALESCE(b.safety_buffer, 0)::bigint)::bigint
+       END::bigint AS pos_sellable
 FROM product_variants v
 JOIN products p ON p.id = v.product_id
 LEFT JOIN inventory_balances b ON b.variant_id = v.id
-WHERE (v.sku, v.id) > ($1::text, $2::text::uuid)
-  AND ($3::text IS NULL OR v.sku ILIKE '%' || $3::text || '%')
-ORDER BY v.sku, v.id
+LEFT JOIN variant_pos_allocations pos ON pos.variant_id = v.id
+WHERE (v.created_at, v.id) < ($1::timestamptz, $2::text::uuid)
+  AND ($3::text IS NULL
+       OR v.sku ILIKE '%' || $3::text || '%'
+       OR p.name ILIKE '%' || $3::text || '%')
+ORDER BY v.created_at DESC, v.id DESC
 LIMIT $4::integer
 `
 
 type ListInventoryRowsParams struct {
-	CursorSKU string      `json:"cursor_sku"`
-	CursorID  string      `json:"cursor_id"`
-	Query     pgtype.Text `json:"query"`
-	PageLimit int32       `json:"page_limit"`
+	CursorCreatedAt pgtype.Timestamptz `json:"cursor_created_at"`
+	CursorID        string             `json:"cursor_id"`
+	Query           pgtype.Text        `json:"query"`
+	PageLimit       int32              `json:"page_limit"`
 }
 
 type ListInventoryRowsRow struct {
-	VariantID       string      `json:"variant_id"`
-	ProductID       string      `json:"product_id"`
-	SKU             string      `json:"sku"`
-	Color           string      `json:"color"`
-	Size            string      `json:"size"`
-	ProductName     string      `json:"product_name"`
-	Category        string      `json:"category"`
-	PriceMinor      pgtype.Int8 `json:"price_minor"`
-	Currency        string      `json:"currency"`
-	HasBalance      bool        `json:"has_balance"`
-	OnHand          int64       `json:"on_hand"`
-	Reserved        int64       `json:"reserved"`
-	SafetyBuffer    int64       `json:"safety_buffer"`
-	AvailableToSell int64       `json:"available_to_sell"`
-	Version         int64       `json:"version"`
+	VariantID          string             `json:"variant_id"`
+	ProductID          string             `json:"product_id"`
+	SKU                string             `json:"sku"`
+	Color              string             `json:"color"`
+	Size               string             `json:"size"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	ProductName        string             `json:"product_name"`
+	Category           string             `json:"category"`
+	PriceMinor         pgtype.Int8        `json:"price_minor"`
+	Currency           string             `json:"currency"`
+	PrimaryMediaID     string             `json:"primary_media_id"`
+	HasBalance         bool               `json:"has_balance"`
+	OnHand             int64              `json:"on_hand"`
+	Reserved           int64              `json:"reserved"`
+	SafetyBuffer       int64              `json:"safety_buffer"`
+	AvailableToSell    int64              `json:"available_to_sell"`
+	Version            int64              `json:"version"`
+	HasPosAllocation   bool               `json:"has_pos_allocation"`
+	PosMode            string             `json:"pos_mode"`
+	DesiredPosMode     string             `json:"desired_pos_mode"`
+	DesiredPosQuota    int64              `json:"desired_pos_quota"`
+	ActivePosQuota     int64              `json:"active_pos_quota"`
+	PosRemaining       int64              `json:"pos_remaining"`
+	PosRevision        int64              `json:"pos_revision"`
+	PosTransitionState string             `json:"pos_transition_state"`
+	OnlineBudget       int64              `json:"online_budget"`
+	PosSellable        int64              `json:"pos_sellable"`
 }
 
 // Every variant gets a row. A missing balance is reported via has_balance so the caller
 // can refuse the whole page (see the plan, D9) rather than inventing a zero-stock record.
+//
+// Newest variants first: the inventory screen is where an operator checks a product they
+// have just created, and a SKU-ordered walk can bury it pages deep behind older stock.
+// (created_at, id) is a total order, so the keyset cursor can resume without skipping or
+// repeating a row even when a whole product is inserted in one transaction.
 func (q *Queries) ListInventoryRows(ctx context.Context, arg ListInventoryRowsParams) ([]ListInventoryRowsRow, error) {
 	rows, err := q.db.Query(ctx, listInventoryRows,
-		arg.CursorSKU,
+		arg.CursorCreatedAt,
 		arg.CursorID,
 		arg.Query,
 		arg.PageLimit,
@@ -486,16 +540,28 @@ func (q *Queries) ListInventoryRows(ctx context.Context, arg ListInventoryRowsPa
 			&i.SKU,
 			&i.Color,
 			&i.Size,
+			&i.CreatedAt,
 			&i.ProductName,
 			&i.Category,
 			&i.PriceMinor,
 			&i.Currency,
+			&i.PrimaryMediaID,
 			&i.HasBalance,
 			&i.OnHand,
 			&i.Reserved,
 			&i.SafetyBuffer,
 			&i.AvailableToSell,
 			&i.Version,
+			&i.HasPosAllocation,
+			&i.PosMode,
+			&i.DesiredPosMode,
+			&i.DesiredPosQuota,
+			&i.ActivePosQuota,
+			&i.PosRemaining,
+			&i.PosRevision,
+			&i.PosTransitionState,
+			&i.OnlineBudget,
+			&i.PosSellable,
 		); err != nil {
 			return nil, err
 		}
@@ -579,6 +645,11 @@ func (q *Queries) ListProductVariants(ctx context.Context, productID string) ([]
 const listProducts = `-- name: ListProducts :many
 SELECT p.id::text AS id, p.name, p.category, p.brand, p.description, p.master_sku,
        p.currency, p.status,
+       COALESCE((SELECT media.id::text
+        FROM product_media media
+        WHERE media.product_id = p.id
+        ORDER BY (media.variant_id IS NULL) DESC, media.is_primary DESC, media.position, media.id
+        LIMIT 1), '')::text AS primary_media_id,
        count(v.id)::bigint AS variant_count,
        bool_or(v.id IS NOT NULL AND b.variant_id IS NULL)::boolean AS has_missing_balance,
        COALESCE(sum(b.on_hand), 0)::bigint AS total_on_hand,
@@ -624,6 +695,7 @@ type ListProductsRow struct {
 	MasterSKU            pgtype.Text `json:"master_sku"`
 	Currency             string      `json:"currency"`
 	Status               string      `json:"status"`
+	PrimaryMediaID       string      `json:"primary_media_id"`
 	VariantCount         int64       `json:"variant_count"`
 	HasMissingBalance    bool        `json:"has_missing_balance"`
 	TotalOnHand          int64       `json:"total_on_hand"`
@@ -659,6 +731,7 @@ func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]L
 			&i.MasterSKU,
 			&i.Currency,
 			&i.Status,
+			&i.PrimaryMediaID,
 			&i.VariantCount,
 			&i.HasMissingBalance,
 			&i.TotalOnHand,
@@ -674,6 +747,39 @@ func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]L
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockProductCatalogForUpdate = `-- name: LockProductCatalogForUpdate :one
+SELECT id::text AS id, name, category, brand, description, catalog_metadata,
+       shopify_sync_version AS product_version
+FROM products
+WHERE id = $1::text::uuid
+FOR UPDATE
+`
+
+type LockProductCatalogForUpdateRow struct {
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	Category        string `json:"category"`
+	Brand           string `json:"brand"`
+	Description     string `json:"description"`
+	CatalogMetadata []byte `json:"catalog_metadata"`
+	ProductVersion  int64  `json:"product_version"`
+}
+
+func (q *Queries) LockProductCatalogForUpdate(ctx context.Context, productID string) (LockProductCatalogForUpdateRow, error) {
+	row := q.db.QueryRow(ctx, lockProductCatalogForUpdate, productID)
+	var i LockProductCatalogForUpdateRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Category,
+		&i.Brand,
+		&i.Description,
+		&i.CatalogMetadata,
+		&i.ProductVersion,
+	)
+	return i, err
 }
 
 const lockProductForVariantCreate = `-- name: LockProductForVariantCreate :one
@@ -692,6 +798,22 @@ func (q *Queries) LockProductForVariantCreate(ctx context.Context, productID str
 	var i LockProductForVariantCreateRow
 	err := row.Scan(&i.ID, &i.Status)
 	return i, err
+}
+
+const lockProductVersionForUpdate = `-- name: LockProductVersionForUpdate :one
+SELECT shopify_sync_version
+FROM products
+WHERE id = $1::text::uuid
+FOR UPDATE
+`
+
+// Serialize optimistic catalog updates on the same product. A blocked caller sees the latest
+// committed revision after the lock is acquired, even when another variant was edited first.
+func (q *Queries) LockProductVersionForUpdate(ctx context.Context, productID string) (int64, error) {
+	row := q.db.QueryRow(ctx, lockProductVersionForUpdate, productID)
+	var shopify_sync_version int64
+	err := row.Scan(&shopify_sync_version)
+	return shopify_sync_version, err
 }
 
 const newImportBatchID = `-- name: NewImportBatchID :one
@@ -759,6 +881,48 @@ func (q *Queries) RecordImportLine(ctx context.Context, arg RecordImportLinePara
 	return id, err
 }
 
+const recordProductCatalogUpdate = `-- name: RecordProductCatalogUpdate :exec
+INSERT INTO product_catalog_audit (
+    product_id, request_key, product_version_before, product_version_after,
+    before_state, after_state, actor_user_id, reason
+)
+VALUES (
+    $1::text::uuid,
+    $2::text,
+    $3::bigint,
+    $4::bigint,
+    $5::jsonb,
+    $6::jsonb,
+    $7::text::uuid,
+    $8::text
+)
+`
+
+type RecordProductCatalogUpdateParams struct {
+	ProductID            string `json:"product_id"`
+	RequestKey           string `json:"request_key"`
+	ProductVersionBefore int64  `json:"product_version_before"`
+	ProductVersionAfter  int64  `json:"product_version_after"`
+	BeforeState          []byte `json:"before_state"`
+	AfterState           []byte `json:"after_state"`
+	ActorUserID          string `json:"actor_user_id"`
+	Reason               string `json:"reason"`
+}
+
+func (q *Queries) RecordProductCatalogUpdate(ctx context.Context, arg RecordProductCatalogUpdateParams) error {
+	_, err := q.db.Exec(ctx, recordProductCatalogUpdate,
+		arg.ProductID,
+		arg.RequestKey,
+		arg.ProductVersionBefore,
+		arg.ProductVersionAfter,
+		arg.BeforeState,
+		arg.AfterState,
+		arg.ActorUserID,
+		arg.Reason,
+	)
+	return err
+}
+
 const recordProductCreate = `-- name: RecordProductCreate :exec
 INSERT INTO product_create_audit (product_id, request_key)
 VALUES ($1::text::uuid, $2::text)
@@ -771,6 +935,48 @@ type RecordProductCreateParams struct {
 
 func (q *Queries) RecordProductCreate(ctx context.Context, arg RecordProductCreateParams) error {
 	_, err := q.db.Exec(ctx, recordProductCreate, arg.ProductID, arg.RequestKey)
+	return err
+}
+
+const recordProductPriceUpdate = `-- name: RecordProductPriceUpdate :exec
+INSERT INTO product_price_audit (
+    product_id, variant_id, request_key, from_price_minor, to_price_minor,
+    product_version_before, product_version_after, actor_user_id
+)
+VALUES (
+    $1::text::uuid,
+    $2::text::uuid,
+    $3::text,
+    $4::bigint,
+    $5::bigint,
+    $6::bigint,
+    $7::bigint,
+    $8::text::uuid
+)
+`
+
+type RecordProductPriceUpdateParams struct {
+	ProductID            string      `json:"product_id"`
+	VariantID            string      `json:"variant_id"`
+	RequestKey           string      `json:"request_key"`
+	FromPriceMinor       pgtype.Int8 `json:"from_price_minor"`
+	ToPriceMinor         pgtype.Int8 `json:"to_price_minor"`
+	ProductVersionBefore int64       `json:"product_version_before"`
+	ProductVersionAfter  int64       `json:"product_version_after"`
+	ActorUserID          string      `json:"actor_user_id"`
+}
+
+func (q *Queries) RecordProductPriceUpdate(ctx context.Context, arg RecordProductPriceUpdateParams) error {
+	_, err := q.db.Exec(ctx, recordProductPriceUpdate,
+		arg.ProductID,
+		arg.VariantID,
+		arg.RequestKey,
+		arg.FromPriceMinor,
+		arg.ToPriceMinor,
+		arg.ProductVersionBefore,
+		arg.ProductVersionAfter,
+		arg.ActorUserID,
+	)
 	return err
 }
 
@@ -893,23 +1099,59 @@ func (q *Queries) ResolveOrderVariant(ctx context.Context, sku string) (ResolveO
 	return i, err
 }
 
+const updateProductCatalog = `-- name: UpdateProductCatalog :exec
+UPDATE products
+SET name = $1::text,
+    category = $2::text,
+    brand = $3::text,
+    description = $4::text,
+    catalog_metadata = $5::jsonb,
+    updated_at = clock_timestamp()
+WHERE id = $6::text::uuid
+`
+
+type UpdateProductCatalogParams struct {
+	Name            string `json:"name"`
+	Category        string `json:"category"`
+	Brand           string `json:"brand"`
+	Description     string `json:"description"`
+	CatalogMetadata []byte `json:"catalog_metadata"`
+	ProductID       string `json:"product_id"`
+}
+
+func (q *Queries) UpdateProductCatalog(ctx context.Context, arg UpdateProductCatalogParams) error {
+	_, err := q.db.Exec(ctx, updateProductCatalog,
+		arg.Name,
+		arg.Category,
+		arg.Brand,
+		arg.Description,
+		arg.CatalogMetadata,
+		arg.ProductID,
+	)
+	return err
+}
+
 const updateVariant = `-- name: UpdateVariant :one
 UPDATE product_variants
 SET sku        = COALESCE($1::text, sku),
     color      = COALESCE($2::text, color),
     size       = COALESCE($3::text, size),
-    is_active  = COALESCE($4::boolean, is_active),
+    price_minor = CASE WHEN $4::boolean
+                       THEN $5::bigint ELSE price_minor END,
+    is_active  = COALESCE($6::boolean, is_active),
     updated_at = clock_timestamp()
-WHERE id = $5::text::uuid
+WHERE id = $7::text::uuid
 RETURNING id::text AS id, product_id::text AS product_id, sku, color, size, is_active
 `
 
 type UpdateVariantParams struct {
-	NewSKU      pgtype.Text `json:"new_sku"`
-	NewColor    pgtype.Text `json:"new_color"`
-	NewSize     pgtype.Text `json:"new_size"`
-	NewIsActive pgtype.Bool `json:"new_is_active"`
-	VariantID   string      `json:"variant_id"`
+	NewSKU        pgtype.Text `json:"new_sku"`
+	NewColor      pgtype.Text `json:"new_color"`
+	NewSize       pgtype.Text `json:"new_size"`
+	SetPrice      bool        `json:"set_price"`
+	NewPriceMinor pgtype.Int8 `json:"new_price_minor"`
+	NewIsActive   pgtype.Bool `json:"new_is_active"`
+	VariantID     string      `json:"variant_id"`
 }
 
 type UpdateVariantRow struct {
@@ -921,7 +1163,7 @@ type UpdateVariantRow struct {
 	IsActive  bool   `json:"is_active"`
 }
 
-// The only writer of a variant's own attributes, and the only one that may change its SKU.
+// The only writer of a variant's catalog fields, and the only one that may change its SKU or price.
 //
 // Renaming a SKU is allowed but NOT silent: order_items keeps a snapshot of the SKU taken at
 // sale time, so sales history stays correct whatever happens here afterwards. What this
@@ -938,6 +1180,8 @@ func (q *Queries) UpdateVariant(ctx context.Context, arg UpdateVariantParams) (U
 		arg.NewSKU,
 		arg.NewColor,
 		arg.NewSize,
+		arg.SetPrice,
+		arg.NewPriceMinor,
 		arg.NewIsActive,
 		arg.VariantID,
 	)

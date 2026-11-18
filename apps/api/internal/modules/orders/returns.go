@@ -84,8 +84,11 @@ func (s *Service) Returns(ctx context.Context, orderID string) (ReturnsSummary, 
 	if _, err := s.Get(ctx, orderID); err != nil {
 		return ReturnsSummary{}, err
 	}
-	result := ReturnsSummary{Returns: []OrderReturn{}, ReturnableItems: []ReturnableItem{}}
-	rows, err := s.pool.Query(ctx, `SELECT oi.id::text,oi.sku,oi.name,oi.quantity,COALESCE(sum(ri.requested_quantity) FILTER(WHERE r.status <> 'cancelled'),0)::integer
+	result := ReturnsSummary{Returns: []OrderReturn{}, ReturnableItems: []ReturnableItem{}, RefundObservations: []RefundObservation{}}
+	rows, err := s.pool.Query(ctx, `SELECT oi.id::text,oi.sku,oi.name,oi.quantity,COALESCE(sum(CASE
+  WHEN r.status='requested' THEN ri.requested_quantity
+  WHEN r.status IN ('received','completed','rejected') THEN ri.received_quantity
+  ELSE 0 END),0)::integer
 FROM order_items oi LEFT JOIN order_return_items ri ON ri.order_item_id=oi.id LEFT JOIN order_returns r ON r.id=ri.return_id
 WHERE oi.order_id=$1::uuid GROUP BY oi.id ORDER BY oi.sku`, strings.ToLower(orderID))
 	if err != nil {
@@ -134,6 +137,27 @@ WHERE oi.order_id=$1::uuid GROUP BY oi.id ORDER BY oi.sku`, strings.ToLower(orde
 		}
 		result.Returns = append(result.Returns, ret)
 	}
+	refunds, err := s.pool.Query(ctx, `SELECT external_refund_id,status,amount::text,currency,source,observed_at
+FROM order_refund_observations WHERE order_id=$1::uuid ORDER BY observed_at DESC,id DESC LIMIT 100`, strings.ToLower(orderID))
+	if err != nil {
+		return result, err
+	}
+	for refunds.Next() {
+		var observation RefundObservation
+		var amount pgtype.Text
+		if err = refunds.Scan(&observation.ExternalRefundID, &observation.Status, &amount, &observation.Currency, &observation.Source, &observation.ObservedAt); err != nil {
+			refunds.Close()
+			return result, err
+		}
+		observation.Amount = textPointer(amount)
+		observation.ObservedAt = observation.ObservedAt.UTC()
+		result.RefundObservations = append(result.RefundObservations, observation)
+	}
+	if err = refunds.Err(); err != nil {
+		refunds.Close()
+		return result, err
+	}
+	refunds.Close()
 	return result, nil
 }
 
@@ -191,7 +215,10 @@ func (s *Service) CreateReturn(ctx context.Context, orderID, key string, input R
 	}
 	for _, line := range input.Items {
 		var sold, requested int32
-		err = tx.QueryRow(ctx, `SELECT oi.quantity,COALESCE(sum(ri.requested_quantity) FILTER(WHERE r.status <> 'cancelled'),0)::integer FROM order_items oi LEFT JOIN order_return_items ri ON ri.order_item_id=oi.id LEFT JOIN order_returns r ON r.id=ri.return_id WHERE oi.id=$1::uuid AND oi.order_id=$2::uuid GROUP BY oi.id`, line.OrderItemID, strings.ToLower(orderID)).Scan(&sold, &requested)
+		err = tx.QueryRow(ctx, `SELECT oi.quantity,COALESCE(sum(CASE
+  WHEN r.status='requested' THEN ri.requested_quantity
+  WHEN r.status IN ('received','completed','rejected') THEN ri.received_quantity
+  ELSE 0 END),0)::integer FROM order_items oi LEFT JOIN order_return_items ri ON ri.order_item_id=oi.id LEFT JOIN order_returns r ON r.id=ri.return_id WHERE oi.id=$1::uuid AND oi.order_id=$2::uuid GROUP BY oi.id`, line.OrderItemID, strings.ToLower(orderID)).Scan(&sold, &requested)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return OrderReturn{}, ErrValidation
 		}
@@ -229,6 +256,10 @@ func (s *Service) CreateReturn(ctx context.Context, orderID, key string, input R
 }
 
 func (s *Service) ReceiveReturn(ctx context.Context, returnID, key string) (OrderReturn, error) {
+	return s.ReceiveReturnWithInput(ctx, returnID, key, ReturnReceiveRequest{})
+}
+
+func (s *Service) ReceiveReturnWithInput(ctx context.Context, returnID, key string, input ReturnReceiveRequest) (OrderReturn, error) {
 	if s == nil || s.pool == nil {
 		return OrderReturn{}, ErrUnavailable
 	}
@@ -239,7 +270,23 @@ func (s *Service) ReceiveReturn(ctx context.Context, returnID, key string) (Orde
 	if err != nil {
 		return OrderReturn{}, err
 	}
-	hash, err := returnCommandHash(struct{ ReturnID, ActorID string }{strings.ToLower(returnID), strings.ToLower(actor.ID)})
+	explicit := input.Explicit || len(input.Items) > 0
+	if explicit {
+		input, err = input.normalized()
+		if err != nil {
+			return OrderReturn{}, err
+		}
+	}
+	var hash string
+	if explicit {
+		hash, err = returnCommandHash(struct {
+			ReturnID, ActorID string
+			Input             ReturnReceiveRequest
+		}{strings.ToLower(returnID), strings.ToLower(actor.ID), input})
+	} else {
+		// Preserve idempotent retries from clients using the original no-body operation.
+		hash, err = returnCommandHash(struct{ ReturnID, ActorID string }{strings.ToLower(returnID), strings.ToLower(actor.ID)})
+	}
 	if err != nil {
 		return OrderReturn{}, err
 	}
@@ -272,6 +319,57 @@ func (s *Service) ReceiveReturn(ctx context.Context, returnID, key string) (Orde
 	}
 	if previous != "requested" {
 		return OrderReturn{}, ErrStateConflict
+	}
+	rows, err := tx.Query(ctx, `SELECT id::text,requested_quantity FROM order_return_items WHERE return_id=$1::uuid ORDER BY id FOR UPDATE`, strings.ToLower(returnID))
+	if err != nil {
+		return OrderReturn{}, err
+	}
+	type returnQuantity struct {
+		id        string
+		requested int32
+	}
+	var quantities []returnQuantity
+	for rows.Next() {
+		var item returnQuantity
+		if err = rows.Scan(&item.id, &item.requested); err != nil {
+			rows.Close()
+			return OrderReturn{}, err
+		}
+		quantities = append(quantities, item)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return OrderReturn{}, err
+	}
+	received := make(map[string]int32, len(quantities))
+	if explicit {
+		if len(input.Items) != len(quantities) {
+			return OrderReturn{}, ErrValidation
+		}
+		for _, item := range input.Items {
+			received[item.ReturnItemID] = item.ReceivedQuantity
+		}
+	} else {
+		for _, item := range quantities {
+			received[item.id] = item.requested
+		}
+	}
+	var receivedTotal int64
+	for _, item := range quantities {
+		count, ok := received[item.id]
+		if !ok || count > item.requested {
+			return OrderReturn{}, ErrValidation
+		}
+		receivedTotal += int64(count)
+	}
+	if receivedTotal == 0 {
+		return OrderReturn{}, ErrValidation
+	}
+	for _, item := range quantities {
+		if _, err = tx.Exec(ctx, `UPDATE order_return_items SET received_quantity=$2 WHERE id=$1::uuid`, item.id, received[item.id]); err != nil {
+			return OrderReturn{}, err
+		}
 	}
 	_, err = tx.Exec(ctx, `UPDATE order_returns SET status='received',received_by=$2::uuid,received_at=clock_timestamp() WHERE id=$1::uuid`, strings.ToLower(returnID), strings.ToLower(actor.ID))
 	if err != nil {
@@ -419,7 +517,7 @@ func (s *Service) InspectReturn(ctx context.Context, returnID, key string, input
 	if current != "received" {
 		return OrderReturn{}, ErrStateConflict
 	}
-	rows, err := tx.Query(ctx, `SELECT ri.id::text,ri.order_item_id::text,oi.variant_id::text,oi.sku,ri.requested_quantity FROM order_return_items ri JOIN order_items oi ON oi.id=ri.order_item_id WHERE ri.return_id=$1::uuid ORDER BY oi.variant_id,ri.id FOR UPDATE OF ri`, strings.ToLower(returnID))
+	rows, err := tx.Query(ctx, `SELECT ri.id::text,ri.order_item_id::text,oi.variant_id::text,oi.sku,ri.received_quantity FROM order_return_items ri JOIN order_items oi ON oi.id=ri.order_item_id WHERE ri.return_id=$1::uuid ORDER BY oi.variant_id,ri.id FOR UPDATE OF ri`, strings.ToLower(returnID))
 	if err != nil {
 		return OrderReturn{}, err
 	}
@@ -557,14 +655,14 @@ func loadReturn(ctx context.Context, q returnQuerier, id string) (OrderReturn, e
 		t := inspected.Time.UTC()
 		r.InspectedAt = &t
 	}
-	rows, err := q.Query(ctx, `SELECT ri.id::text,ri.order_item_id::text,oi.sku,oi.name,oi.quantity,ri.requested_quantity,ri.sellable_quantity,ri.condition_note FROM order_return_items ri JOIN order_items oi ON oi.id=ri.order_item_id WHERE ri.return_id=$1::uuid ORDER BY oi.sku`, strings.ToLower(id))
+	rows, err := q.Query(ctx, `SELECT ri.id::text,ri.order_item_id::text,oi.sku,oi.name,oi.quantity,ri.requested_quantity,ri.received_quantity,ri.sellable_quantity,ri.condition_note FROM order_return_items ri JOIN order_items oi ON oi.id=ri.order_item_id WHERE ri.return_id=$1::uuid ORDER BY oi.sku`, strings.ToLower(id))
 	if err != nil {
 		return r, err
 	}
 	r.Items = []ReturnItem{}
 	for rows.Next() {
 		var i ReturnItem
-		if err = rows.Scan(&i.ID, &i.OrderItemID, &i.SKU, &i.Name, &i.SoldQuantity, &i.RequestedQuantity, &i.SellableQuantity, &i.ConditionNote); err != nil {
+		if err = rows.Scan(&i.ID, &i.OrderItemID, &i.SKU, &i.Name, &i.SoldQuantity, &i.RequestedQuantity, &i.ReceivedQuantity, &i.SellableQuantity, &i.ConditionNote); err != nil {
 			rows.Close()
 			return r, err
 		}
@@ -575,17 +673,19 @@ func loadReturn(ctx context.Context, q returnQuerier, id string) (OrderReturn, e
 	if err != nil {
 		return r, err
 	}
-	h, err := q.Query(ctx, `SELECT id,from_status,to_status,actor_user_id::text,reason,changed_at FROM order_return_status_history WHERE return_id=$1::uuid ORDER BY changed_at,id`, strings.ToLower(id))
+	h, err := q.Query(ctx, `SELECT h.id,h.from_status,h.to_status,h.actor_user_id::text,u.email,h.reason,h.changed_at FROM order_return_status_history h JOIN users u ON u.id=h.actor_user_id WHERE h.return_id=$1::uuid ORDER BY h.changed_at,h.id`, strings.ToLower(id))
 	if err != nil {
 		return r, err
 	}
 	r.History = []ReturnStatusChange{}
 	for h.Next() {
 		var x ReturnStatusChange
-		if err = h.Scan(&x.ID, &x.FromStatus, &x.ToStatus, &x.ActorUserID, &x.Reason, &x.ChangedAt); err != nil {
+		var actorEmail pgtype.Text
+		if err = h.Scan(&x.ID, &x.FromStatus, &x.ToStatus, &x.ActorUserID, &actorEmail, &x.Reason, &x.ChangedAt); err != nil {
 			h.Close()
 			return r, err
 		}
+		x.ActorEmail = textPointer(actorEmail)
 		x.ChangedAt = x.ChangedAt.UTC()
 		r.History = append(r.History, x)
 	}

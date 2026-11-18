@@ -18,9 +18,9 @@ const count = (value: number): string => new Intl.NumberFormat('vi-VN').format(v
 function Tile({ label, value, detail, tone = 'neutral' }: { label: string; value: string; detail: string; tone?: 'neutral' | 'warning' | 'success' }) {
   const toneClass = tone === 'warning' ? 'text-badge-blocked-text' : tone === 'success' ? 'text-badge-progress-text' : 'text-on-surface';
   return (
-    <div className="flex flex-col gap-1 rounded-card border border-line bg-white p-4">
+    <div className="flex flex-col gap-1 rounded-lg border border-metric-ink bg-metric-paper p-4 shadow-metric">
       <span className="font-body text-caption uppercase tracking-[0.1em] text-graphite">{label}</span>
-      <strong className={cn('font-display text-2xl tabular-nums', toneClass)}>{value}</strong>
+      <strong className={cn('font-display text-2xl font-bold tabular-nums tracking-tight', toneClass)}>{value}</strong>
       <span className="font-body text-body-sm text-graphite">{detail}</span>
     </div>
   );
@@ -29,11 +29,12 @@ function Tile({ label, value, detail, tone = 'neutral' }: { label: string; value
 export function ReportApiKpis({ summary }: { summary: ReportSummary }) {
   const { metrics, inventory, sync, drift, currency } = summary;
   return (
-    <section aria-label="Chỉ số báo cáo" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <section aria-label="Chỉ số báo cáo" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
       <Tile label="Đơn hàng" value={count(metrics.order_count)} detail={`${count(metrics.cancelled_orders)} đã hủy trong kỳ`} />
       <Tile label="Sản phẩm bán ra" value={count(metrics.units_sold)} detail={`${count(metrics.units_gross)} trước khi trừ đơn hủy`} />
       <Tile label="Giá trị đơn chưa hủy" value={money(metrics.non_cancelled_order_value_minor, currency)} detail={`Gồm cả đơn hủy là ${money(metrics.gross_order_value_minor, currency)}`} />
       <Tile label="Giá trị đơn trung bình" value={money(summary.average_order_value_minor, currency)} detail="Tính trên các đơn chưa hủy" />
+      <Tile label="Trả hàng hoàn tất" value={count(metrics.completed_returns)} detail={`${count(metrics.returned_sellable_units)} sản phẩm đạt điều kiện nhập lại kho`} />
       <Tile label="Hết tồn" value={count(inventory.out_of_stock)} detail={`Trong ${count(inventory.variant_count)} biến thể đang bán`} tone={inventory.out_of_stock > 0 ? 'warning' : 'neutral'} />
       <Tile label="Sắp hết" value={count(inventory.low_stock)} detail="Số có thể bán còn rất ít" tone={inventory.low_stock > 0 ? 'warning' : 'neutral'} />
       <Tile label="SKU đăng bán bị lệch" value={count(drift.drifted)} detail={`${count(drift.awaiting_report)} chưa được kênh xác nhận`} tone={drift.drifted > 0 ? 'warning' : 'success'} />

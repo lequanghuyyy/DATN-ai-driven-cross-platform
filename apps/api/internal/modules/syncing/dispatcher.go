@@ -2,6 +2,7 @@ package syncing
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -37,9 +38,14 @@ type PushRequest struct {
 	// OnHand is the same push's gross on_hand, carried only so channel_listings can be
 	// dual-written with the number its legacy column always held. Nothing derives Quantity
 	// from it, and nothing compares the channel's answer against it.
-	OnHand  int64
-	Version int64
-	EventID string
+	OnHand             int64
+	Version            int64
+	AllocationRevision int64
+	EventID            string
+	JobID              string
+	AttemptCount       int32
+	CorrelationID      string
+	ChannelCode        string
 	// Repair permits a conditional same-version correction after an independent read-back
 	// has confirmed drift. Normal outbox/poll pushes never set it.
 	Repair bool
@@ -59,6 +65,37 @@ type PushResult struct {
 	// the reconciliation and the only one the core does not control.
 	Reported int64
 	Message  string
+	// VerificationStatus is populated by adapters that perform independent read-back.
+	// Only VERIFIED outcomes are allowed to advance Shopify's persisted sync state.
+	VerificationStatus     string
+	EvidenceAvailable      bool
+	EvidenceErrorCode      string
+	BlockingOrderReference string
+	RemoteBefore           int64
+	RemoteBeforeKnown      bool
+	RemoteAfterKnown       bool
+	MutationAcknowledged   bool
+	RemoteStatesBefore     map[string]int64
+	RemoteStatesAfter      map[string]int64
+	IdempotencyReference   string
+	RemoteRequestID        string
+	RemoteHTTPStatus       int
+	VerifiedAt             time.Time
+}
+
+// DeferredError asks a durable worker to release its listing lease and retry after the
+// indicated delay. It is used for rate coordination so no worker sleeps for a long time while
+// holding a listing lock or queue claim.
+type DeferredError struct {
+	Reason     string
+	RetryAfter time.Duration
+}
+
+func (e *DeferredError) Error() string {
+	if e == nil || e.Reason == "" {
+		return "delivery deferred"
+	}
+	return e.Reason
 }
 
 var errPermanentDelivery = errors.New("permanent channel delivery failure")
@@ -84,6 +121,7 @@ type ChannelStockSnapshot struct {
 	RemoteVersion  int64
 	RemoteRevision int64
 	ObservedAt     time.Time
+	QuantityStates map[string]int64
 }
 
 // StockReader is separate from Deliverer so adapters can expose reads independently.
@@ -100,6 +138,20 @@ type StockReader interface {
 type RefusedError struct {
 	Channel string
 	Reason  string
+}
+
+// SupersededError is a benign stale-write refusal. It is terminal for the old snapshot, but
+// it is not a channel fault and must not be retried against newer remote inventory.
+type SupersededError struct {
+	Channel string
+	Reason  string
+}
+
+func (e *SupersededError) Error() string {
+	if e.Channel == "" {
+		return e.Reason
+	}
+	return e.Channel + ": " + e.Reason
 }
 
 // Error names the channel and repeats the channel's own words. It deliberately does not say
@@ -273,127 +325,387 @@ func (d *Dispatcher) claim(ctx context.Context) ([]dbgen.ClaimSyncEventsRow, err
 }
 
 func (d *Dispatcher) deliver(ctx context.Context, event dbgen.ClaimSyncEventsRow) error {
+	variantID := event.VariantID
+	return withAllocationVariantLease(ctx, d.pool, variantID, func(verifyVariant func(context.Context) error) error {
+		if err := verifyVariant(ctx); err != nil {
+			return err
+		}
+		open, err := allocationVariantOpen(ctx, d.pool, variantID)
+		if err != nil {
+			return err
+		}
+		if open {
+			return d.deferAllocationWait(ctx, event, "waiting for the current allocation plan", 5*time.Second)
+		}
+		return d.deliverUnderVariantLease(ctx, event, verifyVariant)
+	})
+}
+
+func (d *Dispatcher) deliverUnderVariantLease(ctx context.Context, event dbgen.ClaimSyncEventsRow, verifyVariant func(context.Context) error) error {
 	after, err := outbox.DecodeSnapshot(event.After)
 	if err != nil {
 		return d.dead(ctx, event, "", "event snapshot is unreadable")
+	}
+	if event.Operation != outbox.OpResync {
+		var approvedCoreVersion int64
+		var hasParticipants bool
+		if err := d.pool.QueryRow(ctx, `SELECT COALESCE(s.core_version,0),EXISTS(SELECT 1 FROM channel_listings l
+			WHERE l.variant_id=b.variant_id AND l.listed AND l.allocation_state IN ('participating','leaving'))
+			FROM inventory_balances b
+			LEFT JOIN variant_allocation_state s ON s.variant_id=b.variant_id WHERE b.variant_id=$1::uuid`, event.VariantID).Scan(&approvedCoreVersion, &hasParticipants); err != nil {
+			return err
+		}
+		if !hasParticipants {
+			return d.delivered(ctx, event)
+		}
+		if approvedCoreVersion < event.Version {
+			return d.deferAllocationWait(ctx, event, "waiting for the current allocation plan", 2*time.Second)
+		}
+		// Core outbox rows are delivered only after the approved Core version caught up with
+		// this event. They are never independent quota decisions or direct connector writes:
+		// automatic plan creation comes from the planner's periodic Core-state scan, and plan
+		// execution owns the read-back.
+		return d.delivered(ctx, event)
 	}
 	listings, err := d.queries.ListListingsForVariant(ctx, event.VariantID)
 	if err != nil {
 		return err
 	}
-	// A variant no channel lists is not a failure. The event exists so that "the core moved
-	// and nothing is listening" is visible, not so that something has to happen.
+	resyncListingID := ""
+	if event.Operation == outbox.OpResync {
+		if !event.EventID.Valid || !event.ChannelID.Valid {
+			return d.rejectResync(ctx, event, "resync identity is incomplete")
+		}
+		channelID := uuidText(event.ChannelID.Bytes[:])
+		err := d.pool.QueryRow(ctx, `SELECT target_listing_id::text FROM sync_events
+			WHERE event_id=$1::uuid AND channel_id=$2::uuid AND operation='resync'`,
+			uuidText(event.EventID.Bytes[:]), channelID).Scan(&resyncListingID)
+		if err != nil {
+			return d.rejectResync(ctx, event, "resync target is unavailable")
+		}
+		found := false
+		for _, listing := range listings {
+			if listing.ID == resyncListingID && listing.ChannelID == channelID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return d.rejectResync(ctx, event, "resync target is no longer an active listing")
+		}
+	}
 	if len(listings) == 0 {
 		return d.delivered(ctx, event)
 	}
 	eventID := uuidText(event.EventID.Bytes[:])
-	allocationListings := make([]AllocationListing, 0, len(listings))
+	var retryCause error
+	var retryDelay time.Duration
+	retryable, blocked := false, false
 	for _, listing := range listings {
-		allocationListings = append(allocationListings, AllocationListing{ID: listing.ID, ChannelCode: listing.ChannelCode})
-	}
-	targets, err := d.policy.Allocate(after.AvailableToSell, allocationListings)
-	if err != nil {
-		return d.dead(ctx, event, "", err.Error())
-	}
-	for _, listing := range listings {
-		if err := withListingLease(ctx, d.pool, listing.ID, func(verifyLease func(context.Context) error) error {
+		if resyncListingID != "" && listing.ID != resyncListingID {
+			continue
+		}
+		listingErr := withListingLease(ctx, d.pool, listing.ID, func(verifyLease func(context.Context) error) error {
+			if err := verifyVariant(ctx); err != nil {
+				return err
+			}
 			job, err := d.startJob(ctx, listing.ChannelID, eventID)
 			if errors.Is(err, pgx.ErrNoRows) {
-				// A previous attempt may have acknowledged or superseded this channel before a
-				// different channel failed. Its terminal job is a durable idempotency record: do
-				// not reopen it or repeat the adapter side effect on event retry.
+				status, statusErr := d.jobStatus(ctx, listing.ChannelID, eventID)
+				if statusErr != nil {
+					return statusErr
+				}
+				if status == "dead" {
+					return &RefusedError{Channel: listing.ChannelCode, Reason: "a previous delivery attempt for this channel is blocked"}
+				}
 				return nil
 			}
 			if err != nil {
 				return err
+			}
+			fail := func(cause error) error { return d.failChannelJob(ctx, job.ID, event, cause) }
+			block := func(cause error) error { return d.blockChannelJob(ctx, job.ID, event, cause) }
+			if resyncListingID != "" {
+				capability, ok := d.deliverer.(InventoryWriteCapability)
+				if !ok || !capability.InventoryWriteEnabled(ctx, listing.ChannelID) {
+					return block(&RefusedError{Channel: listing.ChannelCode, Reason: "inventory writes are disabled for this connector"})
+				}
+			}
+			if !listing.TargetQuantity.Valid || listing.TargetVersion != event.Version ||
+				listing.TargetAllocationRevision != listing.CurrentAllocationRevision || listing.CurrentCoreVersion != event.Version {
+				return d.finishJob(ctx, job.ID, "superseded", "listing has no approved target for this Core and allocation revision", event)
+			}
+			target := listing.TargetQuantity.Int64
+			if resyncListingID != "" {
+				if after.PreviewTarget != nil && target != *after.PreviewTarget {
+					return d.finishJob(ctx, job.ID, "superseded", "preview target changed before delivery", event)
+				}
+				err = recordResyncListingTarget(ctx, d.pool, listing.ChannelID, listing.ID, target, event.Version, listing.CurrentAllocationRevision)
+			} else {
+				_, err = d.queries.RecordListingTarget(ctx, dbgen.RecordListingTargetParams{
+					ListingID: listing.ID, TargetQuantity: target, TargetVersion: event.Version,
+					AllocationRevision: listing.CurrentAllocationRevision,
+				})
+			}
+			if errors.Is(err, pgx.ErrNoRows) {
+				reason := ""
+				if resyncListingID != "" {
+					reason = "Core version or verified listing mapping changed before resync"
+				}
+				if err := d.finishJob(ctx, job.ID, "superseded", reason, event); err != nil {
+					return err
+				}
+				d.logger.Info("inventory publication superseded before delivery", "event_id", eventID,
+					"listing_id", listing.ID, "sku", event.SKU, "channel", listing.ChannelCode,
+					"incoming_version", event.Version, "result", "superseded")
+				return nil
+			}
+			if err != nil {
+				return fail(err)
+			}
+			req := PushRequest{ChannelID: listing.ChannelID, ListingID: listing.ID, VariantID: event.VariantID,
+				SKU: event.SKU, ExternalSKU: listing.ExternalSKU, Quantity: target, OnHand: after.OnHand,
+				Version: event.Version, AllocationRevision: listing.CurrentAllocationRevision,
+				EventID: eventID, JobID: job.ID, AttemptCount: job.Attempts, ChannelCode: listing.ChannelCode}
+			if event.CorrelationID.Valid {
+				req.CorrelationID = uuidText(event.CorrelationID.Bytes[:])
 			}
 			code, err := d.deliverer.Channel(ctx, listing.ChannelID)
 			if err != nil {
+				result := PushResult{EvidenceAvailable: true, VerificationStatus: "UNVERIFIED", EvidenceErrorCode: "CHANNEL_UNAVAILABLE"}
+				var deferred *DeferredError
+				if errors.As(err, &deferred) {
+					result.VerificationStatus, result.EvidenceErrorCode = "DEFERRED", "CHANNEL_DEFERRED"
+					if evidenceErr := recordAttemptEvidence(ctx, d.pool, req, result, err); evidenceErr != nil {
+						return fail(evidenceErr)
+					}
+					return fail(deferred)
+				}
 				var refused *RefusedError
 				if errors.As(err, &refused) {
-					return d.dead(ctx, event, job.ID, err.Error())
+					result.VerificationStatus, result.EvidenceErrorCode = "BLOCKED", "CHANNEL_UNAVAILABLE"
+					if evidenceErr := recordAttemptEvidence(ctx, d.pool, req, result, err); evidenceErr != nil {
+						return fail(evidenceErr)
+					}
+					return block(&RefusedError{Channel: listing.ChannelCode, Reason: refused.Reason})
 				}
-				return d.retry(ctx, event, job.ID, fmt.Errorf("cannot identify channel: %w", err))
-			}
-			target := targets[listing.ID]
-			_, err = d.queries.RecordListingTarget(ctx, dbgen.RecordListingTargetParams{
-				ListingID: listing.ID, TargetQuantity: target, TargetVersion: event.Version,
-			})
-			if errors.Is(err, pgx.ErrNoRows) {
-				d.logger.Info("inventory publication superseded before delivery",
-					"event_id", eventID,
-					"listing_id", listing.ID,
-					"variant_id", event.VariantID,
-					"sku", event.SKU,
-					"channel", code,
-					"incoming_version", event.Version,
-					"result", "superseded",
-					"skip_reason", "listing already has a newer target or push")
-				if err := d.finishJob(ctx, job.ID, "superseded", "", event); err != nil {
-					return err
+				if evidenceErr := recordAttemptEvidence(ctx, d.pool, req, result, err); evidenceErr != nil {
+					return fail(evidenceErr)
 				}
-				return nil
+				return fail(fmt.Errorf("cannot identify channel: %w", err))
 			}
-			if err != nil {
-				return err
-			}
-			req := PushRequest{
-				ChannelID: listing.ChannelID, ListingID: listing.ID, VariantID: event.VariantID,
-				SKU: event.SKU, ExternalSKU: listing.ExternalSKU,
-				Quantity: target, OnHand: after.OnHand,
-				Version: event.Version, EventID: eventID,
-			}
+			req.ChannelCode = code
 			if err := verifyLease(ctx); err != nil {
-				return d.retry(ctx, event, job.ID, fmt.Errorf("listing lease lost before channel push: %w", err))
+				return fail(fmt.Errorf("listing lease lost before channel push: %w", err))
 			}
-			result, err := d.deliverer.Push(ctx, req)
-			if err != nil {
-				var refused *RefusedError
-				if errors.As(err, &refused) {
-					return d.dead(ctx, event, job.ID, (&RefusedError{Channel: code, Reason: refused.Reason}).Error())
+			if err := verifyVariant(ctx); err != nil {
+				return fail(fmt.Errorf("variant allocation lease lost before channel push: %w", err))
+			}
+			result, pushErr := d.deliverer.Push(ctx, req)
+			if pushErr != nil {
+				if evidenceErr := recordAttemptEvidence(ctx, d.pool, req, result, pushErr); evidenceErr != nil {
+					return fail(evidenceErr)
 				}
-				return d.retry(ctx, event, job.ID, &RefusedError{Channel: code, Reason: err.Error()})
+				var deferred *DeferredError
+				if errors.As(pushErr, &deferred) {
+					return fail(deferred)
+				}
+				var superseded *SupersededError
+				if errors.As(pushErr, &superseded) {
+					if err := d.finishJob(ctx, job.ID, "superseded", superseded.Reason, event); err != nil {
+						return err
+					}
+					return nil
+				}
+				var refused *RefusedError
+				if errors.As(pushErr, &refused) {
+					return block(&RefusedError{Channel: code, Reason: refused.Reason})
+				}
+				return fail(fmt.Errorf("%s: %w", code, pushErr))
 			}
 			if !result.Accepted {
-				return d.dead(ctx, event, job.ID, result.Message)
+				if evidenceErr := recordAttemptEvidence(ctx, d.pool, req, result, errors.New(result.Message)); evidenceErr != nil {
+					return fail(evidenceErr)
+				}
+				reason := result.Message
+				if reason == "" {
+					reason = "channel did not accept the target"
+				}
+				return block(&RefusedError{Channel: code, Reason: reason})
 			}
 			if err := verifyLease(ctx); err != nil {
-				return d.retry(ctx, event, job.ID, fmt.Errorf("listing lease lost before recording acknowledgement: %w", err))
+				return fail(fmt.Errorf("listing lease lost before recording acknowledgement: %w", err))
+			}
+			if err := verifyVariant(ctx); err != nil {
+				return fail(fmt.Errorf("variant allocation lease lost before recording acknowledgement: %w", err))
 			}
 			if err := d.recordPush(ctx, listing.ID, event, req, result); errors.Is(err, errListingVersionSuperseded) {
 				if err := d.finishJob(ctx, job.ID, "superseded", "newer listing version already pushed", event); err != nil {
 					return err
 				}
-				d.logger.Info("inventory publication superseded before acknowledgement recording",
-					"event_id", eventID, "listing_id", listing.ID, "sku", event.SKU,
-					"channel", code, "incoming_version", event.Version, "result", "superseded",
-					"skip_reason", "newer listing version already pushed")
 				return nil
 			} else if err != nil {
-				return err
+				return fail(err)
 			}
 			if err := d.finishJob(ctx, job.ID, "succeeded", result.Message, event); err != nil {
 				return err
 			}
-			d.logger.Info("inventory publication applied",
-				"event_id", eventID,
-				"listing_id", listing.ID,
-				"variant_id", event.VariantID,
-				"sku", event.SKU,
-				"channel", code,
-				"incoming_version", event.Version,
-				"pushed_version", event.Version,
-				"result", "applied",
-				"attempt", job.Attempts,
-				"latency_ms", sinceMS(event.OccurredAt))
+			d.logger.Info("inventory publication applied", "event_id", eventID, "listing_id", listing.ID,
+				"variant_id", event.VariantID, "sku", event.SKU, "channel", code,
+				"incoming_version", event.Version, "pushed_version", event.Version,
+				"result", "applied", "attempt", job.Attempts, "latency_ms", sinceMS(event.OccurredAt))
 			return nil
-		}); err != nil {
+		})
+		if listingErr == nil {
+			continue
+		}
+		if errors.Is(listingErr, context.Canceled) || errors.Is(listingErr, context.DeadlineExceeded) {
+			return listingErr
+		}
+		var deferred *DeferredError
+		var refused *RefusedError
+		switch {
+		case errors.As(listingErr, &deferred):
+			retryable = true
+			if deferred.RetryAfter > retryDelay {
+				retryDelay = deferred.RetryAfter
+			}
+		case errors.As(listingErr, &refused):
+			blocked = true
+		default:
+			retryable = true
+		}
+		retryCause = errors.Join(retryCause, listingErr)
+	}
+	if retryable {
+		if retryCause == nil {
+			retryCause = errors.New("one or more channel deliveries need retry")
+		}
+		if retryDelay > 0 {
+			return d.deferEvent(ctx, event, retryCause, retryDelay)
+		}
+		return d.retryEvent(ctx, event, retryCause)
+	}
+	if blocked {
+		return d.dead(ctx, event, "", retryCause.Error())
+	}
+	return d.delivered(ctx, event)
+}
+
+// recordResyncListingTarget permits an explicit same-version repair for a drifted listing,
+// while atomically checking that the Core snapshot and verified mapping are still current.
+func recordResyncListingTarget(ctx context.Context, pool *pgxpool.Pool, channelID, listingID string, target, version, allocationRevision int64) error {
+	return pool.QueryRow(ctx, `SELECT l.id::text FROM channel_listings l
+		JOIN inventory_balances b ON b.variant_id=l.variant_id
+		JOIN product_variants v ON v.id=l.variant_id JOIN channels c ON c.id=l.channel_id
+		JOIN variant_allocation_state s ON s.variant_id=l.variant_id
+		WHERE l.id=$1::uuid AND l.channel_id=$4::uuid AND c.id=l.channel_id AND c.status='connected'
+		AND l.listed AND l.allocation_state IN ('participating','leaving') AND v.is_active
+		AND l.external_verified_at IS NOT NULL AND l.quantity_basis='ats'
+		AND NOT EXISTS (SELECT 1 FROM allocation_plans p WHERE p.variant_id=l.variant_id AND p.status IN ('applying','paused','blocked'))
+		AND b.version=$3 AND s.core_version=$3 AND s.current_revision=$5
+		AND l.target_quantity=$2 AND l.target_version=$3 AND l.target_allocation_revision=$5
+		AND l.pushed_version <= $3`, listingID, target, version, channelID, allocationRevision).Scan(new(string))
+}
+
+// rejectResync closes the already-created queued job and event when the exact target can no
+// longer be validated. This path makes no channel attempt and never reports the write as done.
+func (d *Dispatcher) rejectResync(ctx context.Context, event dbgen.ClaimSyncEventsRow, reason string) error {
+	if _, err := d.pool.Exec(ctx, `UPDATE sync_jobs SET status='dead',last_error=$2,finished_at=clock_timestamp()
+		WHERE event_id=$1::uuid AND status='queued'`, uuidText(event.EventID.Bytes[:]), truncate(reason, 500)); err != nil {
+		return err
+	}
+	if _, err := d.pool.Exec(ctx, `UPDATE sync_events SET state='dead',last_error=$2,lease_until=NULL
+		WHERE id=$1 AND state IN ('pending','failed')`, event.ID, truncate(reason, 500)); err != nil {
+		return err
+	}
+	return fmt.Errorf("%w: %s", errPermanentDelivery, reason)
+}
+
+func (d *Dispatcher) jobStatus(ctx context.Context, channelID, eventID string) (string, error) {
+	var status string
+	err := d.pool.QueryRow(ctx, `SELECT status FROM sync_jobs WHERE channel_id=$1::uuid AND event_id=$2::uuid`, channelID, eventID).Scan(&status)
+	return status, err
+}
+
+func (d *Dispatcher) failChannelJob(ctx context.Context, jobID string, event dbgen.ClaimSyncEventsRow, cause error) error {
+	message := "channel delivery failed"
+	if cause != nil {
+		message = cause.Error()
+	}
+	if err := d.finishJob(ctx, jobID, "failed", message, event); err != nil {
+		return err
+	}
+	return cause
+}
+
+func (d *Dispatcher) blockChannelJob(ctx context.Context, jobID string, event dbgen.ClaimSyncEventsRow, cause error) error {
+	message := "channel delivery is blocked"
+	if cause != nil {
+		message = cause.Error()
+	}
+	if err := d.finishJob(ctx, jobID, "dead", message, event); err != nil {
+		return err
+	}
+	return cause
+}
+
+func (d *Dispatcher) retryEvent(ctx context.Context, event dbgen.ClaimSyncEventsRow, cause error) error {
+	row, err := d.failEvent(ctx, event, cause)
+	if err != nil {
+		return err
+	}
+	requestState := "queued"
+	if row.State == StateDead {
+		requestState = "dead"
+		_, err = d.pool.Exec(ctx, `UPDATE sync_jobs SET status='dead',finished_at=clock_timestamp(),lease_until=NULL
+			WHERE event_id=$1::uuid AND status IN ('queued','running','failed')`, uuidText(event.EventID.Bytes[:]))
+		if err != nil {
 			return err
 		}
 	}
-	// Re-delivering after a partial failure is safe: RecordListingPush refuses to move
-	// pushed_version backwards, so a listing that already took this event ignores the retry.
-	return d.delivered(ctx, event)
+	if err := d.finishManualRetry(ctx, event, requestState, cause.Error()); err != nil {
+		return err
+	}
+	if row.State == StateDead {
+		return fmt.Errorf("%w: %v", errPermanentDelivery, cause)
+	}
+	return cause
+}
+
+func (d *Dispatcher) deferEvent(ctx context.Context, event dbgen.ClaimSyncEventsRow, cause error, delay time.Duration) error {
+	if delay < 250*time.Millisecond {
+		delay = 250 * time.Millisecond
+	}
+	if delay > 24*time.Hour {
+		delay = 24 * time.Hour
+	}
+	return d.deferDelivery(ctx, event, "", &DeferredError{Reason: cause.Error(), RetryAfter: delay})
+}
+
+// deferAllocationWait reschedules an event that is blocked on allocation, without charging
+// the transport retry budget. The event stays failed-but-claimable until final verification
+// advances the Core watermark; it is never marked delivered or dead here, and no sync_jobs
+// row is created because this path runs before per-channel job creation.
+func (d *Dispatcher) deferAllocationWait(ctx context.Context, event dbgen.ClaimSyncEventsRow, reason string, delay time.Duration) error {
+	if delay < 250*time.Millisecond {
+		delay = 250 * time.Millisecond
+	}
+	if delay > 24*time.Hour {
+		delay = 24 * time.Hour
+	}
+	message := truncate(reason, 500)
+	if err := d.queries.DeferSyncEventForAllocation(ctx, dbgen.DeferSyncEventForAllocationParams{
+		ID: event.ID, LastError: message, Delay: delay.String(),
+	}); err != nil {
+		return err
+	}
+	// A manual resync waiting on allocation has not failed; keep its request queued so the
+	// operator still sees an in-flight retry rather than a dead one.
+	if err := d.finishManualRetry(ctx, event, "queued", reason); err != nil {
+		return err
+	}
+	return &DeferredError{Reason: reason, RetryAfter: delay}
 }
 
 func (d *Dispatcher) startJob(ctx context.Context, channelID, eventID string) (dbgen.StartSyncJobRow, error) {
@@ -586,6 +898,18 @@ func (d *Dispatcher) recordPush(ctx context.Context, listingID string, event dbg
 }
 
 func recordListingPush(ctx context.Context, pool *pgxpool.Pool, listingID string, version int64, req PushRequest, result PushResult) error {
+	if req.ChannelCode == "shopify" && (!result.Accepted || result.VerificationStatus != "VERIFIED" || result.Reported != req.Quantity) {
+		return errors.New("Shopify listing push cannot be recorded without matching independent read-back")
+	}
+	if req.ChannelCode == "ebay" && (!result.Accepted || result.VerificationStatus != "VERIFIED" || result.Reported != req.Quantity) {
+		return errors.New("eBay listing push cannot be recorded without matching independent read-back")
+	}
+	if req.ChannelCode == "woocommerce" && (!result.Accepted || result.VerificationStatus != "VERIFIED" || result.Reported != req.Quantity || !result.RemoteBeforeKnown || !result.RemoteAfterKnown || result.VerifiedAt.IsZero()) {
+		return errors.New("WooCommerce listing push cannot be recorded without matching independent read-back")
+	}
+	if req.ChannelCode == "lazada" && (!result.Accepted || result.VerificationStatus != "VERIFIED" || result.Reported != req.Quantity || !result.RemoteBeforeKnown || !result.RemoteAfterKnown || result.VerifiedAt.IsZero()) {
+		return errors.New("Lazada listing push cannot be recorded without matching independent read-back")
+	}
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -593,10 +917,8 @@ func recordListingPush(ctx context.Context, pool *pgxpool.Pool, listingID string
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	queries := dbgen.New(tx)
 	_, err = queries.RecordListingPush(ctx, dbgen.RecordListingPushParams{
-		ListingID:      listingID,
-		PushedVersion:  version,
-		PushedQuantity: req.Quantity,
-		PushedOnHand:   req.OnHand,
+		ListingID: listingID, PushedVersion: version, PushedQuantity: req.Quantity,
+		PushedOnHand: req.OnHand, AllocationRevision: req.AllocationRevision,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return errListingVersionSuperseded
@@ -605,9 +927,8 @@ func recordListingPush(ctx context.Context, pool *pgxpool.Pool, listingID string
 		return err
 	}
 	_, err = queries.RecordListingReport(ctx, dbgen.RecordListingReportParams{
-		ListingID:        listingID,
-		ReportedQuantity: result.Reported,
-		ReportVersion:    version,
+		ListingID: listingID, ReportedQuantity: result.Reported,
+		ReportVersion: version, AllocationRevision: req.AllocationRevision,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return errListingVersionSuperseded
@@ -615,7 +936,159 @@ func recordListingPush(ctx context.Context, pool *pgxpool.Pool, listingID string
 	if err != nil {
 		return err
 	}
+	if req.ChannelCode == "shopify" || req.ChannelCode == "ebay" || req.ChannelCode == "woocommerce" || req.ChannelCode == "lazada" {
+		beforeJSON, err := json.Marshal(nonNilQuantityMap(result.RemoteStatesBefore))
+		if err != nil {
+			return err
+		}
+		afterJSON, err := json.Marshal(nonNilQuantityMap(result.RemoteStatesAfter))
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO channel_sync_evidence
+			(shop_id,channel_id,listing_id,variant_id,channel_code,canonical_sku,core_version,target_version,requested_available,
+			 remote_before,mutation_acknowledged,remote_after,remote_states_before,remote_states_after,
+			 verification_status,verified_at,attempt_count,event_id,job_id,correlation_id,idempotency_reference,remote_request_id,remote_http_status)
+		SELECT c.shop_id,$1::uuid,$2::uuid,$3::uuid,$18,$4,$5,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,
+			 'VERIFIED',$12,$13,NULLIF($14,'')::text,NULLIF($15,'')::uuid,NULLIF($16,''),NULLIF($17,'')
+			 ,NULLIF($19,''),NULLIF($20,0)
+			FROM channels c WHERE c.id=$1::uuid`,
+			req.ChannelID, listingID, req.VariantID, req.SKU, version, req.Quantity,
+			nullableEvidenceQuantity(result.RemoteBeforeKnown, result.RemoteBefore), result.MutationAcknowledged, result.Reported,
+			beforeJSON, afterJSON, result.VerifiedAt, maxInt32(1, req.AttemptCount), req.EventID, req.JobID,
+			req.CorrelationID, result.IdempotencyReference, req.ChannelCode, result.RemoteRequestID, result.RemoteHTTPStatus); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE channels SET status='connected',last_sync_at=clock_timestamp(),last_error=NULL,updated_at=clock_timestamp()
+			WHERE id=$1::uuid AND code=$2 AND ((code IN ('shopify','ebay') AND environment='sandbox') OR (code='woocommerce' AND environment='development') OR (code='lazada' AND environment='production'))`, req.ChannelID, req.ChannelCode); err != nil {
+			return err
+		}
+	}
+	if req.ChannelCode == "shopify" || req.ChannelCode == "ebay" || req.ChannelCode == "woocommerce" {
+		if err := refreshProductInventorySyncState(ctx, tx, req.ChannelCode, req.ChannelID, req.VariantID); err != nil {
+			return err
+		}
+	}
 	return tx.Commit(ctx)
+}
+
+func recordAttemptEvidence(ctx context.Context, pool *pgxpool.Pool, req PushRequest, result PushResult, cause error) error {
+	if (req.ChannelCode != "shopify" && req.ChannelCode != "ebay" && req.ChannelCode != "woocommerce" && req.ChannelCode != "lazada") || !result.EvidenceAvailable {
+		return nil
+	}
+	status := result.VerificationStatus
+	if status != "MISMATCH" && status != "DEFERRED" && status != "SUPERSEDED" && status != "BLOCKED" {
+		status = "UNVERIFIED"
+	}
+	beforeJSON, err := json.Marshal(nonNilQuantityMap(result.RemoteStatesBefore))
+	if err != nil {
+		return err
+	}
+	afterJSON, err := json.Marshal(nonNilQuantityMap(result.RemoteStatesAfter))
+	if err != nil {
+		return err
+	}
+	var before any
+	if result.RemoteBeforeKnown {
+		before = result.RemoteBefore
+	}
+	errorCode := safeEvidenceErrorCode(result.EvidenceErrorCode)
+	if errorCode == "" {
+		errorCode = status
+	}
+	_, err = pool.Exec(ctx, `INSERT INTO channel_sync_evidence
+		(shop_id,channel_id,listing_id,variant_id,channel_code,canonical_sku,core_version,target_version,requested_available,
+		 remote_before,mutation_acknowledged,remote_after,remote_states_before,remote_states_after,
+		 verification_status,attempt_count,error_code,event_id,job_id,correlation_id,idempotency_reference,remote_request_id,remote_http_status,blocking_order_reference)
+	SELECT c.shop_id,$1::uuid,$2::uuid,$3::uuid,$19,$4,$5,$5,$6,$7,$8,NULLIF($9,-1),$10::jsonb,$11::jsonb,
+		 $12,$13,$14,NULLIF($15,'')::text,NULLIF($16,'')::uuid,NULLIF($17,''),NULLIF($18,'')
+		 ,NULLIF($20,''),NULLIF($21,0),NULLIF($22,'')
+		FROM channels c WHERE c.id=$1::uuid`,
+		req.ChannelID, req.ListingID, req.VariantID, req.SKU, req.Version, req.Quantity, before,
+		result.MutationAcknowledged, optionalEvidenceQuantity(result.RemoteAfterKnown, result.Reported), beforeJSON, afterJSON,
+		status, maxInt32(1, req.AttemptCount), errorCode, req.EventID, req.JobID, req.CorrelationID, result.IdempotencyReference,
+		req.ChannelCode, result.RemoteRequestID, result.RemoteHTTPStatus, result.BlockingOrderReference)
+	return err
+}
+
+func safeEvidenceErrorCode(value string) string {
+	if value == "" || len(value) > 64 {
+		return ""
+	}
+	for _, char := range value {
+		if !((char >= 'A' && char <= 'Z') || (char >= '0' && char <= '9') || char == '_') {
+			return ""
+		}
+	}
+	return value
+}
+
+func nullableEvidenceQuantity(known bool, value int64) any {
+	if known {
+		return value
+	}
+	return nil
+}
+func optionalEvidenceQuantity(known bool, value int64) any {
+	if known {
+		return value
+	}
+	return nil
+}
+func maxInt32(a, b int32) int32 {
+	if a > b {
+		return a
+	}
+	return b
+}
+func nonNilQuantityMap(value map[string]int64) map[string]int64 {
+	if value == nil {
+		return map[string]int64{}
+	}
+	return value
+}
+
+func (d *Dispatcher) deferDelivery(ctx context.Context, event dbgen.ClaimSyncEventsRow, jobID string, deferred *DeferredError) error {
+	delay := deferred.RetryAfter
+	if delay < 250*time.Millisecond {
+		delay = 250 * time.Millisecond
+	}
+	if delay > 24*time.Hour {
+		delay = 24 * time.Hour
+	}
+	var state string
+	err := d.pool.QueryRow(ctx, `UPDATE sync_events SET
+		state=CASE WHEN retry_attempts + 1 >= $2 THEN 'dead' ELSE 'failed' END,
+		retry_attempts=retry_attempts + 1,
+		last_error=$3,next_attempt_at=clock_timestamp()+$4::interval,lease_until=NULL
+		WHERE id=$1 AND state IN ('pending','failed') RETURNING state`, event.ID, d.MaxAttempts,
+		truncate(deferred.Error(), 500), delay.String()).Scan(&state)
+	if err != nil {
+		return err
+	}
+	jobStatus := "failed"
+	requestState := "queued"
+	if state == "dead" {
+		jobStatus = "dead"
+		requestState = "dead"
+	}
+	if jobID != "" {
+		if err := d.finishJob(ctx, jobID, jobStatus, deferred.Error(), event); err != nil {
+			return err
+		}
+	} else if state == "dead" {
+		if _, err := d.pool.Exec(ctx, `UPDATE sync_jobs SET status='dead',finished_at=clock_timestamp(),lease_until=NULL
+			WHERE event_id=$1::uuid AND status IN ('queued','running','failed')`, uuidText(event.EventID.Bytes[:])); err != nil {
+			return err
+		}
+	}
+	if err := d.finishManualRetry(ctx, event, requestState, deferred.Error()); err != nil {
+		return err
+	}
+	if state == "dead" {
+		return fmt.Errorf("%w: %v", errPermanentDelivery, deferred)
+	}
+	return deferred
 }
 
 func jobStateOf(state string) string {

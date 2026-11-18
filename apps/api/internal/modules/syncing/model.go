@@ -17,11 +17,13 @@ import (
 )
 
 var (
-	ErrValidation    = errors.New("invalid sync query")
-	ErrNotFound      = errors.New("sync event not found")
-	ErrInconsistent  = errors.New("sync state is inconsistent")
-	ErrUnavailable   = errors.New("sync storage unavailable")
-	ErrRetryConflict = errors.New("sync retry state conflict")
+	ErrValidation        = errors.New("invalid sync query")
+	ErrNotFound          = errors.New("sync event not found")
+	ErrInconsistent      = errors.New("sync state is inconsistent")
+	ErrUnavailable       = errors.New("sync storage unavailable")
+	ErrRetryConflict     = errors.New("sync retry state conflict")
+	ErrResyncConflict    = errors.New("inventory resync conflicts with current state")
+	ErrResyncUnavailable = errors.New("inventory resync is unavailable")
 )
 
 var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
@@ -133,6 +135,44 @@ type RetryHistoryEntry struct {
 	Attempt       int32  `json:"attempt"`
 	StartedAt     string `json:"started_at"`
 	FinishedAt    string `json:"finished_at,omitempty"`
+}
+
+// ReconciliationResult is an audit-only comparison for one exact remote listing. Core stock
+// and marketplace inventory are never changed by the manual reconciliation endpoint.
+type ReconciliationResult struct {
+	ID                 string `json:"id"`
+	ChannelID          string `json:"channel_id"`
+	ListingID          string `json:"listing_id"`
+	VariantID          string `json:"variant_id"`
+	CanonicalSKU       string `json:"canonical_sku"`
+	State              string `json:"state"`
+	Action             string `json:"action"`
+	VerificationStatus string `json:"verification_status"`
+	CoreATS            int64  `json:"core_ats"`
+	ExpectedQuantity   int64  `json:"expected_quantity"`
+	RemoteQuantity     *int64 `json:"remote_quantity,omitempty"`
+	CoreVersion        int64  `json:"core_version"`
+	AttemptCount       int32  `json:"attempt_count"`
+	ErrorCode          string `json:"error_code,omitempty"`
+	Retryable          bool   `json:"retryable"`
+	StartedAt          string `json:"started_at"`
+	CompletedAt        string `json:"completed_at"`
+}
+
+// InventoryResyncRequest is the durable receipt for one operator-requested listing resync.
+// Its job is created in the same transaction as the outbox event; accepted never means the
+// marketplace has acknowledged the write.
+type InventoryResyncRequest struct {
+	ID          string `json:"id"`
+	EventID     string `json:"event_id"`
+	JobID       string `json:"job_id"`
+	ChannelID   string `json:"channel_id"`
+	ListingID   string `json:"listing_id"`
+	VariantID   string `json:"variant_id"`
+	CoreVersion int64  `json:"core_version"`
+	Status      string `json:"status"`
+	Repeated    bool   `json:"repeated"`
+	RequestedAt string `json:"requested_at"`
 }
 
 // Metrics is what a reconciliation report quotes. Every number here is counted in SQL from

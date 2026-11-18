@@ -1,33 +1,83 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ApiRequestError } from '../../core/api-error';
+import { href, navigate } from '../../app/routes';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
-import { listInventory } from '../../api/inventory';
+import { getInventoryRowBySku, listInventory } from '../../api/inventory';
+import { cn } from '../../lib/cn';
+import { formatMinor } from '../../lib/money';
+import { useMediaQuery } from '../../lib/useMediaQuery';
 import { getPosFixture, type DemoMode } from '../../mocks/mock-api';
+import { useRealtimeRefresh } from '../realtime/RealtimeProvider';
 import { useApiPage } from '../shared/useApiPage';
-import type { CartItem, PosProductFixture, PosSale, PosSimMode } from './pos.types';
-import { capCartToStock, toPosProducts } from './pos.api';
+import type { CartItem, PosProductFixture, PosSale, PosSimMode, SalePaymentInstruction, SalePaymentMethod } from './pos.types';
+import { cartTotalMinor, parseMoneyInput, reviewCartAvailability, toPosProducts, type CartReview } from './pos.api';
 import { useSaleAttempt } from './useSaleAttempt';
 import { CurrentSalePanel } from './components/CurrentSalePanel';
-import { POSHeader } from './components/POSHeader';
+import { POSHeader, type POSRuntimeStatus } from './components/POSHeader';
 import { ProductCatalogPanel } from './components/ProductCatalogPanel';
 import { SimulatorSwitcher } from './components/SimulatorSwitcher';
 
-export function POSPage({ mode, userId }: { mode: DemoMode; userId: string }) {
-  // The till reads the variant list rather than the catalogue: one request returns the
-  // canonical SKU the order endpoint takes, the price, the currency and all four stock
-  // numbers. GET /api/v1/products would cost one request per product and still have no
-  // price.
+function minorToInput(amount: number, currency: string): string {
+  let fractionDigits: number;
+  try {
+    fractionDigits = new Intl.NumberFormat('en-US', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 0;
+  } catch {
+    return '';
+  }
+  const scale = 10n ** BigInt(fractionDigits);
+  const value = BigInt(amount);
+  const whole = value / scale;
+  const fraction = value % scale;
+  return fractionDigits === 0 ? whole.toString() : `${whole}.${fraction.toString().padStart(fractionDigits, '0')}`;
+}
+
+function makePaymentInstruction(
+  method: SalePaymentMethod,
+  totalMinor: number | null,
+  currency: string,
+  cashReceivedMinor: number | null,
+  externalVerified: boolean,
+): SalePaymentInstruction | null {
+  if (totalMinor === null || !currency) return null;
+  if (method === 'external') {
+    if (!externalVerified) return null;
+    return {
+      method,
+      receivedMinor: totalMinor,
+      changeMinor: 0,
+      note: `POS external payment manually verified; amount_minor=${totalMinor}; currency=${currency}.`,
+    };
+  }
+  if (cashReceivedMinor === null || cashReceivedMinor < totalMinor) return null;
+  const changeMinor = cashReceivedMinor - totalMinor;
+  return {
+    method,
+    receivedMinor: cashReceivedMinor,
+    changeMinor,
+    note: `POS cash received; received_minor=${cashReceivedMinor}; change_minor=${changeMinor}; currency=${currency}.`,
+  };
+}
+
+export function POSPage({ mode, userId, canDiscount = false, canManageAllocation = false }: { mode: DemoMode; userId: string; canDiscount?: boolean; canManageAllocation?: boolean }) {
+  const [search, setSearch] = useState('');
+  const [serverSearch, setServerSearch] = useState('');
+  useEffect(() => {
+    const timer = window.setTimeout(() => setServerSearch(search.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
   const loadFixture = useMemo(() => async (demoMode: DemoMode) => (await getPosFixture(demoMode))?.products ?? [], []);
   const page = useApiPage<PosProductFixture>(
     async (cursor, signal) => {
-      const response = await listInventory({ limit: 100, ...(cursor === null ? {} : { cursor }) }, signal);
-      // Projected here rather than after the fact so `rows` has one type whichever source
-      // won, and so the fixture's rows and the API's rows are genuinely interchangeable to
-      // everything downstream.
+      const response = await listInventory({ limit: 100, ...(cursor === null ? {} : { cursor }), ...(serverSearch ? { q: serverSearch } : {}) }, signal);
       return { items: toPosProducts(response.items), nextCursor: response.nextCursor };
     },
     loadFixture,
     mode,
+    100,
+    { requestKey: serverSearch, getRowKey: (product) => product.id, pendingUntilResolved: true },
   );
+  useRealtimeRefresh(['inventory'], page.revalidate, { pollWhileDegradedMs: 15_000 });
 
   const [simMode, setSimMode] = useState<PosSimMode>('normal');
   const attempt = useSaleAttempt(userId);
@@ -35,11 +85,37 @@ export function POSPage({ mode, userId }: { mode: DemoMode; userId: string }) {
   const [sale, setSale] = useState<PosSale | null>(null);
   const [saleError, setSaleError] = useState<unknown>(null);
   const [cartError, setCartError] = useState<string | null>(null);
+  const [stockReview, setStockReview] = useState<CartReview | null>(null);
+  const [stockChecking, setStockChecking] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState<SalePaymentMethod>(() => attempt.payment?.method ?? 'cash');
+  const [cashReceived, setCashReceived] = useState(() => attempt.payment?.method === 'cash' ? minorToInput(attempt.payment.receivedMinor, cart[0]?.currency ?? 'VND') : '');
+  const [externalVerified, setExternalVerified] = useState(() => attempt.payment?.method === 'external');
+  const [discountInput, setDiscountInput] = useState('');
+  const [discountReason, setDiscountReason] = useState('');
+  const [pane, setPane] = useState<'catalog' | 'cart'>('catalog');
+  // At 1024px and wider the catalogue and the current order sit side by side, so a cashier
+  // never loses sight of the basket while adding the next line. Below that only one pane is
+  // rendered at a time, with a sticky order bar keeping the running total one tap away.
+  const isDesktop = useMediaQuery('(min-width: 64rem)');
+  const confirmLock = useRef(false);
+  const paneTopRef = useRef<HTMLDivElement>(null);
 
-  // `navigator.onLine` is not proof the API is reachable — it only knows whether the device
-  // thinks it has a link. It is used SOLELY to BLOCK: when it says offline the till refuses a
-  // new sale up front, and when it says online the sale still only succeeds if the server
-  // answers. Never the other way around.
+  const showPane = useCallback((next: 'catalog' | 'cart') => {
+    setPane(next);
+    if (isDesktop) return;
+    // Switching tabs replaces the content under the same scroll offset. Without resetting it,
+    // opening the basket from deep in the catalogue lands halfway down the payment section.
+    window.requestAnimationFrame(() => {
+      const target = paneTopRef.current;
+      if (target && typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'start' });
+    });
+  }, [isDesktop]);
+
+  useEffect(() => {
+    if (attempt.pendingCart) setCart(attempt.pendingCart);
+    else if (attempt.status === 'blocked') setCart([]);
+  }, [attempt.pendingCart, attempt.status]);
+
   const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine !== false));
   useEffect(() => {
     const goOnline = () => setOnline(true);
@@ -54,47 +130,105 @@ export function POSPage({ mode, userId }: { mode: DemoMode; userId: string }) {
 
   const source = page.source;
   const products = page.rows;
-  // A till may sell only when the shelf it is pricing came from the API (never a fixture) and
-  // the device is not reporting itself offline. The definitive guard remains the server
-  // confirmation on the order request itself.
   const canSell = source === 'api' && online;
-  // The session totals were the prototype's own ("₫ 12.4M" for a shelf of six). With no
-  // orders read endpoint feeding them, the cards are withdrawn in API mode rather than left
-  // quoting a shift that has not happened.
-  const metrics = canSell ? null : { totalSalesDisplay: '—', unitsMoved: '—', inventoryHealth: '—' };
+  const runtimeStatus: POSRuntimeStatus = !online
+    ? 'offline'
+    : page.loading || source === 'pending'
+      ? 'checking'
+      : source === 'api'
+        ? 'connected'
+        : 'demo';
 
-  // The cap comes from the live row, not from the cart entry: between building the cart and
-  // pressing F9 another till can sell the same units, and a quantity the backend is about to
-  // reject with 409 should never be offered in the first place.
-  const cartLocked = ['submitting', 'indeterminate', 'blocked'].includes(attempt.status);
-  const cappedCart = useMemo(
-    () => (canSell && !cartLocked ? capCartToStock(cart, products) : cart),
-    [canSell, cart, cartLocked, products],
-  );
-  const cartCurrencies = new Set(cappedCart.map((item) => item.currency));
+  const cartLocked = ['submitting', 'indeterminate', 'payment-pending', 'payment-indeterminate', 'blocked'].includes(attempt.status);
+  const cartCurrencies = new Set(cart.map((item) => item.currency));
   const mixedCurrency = cartCurrencies.size > 1;
-  const cartCurrency = cartCurrencies.size === 1 ? [...cartCurrencies][0]! : '';
+  const currency = cartCurrencies.size === 1 ? [...cartCurrencies][0]! : '';
+  const subtotalMinor = cartTotalMinor(cart);
+  const parsedDiscount = discountInput.trim() === '' ? 0 : (currency ? parseMoneyInput(discountInput, currency) : null);
+  const discountMinor = !canDiscount ? 0 : parsedDiscount !== null && subtotalMinor !== null && parsedDiscount <= subtotalMinor ? parsedDiscount : null;
+  const discountReady = discountMinor !== null && (discountMinor === 0 || discountReason.trim().length > 0);
+  const totalMinor = subtotalMinor === null || discountMinor === null ? null : subtotalMinor - discountMinor;
+  const receivedMinor = paymentMethod === 'cash' && currency ? parseMoneyInput(cashReceived, currency) : null;
+  const preparedPayment = makePaymentInstruction(paymentMethod, totalMinor, currency, receivedMinor, externalVerified);
+  const paymentInstruction = attempt.payment ?? preparedPayment;
+  const paymentReady = paymentInstruction !== null;
+  const paymentLocked = Boolean(attempt.payment)
+    && ['submitting', 'indeterminate', 'payment-pending', 'payment-indeterminate', 'blocked'].includes(attempt.status);
+  const isRecovery = ['indeterminate', 'payment-pending', 'payment-indeterminate'].includes(attempt.status);
+  const checkoutEnabled = canSell
+    && cart.length > 0
+    && totalMinor !== null
+    && !mixedCurrency
+    && paymentReady
+    && discountReady
+    && !cartLocked
+    && !stockReview
+    && !stockChecking;
+  const recoveryEnabled = canSell
+    && cart.length > 0
+    && !attempt.submitting
+    && attempt.status !== 'blocked'
+    && (attempt.status === 'indeterminate' || paymentReady);
+
+  useEffect(() => {
+    if (attempt.payment) {
+      setPaymentMethod(attempt.payment.method);
+      setCashReceived(attempt.payment.method === 'cash' ? minorToInput(attempt.payment.receivedMinor, currency || cart[0]?.currency || 'VND') : '');
+      setExternalVerified(attempt.payment.method === 'external');
+    }
+  }, [attempt.payment, cart, currency]);
+
+  const readFreshCartSnapshot = useCallback(async (items: readonly CartItem[]): Promise<CartReview | null> => {
+    setStockChecking(true);
+    setCartError(null);
+    try {
+      const snapshots = await Promise.all(items.map((item) => getInventoryRowBySku(item.sku)));
+      const currentBySku = new Map(items.map((item, index) => [item.sku, snapshots[index]!]));
+      const review = reviewCartAvailability(items, currentBySku);
+      if (!review) throw new Error('Không đọc được tồn, giá, loại tiền hợp lệ cho toàn bộ giỏ; chưa tạo đơn.');
+      page.revalidate();
+      return review;
+    } catch (error) {
+      setCartError(error instanceof Error
+        ? `Không thể kiểm tra tồn mới nhất nên chưa tạo đơn: ${error.message}`
+        : 'Không thể kiểm tra tồn mới nhất nên chưa tạo đơn. Hãy thử lại khi máy chủ hoạt động.');
+      return null;
+    } finally {
+      setStockChecking(false);
+    }
+  }, [page.revalidate]);
 
   const addProduct = (product: PosProductFixture) => {
-    if (cartLocked || product.ats <= 0) return;
-    const currency = product.currency ?? 'VND';
+    if (cartLocked || product.ats <= 0 || product.priceValue === null) return;
+    const productCurrency = product.currency ?? 'VND';
     const currentCurrency = cart[0]?.currency;
-    if (currentCurrency && currentCurrency !== currency) {
-      setCartError(`Không thể thêm ${product.sku}: giỏ đang dùng ${currentCurrency}, sản phẩm này dùng ${currency}. Một giỏ hàng chỉ dùng một loại tiền.`);
+    if (currentCurrency && currentCurrency !== productCurrency) {
+      setCartError(`Không thể thêm ${product.sku}: giỏ đang dùng ${currentCurrency}, sản phẩm này dùng ${productCurrency}. Mỗi giỏ chỉ dùng một loại tiền.`);
+      return;
+    }
+    const existing = cart.find((item) => item.sku === product.sku);
+    if (existing && existing.qty >= product.ats) {
+      setCartError(`Tồn khả dụng của ${product.sku} đã giảm. Giỏ vẫn giữ ${existing.qty} sản phẩm; hãy kiểm tra lại trước khi bán.`);
+      void readFreshCartSnapshot(cart);
       return;
     }
     setCartError(null);
+    setSale(null);
+    attempt.reset();
+    // Stay on the catalogue: a cashier adding several lines should not be pulled into the
+    // basket and have to walk back for every item. The sticky order bar shows the running
+    // count and total, and opens the basket in one tap when the order is ready.
     setCart((current) => {
-      const existing = current.find((item) => item.sku === product.sku);
-      if (existing) {
-        return current.map((item) => item.sku === product.sku ? { ...item, qty: Math.min(item.qty + 1, item.maxQty) } : item);
+      const currentLine = current.find((item) => item.sku === product.sku);
+      if (currentLine) {
+        return current.map((item) => item.sku === product.sku ? { ...item, qty: item.qty + 1, maxQty: product.ats } : item);
       }
       return [...current, {
         sku: product.sku,
         name: product.name,
         variant: product.variant,
-        unitPrice: product.priceValue,
-        currency,
+        unitPrice: product.priceValue!,
+        currency: productCurrency,
         qty: 1,
         maxQty: product.ats,
       }];
@@ -103,8 +237,14 @@ export function POSPage({ mode, userId }: { mode: DemoMode; userId: string }) {
 
   const changeQty = (sku: string, qty: number) => {
     if (cartLocked) return;
+    const line = cart.find((item) => item.sku === sku);
+    if (!line || !Number.isSafeInteger(qty) || qty <= 0 || qty > line.maxQty) {
+      setCartError(`Số lượng ${sku} phải là số nguyên dương trong giới hạn tồn đã chọn.`);
+      return;
+    }
+    setStockReview(null);
     setCartError(null);
-    setCart((current) => current.map((item) => item.sku === sku ? { ...item, qty: Math.max(1, Math.min(qty, item.maxQty)) } : item));
+    setCart((current) => current.map((item) => item.sku === sku ? { ...item, qty } : item));
   };
 
   const clearCart = () => {
@@ -113,78 +253,252 @@ export function POSPage({ mode, userId }: { mode: DemoMode; userId: string }) {
     setSale(null);
     setSaleError(null);
     setCartError(null);
+    setStockReview(null);
+    setCashReceived('');
+    setExternalVerified(false);
   };
 
   const confirmSale = async () => {
-    if (!canSell || cappedCart.length === 0 || attempt.submitting || attempt.status === 'blocked') return;
-    if (mixedCurrency) {
-      setCartError('Giỏ hàng có nhiều loại tiền. Hãy tách thành các giao dịch riêng trước khi xác nhận.');
-      return;
+    if (confirmLock.current || !canSell || cart.length === 0 || attempt.submitting || attempt.status === 'blocked') return;
+    confirmLock.current = true;
+    try {
+      if (mixedCurrency) {
+        setCartError('Giỏ hàng có nhiều loại tiền. Hãy tách thành các giao dịch riêng trước khi xác nhận.');
+        return;
+      }
+      const pendingRecovery = isRecovery;
+      const payment = attempt.payment ?? preparedPayment;
+      if (pendingRecovery && attempt.status === 'indeterminate' && !attempt.payment && !payment) {
+        const outcome = await attempt.submit(cart, null, discountMinor ?? 0, discountReason);
+        await handleOutcome(outcome);
+        return;
+      }
+      if (!discountReady || discountMinor === null) {
+        setCartError('Kiểm tra số tiền và lý do giảm giá trước khi xác nhận.');
+        return;
+      }
+      if (!payment) {
+        setCartError(paymentMethod === 'cash'
+          ? 'Nhập đủ số tiền khách đã đưa trước khi xác nhận.'
+          : 'Hãy trực tiếp kiểm chứng khoản thanh toán ngoài hệ thống trước khi xác nhận.');
+        return;
+      }
+
+      let requestCart = cart;
+      if (!pendingRecovery) {
+        const review = await readFreshCartSnapshot(cart);
+        if (!review) return;
+        if (review.changes.length > 0) {
+          setStockReview(review);
+          setSaleError(null);
+          return;
+        }
+        requestCart = review.proposedCart;
+        setCart(requestCart);
+      }
+
+      setCartError(null);
+      const outcome = await attempt.submit(requestCart, payment, discountMinor, discountReason);
+      await handleOutcome(outcome);
+    } finally {
+      confirmLock.current = false;
     }
-    setCartError(null);
-    const outcome = await attempt.submit(cappedCart);
+  };
+
+  const handleOutcome = async (outcome: Awaited<ReturnType<typeof attempt.submit>>) => {
     if (outcome.kind === 'sold' && outcome.sale) {
       setSale(outcome.sale);
       setSaleError(null);
       setCart([]);
-      // The stock the buyer just took is gone. Re-reading is what stops the next customer
-      // from being offered units that are already sold.
+      setStockReview(null);
+      setCashReceived('');
+      setExternalVerified(false);
+      setDiscountInput('');
+      setDiscountReason('');
       page.refresh();
       return;
     }
+    if (outcome.kind === 'payment-pending') {
+      setSale(outcome.sale ?? null);
+      setSaleError(outcome.error ?? null);
+      if (outcome.requiresPaymentReview) {
+        setCashReceived('');
+        setExternalVerified(false);
+      }
+      page.revalidate();
+      return;
+    }
     setSale(null);
-    setSaleError(outcome.error ?? new Error('Không xác định được kết quả giao dịch.'));
+    setSaleError(new Error(posSaleErrorMessage(outcome.error)));
+    if (outcome.stockConflict) {
+      page.revalidate();
+      const review = await readFreshCartSnapshot(cart);
+      if (review?.changes.length) setStockReview(review);
+      else if (review && !(outcome.error instanceof ApiRequestError)) setCartError('Máy chủ từ chối đơn do tồn kho thay đổi. Số lượng chưa được chỉnh sửa; kiểm tra tồn rồi thử lại.');
+    }
+  };
+
+  const acceptStockReview = () => {
+    if (!stockReview) return;
+    setCart(stockReview.proposedCart);
+    setStockReview(null);
+    setCartError(null);
+    setSaleError(null);
+    // Cash tender and external verification both belong to the old basket total. Require a
+    // fresh cashier confirmation after any server-owned stock, price, or currency change.
+    setCashReceived('');
+    setExternalVerified(false);
+    setDiscountInput('');
+    setDiscountReason('');
+  };
+
+  const startNextSale = () => {
+    if (!attempt.reset()) return;
+    setSale(null);
+    setSaleError(null);
+    setCartError(null);
+    setPaymentMethod('cash');
+    setCashReceived('');
+    setExternalVerified(false);
+    setDiscountInput('');
+    setDiscountReason('');
+    showPane('catalog');
   };
 
   const resolveConflict = () => {
     if (cartLocked) return;
-    setCart((current) => current.map((item) => item.sku === 'SHOE-001-BLK-42' ? { ...item, qty: Math.min(item.qty, 1), maxQty: 1 } : item));
-    setSimMode('normal');
+    setCartError('Mô phỏng xung đột: chưa tự thay đổi số lượng trong giỏ. Hãy mở giỏ và xác nhận mọi điều chỉnh trước khi bán.');
+    setStockReview(null);
   };
 
+  const catalogVisible = pane === 'catalog';
+  const cartCount = cart.reduce((sum, item) => sum + item.qty, 0);
+  const hasProducts = products.length > 0;
+  const orderTotalLabel = totalMinor === null || !currency ? '—' : formatMinor(totalMinor, currency);
+  const showOrderDock = !isDesktop && catalogVisible && cartCount > 0;
+
   return (
-    <section className="mx-auto flex w-full max-w-[1280px] flex-col gap-6 py-8">
-      <POSHeader />
-      {!online ? (
-        <div role="alert" className="rounded-card border border-outline-variant/60 bg-error-container p-4 font-body text-body-sm text-on-error-container">
-          <strong className="block font-display text-base">Mất kết nối mạng.</strong>
-          Chỉ bán được khi có mạng. Không có đơn nào được tạo khi đang mất mạng; hãy kết nối lại rồi bán tiếp.
-        </div>
-      ) : null}
+    <section className={cn('mx-auto flex w-full max-w-[1280px] min-w-0 flex-col gap-6 py-8', showOrderDock ? 'pb-32' : null)}>
+      <POSHeader status={runtimeStatus} />
+      {!online ? <div role="alert" className="rounded-card border border-outline-variant/60 bg-error-container p-4 font-body text-body-sm text-on-error-container"><strong className="block font-display text-base">Mất kết nối mạng.</strong>Không tạo đơn mới khi đang ngoại tuyến. Giao dịch đang chờ vẫn giữ nguyên để đối soát sau khi kết nối lại.</div> : null}
       {page.loading ? <LoadingState label="Đang tải danh mục sản phẩm…" /> : null}
       {!page.loading && page.fixtureError ? <ErrorState error={page.fixtureError} retry={page.refresh} /> : null}
-      {!page.loading && !page.fixtureError && products.length === 0 ? <EmptyState title="Chưa có sản phẩm để bán" detail="Cửa hàng chưa có sản phẩm nào trong kho." /> : null}
-      {!page.loading && !page.fixtureError && products.length > 0 ? (
+      {!page.loading && !page.fixtureError && !hasProducts ? <EmptyState title="Chưa có sản phẩm để bán" detail="Không tìm thấy sản phẩm trong danh mục đã tải." /> : null}
+      {!page.loading && !page.fixtureError && hasProducts ? (
         <>
           {canSell ? null : <SimulatorSwitcher mode={simMode} onModeChange={setSimMode} onResolveConflict={resolveConflict} canSell={canSell} />}
-          <div className="grid gap-6 lg:grid-cols-12">
-            <div className="lg:col-span-7"><ProductCatalogPanel products={products} metrics={metrics} onAdd={addProduct} interactionDisabled={cartLocked} /></div>
-            <div className="lg:col-span-5">
+          {isDesktop ? null : (
+            <div className="sticky top-0 z-30 -mx-5 bg-pure-white/95 px-5 py-2 backdrop-blur md:-mx-7 xl:-mx-11">
+              <div className="grid grid-cols-2 gap-2 rounded-control bg-surface-container-low p-1" role="tablist" aria-label="Chuyển giữa sản phẩm và giỏ hàng">
+                <button id="pos-tab-catalog" type="button" role="tab" aria-selected={catalogVisible} aria-controls="pos-catalog" className={`min-h-11 rounded-control px-3 font-body text-body-sm font-semibold ${catalogVisible ? 'bg-pure-white text-on-surface shadow-card' : 'text-graphite'}`} onClick={() => showPane('catalog')}>Sản phẩm ({products.length})</button>
+                <button id="pos-tab-cart" type="button" role="tab" aria-selected={!catalogVisible} aria-controls="pos-cart" className={`min-h-11 rounded-control px-3 font-body text-body-sm font-semibold ${!catalogVisible ? 'bg-pure-white text-on-surface shadow-card' : 'text-graphite'}`} onClick={() => showPane('cart')}>Giỏ hàng ({cartCount})</button>
+              </div>
+            </div>
+          )}
+          <div ref={paneTopRef} className={cn('grid min-w-0 scroll-mt-24 gap-6', isDesktop ? 'lg:grid-cols-12 lg:items-start' : null)}>
+            <div id="pos-catalog" role={isDesktop ? undefined : 'tabpanel'} aria-labelledby={isDesktop ? undefined : 'pos-tab-catalog'} hidden={!isDesktop && !catalogVisible} className={cn('min-w-0', isDesktop ? 'lg:col-span-7' : null)}>
+              <ProductCatalogPanel
+                products={products}
+                search={search}
+                onSearchChange={setSearch}
+                onAdd={addProduct}
+                canManageAllocation={canManageAllocation}
+                interactionDisabled={cartLocked || !canSell}
+                hasMore={page.hasMore}
+                loadingMore={page.loadingMore}
+                loadMoreError={page.loadingMore ? null : page.error}
+                onLoadMore={page.loadMore}
+              />
+            </div>
+            <div id="pos-cart" role={isDesktop ? undefined : 'tabpanel'} aria-labelledby={isDesktop ? undefined : 'pos-tab-cart'} hidden={!isDesktop && catalogVisible} className={cn('min-w-0', isDesktop ? 'lg:col-span-5 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:overscroll-contain lg:pr-1' : null)}>
               <CurrentSalePanel
-                items={cappedCart}
-                currency={cartCurrency}
-                canSell={canSell}
+                items={cart}
+                currency={currency}
+                totalMinor={totalMinor}
+                subtotalMinor={subtotalMinor}
+                discountMinor={discountMinor}
+                discountInput={discountInput}
+                discountReason={discountReason}
+                canDiscount={canDiscount}
+                onDiscountInputChange={(amount) => { setDiscountInput(amount); setCashReceived(''); setExternalVerified(false); setCartError(null); }}
+                onDiscountReasonChange={(reason) => { setDiscountReason(reason); setCartError(null); }}
                 submitting={attempt.submitting}
                 sale={sale}
                 saleError={saleError}
                 attemptStatus={attempt.status}
                 pendingReference={attempt.reference}
+                pendingOrderId={attempt.orderId}
                 blockedReason={attempt.blockedReason}
                 cartLocked={cartLocked}
+                paymentLocked={paymentLocked}
                 cartError={cartError}
-                onQtyChange={changeQty}
+                paymentMethod={paymentMethod}
+                onPaymentMethodChange={(method) => { setPaymentMethod(method); setExternalVerified(false); setCartError(null); }}
+                cashReceived={cashReceived}
+                onCashReceivedChange={(amount) => { setCashReceived(amount); setCartError(null); }}
+                cashReceivedMinor={receivedMinor}
+                externalVerified={externalVerified}
+                onExternalVerifiedChange={setExternalVerified}
+                paymentInstruction={attempt.payment}
+                checkoutEnabled={checkoutEnabled}
+                recoveryEnabled={recoveryEnabled}
+                stockReview={stockReview}
+                stockChecking={stockChecking}
+                onAcceptStockReview={acceptStockReview}
                 onConfirm={() => void confirmSale()}
+                onOpenOrder={(orderId) => navigate(href({ name: 'order-detail', id: orderId }))}
+                onStartNextSale={startNextSale}
+                onDismissSaleError={() => setSaleError(null)}
+                onQtyChange={changeQty}
                 onRemove={(sku) => {
                   if (cartLocked) return;
                   setCartError(null);
+                  setStockReview(null);
                   setCart((current) => current.filter((item) => item.sku !== sku));
                 }}
                 onClear={clearCart}
               />
             </div>
           </div>
+          {showOrderDock ? (
+            <div className="fixed inset-x-0 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-30 mx-auto w-full max-w-xl px-4 lg:hidden">
+              <button
+                type="button"
+                aria-label={`Mở giỏ hàng đang bán, ${cartCount} sản phẩm, ${orderTotalLabel}`}
+                className="flex w-full items-center gap-3 rounded-full bg-carbon px-4 py-3 text-left text-pure-white shadow-artifact transition-colors hover:bg-charcoal"
+                onClick={() => showPane('cart')}
+              >
+                <span className="grid size-10 shrink-0 place-items-center rounded-full bg-pure-white/15">
+                  <span className="material-symbols-outlined text-xl" aria-hidden="true">shopping_bag</span>
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-body text-[10px] font-bold uppercase tracking-[0.14em] text-pure-white/70">Đơn hiện tại</span>
+                  <span aria-live="polite" className="mt-0.5 block truncate font-body text-sm font-semibold">{cartCount} sản phẩm · {orderTotalLabel}</span>
+                </span>
+                <span className="shrink-0 rounded-full bg-pure-white px-3 py-2 font-body text-caption font-bold text-carbon">Xem đơn</span>
+              </button>
+            </div>
+          ) : null}
         </>
       ) : null}
     </section>
   );
+}
+
+function posSaleErrorMessage(error: unknown): string {
+  if (!(error instanceof ApiRequestError)) return 'Máy chủ chưa xác nhận giao dịch. Hãy kiểm tra trạng thái trước khi thử lại.';
+  switch (error.code) {
+    case 'POS_QUOTA_INSUFFICIENT':
+      return 'POS không còn đủ quota cho số lượng này. Tồn POS mới nhất đã được tải; hãy kiểm tra và xác nhận lại giỏ hàng.';
+    case 'POS_ALLOCATION_TRANSITIONING':
+      return 'SKU đang chuyển quota. POS tạm thời chưa thể bán; hãy đợi kênh online xác minh xong rồi tải lại tồn.';
+    case 'POS_ALLOCATION_NOT_READY':
+      return 'Quota POS chưa sẵn sàng hoặc trạng thái kênh chưa được xác minh. Hãy tải lại trạng thái phân bổ trước khi bán.';
+    case 'INSUFFICIENT_STOCK':
+      return 'Kho trung tâm không còn đủ Core ATS cho số lượng này. Giỏ chưa được bán; hãy kiểm tra lại số lượng.';
+    case 'STATE_CONFLICT':
+      return 'Giá hoặc trạng thái sản phẩm đã thay đổi. Giỏ chưa được bán; hãy kiểm tra lại dữ liệu mới nhất.';
+    default:
+      return 'Máy chủ từ chối giao dịch. Tải lại tồn và kiểm tra trạng thái mới nhất trước khi thử lại.';
+  }
 }

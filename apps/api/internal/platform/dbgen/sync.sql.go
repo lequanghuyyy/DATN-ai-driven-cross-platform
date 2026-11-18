@@ -97,6 +97,8 @@ FROM sync_events
 WHERE state IN ('pending','failed')
   AND next_attempt_at <= clock_timestamp()
   AND (lease_until IS NULL OR lease_until < clock_timestamp())
+  AND NOT EXISTS (SELECT 1 FROM allocation_plans p WHERE p.variant_id=sync_events.variant_id
+      AND p.status IN ('applying','paused','blocked'))
 ORDER BY id
 FOR UPDATE SKIP LOCKED
 LIMIT $1::integer
@@ -219,6 +221,30 @@ func (q *Queries) CountSyncJobsByStatus(ctx context.Context) ([]CountSyncJobsByS
 	return items, nil
 }
 
+const deferSyncEventForAllocation = `-- name: DeferSyncEventForAllocation :exec
+UPDATE sync_events
+SET state = 'failed',
+    last_error = $1::text,
+    next_attempt_at = clock_timestamp() + $2::text::interval,
+    lease_until = NULL
+WHERE id = $3::bigint
+  AND state IN ('pending','failed')
+`
+
+type DeferSyncEventForAllocationParams struct {
+	LastError string `json:"last_error"`
+	Delay     string `json:"delay"`
+	ID        int64  `json:"id"`
+}
+
+// Waiting for an allocation plan is progress, not a transport failure. The event stays
+// undelivered and claimable, keeps its retry budget, and is never made dead here. The
+// selector/executor owns plan finalization; the dispatcher only records why it came back.
+func (q *Queries) DeferSyncEventForAllocation(ctx context.Context, arg DeferSyncEventForAllocationParams) error {
+	_, err := q.db.Exec(ctx, deferSyncEventForAllocation, arg.LastError, arg.Delay, arg.ID)
+	return err
+}
+
 const deliverSyncEvent = `-- name: DeliverSyncEvent :exec
 UPDATE sync_events
 SET state = 'delivered', delivered_at = clock_timestamp(), lease_until = NULL, last_error = NULL
@@ -248,7 +274,8 @@ func (q *Queries) FailAllExpiredLeases(ctx context.Context) error {
 
 const failSyncEvent = `-- name: FailSyncEvent :one
 UPDATE sync_events
-SET state = CASE WHEN retry_attempts >= $1::integer THEN 'dead' ELSE 'failed' END,
+SET state = CASE WHEN retry_attempts + 1 >= $1::integer THEN 'dead' ELSE 'failed' END,
+    retry_attempts = retry_attempts + 1,
     last_error = $2::text,
     next_attempt_at = clock_timestamp()
                        + ($3::double precision
@@ -276,7 +303,9 @@ type FailSyncEventRow struct {
 
 // state is computed, not supplied: 'failed' while attempts remain and 'dead' once they do not,
 // so no caller can mark an event dead early or keep retrying one that has exhausted its
-// budget. The backoff grows with each attempt and the jitter keeps a burst of events that all
+// budget. The retry counter increments here rather than at claim time so allocation waits,
+// which are deferred through DeferSyncEventForAllocation, never consume transport budget.
+// The backoff grows with each attempt and the jitter keeps a burst of events that all
 // failed together from retrying on the same tick.
 func (q *Queries) FailSyncEvent(ctx context.Context, arg FailSyncEventParams) (FailSyncEventRow, error) {
 	row := q.db.QueryRow(ctx, failSyncEvent,
@@ -500,8 +529,7 @@ func (q *Queries) GetSyncEvent(ctx context.Context, eventID string) (GetSyncEven
 const leaseSyncEvents = `-- name: LeaseSyncEvents :exec
 UPDATE sync_events
 SET lease_until = clock_timestamp() + $1::interval,
-    attempts = attempts + 1,
-    retry_attempts = retry_attempts + 1
+    attempts = attempts + 1
 WHERE id = ANY($2::bigint[])
 `
 
@@ -510,6 +538,10 @@ type LeaseSyncEventsParams struct {
 	Ids   []int64         `json:"ids"`
 }
 
+// A claim costs an attempt, not a retry. The retry budget belongs to actual delivery
+// failures (transport errors and channel deferrals); waiting for an allocation plan must not
+// exhaust it, because a plan may legitimately hold the variant for longer than any reasonable
+// transport backoff. attempts still counts every claim for the audit trail.
 func (q *Queries) LeaseSyncEvents(ctx context.Context, arg LeaseSyncEventsParams) error {
 	_, err := q.db.Exec(ctx, leaseSyncEvents, arg.Lease, arg.Ids)
 	return err
@@ -517,22 +549,35 @@ func (q *Queries) LeaseSyncEvents(ctx context.Context, arg LeaseSyncEventsParams
 
 const listListingsForVariant = `-- name: ListListingsForVariant :many
 SELECT l.id::text AS id, l.channel_id::text AS channel_id, c.code AS channel_code,
-       c.environment, l.external_sku, l.pushed_version, l.target_version
+       c.environment, l.external_sku, l.pushed_version, l.target_version,l.target_quantity,
+       l.allocation_state,
+       COALESCE(l.target_allocation_revision,0)::bigint AS target_allocation_revision,
+       COALESCE(s.current_revision,0)::bigint AS current_allocation_revision,
+       COALESCE(s.core_version,0)::bigint AS current_core_version
 FROM channel_listings l
 JOIN channels c ON c.id = l.channel_id
 JOIN product_variants v ON v.id = l.variant_id
-WHERE l.variant_id = $1::text::uuid AND l.listed AND v.is_active
+LEFT JOIN variant_allocation_state s ON s.variant_id=l.variant_id
+WHERE l.variant_id = $1::text::uuid
+  AND l.listed AND l.allocation_state IN ('participating','joining','leaving') AND v.is_active
+  AND NOT EXISTS (SELECT 1 FROM allocation_plans p WHERE p.variant_id=l.variant_id
+      AND p.status IN ('applying','paused','blocked'))
 ORDER BY c.code, l.id
 `
 
 type ListListingsForVariantRow struct {
-	ID            string `json:"id"`
-	ChannelID     string `json:"channel_id"`
-	ChannelCode   string `json:"channel_code"`
-	Environment   string `json:"environment"`
-	ExternalSKU   string `json:"external_sku"`
-	PushedVersion int64  `json:"pushed_version"`
-	TargetVersion int64  `json:"target_version"`
+	ID                        string      `json:"id"`
+	ChannelID                 string      `json:"channel_id"`
+	ChannelCode               string      `json:"channel_code"`
+	Environment               string      `json:"environment"`
+	ExternalSKU               string      `json:"external_sku"`
+	PushedVersion             int64       `json:"pushed_version"`
+	TargetVersion             int64       `json:"target_version"`
+	TargetQuantity            pgtype.Int8 `json:"target_quantity"`
+	AllocationState           string      `json:"allocation_state"`
+	TargetAllocationRevision  int64       `json:"target_allocation_revision"`
+	CurrentAllocationRevision int64       `json:"current_allocation_revision"`
+	CurrentCoreVersion        int64       `json:"current_core_version"`
 }
 
 // Which channels currently carry this SKU. The dispatcher's fan-out list.
@@ -553,6 +598,11 @@ func (q *Queries) ListListingsForVariant(ctx context.Context, variantID string) 
 			&i.ExternalSKU,
 			&i.PushedVersion,
 			&i.TargetVersion,
+			&i.TargetQuantity,
+			&i.AllocationState,
+			&i.TargetAllocationRevision,
+			&i.CurrentAllocationRevision,
+			&i.CurrentCoreVersion,
 		); err != nil {
 			return nil, err
 		}
@@ -568,37 +618,50 @@ const listPollingCandidates = `-- name: ListPollingCandidates :many
 SELECT l.id::text AS listing_id, l.channel_id::text AS channel_id,
        c.code AS channel_code, c.environment, l.variant_id::text AS variant_id,
        v.sku, l.external_sku, b.on_hand, b.reserved, b.safety_buffer,
-       b.version, b.updated_at, l.pushed_version, l.target_version
+       b.version, b.updated_at, l.pushed_version, l.target_version,l.target_quantity,
+       l.target_allocation_revision,COALESCE(s.current_revision,0)::bigint AS current_allocation_revision,
+       COALESCE(s.core_version,0)::bigint AS allocation_core_version
 FROM channel_listings l
 JOIN channels c ON c.id = l.channel_id
 JOIN product_variants v ON v.id = l.variant_id
 JOIN inventory_balances b ON b.variant_id = l.variant_id
-WHERE l.listed AND v.is_active
+JOIN variant_allocation_state s ON s.variant_id=l.variant_id
+WHERE ($1::text::uuid IS NULL OR l.variant_id=$1::text::uuid)
+  AND l.listed AND l.allocation_state='participating' AND v.is_active
+  AND s.core_version=b.version AND l.target_version=b.version
+  AND l.target_allocation_revision=s.current_revision AND l.target_quantity IS NOT NULL
+  AND (l.pushed_version<b.version OR l.pushed_allocation_revision<s.current_revision)
+  AND NOT EXISTS (SELECT 1 FROM allocation_plans p WHERE p.variant_id=l.variant_id
+      AND p.status IN ('applying','paused','blocked'))
 ORDER BY l.variant_id, c.code, l.id
 `
 
 type ListPollingCandidatesRow struct {
-	ListingID     string             `json:"listing_id"`
-	ChannelID     string             `json:"channel_id"`
-	ChannelCode   string             `json:"channel_code"`
-	Environment   string             `json:"environment"`
-	VariantID     string             `json:"variant_id"`
-	SKU           string             `json:"sku"`
-	ExternalSKU   string             `json:"external_sku"`
-	OnHand        int64              `json:"on_hand"`
-	Reserved      int64              `json:"reserved"`
-	SafetyBuffer  int64              `json:"safety_buffer"`
-	Version       int64              `json:"version"`
-	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
-	PushedVersion int64              `json:"pushed_version"`
-	TargetVersion int64              `json:"target_version"`
+	ListingID                 string             `json:"listing_id"`
+	ChannelID                 string             `json:"channel_id"`
+	ChannelCode               string             `json:"channel_code"`
+	Environment               string             `json:"environment"`
+	VariantID                 string             `json:"variant_id"`
+	SKU                       string             `json:"sku"`
+	ExternalSKU               string             `json:"external_sku"`
+	OnHand                    int64              `json:"on_hand"`
+	Reserved                  int64              `json:"reserved"`
+	SafetyBuffer              int64              `json:"safety_buffer"`
+	Version                   int64              `json:"version"`
+	UpdatedAt                 pgtype.Timestamptz `json:"updated_at"`
+	PushedVersion             int64              `json:"pushed_version"`
+	TargetVersion             int64              `json:"target_version"`
+	TargetQuantity            pgtype.Int8        `json:"target_quantity"`
+	TargetAllocationRevision  int64              `json:"target_allocation_revision"`
+	CurrentAllocationRevision int64              `json:"current_allocation_revision"`
+	AllocationCoreVersion     int64              `json:"allocation_core_version"`
 }
 
 // One statement gives a polling step a committed PostgreSQL snapshot of the core balances,
 // canonical-to-external mappings and publication versions. Unlisted/inactive mappings never
 // become candidates, so polling cannot make an invalid listing sellable by accident.
-func (q *Queries) ListPollingCandidates(ctx context.Context) ([]ListPollingCandidatesRow, error) {
-	rows, err := q.db.Query(ctx, listPollingCandidates)
+func (q *Queries) ListPollingCandidates(ctx context.Context, variantID pgtype.Text) ([]ListPollingCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, listPollingCandidates, variantID)
 	if err != nil {
 		return nil, err
 	}
@@ -621,6 +684,10 @@ func (q *Queries) ListPollingCandidates(ctx context.Context) ([]ListPollingCandi
 			&i.UpdatedAt,
 			&i.PushedVersion,
 			&i.TargetVersion,
+			&i.TargetQuantity,
+			&i.TargetAllocationRevision,
+			&i.CurrentAllocationRevision,
+			&i.AllocationCoreVersion,
 		); err != nil {
 			return nil, err
 		}
@@ -885,21 +952,28 @@ func (q *Queries) ListSyncJobs(ctx context.Context, arg ListSyncJobsParams) ([]L
 
 const recordListingTarget = `-- name: RecordListingTarget :one
 UPDATE channel_listings
-SET target_quantity = $1::bigint,
-    target_version = $2::bigint,
-    target_at = clock_timestamp(),
-    updated_at = clock_timestamp()
-WHERE id = $3::text::uuid
-  AND listed
-  AND target_version <= $2::bigint
-  AND pushed_version < $2::bigint
-RETURNING id::text AS id, target_quantity, target_version, target_at
+SET target_at = target_at
+FROM inventory_balances b,variant_allocation_state s
+WHERE channel_listings.id = $1::text::uuid
+  AND b.variant_id=channel_listings.variant_id AND s.variant_id=channel_listings.variant_id
+  AND channel_listings.listed
+  AND channel_listings.allocation_state='participating'
+  AND b.version=$2::bigint AND s.core_version=b.version
+  AND s.current_revision=$3::bigint
+  AND channel_listings.target_quantity=$4::bigint
+  AND channel_listings.target_version=b.version
+  AND channel_listings.target_allocation_revision=s.current_revision
+  AND (channel_listings.pushed_version < b.version OR channel_listings.pushed_allocation_revision < s.current_revision)
+  AND NOT EXISTS (SELECT 1 FROM allocation_plans p WHERE p.variant_id=channel_listings.variant_id
+      AND p.status IN ('applying','paused','blocked'))
+RETURNING channel_listings.id::text AS id, target_quantity, target_version, target_at
 `
 
 type RecordListingTargetParams struct {
-	TargetQuantity int64  `json:"target_quantity"`
-	TargetVersion  int64  `json:"target_version"`
-	ListingID      string `json:"listing_id"`
+	ListingID          string `json:"listing_id"`
+	TargetVersion      int64  `json:"target_version"`
+	AllocationRevision int64  `json:"allocation_revision"`
+	TargetQuantity     int64  `json:"target_quantity"`
 }
 
 type RecordListingTargetRow struct {
@@ -912,7 +986,12 @@ type RecordListingTargetRow struct {
 // Equal versions are allowed so a failed adapter call can be retried next cycle. Older
 // snapshots and versions already pushed are refused before the adapter is called.
 func (q *Queries) RecordListingTarget(ctx context.Context, arg RecordListingTargetParams) (RecordListingTargetRow, error) {
-	row := q.db.QueryRow(ctx, recordListingTarget, arg.TargetQuantity, arg.TargetVersion, arg.ListingID)
+	row := q.db.QueryRow(ctx, recordListingTarget,
+		arg.ListingID,
+		arg.TargetVersion,
+		arg.AllocationRevision,
+		arg.TargetQuantity,
+	)
 	var i RecordListingTargetRow
 	err := row.Scan(
 		&i.ID,

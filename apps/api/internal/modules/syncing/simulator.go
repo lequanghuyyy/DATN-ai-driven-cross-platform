@@ -113,12 +113,13 @@ func (s *Simulator) Push(ctx context.Context, req PushRequest) (PushResult, erro
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	var externalSKU, environment string
 	var actual, remoteVersion, remoteRevision pgtype.Int8
+	var allocationRevision int64
 	err = tx.QueryRow(ctx, `SELECT l.external_sku, c.environment,
-		i.actual_quantity, i.remote_version, i.remote_revision
+		i.actual_quantity, i.remote_version, i.remote_revision, COALESCE(i.allocation_revision,0)
 		FROM channel_listings l JOIN channels c ON c.id=l.channel_id
 		LEFT JOIN simulated_channel_inventory i ON i.listing_id=l.id
 		WHERE l.id=$1::uuid AND l.channel_id=$2::uuid FOR UPDATE OF l`, req.ListingID, req.ChannelID).
-		Scan(&externalSKU, &environment, &actual, &remoteVersion, &remoteRevision)
+		Scan(&externalSKU, &environment, &actual, &remoteVersion, &remoteRevision, &allocationRevision)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return PushResult{}, ErrNotFound
 	}
@@ -131,12 +132,12 @@ func (s *Simulator) Push(ctx context.Context, req PushRequest) (PushResult, erro
 	if externalSKU != req.ExternalSKU {
 		return PushResult{}, &RefusedError{Reason: "listing mapping changed"}
 	}
-	if remoteVersion.Valid && remoteVersion.Int64 > req.Version {
+	if remoteVersion.Valid && (remoteVersion.Int64 > req.Version || remoteVersion.Int64 == req.Version && allocationRevision > req.AllocationRevision) {
 		// The stale write is rejected without mutation; returning the current read-back makes
 		// the idempotent no-op distinguishable from a transport failure.
 		return PushResult{Accepted: true, Reported: actual.Int64, Message: "stale remote version ignored"}, nil
 	}
-	if remoteVersion.Valid && remoteVersion.Int64 == req.Version && !req.Repair {
+	if remoteVersion.Valid && remoteVersion.Int64 == req.Version && allocationRevision == req.AllocationRevision && !req.Repair {
 		// Duplicate delivery is idempotent. An external same-version change is left for
 		// reconciliation, which must present the observed revision to repair it.
 		return PushResult{Accepted: true, Reported: actual.Int64}, nil
@@ -146,12 +147,12 @@ func (s *Simulator) Push(ctx context.Context, req PushRequest) (PushResult, erro
 	}
 	if !remoteVersion.Valid {
 		_, err = tx.Exec(ctx, `INSERT INTO simulated_channel_inventory
-			(listing_id,channel_id,external_sku,actual_quantity,remote_version,remote_revision)
-			VALUES ($1::uuid,$2::uuid,$3,$4,$5,1)`, req.ListingID, req.ChannelID, externalSKU, req.Quantity, req.Version)
+			(listing_id,channel_id,external_sku,actual_quantity,remote_version,remote_revision,allocation_revision)
+			VALUES ($1::uuid,$2::uuid,$3,$4,$5,1,$6)`, req.ListingID, req.ChannelID, externalSKU, req.Quantity, req.Version, req.AllocationRevision)
 	} else {
 		_, err = tx.Exec(ctx, `UPDATE simulated_channel_inventory
-			SET actual_quantity=$2, remote_version=$3, remote_revision=remote_revision+1, observed_at=clock_timestamp()
-			WHERE listing_id=$1::uuid`, req.ListingID, req.Quantity, req.Version)
+			SET actual_quantity=$2, remote_version=$3, remote_revision=remote_revision+1, observed_at=clock_timestamp(), allocation_revision=$4
+			WHERE listing_id=$1::uuid`, req.ListingID, req.Quantity, req.Version, req.AllocationRevision)
 	}
 	if err != nil {
 		return PushResult{}, err

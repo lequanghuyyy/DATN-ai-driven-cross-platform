@@ -16,14 +16,21 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/ai"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/channels"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/ebay"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/lazada"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orderload"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/pricing"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/products"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/publications"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/publicationworkflows"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/receiving"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reports"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/shopify"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/woocommerce"
 )
 
 //go:embed openapi.json
@@ -63,13 +70,15 @@ func fail(w http.ResponseWriter, r *http.Request, code int, key, message string)
 // stays because the property is worth having a test for regardless — router_wiring_test.go
 // asserts that a supplied module answers and an absent one does not register.
 type Dependencies struct {
-	Inventory       inventory.Reader
-	InventoryList   inventory.Lister
-	InventoryLedger inventory.LedgerReader
-	InventoryExport inventory.Exporter
-	Adjust          inventory.Adjuster
-	BulkAdjust      inventory.BulkAdjuster
-	Reservations    reservations.Commands
+	Inventory          inventory.Reader
+	InventoryList      inventory.Lister
+	InventoryLedger    inventory.LedgerReader
+	InventoryMovements inventory.MovementReader
+	InventoryReceipts  receiving.SKUReader
+	InventoryExport    inventory.Exporter
+	Adjust             inventory.Adjuster
+	BulkAdjust         inventory.BulkAdjuster
+	Reservations       reservations.Commands
 	// ReservationReads remains separate from commands so read and write capabilities can be
 	// wired independently. Authentication and role policy are enforced by route middleware.
 	ReservationReads reservations.Reader
@@ -77,23 +86,36 @@ type Dependencies struct {
 	// ProductWrites is a SEPARATE field for the same reason ReservationReads is: a catalogue
 	// nobody may edit is a legitimate deployment to run, and collapsing reads and writes into
 	// one field would make "the shop can look but not restock the shelf" inexpressible.
-	ProductWrites products.Writer
-	Orders        orders.Commands
-	Inbound       orders.InboundCommands
-	Receiving     receiving.Commands
-	Auth          auth.Manager
+	ProductWrites        products.Writer
+	ProductMedia         products.MediaWriter
+	ChannelPrices        *pricing.Service
+	Publications         *publications.Service
+	PublicationWorkflows *publicationworkflows.Service
+	Orders               orders.Commands
+	Inbound              orders.InboundCommands
+	Receiving            receiving.Commands
+	Auth                 auth.Manager
 	// Channels, Sync, AI and Reports are the analytics side of the shop. Each keeps the same
 	// separation the core uses: a read dependency that is always wired, and write-shaped
 	// surfaces (the simulator's fault switch) behind their own optional field.
-	Channels    channels.Reader
-	Sync        syncing.Reader
-	SyncRetry   syncing.Retryer
-	SyncHistory syncing.HistoryReader
-	SyncHub     *syncing.Hub
-	Simulator   *syncing.Simulator
-	OrderLoad   *orderload.Service
-	AI          *ai.Service
-	Reports     *reports.Service
+	Channels            channels.Reader
+	Sync                syncing.Reader
+	SyncRetry           syncing.Retryer
+	SyncHistory         syncing.HistoryReader
+	SyncInventory       syncing.InventoryReconciler
+	SyncInventoryResync syncing.InventoryResyncer
+	SyncAllocation      syncing.AllocationExecutor
+	SyncHub             *syncing.Hub
+	Simulator           *syncing.Simulator
+	OrderPollers        map[string]channels.OrderPoller
+	OrderPollRequests   channels.OrderPollRequester
+	Shopify             *shopify.IntegrationHandler
+	Ebay                *ebay.Integration
+	WooCommerce         *woocommerce.Handler
+	Lazada              *lazada.Handler
+	OrderLoad           *orderload.Service
+	AI                  *ai.Service
+	Reports             *reports.Service
 }
 
 type RouterConfig struct {
@@ -140,6 +162,12 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 	if deps.InventoryLedger != nil {
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/inventory/{sku}/ledger", inventory.LedgerHandler{Reader: deps.InventoryLedger, Timeout: h.Timeout}.List)
 	}
+	if deps.InventoryMovements != nil {
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/inventory/{sku}/movements", inventory.MovementHandler{Reader: deps.InventoryMovements, Timeout: h.Timeout}.List)
+	}
+	if deps.InventoryReceipts != nil {
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/inventory/{sku}/receipts", receiving.SKUHandler{Reader: deps.InventoryReceipts, Timeout: h.Timeout}.List)
+	}
 	// Registered before the {sku} wildcard would ever matter: chi matches static
 	// segments ahead of parameters, but keeping list above read states the intent.
 	if deps.InventoryList != nil {
@@ -183,6 +211,7 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		if deps.ProductWrites != nil {
 			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products", handler.Create)
 			r.With(security.Authenticate, adminOnly, security.CSRF).Patch("/api/v1/products/{productId}", handler.Update)
+			r.With(security.Authenticate, adminOnly, security.CSRF).Patch("/api/v1/products/{productId}/catalog", handler.UpdateCatalog)
 			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products/{productId}/variants", handler.AddVariant)
 			// Renaming a SKU is the field a human reads aloud at the till, so it sits under the
 			// admin guard with the same CSRF requirement as the status change.
@@ -192,14 +221,176 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products/import", handler.Import)
 		}
 	}
+	if deps.ChannelPrices != nil {
+		handler := pricing.Handler{Service: deps.ChannelPrices, Timeout: h.Timeout}
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/products/{productId}/prices", handler.List)
+		if deps.ProductWrites != nil {
+			r.With(security.Authenticate, adminOnly, security.CSRF).Put("/api/v1/products/{productId}/prices/{channelId}/{variantId}", handler.Set)
+		}
+	}
+	if deps.ProductMedia != nil {
+		media := products.Handler{Media: deps.ProductMedia, Timeout: h.Timeout}
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/products/{productId}/media", media.ListMedia)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/products/{productId}/media/{mediaId}/content", media.ReadMediaContent)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products/{productId}/media", media.UploadMedia)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Patch("/api/v1/products/{productId}/media/order", media.ReorderMedia)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Delete("/api/v1/products/{productId}/media/{mediaId}", media.DeleteMedia)
+	}
+	if deps.Publications != nil {
+		publicationHandler := publications.Handler{Service: deps.Publications, Timeout: h.Timeout}
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/products/{productId}/publications", publicationHandler.List)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/products/{productId}/publications/{channelId}/history", publicationHandler.History)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products/{productId}/publications/preview", publicationHandler.Preview)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products/{productId}/publications", publicationHandler.Create)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products/{productId}/publications/{channelId}/retry", publicationHandler.Retry)
+	}
+	if deps.PublicationWorkflows != nil {
+		workflowHandler := publicationworkflows.Handler{Service: deps.PublicationWorkflows, Timeout: h.Timeout}
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/products/{productId}/publication-workflows", workflowHandler.List)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/products/{productId}/publication-workflows/{workflowId}", workflowHandler.Get)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products/{productId}/publication-workflows/preview", workflowHandler.Preview)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products/{productId}/publication-workflows", workflowHandler.Create)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products/{productId}/publication-workflows/{workflowId}/channels/{channelId}/retry", workflowHandler.Retry)
+	}
 	if deps.Channels != nil {
-		handler := channels.Handler{Reader: deps.Channels, Timeout: h.Timeout}
+		handler := channels.Handler{Reader: deps.Channels, Pollers: deps.OrderPollers, PollRequests: deps.OrderPollRequests, Timeout: h.Timeout}
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels", handler.List)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}", handler.Read)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/mappings", handler.Mappings)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/products", handler.Products)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/orders/ingestion", handler.OrderIngestion)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/activity", handler.Activity)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/activity/{activityId}", handler.ActivityDetail)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/settings", handler.Settings)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/orders/poll", handler.PollOrders)
+	}
+	if deps.Shopify != nil {
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/shopify/status", deps.Shopify.Status)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/connect", deps.Shopify.Connect)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/verify", deps.Shopify.Verify)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/verify-capabilities", deps.Shopify.VerifyCapabilities)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/api-capabilities", deps.Shopify.APICapabilities)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/api-verifications", deps.Shopify.APIVerifications)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/shopify/products", deps.Shopify.ProductVariants)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/shopify/publications", deps.Shopify.Publications)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/products/{productId}/push", deps.Shopify.PushProduct)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/shopify/product-sync", deps.Shopify.ProductSyncJobs)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/product-sync/{jobId}/retry", deps.Shopify.RetryProductSync)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/shopify/orders/receipts", deps.Shopify.OrderReceipts)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/shopify/reconciliation-evidence", deps.Shopify.ShopifyReconciliationEvidence)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/orders/receipts/{receiptId}/reprocess", deps.Shopify.RequeueWebhook)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/shopify/orders/{orderId}/fulfillment", deps.Shopify.ShopifyFulfillmentStatus)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/orders/{orderId}/progress", deps.Shopify.ReportShopifyOrderProgress)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/orders/{orderId}/fulfillment", deps.Shopify.CreateShopifyFulfillment)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/mappings/import", deps.Shopify.ImportMappings)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/orders/reconcile", deps.Shopify.ReconcileOrders)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/webhook-receipts/{receiptId}/reprocess", deps.Shopify.RequeueWebhook)
+		r.Post("/api/v1/webhooks/shopify", deps.Shopify.Webhook.Receive)
+	}
+	if deps.Lazada != nil {
+		r.Post("/api/v1/webhooks/lazada", deps.Lazada.ReceivePush)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/lazada/status", deps.Lazada.Status)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/lazada/connect", deps.Lazada.Connect)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/lazada/test-token", deps.Lazada.ImportTestToken)
+		r.Get("/api/v1/integrations/lazada/oauth/callback", deps.Lazada.Callback)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/lazada/verify", deps.Lazada.Verify)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/lazada/disconnect", deps.Lazada.Disconnect)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/lazada/products", deps.Lazada.Catalog)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/lazada/products/{itemId}", deps.Lazada.Product)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/lazada/categories", deps.Lazada.CategoryTree)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/lazada/categories/{categoryId}/attributes", deps.Lazada.CategoryAttributes)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/lazada/products/{productId}/category-suggestions", deps.Lazada.CategorySuggestions)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/lazada/brands", deps.Lazada.Brands)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/lazada/products/{productId}/specification", deps.Lazada.GetSpecification)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Put("/api/v1/channels/{channelId}/lazada/products/{productId}/specification", deps.Lazada.PutSpecification)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/lazada/products/{productId}/images", deps.Lazada.ProductImages)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/lazada/products/{productId}/images/prepare", deps.Lazada.PrepareProductImages)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/lazada/products/{productId}/preflight", deps.Lazada.ProductPreflight)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/lazada/products/{productId}/publication", deps.Lazada.ProductPublication)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/lazada/products/{productId}/publication/history", deps.Lazada.ProductPublicationHistory)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/lazada/products/{productId}/publish", deps.Lazada.PublishProduct)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/lazada/products/{productId}/publication/retry", deps.Lazada.RetryProductPublication)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/lazada/mappings/preview", deps.Lazada.PreviewMappings)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/lazada/mappings/import", deps.Lazada.ImportMappings)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/lazada/orders", deps.Lazada.Orders)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/lazada/orders/{orderId}/fulfillment", deps.Lazada.Fulfillment)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/lazada/orders/{orderId}/fulfillment/{action}", deps.Lazada.FulfillOrder)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/lazada/orders/{orderId}/retry", deps.Lazada.RetryOrder)
+	}
+	if deps.Ebay != nil {
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/ebay/status", deps.Ebay.Status)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/ebay/oauth/start", deps.Ebay.OAuthStart)
+		// eBay's RuName callback is state-protected and deliberately does not require the
+		// browser's OctoFlow session cookie, which is not sent by the provider redirect.
+		r.Get("/api/v1/integrations/ebay/oauth/callback", deps.Ebay.OAuthCallback)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/ebay/verify", deps.Ebay.Verify)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/ebay/capabilities", deps.Ebay.Capabilities)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/ebay/verifications", deps.Ebay.Verifications)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/ebay/inventory-items", deps.Ebay.InventoryItems)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/ebay/offers", deps.Ebay.Offers)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/ebay/offers/{offerId}", deps.Ebay.OfferDetail)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/ebay/inventory-locations", deps.Ebay.InventoryLocations)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/ebay/policies", deps.Ebay.Policies)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/ebay/category-tree", deps.Ebay.CategoryTree)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/ebay/category-suggestions", deps.Ebay.CategorySuggestions)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/ebay/category-aspects", deps.Ebay.CategoryAspects)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/ebay/inventory-locations", deps.Ebay.CreateInventoryLocation)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/ebay/inventory-locations/{merchantLocationKey}/status", deps.Ebay.SetInventoryLocationEnabled)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/ebay/products/{productId}/state", deps.Ebay.ProductState)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/ebay/products/{productId}/jobs", deps.Ebay.ProductJobs)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/ebay/products/{productId}/actions", deps.Ebay.QueueProductAction)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/ebay/orders", deps.Ebay.Orders)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/ebay/orders/{orderId}/fulfillments", deps.Ebay.ShippingFulfillments)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/ebay/orders/{orderId}/fulfillments", deps.Ebay.CreateShippingFulfillment)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/ebay/operational-status", deps.Ebay.OperationalStatus)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/ebay/order-failures", deps.Ebay.OrderFailures)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/ebay/order-failures/{failureId}", deps.Ebay.OrderFailureDetail)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/ebay/order-failures/{failureId}/retry", deps.Ebay.RetryOrderFailure)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/ebay/mappings/preview", deps.Ebay.PreviewMappings)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/ebay/mappings/import", deps.Ebay.ImportMappings)
+	}
+	if deps.WooCommerce != nil {
+		r.Get("/api/v1/integrations/woocommerce/product-media/{productId}/{mediaId}", deps.WooCommerce.ProductMedia)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/woocommerce/status", deps.WooCommerce.Status)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/products/{productId}/woocommerce", deps.WooCommerce.ProductState)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/products/{productId}/woocommerce/jobs", deps.WooCommerce.ProductJobs)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products/{productId}/woocommerce/actions", deps.WooCommerce.QueueProductAction)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/woocommerce/product-sync/{jobId}/retry", deps.WooCommerce.RetryProductAction)
+		r.With(security.Authenticate, adminOnly).Get("/api/v1/integrations/woocommerce/diagnostics", deps.WooCommerce.Diagnostics)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/woocommerce/connect", deps.WooCommerce.Connect)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/woocommerce/verify", deps.WooCommerce.Verify)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/woocommerce/disconnect", deps.WooCommerce.Disconnect)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/woocommerce/mappings/preview", deps.WooCommerce.PreviewMappings)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/woocommerce/mappings/import", deps.WooCommerce.ImportMappings)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/woocommerce/mappings/refresh", deps.WooCommerce.RefreshMappings)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/woocommerce/mappings/issues", deps.WooCommerce.MappingIssues)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/woocommerce/orders", deps.WooCommerce.Orders)
+		r.With(security.Authenticate, adminOnly).Get("/api/v1/channels/{channelId}/woocommerce/orders/{externalOrderId}", deps.WooCommerce.OrderDetail)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/{orderId}/woocommerce-lifecycle", deps.WooCommerce.OrderLifecycleStatus)
+		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/orders/{orderId}/woocommerce-lifecycle/retry", deps.WooCommerce.RetryOrderLifecycle)
+		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/orders/{orderId}/woocommerce-payment/confirm", deps.WooCommerce.ConfirmOrderPayment)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/woocommerce/webhook-receipts", deps.WooCommerce.WebhookReceipts)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/woocommerce/retry-audit", deps.WooCommerce.RetryAudit)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/woocommerce/webhook-health", deps.WooCommerce.WebhookHealth)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/woocommerce/reconciliation", deps.WooCommerce.ReconciliationEvidence)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/woocommerce/orders/{externalOrderId}/retry", deps.WooCommerce.RetryOrder)
+		r.Post("/api/v1/webhooks/woocommerce/{channelId}", deps.WooCommerce.Webhook)
 	}
 	if deps.Sync != nil {
-		handler := syncing.Handler{Reader: deps.Sync, Retryer: deps.SyncRetry, History: deps.SyncHistory, Hub: deps.SyncHub, Timeout: h.Timeout}
+		allocationPreview, _ := deps.SyncInventoryResync.(syncing.AllocationPreviewer)
+		handler := syncing.Handler{Reader: deps.Sync, Retryer: deps.SyncRetry, History: deps.SyncHistory, Inventory: deps.SyncInventory,
+			InventoryWriter: deps.SyncInventoryResync, Allocation: allocationPreview, AllocationRun: deps.SyncAllocation,
+			Hub: deps.SyncHub, Timeout: h.Timeout}
+		if allocationPreview != nil {
+			r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/inventory/allocations/preview", handler.PreviewAllocation)
+		}
+		if deps.SyncAllocation != nil {
+			r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/inventory/allocations/{planId}", handler.ReadAllocationExecution)
+			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/inventory/allocations/{planId}/execute", handler.StartAllocation)
+		}
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/inventory/{listingId}/reconcile", handler.ReconcileListing)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/inventory/{listingId}/resync", handler.RequestInventoryResync)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/products/{productId}/inventory", handler.ProductInventory)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/sync-events", handler.List)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/sync-events/{eventId}", handler.Read)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/sync-events/{eventId}/retry-history", handler.RetryHistory)
@@ -253,7 +444,9 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		exporter, _ := deps.Orders.(orders.Exporter)
 		bulk, _ := deps.Orders.(orders.BulkWriter)
 		returns, _ := deps.Orders.(orders.ReturnManager)
-		handler := orders.Handler{Service: deps.Orders, History: history, Payments: payments, Exporter: exporter, Bulk: bulk, Returns: returns, Timeout: h.Timeout}
+		records, _ := deps.Orders.(orders.OperationalRecordManager)
+		handler := orders.Handler{Service: deps.Orders, History: history, Payments: payments, Exporter: exporter, Bulk: bulk, Returns: returns, OperationalRecords: records,
+			Timeout: h.Timeout}
 		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/orders", handler.Create)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders", handler.List)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/export", handler.ExportCSV)
@@ -261,6 +454,14 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/{orderId}", handler.Read)
 		if history != nil {
 			r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/{orderId}/history", handler.ReadHistory)
+		}
+		if records != nil {
+			r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/{orderId}/notes", handler.ListInternalNotes)
+			r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/orders/{orderId}/notes", handler.CreateInternalNote)
+			r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/{orderId}/attachments", handler.ListOrderAttachments)
+			r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/orders/{orderId}/attachments", handler.UploadOrderAttachment)
+			r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/{orderId}/attachments/{attachmentId}", handler.GetOrderAttachmentContent)
+			r.With(security.Authenticate, adminOnly, security.CSRF).Delete("/api/v1/orders/{orderId}/attachments/{attachmentId}", handler.DeleteOrderAttachment)
 		}
 		if returns != nil {
 			r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/{orderId}/returns", handler.ListReturns)
@@ -278,8 +479,19 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/receipts", handler.Create)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/receipts", handler.List)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/receipts/{receiptId}", handler.Get)
+		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Put("/api/v1/receipts/{receiptId}", handler.Update)
+		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/receipts/{receiptId}/receive/preview", handler.PreviewReceive)
 		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/receipts/{receiptId}/receive", handler.Receive)
+		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/receipts/{receiptId}/close-short", handler.CloseShort)
 		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/receipts/{receiptId}/cancel", handler.Cancel)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/receipts/{receiptId}/audit", handler.ListAudit)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/receipts/{receiptId}/export.csv", handler.ExportCSV)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/receipts/{receiptId}/rejections", handler.ListRejections)
+		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/receipts/{receiptId}/rejections/{rejectionId}/actions", handler.HandleRejectionAction)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/receipts/{receiptId}/attachments", handler.ListAttachments)
+		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/receipts/{receiptId}/attachments", handler.UploadAttachment)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/receipts/{receiptId}/attachments/{attachmentId}", handler.GetAttachmentContent)
+		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Delete("/api/v1/receipts/{receiptId}/attachments/{attachmentId}", handler.DeleteAttachment)
 	}
 	r.Get("/health/live", h.Live)
 	r.Get("/health/ready", h.Ready)
@@ -293,19 +505,23 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		// inventory_ready stays false and stage stays "foundation": sync/oversell are not
 		// implemented, and router_test.go asserts this exact shape. The new flags below
 		// report what is genuinely wired rather than claiming a milestone.
+		shopifyEnabled := deps.Shopify != nil && deps.Shopify.Config.Enabled
+		shopifyConnected := deps.Shopify != nil && deps.Shopify.ConnectionVerified(r.Context())
+		shopifyDelivered := deps.Shopify != nil && deps.Shopify.DeliveryAvailable(r.Context())
 		respond(w, 200, map[string]any{
 			"service": "datt-api", "version": h.Version, "stage": "foundation",
 			"inventory_ready": false, "inventory_read_available": deps.Inventory != nil,
 			"inventory_write_available":   deps.Reservations != nil,
 			"reservation_audit_available": deps.ReservationReads != nil,
-			"marketplace_connected":       false,
+			"marketplace_connected":       shopifyConnected,
 			// ai_ready is the one flag that must never be true just because a route exists: it
 			// means a provider answered and a forecast exists. ai_available only says the
 			// endpoint is wired, so the UI can show "no provider configured" instead of a
 			// screen that failed to load.
 			"ai_ready": deps.AI != nil && deps.AI.Ready(), "ai_available": deps.AI != nil,
 			"catalog_available": deps.Products != nil, "catalog_write_available": deps.ProductWrites != nil,
-			"orders_available": deps.Orders != nil, "adjustment_available": deps.Adjust != nil,
+			"product_media_available": deps.ProductMedia != nil,
+			"orders_available":        deps.Orders != nil, "adjustment_available": deps.Adjust != nil,
 			"receiving_available":      deps.Receiving != nil,
 			"authentication_available": deps.Auth != nil,
 			"reports_available":        deps.Reports != nil,
@@ -324,7 +540,10 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 			// credential. Wiring the stream (sync_stream_available) is NOT delivery, and
 			// reporting one as the other is how a simulation gets screenshotted as an
 			// integration. The simulator is a separate flag, named so it cannot be mistaken.
-			"sync_delivery_available":      false,
+			"sync_delivery_available":      shopifyDelivered,
+			"shopify_integration_enabled":  shopifyEnabled,
+			"shopify_connection_verified":  shopifyConnected,
+			"shopify_delivery_available":   shopifyDelivered,
 			"simulator_delivery_available": deps.Simulator != nil,
 			"simulator_available":          deps.Simulator != nil,
 		})

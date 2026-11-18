@@ -1,9 +1,13 @@
 export type PosSimMode = 'normal' | 'conflict' | 'network' | 'success';
-export type PosStockStatus = 'instock' | 'low' | 'out';
+export type PosStockStatus = 'instock' | 'low' | 'out' | 'pos-empty' | 'transitioning' | 'unavailable';
+export type PosInventoryMode = 'shared' | 'dedicated' | 'unknown';
 export type PosCategory = 'shoes' | 'bags' | 'apparel' | 'accessories';
 
 export interface PosProductFixture {
   id: string;
+  /** Present on live API rows so the catalog can load the authenticated primary image. */
+  productId?: string;
+  primaryMediaId?: string;
   name: string;
   variant: string;
   sku: string;
@@ -11,11 +15,15 @@ export interface PosProductFixture {
   color: string;
   size: string;
   priceDisplay: string;
-  /** Integer minor units, straight from `price_minor`. `priceDisplay` is the formatted view. */
-  priceValue: number;
+  /** Integer minor units, straight from `price_minor`; null means this row cannot be sold. */
+  priceValue: number | null;
   onHand: number;
   reserved: number;
   buffer: number;
+  coreAts?: number;
+  posMode?: PosInventoryMode;
+  posRemaining?: number;
+  posTransitionState?: 'stable' | 'pending';
   ats: number;
   status: PosStockStatus;
   imageAlt: string;
@@ -54,4 +62,15 @@ export interface PosSale {
   itemCount: number;
   /** True when the backend replayed a previous answer instead of selling again. */
   replayed: boolean;
+}
+
+export type SalePaymentMethod = 'cash' | 'external';
+
+/** Immutable manual-payment confirmation details retained with a pending POS attempt. */
+export interface SalePaymentInstruction {
+  method: SalePaymentMethod;
+  receivedMinor: number;
+  changeMinor: number;
+  /** Exact note sent to the existing manual payment-confirm endpoint. */
+  note: string;
 }

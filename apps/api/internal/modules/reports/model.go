@@ -83,6 +83,17 @@ type Metrics struct {
 	GrossOrderValueMinor        int64  `json:"gross_order_value_minor"`
 	NonCancelledOrderValueMinor int64  `json:"non_cancelled_order_value_minor"`
 	Currency                    string `json:"currency"`
+	ReturnedSellableUnits       int64  `json:"returned_sellable_units"`
+	CompletedReturns            int64  `json:"completed_returns"`
+}
+
+type ExternalCurrencyValue struct {
+	Currency              string  `json:"currency"`
+	Source                string  `json:"source"`
+	OrdersObserved        int64   `json:"orders_observed"`
+	MarketplaceTotal      *string `json:"marketplace_total,omitempty"`
+	PaymentEvidenceCount  int64   `json:"payment_evidence_count"`
+	PaymentEvidenceAmount *string `json:"payment_evidence_amount,omitempty"`
 }
 
 // AverageOrderValue is non-cancelled order value over non-cancelled orders, in minor units,
@@ -153,17 +164,18 @@ type ListingDrift struct {
 }
 
 type Summary struct {
-	Period      string          `json:"period"`
-	From        time.Time       `json:"from"`
-	To          time.Time       `json:"to"`
-	GeneratedAt time.Time       `json:"generated_at"`
-	Source      string          `json:"source"`
-	Currency    string          `json:"currency"`
-	Metrics     Metrics         `json:"metrics"`
-	SalesByDay  []DayBucket     `json:"sales_by_day"`
-	TopSkus     []SkuRow        `json:"top_skus"`
-	Channels    []ChannelShare  `json:"channels"`
-	Inventory   InventoryHealth `json:"inventory"`
+	Period                 string                  `json:"period"`
+	From                   time.Time               `json:"from"`
+	To                     time.Time               `json:"to"`
+	GeneratedAt            time.Time               `json:"generated_at"`
+	Source                 string                  `json:"source"`
+	Currency               string                  `json:"currency"`
+	Metrics                Metrics                 `json:"metrics"`
+	ExternalCurrencyValues []ExternalCurrencyValue `json:"external_currency_values"`
+	SalesByDay             []DayBucket             `json:"sales_by_day"`
+	TopSkus                []SkuRow                `json:"top_skus"`
+	Channels               []ChannelShare          `json:"channels"`
+	Inventory              InventoryHealth         `json:"inventory"`
 	// AverageOrderValue is non-cancelled order value over the non-cancelled orders, computed
 	// by the service and published rather than left for each client to divide. Two clients
 	// dividing the same two fields can round differently and then disagree about the same

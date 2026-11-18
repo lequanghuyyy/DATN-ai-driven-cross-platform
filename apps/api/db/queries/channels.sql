@@ -44,14 +44,120 @@ SELECT l.id::text AS id, l.channel_id::text AS channel_id,
        l.pushed_quantity, l.reported_quantity, l.quantity_basis, l.legacy_on_hand,
        b.on_hand AS core_on_hand, b.reserved AS core_reserved,
        b.safety_buffer AS core_safety_buffer, b.version AS core_version,
-       v.sku AS canonical_sku, v.is_active
+       v.sku AS canonical_sku, v.is_active,
+       p.id::text AS product_id, p.name AS product_name, p.category AS product_category,
+       p.brand AS product_brand, p.master_sku AS product_code, p.currency,
+       (SELECT count(*) FROM product_variants product_variant
+        WHERE product_variant.product_id = p.id)::bigint AS product_variant_count,
+       v.color AS variant_color, v.color_description, v.size AS variant_size,
+       v.barcode, v.price_minor,
+       receipt_stats.total_received, receipt_stats.pending_inbound,
+       order_stats.awaiting_shipment, order_stats.in_transit, order_stats.units_sold_30d,
+       return_stats.pending_return,
+       COALESCE(ev.verification_status, '') AS latest_sync_status,
+       ev.verified_at AS latest_sync_verified_at,
+       ev.created_at AS latest_sync_attempt_at,
+       ev.error_code AS latest_sync_error_code,
+       COALESCE(ev.requested_available, 0)::bigint AS latest_sync_requested_available,
+       ev.remote_after AS latest_sync_remote_after,
+       COALESCE(ev.core_version, 0)::bigint AS latest_sync_core_version,
+       COALESCE(ev.target_version, 0)::bigint AS latest_sync_target_version,
+       COALESCE(ev.mutation_acknowledged, false) AS latest_sync_mutation_acknowledged,
+       COALESCE(ev.evidence_id, 0)::bigint AS latest_sync_evidence_id,
+       EXISTS (SELECT 1 FROM sync_events pending
+               WHERE pending.channel_id=l.channel_id AND pending.variant_id=l.variant_id
+                 AND pending.state IN ('pending','failed')) AS sync_pending
 FROM channel_listings l
 JOIN product_variants v ON v.id = l.variant_id
+JOIN products p ON p.id = v.product_id
+JOIN channels c ON c.id = l.channel_id
 LEFT JOIN inventory_balances b ON b.variant_id = l.variant_id
+LEFT JOIN LATERAL (
+    SELECT COALESCE(sum(i.accepted_quantity) FILTER (WHERE r.status <> 'CANCELLED'), 0)::bigint AS total_received,
+           COALESCE(sum(GREATEST(i.expected_quantity - i.received_quantity, 0))
+                    FILTER (WHERE r.status IN ('DRAFT','PARTIALLY_RECEIVED')), 0)::bigint AS pending_inbound
+    FROM receipt_items i
+    JOIN receipts r ON r.id = i.receipt_id
+    WHERE i.variant_id = l.variant_id
+) receipt_stats ON true
+LEFT JOIN LATERAL (
+    SELECT COALESCE(sum(oi.quantity) FILTER (WHERE o.status = 'packed'), 0)::bigint AS awaiting_shipment,
+           COALESCE(sum(oi.quantity) FILTER (WHERE o.status = 'shipped'), 0)::bigint AS in_transit,
+           COALESCE(sum(oi.quantity) FILTER (
+               WHERE o.status <> 'cancelled' AND o.placed_at >= now() - interval '30 days'
+           ), 0)::bigint AS units_sold_30d
+    FROM order_items oi
+    JOIN orders o ON o.id = oi.order_id
+    WHERE oi.variant_id = l.variant_id AND o.channel_code = c.code
+) order_stats ON true
+LEFT JOIN LATERAL (
+    SELECT COALESCE(sum(ri.requested_quantity), 0)::bigint AS pending_return
+    FROM order_return_items ri
+    JOIN order_items oi ON oi.id = ri.order_item_id
+    JOIN orders o ON o.id = oi.order_id
+    JOIN order_returns ret ON ret.id = ri.return_id
+    WHERE oi.variant_id = l.variant_id AND o.channel_code = c.code
+      AND ret.status IN ('requested','received')
+) return_stats ON true
+LEFT JOIN LATERAL (
+    SELECT e.id AS evidence_id, e.verification_status, e.verified_at, e.created_at, e.error_code,
+           e.requested_available, e.remote_after, e.core_version, e.target_version,
+           e.attempt_count, e.mutation_acknowledged
+    FROM channel_sync_evidence e
+    WHERE e.listing_id = l.id
+    ORDER BY e.created_at DESC, e.id DESC
+    LIMIT 1
+) ev ON true
 WHERE l.channel_id = sqlc.arg(channel_id)::text::uuid
   AND (sqlc.narg(cursor_id)::text::uuid IS NULL OR (l.external_sku, l.id) > (sqlc.narg(cursor_external_sku)::text, sqlc.narg(cursor_id)::text::uuid))
 ORDER BY l.external_sku, l.id
 LIMIT sqlc.arg(page_limit)::integer;
+
+-- name: GetChannelProductSummary :one
+-- Summary values cover every mapped variant in the channel, never just the current page.
+-- If any mapped variant lacks a balance row, stock totals are NULL so the UI cannot present
+-- an incomplete total as the channel's real inventory.
+WITH channel_variants AS (
+    SELECT DISTINCT l.variant_id, v.product_id
+    FROM channel_listings l JOIN product_variants v ON v.id = l.variant_id
+    WHERE l.channel_id = sqlc.arg(channel_id)::text::uuid
+)
+SELECT count(DISTINCT cv.product_id)::bigint AS product_count,
+       count(cv.variant_id)::bigint AS variant_count,
+       count(cv.variant_id) FILTER (WHERE b.variant_id IS NULL)::bigint AS missing_balance_count,
+       COALESCE(sum(b.on_hand), 0)::bigint AS total_on_hand,
+       COALESCE(sum(b.reserved), 0)::bigint AS total_reserved,
+       (COALESCE(sum(b.on_hand), 0) - COALESCE(sum(b.reserved), 0)
+        - COALESCE(sum(b.safety_buffer), 0))::bigint AS total_available_to_sell,
+       (SELECT COALESCE(sum(i.accepted_quantity), 0)::bigint
+        FROM receipt_items i JOIN receipts r ON r.id = i.receipt_id
+        WHERE i.variant_id IN (SELECT variant_id FROM channel_variants)
+          AND r.status <> 'CANCELLED') AS total_received,
+       (SELECT COALESCE(sum(GREATEST(i.expected_quantity - i.received_quantity, 0)), 0)::bigint
+        FROM receipt_items i JOIN receipts r ON r.id = i.receipt_id
+        WHERE i.variant_id IN (SELECT variant_id FROM channel_variants)
+          AND r.status IN ('DRAFT','PARTIALLY_RECEIVED')) AS pending_inbound,
+       (SELECT COALESCE(sum(oi.quantity), 0)::bigint
+        FROM order_items oi JOIN orders o ON o.id = oi.order_id
+        JOIN channels c ON c.code = o.channel_code
+        WHERE c.id = sqlc.arg(channel_id)::text::uuid
+          AND oi.variant_id IN (SELECT variant_id FROM channel_variants)
+          AND o.status = 'packed') AS awaiting_shipment,
+       (SELECT COALESCE(sum(oi.quantity), 0)::bigint
+        FROM order_items oi JOIN orders o ON o.id = oi.order_id
+        JOIN channels c ON c.code = o.channel_code
+        WHERE c.id = sqlc.arg(channel_id)::text::uuid
+          AND oi.variant_id IN (SELECT variant_id FROM channel_variants)
+          AND o.status = 'shipped') AS in_transit,
+       (SELECT COALESCE(sum(ri.requested_quantity), 0)::bigint
+        FROM order_return_items ri JOIN order_items oi ON oi.id = ri.order_item_id
+        JOIN orders o ON o.id = oi.order_id JOIN channels c ON c.code = o.channel_code
+        JOIN order_returns ret ON ret.id = ri.return_id
+        WHERE c.id = sqlc.arg(channel_id)::text::uuid
+          AND oi.variant_id IN (SELECT variant_id FROM channel_variants)
+          AND ret.status IN ('requested','received')) AS pending_return
+FROM channel_variants cv
+LEFT JOIN inventory_balances b ON b.variant_id = cv.variant_id;
 
 -- name: UpsertChannelListing :one
 -- Importing a listing is idempotent by (channel, variant): a second import of the same shop
@@ -82,17 +188,24 @@ RETURNING id::text AS id, channel_id::text AS channel_id, variant_id::text AS va
 -- dual-written with the same push's gross on_hand so a reader that only knows the old column
 -- still sees the number it always did; quantity_basis='ats' marks which of the two the
 -- comparison must use. Neither is the channel's answer — that is RecordListingReport.
-UPDATE channel_listings
+UPDATE channel_listings l
 SET pushed_version = sqlc.arg(pushed_version)::bigint,
+    pushed_allocation_revision = sqlc.arg(allocation_revision)::bigint,
     pushed_quantity = sqlc.arg(pushed_quantity)::bigint,
     pushed_on_hand = sqlc.arg(pushed_on_hand)::bigint,
     quantity_basis = 'ats',
     pushed_at = clock_timestamp(),
     updated_at = clock_timestamp()
-WHERE id = sqlc.arg(listing_id)::text::uuid
-  AND pushed_version <= sqlc.arg(pushed_version)::bigint
-  AND target_version <= sqlc.arg(pushed_version)::bigint
-RETURNING id::text AS id, channel_id::text AS channel_id, variant_id::text AS variant_id,
+FROM inventory_balances b,variant_allocation_state s
+WHERE l.id = sqlc.arg(listing_id)::text::uuid
+  AND b.variant_id=l.variant_id AND b.version=sqlc.arg(pushed_version)::bigint
+  AND s.variant_id=l.variant_id AND s.current_revision=sqlc.arg(allocation_revision)::bigint
+  AND s.core_version=b.version
+  AND l.target_allocation_revision=s.current_revision
+  AND l.target_version=b.version
+  AND l.target_quantity=sqlc.arg(pushed_quantity)::bigint
+  AND l.pushed_version<=b.version AND l.pushed_allocation_revision<=s.current_revision
+RETURNING l.id::text AS id, l.channel_id::text AS channel_id, l.variant_id::text AS variant_id,
     pushed_version, pushed_quantity, pushed_on_hand;
 
 -- name: RecordListingReport :one
@@ -107,6 +220,10 @@ SET reported_quantity = sqlc.arg(reported_quantity)::bigint,
 WHERE id = sqlc.arg(listing_id)::text::uuid
   AND quantity_basis = 'ats'
   AND pushed_version = sqlc.arg(report_version)::bigint
+  AND pushed_allocation_revision = sqlc.arg(allocation_revision)::bigint
+  AND target_allocation_revision = sqlc.arg(allocation_revision)::bigint
+  AND EXISTS (SELECT 1 FROM variant_allocation_state s WHERE s.variant_id=channel_listings.variant_id
+      AND s.current_revision=sqlc.arg(allocation_revision)::bigint AND s.core_version=sqlc.arg(report_version)::bigint)
 RETURNING id::text AS id, channel_id::text AS channel_id, variant_id::text AS variant_id,
     reported_quantity, reported_at;
 
@@ -125,7 +242,7 @@ SELECT l.id::text AS id, l.channel_id::text AS channel_id, l.variant_id::text AS
 FROM channel_listings l
 JOIN product_variants v ON v.id = l.variant_id
 JOIN inventory_balances b ON b.variant_id = l.variant_id
-WHERE l.listed
+WHERE l.listed AND l.allocation_state IN ('participating','leaving')
   AND (
     (l.quantity_basis = 'ats' AND (
          l.reported_quantity IS NULL

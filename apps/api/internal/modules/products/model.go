@@ -1,5 +1,4 @@
-// Package products serves the catalogue: products, their variants, and the stock totals
-// a listing screen shows. It is read-only — nothing in this package writes.
+// Package products serves the catalogue and handles its catalog-field commands.
 package products
 
 import (
@@ -9,9 +8,11 @@ import (
 )
 
 var (
-	ErrValidation   = errors.New("invalid product query")
-	ErrNotFound     = errors.New("product not found")
-	ErrInconsistent = errors.New("product integrity error")
+	ErrValidation          = errors.New("invalid product query")
+	ErrNotFound            = errors.New("product not found")
+	ErrInconsistent        = errors.New("product integrity error")
+	ErrStaleProductVersion = errors.New("product was updated since it was read")
+	ErrActorRequired       = errors.New("an authenticated actor is required for a catalog change")
 )
 
 var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
@@ -45,15 +46,29 @@ type Totals struct {
 }
 
 type Product struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Category    string `json:"category"`
-	Brand       string `json:"brand,omitempty"`
-	Description string `json:"description,omitempty"`
-	MasterSKU   string `json:"master_sku,omitempty"`
-	Currency    string `json:"currency"`
-	Status      string `json:"status"`
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	Category       string `json:"category"`
+	Brand          string `json:"brand,omitempty"`
+	Description    string `json:"description,omitempty"`
+	MasterSKU      string `json:"master_sku,omitempty"`
+	PrimaryMediaID string `json:"primary_media_id,omitempty"`
+	Currency       string `json:"currency"`
+	Status         string `json:"status"`
+	ProductCatalogFields
 	Totals
+}
+
+// ProductCatalogFields stores optional marketplace data with explicit canonical units:
+// weight in grams and dimensions in millimeters.
+type ProductCatalogFields struct {
+	ShortDescription string            `json:"short_description,omitempty"`
+	Attributes       map[string]string `json:"attributes,omitempty"`
+	WeightGrams      *int64            `json:"weight_grams,omitempty"`
+	LengthMM         *int64            `json:"length_mm,omitempty"`
+	WidthMM          *int64            `json:"width_mm,omitempty"`
+	HeightMM         *int64            `json:"height_mm,omitempty"`
+	Condition        string            `json:"condition,omitempty"`
 }
 
 type Variant struct {
@@ -74,7 +89,8 @@ type Variant struct {
 
 type Detail struct {
 	Product
-	Variants []Variant `json:"variants"`
+	ProductVersion int64     `json:"product_version"`
+	Variants       []Variant `json:"variants"`
 }
 
 type ListParams struct {

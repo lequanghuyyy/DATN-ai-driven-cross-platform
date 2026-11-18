@@ -76,7 +76,7 @@ func SeedDemo(ctx context.Context, pool *pgxpool.Pool, environment string) (stri
 		if _, err := tx.Exec(ctx,
 			`INSERT INTO channels (id, shop_id, code, name, type, environment, status)
 			 VALUES ($1,$2::uuid,$3,$4,$5,$6,$7)
-			 ON CONFLICT (shop_id, code) DO UPDATE
+			 ON CONFLICT (shop_id, code) WHERE code <> 'ebay' DO UPDATE
 			   SET name = EXCLUDED.name, type = EXCLUDED.type,
 			       environment = EXCLUDED.environment, status = EXCLUDED.status`,
 			channel.id, demoShopID, channel.code, channel.name, channel.kind,
@@ -87,9 +87,10 @@ func SeedDemo(ctx context.Context, pool *pgxpool.Pool, environment string) (stri
 	written := 0
 	for _, listing := range demoListings {
 		tag, err := tx.Exec(ctx,
-			`INSERT INTO channel_listings (channel_id, variant_id, external_sku, listed)
-			 VALUES ($1,$2::uuid,$3,true)
-			 ON CONFLICT (channel_id, variant_id) DO UPDATE SET external_sku = EXCLUDED.external_sku`,
+			`INSERT INTO channel_listings (channel_id, variant_id, external_sku, listed, allocation_state)
+			 VALUES ($1,$2::uuid,$3,true,'participating')
+			 ON CONFLICT (channel_id, variant_id) DO UPDATE SET external_sku = EXCLUDED.external_sku,
+			 allocation_state='participating'`,
 			listing.channelID, listing.variantID, listing.external)
 		if err != nil {
 			return "", err

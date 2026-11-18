@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -12,10 +13,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/channels"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/shopify"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/database"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/seed"
 )
@@ -29,11 +32,11 @@ func main() {
 
 func run(args []string) error {
 	if len(args) < 1 {
-		return errors.New("usage: dbtool up|status|version|seed|seed-hm|seed-hm-history|seed-hm-stock|seed-channels|reset-demo-stock --confirm-destructive|down --confirm-destructive")
+		return errors.New("usage: dbtool up|status|version|seed|seed-hm|seed-hm-history|seed-hm-stock|seed-channels|verify-shopify-sandbox [--allow-writes]|reset-demo-stock --confirm-destructive|down --confirm-destructive")
 	}
 	action := args[0]
 	switch action {
-	case "up", "status", "version", "seed", "seed-hm", "seed-hm-history", "seed-hm-stock", "seed-channels", "create-user", "reset-demo-stock", "down":
+	case "up", "status", "version", "seed", "seed-hm", "seed-hm-history", "seed-hm-stock", "seed-channels", "verify-shopify-sandbox", "create-user", "reset-demo-stock", "down":
 	default:
 		return errors.New("unsupported database action")
 	}
@@ -50,7 +53,22 @@ func run(args []string) error {
 	if action == "create-user" && len(args) != 3 {
 		return errors.New("usage: dbtool create-user EMAIL ADMIN|STAFF (password from AUTH_PASSWORD or stdin)")
 	}
-	if !destructive && action != "create-user" && action != "seed-hm-history" && action != "seed-hm-stock" && len(args) != 1 {
+	allowShopifyWrites := action == "verify-shopify-sandbox" && len(args) == 2 && args[1] == "--allow-writes"
+	if action == "verify-shopify-sandbox" && len(args) > 2 || (action == "verify-shopify-sandbox" && len(args) == 2 && !allowShopifyWrites) {
+		return errors.New("usage: dbtool verify-shopify-sandbox [--allow-writes]")
+	}
+	if action == "verify-shopify-sandbox" {
+		if os.Getenv("SHOPIFY_ENABLED") != "true" {
+			fmt.Println(`{"status":"NOT_CONFIGURED","reason":"SHOPIFY_ENABLED is false; no Shopify request was sent"}`)
+			return nil
+		}
+		if os.Getenv("SHOPIFY_CLIENT_ID") == "" || os.Getenv("SHOPIFY_CLIENT_SECRET") == "" || os.Getenv("SHOPIFY_SHOP_DOMAIN") == "" {
+			fmt.Println(`{"status":"SKIPPED_EXTERNAL_CREDENTIALS","reason":"Shopify connection credentials are unavailable; no API request was sent"}`)
+			return nil
+		}
+	}
+	if !destructive && action != "create-user" && action != "seed-hm-history" && action != "seed-hm-stock" &&
+		action != "verify-shopify-sandbox" && len(args) != 1 {
 		return errors.New("unexpected database command argument")
 	}
 	// The production refusals are checked before anything connects. Opening a pool first
@@ -88,6 +106,33 @@ func run(args []string) error {
 		}
 		fmt.Printf("Created active %s user %s\n", user.Role, user.Email)
 		return nil
+	}
+	if action == "verify-shopify-sandbox" {
+		if cfg.Env != "development" && cfg.Env != "test" {
+			return errors.New("Shopify sandbox smoke checks are allowed only in APP_ENV=development or test")
+		}
+		if !cfg.Shopify.Enabled || cfg.Shopify.ClientID == "" || cfg.Shopify.ClientSecret == "" {
+			fmt.Println(`{"status":"SKIPPED_EXTERNAL_CREDENTIALS","reason":"Shopify connection credentials are unavailable; no API request was sent"}`)
+			return nil
+		}
+		adapter := shopify.NewAdapter(cfg.Shopify, pool)
+		report, err := adapter.VerifyCapabilities(ctx)
+		if err != nil {
+			return fmt.Errorf("Shopify sandbox API check could not be persisted (%s)", safeShopifyVerificationFailure(err))
+		}
+		report, err = adapter.EnsureSandboxSKUs(ctx, report, allowShopifyWrites)
+		if err != nil {
+			_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"report": report, "write_error": err.Error()})
+			return errors.New("Shopify sandbox SKU action stopped safely; see the sanitized report above")
+		}
+		if !allowShopifyWrites {
+			for i := range report.SKUs {
+				if report.SKUs[i].VerificationStatus == "MISSING" {
+					report.SKUs[i].Reason = "Dry-run only: no Shopify products were written; opt in with both --allow-writes and SHOPIFY_SANDBOX_ALLOW_WRITES=true to consider creation"
+				}
+			}
+		}
+		return json.NewEncoder(os.Stdout).Encode(report)
 	}
 	if action == "seed" {
 		if err = seed.Apply(ctx, pool, cfg.Env); err != nil {
@@ -147,6 +192,29 @@ func run(args []string) error {
 	}
 	fmt.Println("Demo stock restored to the seed quantities (dev/test only; real sales are not touched)")
 	return nil
+}
+
+// safeShopifyVerificationFailure reports only stable error classes and database codes.
+// Driver messages and Shopify response bodies may contain connection or merchant data.
+func safeShopifyVerificationFailure(err error) string {
+	if errors.Is(err, shopify.ErrShopifyNotConnected) {
+		return "configured shop has no sandbox channel mapping"
+	}
+	if errors.Is(err, shopify.ErrShopMappingConflict) {
+		return "configured shop identity conflicts with the existing mapping"
+	}
+	var dbErr *pgconn.PgError
+	if errors.As(err, &dbErr) {
+		if dbErr.ConstraintName != "" {
+			return "database rejected evidence (SQLSTATE " + dbErr.Code + ", constraint " + dbErr.ConstraintName + ")"
+		}
+		return "database rejected evidence (SQLSTATE " + dbErr.Code + ")"
+	}
+	var apiErr *shopify.ClientError
+	if errors.As(err, &apiErr) {
+		return "Shopify API verification failed (" + apiErr.Code + ")"
+	}
+	return "internal verification or evidence persistence error"
 }
 
 // runGoose shells out to the migration tool. It needs no pool of its own, so it is kept out

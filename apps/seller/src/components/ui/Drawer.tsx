@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { cn } from '../../lib/cn';
 import { Button } from './Button';
 import { useDialogFocus } from './useDialogFocus';
+import { usePortalVisibility } from './PortalVisibilityContext';
 
 export interface DrawerProps {
   open: boolean;
@@ -11,15 +12,17 @@ export interface DrawerProps {
   description?: string;
   children: ReactNode;
   className?: string;
+  visuallyHiddenTitle?: boolean;
 }
 
-export function Drawer({ children, className, description, onClose, open, title }: DrawerProps) {
+export function Drawer({ children, className, description, onClose, open, title, visuallyHiddenTitle = false }: DrawerProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const descriptionId = useId();
-  useDialogFocus(open, onClose, panelRef);
+  const portalVisible = usePortalVisibility();
+  useDialogFocus(open && portalVisible, onClose, panelRef);
 
-  if (!open) return null;
+  if (!open || !portalVisible) return null;
 
   const closeFromBackdrop = (event: MouseEvent<HTMLDivElement>) => {
     if (event.target === event.currentTarget) onClose();
@@ -38,7 +41,7 @@ export function Drawer({ children, className, description, onClose, open, title 
       >
         <header className="flex items-start justify-between gap-4 border-b border-outline-variant/60 pb-4">
           <div>
-            <h2 id={titleId} className="font-display text-xl font-bold text-on-surface">{title}</h2>
+            <h2 id={titleId} className={cn(visuallyHiddenTitle && 'sr-only', 'font-display text-xl font-bold text-on-surface')}>{title}</h2>
             {description ? <p id={descriptionId} className="mt-2 font-body text-body-sm text-on-surface-variant">{description}</p> : null}
           </div>
           <Button variant="ghost" size="sm" aria-label="Đóng ngăn thông tin" onClick={onClose} className="-mr-2 -mt-2 px-2">
