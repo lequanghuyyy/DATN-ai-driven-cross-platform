@@ -10,6 +10,8 @@ import { AIFailureStates } from './components/AIFailureStates';
 import { AIGuardrail } from './components/AIGuardrail';
 import { AIHeader } from './components/AIHeader';
 import { AISectionTabs, type AISectionTab } from './components/AISectionTabs';
+import { AiSettingsPanel } from './components/AiSettingsPanel';
+import { AllocationProposalPanel } from './components/AllocationProposalPanel';
 import { ModelRegistry } from './components/ModelRegistry';
 import { SyncHealthPanel } from './components/SyncHealthPanel';
 import { RecommendationFiltersPanel } from './components/RecommendationFiltersPanel';
@@ -19,6 +21,12 @@ import type { RecommendationFilters } from './ai.types';
 import { filterRecommendations, initialRecommendationFilters } from './ai.utils';
 
 const horizons = [7, 14, 30] as const;
+
+// How many rows a long table shows before the reader asks for the rest. A 183-row table is not a summary.
+const observedPreview = 10;
+const forecastPreview = 15;
+// A forecast below this many units over the horizon is "hardly sells": hidden by default, never deleted.
+const negligibleUnits = 0.5;
 
 const count = (value: number) => new Intl.NumberFormat('vi-VN').format(value);
 const units = (value: number) => new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 }).format(value);
@@ -32,11 +40,13 @@ const units = (value: number) => new Intl.NumberFormat('vi-VN', { maximumFractio
  * "sold 12 units in 28 days" for "will sell 12 units next week".
  */
 function ObservedDemand({ observations, windowDays }: { observations: AiObservation[]; windowDays: number }) {
+  const [all, setAll] = useState(false);
   if (observations.length === 0) {
     return <EmptyState title="Không có dữ liệu nhu cầu" detail="Chưa có biến thể đang bán nào trong nhóm đã chọn." />;
   }
   const sold = observations.reduce((total, row) => total + row.units_sold, 0);
   const sellable = observations.reduce((total, row) => total + row.on_hand - row.reserved - row.safety_buffer, 0);
+  const shown = all ? observations : observations.slice(0, observedPreview);
   return (
     <section aria-label="Nhu cầu bán hàng gần đây" className="flex flex-col gap-4">
       <header className="flex flex-col gap-2">
@@ -54,7 +64,7 @@ function ObservedDemand({ observations, windowDays }: { observations: AiObservat
           </tr>
         </thead>
         <tbody>
-          {observations.map((row) => (
+          {shown.map((row) => (
             <tr key={row.variant_id} className="border-t border-line">
               <td className="py-2 font-mono text-caption">{row.sku}</td>
               {/* Straight from products.category. A SKU that reads like footwear is still not
@@ -68,13 +78,18 @@ function ObservedDemand({ observations, windowDays }: { observations: AiObservat
           ))}
         </tbody>
       </table>
-      <p className="font-body text-caption text-graphite">Đơn vị: sản phẩm.</p>
+      {observations.length > observedPreview ? (
+        <Button variant="ghost" size="sm" onClick={() => setAll((current) => !current)}>
+          {all ? `Chỉ hiện ${observedPreview} sản phẩm bán nhiều nhất` : `Xem tất cả ${count(observations.length)} sản phẩm`}
+        </Button>
+      ) : null}
+      <p className="font-body text-caption text-graphite">Đơn vị: sản phẩm. Sắp xếp theo số đã bán, nhiều nhất trước.</p>
     </section>
   );
 }
 
 const methodLabels: Record<string, string> = {
-  ses: 'SES (làm mịn mũ)', tsb: 'TSB', ma91: 'Trung bình 91 ngày', glm: 'GLM', lgb: 'LightGBM', prior: 'Tiền huấn luyện',
+  ses: 'SES (làm mịn mũ)', naive: 'Lặp lại tuần trước', tsb: 'TSB', ma91: 'Trung bình 91 ngày', glm: 'GLM', lgb: 'LightGBM', prior: 'Tiền huấn luyện',
   v2: 'Chronos + SES', lstm: 'LSTM nhỏ', ens: 'Tổ hợp', ensemble: 'Tổ hợp', ses_fallback: 'SES dự phòng (ít lịch sử)',
 };
 
@@ -99,41 +114,96 @@ function ConfidenceCell({ row }: { row: AiForecast }) {
   return <span>{percent}%</span>;
 }
 
-function ForecastLedger({ forecasts }: { forecasts: AiForecast[] }) {
+function daysOfCover(expectedUnits: number, horizonDays: number, sellable: number | undefined): string {
+  if (sellable === undefined || expectedUnits <= 0) return '—';
+  const days = sellable / (expectedUnits / horizonDays);
+  if (!Number.isFinite(days)) return '—';
+  return days > 365 ? 'trên 1 năm' : `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 }).format(days)} ngày`;
+}
+
+/**
+ * The forecast, in the order a seller reads it: which product, what it sold, what the AI expects, the range that is
+ * usual, and how long the stock lasts. The technical columns (method, 95% level, confidence, buffer, basis) are one
+ * click away, because they are for checking the AI, not for deciding what to do.
+ */
+function ForecastLedger({ forecasts, observations, horizonDays, windowDays }: { forecasts: AiForecast[]; observations: AiObservation[]; horizonDays: number; windowDays: number }) {
+  const [details, setDetails] = useState(false);
+  const [all, setAll] = useState(false);
   const showQ95 = forecasts.some((row) => row.q95_units !== undefined);
+  const byVariant = new Map(observations.map((row) => [row.variant_id, row]));
+  const ranked = [...forecasts].sort((a, b) => b.expected_units - a.expected_units);
+  const relevant = ranked.filter((row) => row.expected_units >= negligibleUnits || (byVariant.get(row.variant_id)?.units_sold ?? 0) > 0);
+  const hidden = forecasts.length - relevant.length;
+  const shown = all ? relevant : relevant.slice(0, forecastPreview);
   return (
     <section aria-label="Dự báo của mô hình" className="flex flex-col gap-4">
-      <header>
+      <header className="flex flex-col gap-2">
         <h2 className="font-display text-xl font-bold text-on-surface">Dự báo của mô hình</h2>
-        <p className="font-body text-body-sm text-graphite">Có dự báo cho {forecasts.length} SKU. Khoảng dự báo chỉ mang tính tham khảo, không phải cam kết. Gợi ý buffer chỉ là lời khuyên, hệ thống không tự đổi tồn.</p>
+        <p className="font-body text-body-sm text-on-surface">
+          AI đang đoán: trong <strong>{horizonDays} ngày tới</strong>, mỗi sản phẩm sẽ bán được khoảng bao nhiêu cái.
+        </p>
+        <p className="font-body text-caption text-graphite">
+          Có dự báo cho {forecasts.length} SKU. "Thường nằm trong khoảng" là mức thấp đến cao hợp lý (khoảng 8 trên 10 lần, thực tế rơi vào đây), không phải cam kết. Hệ thống không tự đổi tồn kho theo dự báo.
+        </p>
       </header>
       <div className="overflow-x-auto">
         <table className="w-full text-left font-body text-body-sm">
           <caption className="sr-only">Dự báo của mô hình</caption>
           <thead>
             <tr className="text-caption uppercase tracking-[0.1em] text-graphite">
-              <th className="py-2">SKU</th><th className="py-2">Phương pháp</th><th className="py-2">Kỳ vọng</th><th className="py-2">Thấp</th>
-              <th className="py-2">Cao</th>{showQ95 ? <th className="py-2">Mức 95%</th> : null}<th className="py-2">Tin cậy</th>
-              <th className="py-2">Buffer gợi ý</th><th className="py-2">Cơ sở</th>
+              <th className="py-2">Sản phẩm</th>
+              <th className="py-2">Đã bán {windowDays} ngày qua</th>
+              <th className="py-2">AI đoán {horizonDays} ngày tới</th>
+              <th className="py-2">Thường nằm trong khoảng</th>
+              <th className="py-2">Kho đủ bán</th>
+              {details ? (
+                <>
+                  <th className="py-2">Phương pháp</th>{showQ95 ? <th className="py-2">Mức 95%</th> : null}<th className="py-2">Tin cậy</th>
+                  <th className="py-2">Buffer gợi ý</th><th className="py-2">Cơ sở</th>
+                </>
+              ) : null}
             </tr>
           </thead>
           <tbody>
-            {forecasts.map((row) => (
-              <tr key={row.variant_id} className="border-t border-line">
-                <td className="py-2 font-mono text-caption">{row.sku}</td>
-                <td className="py-2">{row.method ? (methodLabels[row.method] ?? row.method) : '—'}</td>
-                <td className="py-2 tabular-nums">{units(row.expected_units)}</td>
-                <td className="py-2 tabular-nums">{units(row.lower_units)}</td>
-                <td className="py-2 tabular-nums">{units(row.upper_units)}</td>
-                {showQ95 ? <td className="py-2 tabular-nums">{row.q95_units !== undefined ? units(row.q95_units) : '—'}</td> : null}
-                <td className="py-2 tabular-nums"><ConfidenceCell row={row} /></td>
-                <td className="py-2 tabular-nums"><BufferCell suggestion={row.buffer_suggestion} /></td>
-                <td className="py-2 text-graphite">{row.rationale}</td>
-              </tr>
-            ))}
+            {shown.map((row) => {
+              const observed = byVariant.get(row.variant_id);
+              return (
+                <tr key={row.variant_id} className="border-t border-line">
+                  <td className="py-2 font-mono text-caption">{row.sku}</td>
+                  <td className="py-2 tabular-nums">{observed ? count(observed.units_sold) : '—'}</td>
+                  <td className="py-2 font-semibold tabular-nums text-on-surface">{units(row.expected_units)}</td>
+                  <td className="py-2 tabular-nums">{units(row.lower_units)} – {units(row.upper_units)}</td>
+                  <td className="py-2 tabular-nums">{daysOfCover(row.expected_units, horizonDays, observed ? observed.on_hand - observed.reserved - observed.safety_buffer : undefined)}</td>
+                  {details ? (
+                    <>
+                      <td className="py-2">{row.method ? (methodLabels[row.method] ?? row.method) : '—'}</td>
+                      {showQ95 ? <td className="py-2 tabular-nums">{row.q95_units !== undefined ? units(row.q95_units) : '—'}</td> : null}
+                      <td className="py-2 tabular-nums"><ConfidenceCell row={row} /></td>
+                      <td className="py-2 tabular-nums"><BufferCell suggestion={row.buffer_suggestion} /></td>
+                      <td className="py-2 text-graphite">{row.rationale}</td>
+                    </>
+                  ) : null}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
+      <div className="flex flex-wrap items-center gap-3">
+        {relevant.length > forecastPreview ? (
+          <Button variant="ghost" size="sm" onClick={() => setAll((current) => !current)}>
+            {all ? `Chỉ hiện ${forecastPreview} sản phẩm có nhu cầu cao nhất` : `Xem tất cả ${count(relevant.length)} sản phẩm có bán`}
+          </Button>
+        ) : null}
+        <Button variant="ghost" size="sm" onClick={() => setDetails((current) => !current)} aria-pressed={details}>
+          {details ? 'Ẩn chi tiết kỹ thuật' : 'Hiện chi tiết kỹ thuật'}
+        </Button>
+      </div>
+      {hidden > 0 ? (
+        <p className="font-body text-caption text-graphite">
+          {count(hidden)} sản phẩm hầu như không bán (AI đoán dưới {units(negligibleUnits)} cái trong {horizonDays} ngày tới, và không thuộc nhóm bán nhiều nhất) nên được ẩn.
+        </p>
+      ) : null}
     </section>
   );
 }
@@ -153,7 +223,7 @@ function ForecastGaps({ live }: { live: AiRecommendation }) {
   );
 }
 
-export function AIPage({ mode }: { mode: DemoMode }) {
+export function AIPage({ mode, canChange = false }: { mode: DemoMode; canChange?: boolean }) {
   const [tab, setTab] = useState<AISectionTab>('recommendations');
   const [filters, setFilters] = useState<RecommendationFilters>(initialRecommendationFilters);
   const [horizon, setHorizon] = useState<number>(7);
@@ -252,20 +322,31 @@ export function AIPage({ mode }: { mode: DemoMode }) {
           ) : null}
           {isApi && live ? (
             <div className="flex flex-col gap-7">
-              <ObservedDemand observations={live.observations} windowDays={live.window_days} />
               {ready ? <ForecastGaps live={live} /> : null}
-              {ready && live.forecasts.length > 0 ? <ForecastLedger forecasts={live.forecasts} /> : null}
+              {ready && live.forecasts.length > 0 ? <ForecastLedger forecasts={live.forecasts} observations={live.observations} horizonDays={live.horizon_days} windowDays={live.window_days} /> : null}
+              <ObservedDemand observations={live.observations} windowDays={live.window_days} />
             </div>
           ) : null}
         </div>
       ) : null}
+      {tab === 'allocation' ? <AllocationProposalPanel variants={live?.observations ?? []} /> : null}
       {tab === 'models' ? (
-        <ModelRegistry
-          registry={features.source === 'api' ? features.value as AiFeatureRegistry | null : null}
-          loading={features.loading}
-          error={features.fixtureError}
-          retry={features.refresh}
-        />
+        <div className="flex flex-col gap-8">
+          <AiSettingsPanel mode={mode} canChange={canChange} onChanged={forecast.refresh} />
+          {/* The hosted-provider registry is an optional extra and is empty in most deployments. Collapsed, so three
+              "not connected" rows do not read as a broken screen above the choices people actually use. */}
+          <details className="rounded-card border border-line p-4">
+            <summary className="cursor-pointer font-body text-body-sm font-semibold text-on-surface">Nhà cung cấp mô hình bên ngoài (tuỳ chọn)</summary>
+            <div className="mt-4">
+              <ModelRegistry
+                registry={features.source === 'api' ? features.value as AiFeatureRegistry | null : null}
+                loading={features.loading}
+                error={features.fixtureError}
+                retry={features.refresh}
+              />
+            </div>
+          </details>
+        </div>
       ) : null}
       {tab === 'sync-health' ? <SyncHealthPanel mode={mode} /> : null}
       {tab === 'failures' ? <AIFailureStates /> : null}

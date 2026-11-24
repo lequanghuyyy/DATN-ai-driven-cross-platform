@@ -8,6 +8,36 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AiAllocationProposal struct {
+	ID                pgtype.UUID        `json:"id"`
+	VariantID         pgtype.UUID        `json:"variant_id"`
+	Strategy          string             `json:"strategy"`
+	RequestedStrategy string             `json:"requested_strategy"`
+	AvailableToSell   int64              `json:"available_to_sell"`
+	Weights           []byte             `json:"weights"`
+	Detail            []byte             `json:"detail"`
+	CreatedBy         pgtype.UUID        `json:"created_by"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+}
+
+type AiFeatureSetting struct {
+	Feature   string             `json:"feature"`
+	Selected  string             `json:"selected"`
+	Params    []byte             `json:"params"`
+	UpdatedBy pgtype.UUID        `json:"updated_by"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type AiFeatureSettingEvent struct {
+	ID        int64              `json:"id"`
+	Feature   string             `json:"feature"`
+	Previous  string             `json:"previous"`
+	Selected  string             `json:"selected"`
+	Params    []byte             `json:"params"`
+	ChangedBy pgtype.UUID        `json:"changed_by"`
+	ChangedAt pgtype.Timestamptz `json:"changed_at"`
+}
+
 type AiForecastItem struct {
 	RunID         pgtype.UUID `json:"run_id"`
 	VariantID     pgtype.UUID `json:"variant_id"`
@@ -40,6 +70,7 @@ type AiForecastRun struct {
 	DurationMs            int32              `json:"duration_ms"`
 	RejectedDetail        []byte             `json:"rejected_detail"`
 	CreatedAt             pgtype.Timestamptz `json:"created_at"`
+	RequestedOption       string             `json:"requested_option"`
 }
 
 type AllocationExecutionStep struct {
@@ -67,24 +98,41 @@ type AllocationExecutionStep struct {
 }
 
 type AllocationPlan struct {
-	ID                     pgtype.UUID        `json:"id"`
-	VariantID              pgtype.UUID        `json:"variant_id"`
-	CoreVersion            int64              `json:"core_version"`
-	BaseAllocationRevision int64              `json:"base_allocation_revision"`
-	AllocationRevision     int64              `json:"allocation_revision"`
-	AvailableToSell        int64              `json:"available_to_sell"`
-	PolicyType             string             `json:"policy_type"`
-	PolicyWeights          []byte             `json:"policy_weights"`
-	Status                 string             `json:"status"`
-	CanExecute             bool               `json:"can_execute"`
-	Issues                 []byte             `json:"issues"`
-	CreatedAt              pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
-	ExecutionPhase         string             `json:"execution_phase"`
-	StartedAt              pgtype.Timestamptz `json:"started_at"`
-	FinishedAt             pgtype.Timestamptz `json:"finished_at"`
-	LastError              pgtype.Text        `json:"last_error"`
-	PlanKind               string             `json:"plan_kind"`
+	ID                            pgtype.UUID        `json:"id"`
+	VariantID                     pgtype.UUID        `json:"variant_id"`
+	CoreVersion                   int64              `json:"core_version"`
+	BaseAllocationRevision        int64              `json:"base_allocation_revision"`
+	AllocationRevision            int64              `json:"allocation_revision"`
+	AvailableToSell               int64              `json:"available_to_sell"`
+	PolicyType                    string             `json:"policy_type"`
+	PolicyWeights                 []byte             `json:"policy_weights"`
+	Status                        string             `json:"status"`
+	CanExecute                    bool               `json:"can_execute"`
+	Issues                        []byte             `json:"issues"`
+	CreatedAt                     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt                     pgtype.Timestamptz `json:"updated_at"`
+	ExecutionPhase                string             `json:"execution_phase"`
+	StartedAt                     pgtype.Timestamptz `json:"started_at"`
+	FinishedAt                    pgtype.Timestamptz `json:"finished_at"`
+	LastError                     pgtype.Text        `json:"last_error"`
+	PlanKind                      string             `json:"plan_kind"`
+	PublicationWorkflowID         pgtype.UUID        `json:"publication_workflow_id"`
+	PublicationWorkflowGeneration int32              `json:"publication_workflow_generation"`
+	PosRevision                   int64              `json:"pos_revision"`
+	// POS remaining quota assumed by this plan; during a pending transition this is the desired post-transition amount.
+	PosRemaining int64 `json:"pos_remaining"`
+	// Core ATS available to online listings under this plan, independent of remote observed quantities.
+	OnlineBudget int64 `json:"online_budget"`
+	// POS allocation revision read by preview; StartAllocation must match it before applying the saved target.
+	PosExpectedRevision int64 `json:"pos_expected_revision"`
+	// POS mode requested by this plan; the live quota row changes only when the plan starts.
+	PosTargetMode string `json:"pos_target_mode"`
+	// POS quota requested by this plan, separate from the verified active POS grant.
+	PosTargetQuota     int64       `json:"pos_target_quota"`
+	PosTargetExplicit  bool        `json:"pos_target_explicit"`
+	PosActorUserID     pgtype.UUID `json:"pos_actor_user_id"`
+	MembershipRevision int64       `json:"membership_revision"`
+	HeldOnline         int64       `json:"held_online"`
 }
 
 type AllocationPlanItem struct {
@@ -266,6 +314,90 @@ type ChannelPublicationRequest struct {
 	UpdatedAt               pgtype.Timestamptz `json:"updated_at"`
 	SelectedPublicationID   pgtype.Text        `json:"selected_publication_id"`
 	ConfirmedAt             pgtype.Timestamptz `json:"confirmed_at"`
+}
+
+type ChannelPublicationWorkflow struct {
+	ID                 pgtype.UUID        `json:"id"`
+	ProductID          pgtype.UUID        `json:"product_id"`
+	ProductVersion     int64              `json:"product_version"`
+	State              string             `json:"state"`
+	RequestKey         string             `json:"request_key"`
+	Fingerprint        string             `json:"fingerprint"`
+	ActorUserID        pgtype.UUID        `json:"actor_user_id"`
+	SelectedVariantIds []byte             `json:"selected_variant_ids"`
+	Selection          []byte             `json:"selection"`
+	Preview            []byte             `json:"preview"`
+	Blockers           []byte             `json:"blockers"`
+	LastErrorCode      pgtype.Text        `json:"last_error_code"`
+	LeaseUntil         pgtype.Timestamptz `json:"lease_until"`
+	Attempts           int32              `json:"attempts"`
+	StartedAt          pgtype.Timestamptz `json:"started_at"`
+	FinishedAt         pgtype.Timestamptz `json:"finished_at"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+}
+
+type ChannelPublicationWorkflowChannel struct {
+	WorkflowID       pgtype.UUID        `json:"workflow_id"`
+	ChannelID        pgtype.UUID        `json:"channel_id"`
+	ChannelCode      string             `json:"channel_code"`
+	Position         int32              `json:"position"`
+	State            string             `json:"state"`
+	Configuration    []byte             `json:"configuration"`
+	DraftRequestID   pgtype.UUID        `json:"draft_request_id"`
+	DraftJobID       pgtype.Text        `json:"draft_job_id"`
+	PublishRequestID pgtype.UUID        `json:"publish_request_id"`
+	PublishJobID     pgtype.Text        `json:"publish_job_id"`
+	AttemptCount     int32              `json:"attempt_count"`
+	LastErrorCode    pgtype.Text        `json:"last_error_code"`
+	LastErrorMessage pgtype.Text        `json:"last_error_message"`
+	StartedAt        pgtype.Timestamptz `json:"started_at"`
+	PreparedAt       pgtype.Timestamptz `json:"prepared_at"`
+	PublishedAt      pgtype.Timestamptz `json:"published_at"`
+	VerifiedAt       pgtype.Timestamptz `json:"verified_at"`
+	FinishedAt       pgtype.Timestamptz `json:"finished_at"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+}
+
+type ChannelPublicationWorkflowEvent struct {
+	ID         int64              `json:"id"`
+	WorkflowID pgtype.UUID        `json:"workflow_id"`
+	ChannelID  pgtype.UUID        `json:"channel_id"`
+	VariantID  pgtype.UUID        `json:"variant_id"`
+	EventType  string             `json:"event_type"`
+	Message    string             `json:"message"`
+	Evidence   []byte             `json:"evidence"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+type ChannelPublicationWorkflowRetry struct {
+	RequestKey  string             `json:"request_key"`
+	WorkflowID  pgtype.UUID        `json:"workflow_id"`
+	ChannelID   pgtype.UUID        `json:"channel_id"`
+	Fingerprint string             `json:"fingerprint"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type ChannelPublicationWorkflowVariant struct {
+	WorkflowID           pgtype.UUID        `json:"workflow_id"`
+	VariantID            pgtype.UUID        `json:"variant_id"`
+	SKU                  string             `json:"sku"`
+	OnHand               int64              `json:"on_hand"`
+	Reserved             int64              `json:"reserved"`
+	SafetyBuffer         int64              `json:"safety_buffer"`
+	AvailableToSell      int64              `json:"available_to_sell"`
+	CoreVersion          int64              `json:"core_version"`
+	AllocationRevision   int64              `json:"allocation_revision"`
+	PolicyWeights        []byte             `json:"policy_weights"`
+	PreviewItems         []byte             `json:"preview_items"`
+	AllocationPlanID     pgtype.UUID        `json:"allocation_plan_id"`
+	AllocationGeneration int32              `json:"allocation_generation"`
+	AllocationState      string             `json:"allocation_state"`
+	LastErrorCode        pgtype.Text        `json:"last_error_code"`
+	LastErrorMessage     pgtype.Text        `json:"last_error_message"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
 }
 
 type ChannelSyncEvidence struct {
@@ -606,6 +738,223 @@ type InventoryPollAttempt struct {
 	LatencyMs        pgtype.Int8        `json:"latency_ms"`
 }
 
+type LazadaBrandMapping struct {
+	ChannelID       pgtype.UUID        `json:"channel_id"`
+	CoreBrand       string             `json:"core_brand"`
+	LazadaBrandID   string             `json:"lazada_brand_id"`
+	LazadaBrandName string             `json:"lazada_brand_name"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+}
+
+type LazadaConnection struct {
+	ChannelID              pgtype.UUID        `json:"channel_id"`
+	ShopID                 pgtype.UUID        `json:"shop_id"`
+	SellerID               string             `json:"seller_id"`
+	Country                string             `json:"country"`
+	Status                 string             `json:"status"`
+	AccessTokenCiphertext  []byte             `json:"access_token_ciphertext"`
+	AccessTokenExpiresAt   pgtype.Timestamptz `json:"access_token_expires_at"`
+	RefreshTokenCiphertext []byte             `json:"refresh_token_ciphertext"`
+	RefreshTokenExpiresAt  pgtype.Timestamptz `json:"refresh_token_expires_at"`
+	Capabilities           []byte             `json:"capabilities"`
+	LastVerifiedAt         pgtype.Timestamptz `json:"last_verified_at"`
+	LastErrorCode          pgtype.Text        `json:"last_error_code"`
+	ConnectedAt            pgtype.Timestamptz `json:"connected_at"`
+	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
+	SellerModel            string             `json:"seller_model"`
+}
+
+type LazadaImageMapping struct {
+	ID             pgtype.UUID        `json:"id"`
+	ChannelID      pgtype.UUID        `json:"channel_id"`
+	ProductID      pgtype.UUID        `json:"product_id"`
+	VariantID      pgtype.UUID        `json:"variant_id"`
+	CoreMediaID    pgtype.UUID        `json:"core_media_id"`
+	CoreChecksum   string             `json:"core_checksum"`
+	MediaScope     string             `json:"media_scope"`
+	Position       int32              `json:"position"`
+	IsPrimary      bool               `json:"is_primary"`
+	LazadaUrl      string             `json:"lazada_url"`
+	LazadaHashCode string             `json:"lazada_hash_code"`
+	Status         string             `json:"status"`
+	ErrorCode      pgtype.Text        `json:"error_code"`
+	AttemptCount   int32              `json:"attempt_count"`
+	LastAttemptAt  pgtype.Timestamptz `json:"last_attempt_at"`
+	VerifiedAt     pgtype.Timestamptz `json:"verified_at"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+}
+
+type LazadaListingMetadatum struct {
+	ListingID           pgtype.UUID        `json:"listing_id"`
+	ChannelID           pgtype.UUID        `json:"channel_id"`
+	Country             string             `json:"country"`
+	RemoteProductStatus string             `json:"remote_product_status"`
+	RemoteSKUStatus     string             `json:"remote_sku_status"`
+	LastSyncedAt        pgtype.Timestamptz `json:"last_synced_at"`
+	ShopSKU             string             `json:"shop_sku"`
+	Origin              string             `json:"origin"`
+	LastQcStatus        pgtype.Text        `json:"last_qc_status"`
+	LastQcReasonCode    pgtype.Text        `json:"last_qc_reason_code"`
+	LastQcReason        pgtype.Text        `json:"last_qc_reason"`
+}
+
+type LazadaMappingIssue struct {
+	ChannelID  pgtype.UUID        `json:"channel_id"`
+	SKUID      string             `json:"sku_id"`
+	ProductID  string             `json:"product_id"`
+	SellerSKU  string             `json:"seller_sku"`
+	Reason     string             `json:"reason"`
+	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+}
+
+type LazadaOauthState struct {
+	StateHash   string             `json:"state_hash"`
+	InitiatedBy pgtype.UUID        `json:"initiated_by"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+	ConsumedAt  pgtype.Timestamptz `json:"consumed_at"`
+	Outcome     string             `json:"outcome"`
+}
+
+type LazadaOrderFulfillmentAttempt struct {
+	ChannelID       pgtype.UUID        `json:"channel_id"`
+	ExternalOrderID string             `json:"external_order_id"`
+	Action          string             `json:"action"`
+	State           string             `json:"state"`
+	AttemptedAt     pgtype.Timestamptz `json:"attempted_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+}
+
+type LazadaOrderItemSnapshot struct {
+	ChannelID           pgtype.UUID        `json:"channel_id"`
+	ExternalOrderID     string             `json:"external_order_id"`
+	ExternalOrderItemID string             `json:"external_order_item_id"`
+	SKUID               string             `json:"sku_id"`
+	SellerSKU           string             `json:"seller_sku"`
+	NativeStatus        string             `json:"native_status"`
+	ObservedAt          pgtype.Timestamptz `json:"observed_at"`
+	PackageID           pgtype.Text        `json:"package_id"`
+	TrackingNumber      pgtype.Text        `json:"tracking_number"`
+}
+
+type LazadaOrderPollCheckpoint struct {
+	ChannelID     pgtype.UUID        `json:"channel_id"`
+	CursorAt      pgtype.Timestamptz `json:"cursor_at"`
+	LastSuccessAt pgtype.Timestamptz `json:"last_success_at"`
+	LastErrorCode pgtype.Text        `json:"last_error_code"`
+}
+
+type LazadaOrderReceipt struct {
+	ChannelID           pgtype.UUID        `json:"channel_id"`
+	ExternalOrderID     string             `json:"external_order_id"`
+	CoreOrderID         pgtype.UUID        `json:"core_order_id"`
+	NativeStatus        string             `json:"native_status"`
+	IngestionStatus     string             `json:"ingestion_status"`
+	SafeErrorCode       pgtype.Text        `json:"safe_error_code"`
+	LastRemoteUpdatedAt pgtype.Timestamptz `json:"last_remote_updated_at"`
+	LastSeenAt          pgtype.Timestamptz `json:"last_seen_at"`
+	AttemptCount        int32              `json:"attempt_count"`
+}
+
+type LazadaProductPublication struct {
+	ChannelID           pgtype.UUID        `json:"channel_id"`
+	ProductID           pgtype.UUID        `json:"product_id"`
+	ProductVersion      int64              `json:"product_version"`
+	SpecFingerprint     string             `json:"spec_fingerprint"`
+	State               string             `json:"state"`
+	RemoteItemID        pgtype.Text        `json:"remote_item_id"`
+	RemoteProductStatus string             `json:"remote_product_status"`
+	RemoteSkus          []byte             `json:"remote_skus"`
+	ExpectedSKUCount    int32              `json:"expected_sku_count"`
+	VerifiedSKUCount    int32              `json:"verified_sku_count"`
+	MappingState        string             `json:"mapping_state"`
+	PriceState          string             `json:"price_state"`
+	QcStatus            pgtype.Text        `json:"qc_status"`
+	QcReasonCode        pgtype.Text        `json:"qc_reason_code"`
+	QcReason            pgtype.Text        `json:"qc_reason"`
+	LastErrorCode       pgtype.Text        `json:"last_error_code"`
+	LatestJobID         pgtype.UUID        `json:"latest_job_id"`
+	VerifiedAt          pgtype.Timestamptz `json:"verified_at"`
+	QcCheckedAt         pgtype.Timestamptz `json:"qc_checked_at"`
+	LiveAt              pgtype.Timestamptz `json:"live_at"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+}
+
+type LazadaProductPublishEvent struct {
+	ID            int64              `json:"id"`
+	JobID         pgtype.UUID        `json:"job_id"`
+	ChannelID     pgtype.UUID        `json:"channel_id"`
+	ProductID     pgtype.UUID        `json:"product_id"`
+	CorrelationID pgtype.UUID        `json:"correlation_id"`
+	State         string             `json:"state"`
+	EventCode     string             `json:"event_code"`
+	Detail        []byte             `json:"detail"`
+	ActorUserID   pgtype.UUID        `json:"actor_user_id"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
+type LazadaProductPublishJob struct {
+	ID              pgtype.UUID        `json:"id"`
+	ChannelID       pgtype.UUID        `json:"channel_id"`
+	ProductID       pgtype.UUID        `json:"product_id"`
+	RequestKey      string             `json:"request_key"`
+	RequestSha256   string             `json:"request_sha256"`
+	ProductVersion  int64              `json:"product_version"`
+	SpecFingerprint string             `json:"spec_fingerprint"`
+	Operation       string             `json:"operation"`
+	State           string             `json:"state"`
+	AttemptCount    int32              `json:"attempt_count"`
+	LeaseUntil      pgtype.Timestamptz `json:"lease_until"`
+	RetryAfter      pgtype.Timestamptz `json:"retry_after"`
+	LastErrorCode   pgtype.Text        `json:"last_error_code"`
+	RemoteItemID    pgtype.Text        `json:"remote_item_id"`
+	CorrelationID   pgtype.UUID        `json:"correlation_id"`
+	ActorUserID     pgtype.UUID        `json:"actor_user_id"`
+	SubmittedAt     pgtype.Timestamptz `json:"submitted_at"`
+	VerifiedAt      pgtype.Timestamptz `json:"verified_at"`
+	QcCheckedAt     pgtype.Timestamptz `json:"qc_checked_at"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+}
+
+type LazadaProductSpecification struct {
+	ChannelID            pgtype.UUID        `json:"channel_id"`
+	ProductID            pgtype.UUID        `json:"product_id"`
+	SelectedCategoryID   string             `json:"selected_category_id"`
+	SelectedCategoryPath string             `json:"selected_category_path"`
+	BrandID              string             `json:"brand_id"`
+	BrandName            string             `json:"brand_name"`
+	ProductAttributes    []byte             `json:"product_attributes"`
+	VariantSpecs         []byte             `json:"variant_specs"`
+	Images               []byte             `json:"images"`
+	CoreSnapshot         []byte             `json:"core_snapshot"`
+	ExpectedCoreVersion  int64              `json:"expected_core_version"`
+	MetadataVersion      int64              `json:"metadata_version"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+}
+
+type LazadaPushOrder struct {
+	SellerID        string             `json:"seller_id"`
+	ExternalOrderID string             `json:"external_order_id"`
+	Revision        int64              `json:"revision"`
+	NextAttemptAt   pgtype.Timestamptz `json:"next_attempt_at"`
+	LeaseUntil      pgtype.Timestamptz `json:"lease_until"`
+}
+
+type LazadaVariantSyncRequest struct {
+	ChannelID     pgtype.UUID        `json:"channel_id"`
+	ProductID     pgtype.UUID        `json:"product_id"`
+	VariantID     pgtype.UUID        `json:"variant_id"`
+	State         string             `json:"state"`
+	LeaseUntil    pgtype.Timestamptz `json:"lease_until"`
+	NextAttemptAt pgtype.Timestamptz `json:"next_attempt_at"`
+	LastErrorCode pgtype.Text        `json:"last_error_code"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+}
+
 type Order struct {
 	ID                pgtype.UUID        `json:"id"`
 	Reference         string             `json:"reference"`
@@ -811,6 +1160,7 @@ type OrderPaymentObservation struct {
 	ObservedAt           pgtype.Timestamptz `json:"observed_at"`
 	ActorUserID          pgtype.UUID        `json:"actor_user_id"`
 	EvidenceFingerprint  string             `json:"evidence_fingerprint"`
+	Note                 string             `json:"note"`
 }
 
 type OrderRefundObservation struct {
@@ -996,6 +1346,8 @@ type ProductVariant struct {
 	PriceMinor       pgtype.Int8        `json:"price_minor"`
 	Barcode          pgtype.Text        `json:"barcode"`
 	ColorDescription string             `json:"color_description"`
+	PackageMetadata  []byte             `json:"package_metadata"`
+	AwaitingImage    bool               `json:"awaiting_image"`
 }
 
 // Append-only history of variants added to existing products. Written atomically with the new variant and its zero balance.
@@ -1445,13 +1797,14 @@ type ShopifyWebhookReconciliationEvidence struct {
 }
 
 type SimulatedChannelInventory struct {
-	ListingID      pgtype.UUID        `json:"listing_id"`
-	ChannelID      pgtype.UUID        `json:"channel_id"`
-	ExternalSKU    string             `json:"external_sku"`
-	ActualQuantity int64              `json:"actual_quantity"`
-	RemoteVersion  int64              `json:"remote_version"`
-	RemoteRevision int64              `json:"remote_revision"`
-	ObservedAt     pgtype.Timestamptz `json:"observed_at"`
+	ListingID          pgtype.UUID        `json:"listing_id"`
+	ChannelID          pgtype.UUID        `json:"channel_id"`
+	ExternalSKU        string             `json:"external_sku"`
+	ActualQuantity     int64              `json:"actual_quantity"`
+	RemoteVersion      int64              `json:"remote_version"`
+	RemoteRevision     int64              `json:"remote_revision"`
+	ObservedAt         pgtype.Timestamptz `json:"observed_at"`
+	AllocationRevision int64              `json:"allocation_revision"`
 }
 
 type SimulatorExternalAdjustment struct {
@@ -1489,6 +1842,7 @@ type SyncEvent struct {
 	TargetListingID      pgtype.UUID        `json:"target_listing_id"`
 	IdempotencyKey       pgtype.Text        `json:"idempotency_key"`
 	RequestedBy          pgtype.UUID        `json:"requested_by"`
+	MembershipRevision   pgtype.Int8        `json:"membership_revision"`
 }
 
 type SyncJob struct {
@@ -1547,11 +1901,45 @@ type User struct {
 }
 
 type VariantAllocationState struct {
+	VariantID                 pgtype.UUID        `json:"variant_id"`
+	CurrentRevision           int64              `json:"current_revision"`
+	NextRevision              int64              `json:"next_revision"`
+	UpdatedAt                 pgtype.Timestamptz `json:"updated_at"`
+	CoreVersion               int64              `json:"core_version"`
+	MembershipRevision        int64              `json:"membership_revision"`
+	MembershipAppliedRevision int64              `json:"membership_applied_revision"`
+	HeldOnline                int64              `json:"held_online"`
+}
+
+type VariantPosAllocation struct {
 	VariantID       pgtype.UUID        `json:"variant_id"`
-	CurrentRevision int64              `json:"current_revision"`
-	NextRevision    int64              `json:"next_revision"`
+	Mode            string             `json:"mode"`
+	DesiredMode     string             `json:"desired_mode"`
+	DesiredQuota    int64              `json:"desired_quota"`
+	ActiveQuota     int64              `json:"active_quota"`
+	RemainingQuota  int64              `json:"remaining_quota"`
+	Revision        int64              `json:"revision"`
+	TransitionState string             `json:"transition_state"`
+	RequestedAt     pgtype.Timestamptz `json:"requested_at"`
+	ActivatedAt     pgtype.Timestamptz `json:"activated_at"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
-	CoreVersion     int64              `json:"core_version"`
+}
+
+type VariantPosAllocationEvent struct {
+	ID             int64              `json:"id"`
+	VariantID      pgtype.UUID        `json:"variant_id"`
+	Revision       int64              `json:"revision"`
+	EventType      string             `json:"event_type"`
+	Mode           string             `json:"mode"`
+	DesiredMode    string             `json:"desired_mode"`
+	DesiredQuota   int64              `json:"desired_quota"`
+	ActiveQuota    int64              `json:"active_quota"`
+	RemainingQuota int64              `json:"remaining_quota"`
+	Quantity       int64              `json:"quantity"`
+	CorrelationID  pgtype.Text        `json:"correlation_id"`
+	ActorUserID    pgtype.UUID        `json:"actor_user_id"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 }
 
 // Append-only history of product_variants attribute changes. Written in the same transaction as the change itself.
@@ -1602,6 +1990,38 @@ type WoocommerceMappingIssue struct {
 	Reason            string             `json:"reason"`
 	FirstSeenAt       pgtype.Timestamptz `json:"first_seen_at"`
 	LastSeenAt        pgtype.Timestamptz `json:"last_seen_at"`
+}
+
+type WoocommerceOrderLifecycleJob struct {
+	OrderID                   pgtype.UUID        `json:"order_id"`
+	ChannelID                 pgtype.UUID        `json:"channel_id"`
+	ShopID                    pgtype.UUID        `json:"shop_id"`
+	ExternalOrderID           pgtype.Text        `json:"external_order_id"`
+	OperationID               pgtype.UUID        `json:"operation_id"`
+	Revision                  int64              `json:"revision"`
+	TargetStatus              string             `json:"target_status"`
+	State                     string             `json:"state"`
+	AttemptCount              int32              `json:"attempt_count"`
+	NextAttemptAt             pgtype.Timestamptz `json:"next_attempt_at"`
+	LeaseToken                pgtype.UUID        `json:"lease_token"`
+	LeaseUntil                pgtype.Timestamptz `json:"lease_until"`
+	SafeErrorCode             pgtype.Text        `json:"safe_error_code"`
+	ObservedStatus            pgtype.Text        `json:"observed_status"`
+	ObservedFulfillmentStatus pgtype.Text        `json:"observed_fulfillment_status"`
+	AttemptedAt               pgtype.Timestamptz `json:"attempted_at"`
+	VerifiedAt                pgtype.Timestamptz `json:"verified_at"`
+	CreatedAt                 pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt                 pgtype.Timestamptz `json:"updated_at"`
+}
+
+type WoocommerceOrderPaymentConfirmation struct {
+	OrderID              pgtype.UUID        `json:"order_id"`
+	RequestKey           string             `json:"request_key"`
+	RequestFingerprint   string             `json:"request_fingerprint"`
+	TransactionReference string             `json:"transaction_reference"`
+	Note                 string             `json:"note"`
+	ActorUserID          pgtype.UUID        `json:"actor_user_id"`
+	ConfirmedAt          pgtype.Timestamptz `json:"confirmed_at"`
 }
 
 type WoocommerceOrderPollCursor struct {

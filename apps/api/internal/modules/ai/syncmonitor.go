@@ -298,12 +298,19 @@ type ChannelHealth struct {
 	PeakScore float64       `json:"peak_score"`
 	Latest    *WindowScore  `json:"latest,omitempty"`
 	Series    []WindowScore `json:"series"`
+	// The fields below are filled by the channel_profile monitor: the recent window, the channel's own 7-day
+	// baseline, and the rule that fired. The Isolation Forest monitor leaves them empty.
+	Reasons  []string        `json:"reasons,omitempty"`
+	Profile  *ChannelProfile `json:"profile,omitempty"`
+	Baseline *ChannelProfile `json:"baseline,omitempty"`
 }
 
 // SyncHealthReport is the whole answer. Ready is false when no monitor is configured; nothing is invented.
 type SyncHealthReport struct {
-	Ready         bool            `json:"ready"`
-	Reason        string          `json:"reason,omitempty"`
+	Ready  bool   `json:"ready"`
+	Reason string `json:"reason,omitempty"`
+	// Method is the monitor the seller selected (iforest or channel_profile).
+	Method        string          `json:"method"`
 	GeneratedAt   time.Time       `json:"generated_at"`
 	Minutes       int             `json:"minutes"`
 	WindowSeconds int             `json:"window_seconds"`
@@ -333,6 +340,11 @@ func (s *Service) SyncHealth(ctx context.Context, minutes int, channelCode strin
 	}
 	now := s.now().UTC()
 	report := SyncHealthReport{GeneratedAt: now, Minutes: minutes, WindowSeconds: int(syncWindow.Seconds()), Channels: []ChannelHealth{}}
+	option, _ := s.selection(ctx, FeatureSyncMonitor)
+	report.Method = option
+	if option == MonitorChannelProfile {
+		return s.channelProfileReport(ctx, report, minutes, channelCode)
+	}
 	if s.monitor == nil {
 		report.Reason = "no_sync_monitor_configured"
 		return report, nil

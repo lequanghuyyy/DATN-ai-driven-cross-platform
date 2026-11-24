@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react';
 import { createProduct, type CreateProductInput } from '../../../api/products';
+import type { LlmProductSuggestion } from '../../../api/llm';
+import { AiProductSuggestion } from '../../ai-assist/AiSuggestPanels';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { newIdempotencyKey } from '../product.write';
@@ -83,6 +85,25 @@ export function CreateProductPanel({ onClose, onCreated }: { onClose: () => void
     },
   });
 
+  // Fills the form from an AI draft. It is a click the seller made, and nothing is saved until "Tạo sản phẩm".
+  const applySuggestion = (suggestion: LlmProductSuggestion) => {
+    setForm((current) => ({
+      ...current,
+      name: suggestion.name,
+      masterSku: suggestion.master_sku || current.masterSku,
+      category: suggestion.category || current.category,
+      brand: suggestion.brand || current.brand,
+      // The form's description is a single line, so paragraph breaks become spaces rather than running words together.
+      description: suggestion.description ? suggestion.description.replace(/\s*\n+\s*/g, ' ') : current.description,
+      shortDescription: suggestion.short_description || current.shortDescription,
+      attributesJson: Object.keys(suggestion.attributes).length > 0 ? JSON.stringify(suggestion.attributes, null, 2) : current.attributesJson,
+      variants: suggestion.variants.length > 0
+        ? suggestion.variants.map((variant) => ({ sku: variant.sku, color: variant.color, size: variant.size, price: variant.price_minor != null ? String(variant.price_minor) : '', barcode: '' }))
+        : current.variants,
+    }));
+    setError(null);
+  };
+
   const submit = async () => {
     const validation = validate(form);
     if (validation) { setError(validation); return; }
@@ -122,6 +143,7 @@ export function CreateProductPanel({ onClose, onCreated }: { onClose: () => void
   return (
     <section aria-label="Tạo sản phẩm" className="grid gap-4 rounded-card border border-line bg-white p-5">
       <div className="flex items-start justify-between gap-3"><div><h2 className="font-display text-lg font-bold">Thêm sản phẩm</h2><p className="font-body text-caption text-graphite">Sản phẩm mới được tạo ở trạng thái draft với tồn kho bằng 0.</p></div><Button variant="ghost" size="sm" onClick={onClose}>Đóng</Button></div>
+      <AiProductSuggestion category={form.category} masterSku={form.masterSku} onApply={applySuggestion} />
       <div className="grid gap-3 sm:grid-cols-2">
         <Input label="Tên sản phẩm" maxLength={200} {...field('name')} />
         <Input label="Master SKU" maxLength={64} {...field('masterSku')} />

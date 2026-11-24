@@ -1,12 +1,13 @@
 import { Tabs, type TabItem } from '../../../components/ui/Tabs';
 
-export type AISectionTab = 'recommendations' | 'models' | 'sync-health' | 'failures';
+export type AISectionTab = 'recommendations' | 'allocation' | 'models' | 'sync-health' | 'failures';
 
 const tabs: TabItem<AISectionTab>[] = [
-  { value: 'recommendations', label: 'Đề xuất (4)' },
-  { value: 'models', label: 'Mô hình (4)' },
+  { value: 'recommendations', label: 'Dự báo' },
+  { value: 'allocation', label: 'Chia hàng' },
+  { value: 'models', label: 'Chọn mô hình' },
   { value: 'sync-health', label: 'Giám sát đồng bộ' },
-  { value: 'failures', label: 'Dự phòng & giới hạn' },
+  { value: 'failures', label: 'Khi AI gặp sự cố' },
 ];
 
 export function AISectionTabs({ value, onChange }: { value: AISectionTab; onChange: (value: AISectionTab) => void }) {

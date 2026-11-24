@@ -1,101 +1,89 @@
-# Hướng AI đã chốt của Octoflow
+# Chức năng AI của Octoflow: bản tổng hợp
 
-Chốt 2026-11-17. Tài liệu này thay cho các mô tả rải rác trong `MODEL_CARDS.md`, các `PROTOCOL*.md` và `Plan.xlsx`. Khi có mâu thuẫn, tài liệu này là bản đúng.
+Cập nhật 2026-11-18, sau khi hoàn thành phần AI. Tài liệu này thay cho cách mô tả rải rác trong `MODEL_CARDS.md`, các `PROTOCOL*.md` và `Plan.xlsx`. Khi có mâu thuẫn, tài liệu này là bản đúng.
 
-## 1. Quyết định
+## 1. AI làm gì (một đoạn)
 
-**AI của Octoflow làm một việc: đề xuất mỗi kênh bán nên được giữ bao nhiêu tồn, dựa trên nhu cầu và độ trễ đồng bộ của chính kênh đó.** Người bán duyệt, rồi luồng xem trước và thực thi có sẵn trên `main` đưa đề xuất vào hệ thống. AI không bao giờ ghi vào tồn kho.
+Khi một sản phẩm bán trên nhiều kênh, AI **gợi ý mỗi kênh nên được giữ bao nhiêu hàng**, dựa trên số bán gần đây của từng kênh và tình trạng đồng bộ của kênh đó. Người bán xem đề xuất, xem trước bằng luồng phân bổ có sẵn, rồi duyệt và thực thi ở trang tồn kho. **AI không bao giờ ghi vào tồn kho**; có test kiểm điều này. Người dùng chọn cách làm của từng tính năng ngay trên giao diện (yêu cầu của thầy ở báo cáo 26/09).
 
-Lý do chọn:
+## 2. Các tính năng và lựa chọn
 
-1. **Đúng đề tài của thầy** (báo cáo 26/09): đồng bộ tồn kho đa kênh. AI tích hợp vào backend, backend gọi mô hình, kiểm đầu ra và áp chính sách; người dùng chọn mô hình cho từng tính năng.
-2. **Khớp kiến trúc thật**: `main` đã có `QuotaPolicy` (tỉ trọng theo kênh), `allocation_plans`, hạn ngạch POS riêng, `POST /api/v1/inventory/allocations/preview` (nhận `weights` theo kênh) và `/{planId}/execute`. AI chỉ cần cấp đầu vào cho bước preview.
-3. **Khớp bằng chứng đã đo**: LSTM chỉ hoà với SES đã chỉnh trên shop thật (0,563 so với 0,568), nên độ chính xác dự báo không phải nơi tạo ra giá trị. Giá trị nằm ở quyết định chia hàng, và đó là chỗ chưa ai đo.
-
-## 2. Phương pháp
-
-Hai mô hình nhỏ và một quy tắc quyết định:
-
-| Bước | Việc | Loại | Dữ liệu |
+| Tính năng | Câu hỏi | Lựa chọn (mặc định in đậm) | Mã |
 |---|---|---|---|
-| 1 | Dự báo nhu cầu tổng của SKU (7 ngày), rồi chia theo tỉ trọng bán gần đây của từng kênh | Chuỗi thời gian + thống kê | Đơn hàng theo kênh |
-| 2 | Dự đoán độ trễ đồng bộ p95 và nguy cơ lỗi của từng kênh | Ước lượng phân vị, học có giám sát | `sync_jobs.latency_ms`, `sync_job_attempts`, `reconciliation_attempts` |
-| 3 | Quy tắc newsvendor: số giữ cho kênh = nhu cầu trong khoảng thời gian số liệu kênh còn cũ + dự phòng theo phân vị; kênh đang báo động bị giảm phần | Quy tắc thống kê | Đầu ra bước 1 và 2 |
+| **Dự báo bán hàng** | Tuần tới mỗi sản phẩm bán bao nhiêu? | **Tự chọn theo cổng của shop** · SES đã chỉnh · Lặp lại tuần trước · LSTM nhỏ (mạng nơ-ron, chỉ khi dịch vụ đã nạp trọng số) | `apps/ai/forecast`, `modules/ai/local.go` |
+| **Chia hàng theo kênh** | Mỗi kênh nên giữ bao nhiêu hàng? | **Theo cấu hình hiện tại** · Theo tỉ trọng bán 28 ngày · Theo bán gần đây, ưu tiên ngày mới | `modules/ai/allocation.go`, `allocservice.go` |
+| **Giám sát đồng bộ** | Việc cập nhật tồn giữa các kênh có ổn không? | **Isolation Forest + luật** · Độ trễ và tỉ lệ lỗi từng kênh | `apps/ai/sync_health`, `modules/ai/channelprofile.go` |
+| **Hàng đệm an toàn** | Có nên chừa thêm hàng khi đồng bộ chậm không? | **Tắt** · Động theo độ trễ đo thật | `modules/ai/buffer.go`, `bufferselect.go` |
+
+- Lựa chọn lưu trên máy chủ (bảng `ai_feature_settings`), chỉ quản trị viên đổi được, mỗi lần đổi ghi vào lịch sử (`ai_feature_setting_events`). Mỗi lần chạy dự báo ghi cả lựa chọn được yêu cầu (`requested_option`) lẫn mô hình thực trả lời.
+- Một lựa chọn mà môi trường này không chạy được (ví dụ chưa kết nối dịch vụ Python) vẫn hiện nhưng bị khoá kèm lý do và không lưu được. Nếu lựa chọn đã lưu không chạy được thì tính năng báo "chưa sẵn sàng", không đưa số thay thế.
+- API: `GET /api/v1/ai/settings`, `PUT /api/v1/ai/settings/{feature}`, `GET /api/v1/ai/settings/history`, `POST /api/v1/ai/allocation/proposals`, `GET /api/v1/ai/channel-profiles`. Giao diện: tab **Chia hàng** và **Chọn mô hình** của trang Trợ lý AI.
+
+### Luồng đề xuất chia hàng
 
 ```
-Đơn theo kênh ──► (1) nhu cầu từng kênh ─┐
-Log đồng bộ ────► (2) độ trễ/lỗi từng kênh ─┼─► (3) ĐỀ XUẤT tỉ trọng + buffer
-                                           │            │
-                                           │   người bán duyệt
-                                           │            │
-                              preview → execute → outbox → connector (có sẵn)
+Đơn theo kênh (28 ngày) ─┐
+Tình trạng từng kênh ────┼─► ĐỀ XUẤT tỉ lệ từng kênh ─► bộ kiểm ─► người bán xem
+Tồn còn bán được, POS ───┘                                            │
+                                                  xem trước (luồng có sẵn) ─► duyệt, thực thi ở trang tồn kho
 ```
 
-Bước 3 là chính sách thống kê dùng dự báo, không phải mô hình học mới. Báo cáo không gọi nó là mạng nơ-ron.
+Bộ kiểm từ chối đề xuất (HTTP 422, không lưu) nếu: tổng hạn ngạch vượt tồn còn bán được trừ phần POS dành riêng; có kênh bị lỗi, mất kết nối hoặc đang báo động mà vẫn nhận hàng; trọng số ngoài khoảng; kênh lạ. Kênh lỗi không nhận hàng nhưng vẫn nằm trong danh sách xem trước để không bị loại khỏi kế hoạch.
 
-## 3. Giữ, sửa, bỏ
+## 3. Đã đo được gì
 
-| Thành phần | Quyết định | Ghi chú |
+| Thí nghiệm | Kết quả | Tài liệu |
 |---|---|---|
-| Dự báo SES + cổng chọn mô hình (`apps/ai/forecast`) | **Giữ làm nền** | LSTM chỉ là ứng viên của cổng, không đứng ở tiêu đề |
-| Giám sát đồng bộ (`apps/ai/sync_health`) | **Sửa** | Isolation Forest chỉ còn là phương án đối chứng; thêm ước lượng độ trễ/lỗi theo kênh (bước 2) |
-| Dynamic Safety Buffer | **Sửa, thành tham số của phân bổ** | Thay độ trễ nhập tay (`AI_SYNC_DELAY_SECONDS`) bằng p95 đo từ `sync_jobs.latency_ms`; mặc định vẫn tắt (EX03) |
-| Phân bổ theo kênh | **Làm mới** | Chưa có mã |
-| Chọn mô hình theo tính năng | **Làm trước** | Yêu cầu trực tiếp của GVHD; hiện `GET /api/v1/ai/features` chỉ đọc biến môi trường |
-| Reservation Lock + phát hiện sóng đơn | **Bỏ khỏi sản phẩm** | Giữ trong báo cáo như kết quả âm: lock chỉ có lợi khi đồng bộ ≈ 5 phút |
-| API dự báo ngoài, SKU Matcher, EX06, EX08 | **Bỏ khỏi phạm vi** | Ghi là hướng mở rộng |
+| Phép thử dịch vụ đang phục vụ, shop H&M thật, 12 tuần gốc, 2.196 cặp | SES (đang chạy) sai số 0,544; lặp lại tuần trước 0,554; **LSTM 0,505** (tốt hơn SES ở 11/12 tuần, nhưng dự báo thấp hơn thực tế 10%); khoảng 80% trúng 85–86%. Cổng vẫn giữ SES làm mặc định; LSTM là lựa chọn của người bán | `docs/ai/forecast/RESULTS_SERVING_BACKTEST.md` |
+| EX02: LSTM nhỏ so với SES | Thắng SES chưa chỉnh khoảng 7% (M5) và 26–29% (H&M), 6/6 seed. **Hoà** với SES đã chỉnh trên shop H&M thật (0,563 so với 0,568) nên cổng giữ SES | `docs/ai/forecast/RESULTS_EX02*.md` |
+| EX03: hàng đệm | Bán vượt tồn do độ trễ hiếm; hàng đệm chỉ có lợi khi đồng bộ từ 60 phút và phạt bán vượt từ 25 lần | `docs/ai/buffer/RESULTS.md` |
+| Giám sát (60 ngày mô phỏng) | Isolation Forest bắt 69,6% lỗi, bỏ sót lỗi độ trễ; kết hợp luật 94,3% | `docs/ai/sync_health/` |
+| Reservation Lock | Chỉ có lợi khi đồng bộ khoảng 5 phút; không đưa vào ứng dụng | `docs/ai/reservation_lock/` |
+| **EX-ALLOC** (chia hàng, 24 ô, 30 seed) | `recent_share` thắng chia đều ở 9 ô tồn sát có nhu cầu lệch và hoà ở 3 ô nhu cầu cân bằng (H1 ủng hộ). **Hàng đệm theo độ trễ không có tác dụng**: bán vượt tồn = 0 ở cả 24 ô, hàng đệm chỉ làm mất đơn (H2, H3 không ủng hộ) | `docs/ai/allocation/PROTOCOL.md`, `RESULTS.md` |
+| **EX-ALLOC-2** (bỏ hàng đệm, seed mới 101–130) | `recency_weighted` không thua `recent_share` ở ô nào, thắng ở `shift`; thắng chia đều ở 9 ô tồn sát có nhu cầu lệch, hoà ở 3 ô cân bằng; không gây thêm bán vượt tồn (H4–H6 ủng hộ) | `docs/ai/allocation/PROTOCOL_2.md`, `RESULTS_2.md` |
+| **EX-ALLOC-3** (kho dùng chung, 27 ô, 30 seed mới 201–230) | Khi các kênh cùng hiển thị một tồn dùng chung (không chia hạn ngạch), **cách hiện tại có bán nhầm** và nó tăng theo lưu lượng và độ trễ: trung bình 0,84 / 6,1 / 14,5 đơn vị mỗi hai tuần ở 6000 đơn vị/ngày với độ trễ 15 giây / 5 phút / 60 phút (khoảng 0,02% số bán). Giới hạn số hiển thị **theo từng kênh** (`ai.ExposureReserves`) đưa bán nhầm về gần 0 mà chỉ giảm 1,8–16 đơn vị bán; hàng đệm chung hiện có cũng triệt bán nhầm nhưng giảm 31–407 đơn vị bán. Chia hạn ngạch riêng (`partition`, như chức năng chia hàng ở trên) cũng không bán nhầm và không mất đơn. Ở shop 60 đơn vị/ngày không có gì để sửa (H8–H11 ủng hộ; H7 lệch ở 2/9 ô, chênh lệch dưới 1 đơn vị) | `docs/ai/allocation/PROTOCOL_3.md`, `RESULTS_3.md` |
 
-## 4. Chọn mô hình theo tính năng (cũng là các phương án đối chứng)
+**Mức độ lợi ích của chia theo nhu cầu, nói đúng quy mô:** khi tồn sát (bằng khoảng 95% nhu cầu kỳ vọng), `recency_weighted` bán thêm khoảng 2–5 đơn vị trong 800 (0,3–0,6%) so với chia đều, và số khách bị từ chối trong khi kho vẫn còn hàng giảm khoảng 3–5 lần (ví dụ 35 xuống 7). Khi tồn dư hoặc nhu cầu cân bằng thì không có khác biệt. Đây là lợi ích nhỏ về doanh số, rõ hơn về trải nghiệm khách.
 
-| Tính năng | Lựa chọn trong giao diện |
-|---|---|
-| Dự báo | SES đã chỉnh (mặc định) · Naive · ARIMA · LSTM (chỉ khi qua cổng) |
-| Phân bổ | Cố định theo tỉ lệ cấu hình (hiện tại) · Theo tỉ trọng bán gần đây · Theo dự báo kèm phân vị và độ trễ |
-| Giám sát đồng bộ | Isolation Forest · Isolation Forest + luật tay · Ước lượng độ trễ/lỗi theo kênh |
-| Buffer | Tắt (mặc định) · Động theo độ trễ đo thật |
+**Kết luận gộp của ba thí nghiệm (điều đáng nói với hội đồng):** (1) chia **hạn ngạch riêng cho từng kênh** (cơ chế phân bổ sẵn có của hệ thống) triệt bán nhầm theo cấu trúc, và AI làm cho nó không mất đơn bằng cách chia theo nhu cầu; (2) nếu vận hành kho dùng chung thì bán nhầm là có thật nhưng nhỏ (dưới 0,02% số bán ở mức giả định lớn nhất), và giới hạn theo từng kênh xử lý tốt hơn hàng đệm chung; (3) độ trễ đồng bộ chỉ đáng kể khi lưu lượng đơn và độ trễ cùng lớn. Phần (2) **chưa** có trong ứng dụng: hệ thống chỉ có một hàng đệm chung và đưa vào cần đổi cách đẩy tồn lên kênh, ngoài phạm vi AI.
 
-Mỗi lần chạy ghi vào audit cả *mô hình được yêu cầu* lẫn *mô hình thực chạy* (khác nhau khi có dự phòng).
+**Hệ quả với sản phẩm:** gợi ý chia hàng **không còn kèm hàng đệm**. Phần hàng đệm vẫn là tính năng riêng (mặc định tắt, theo EX03) với độ trễ đo thật. Dự báo không đổi tỉ lệ chia (tỉ lệ chỉ phụ thuộc số bán theo kênh); nó chỉ cho biết kho đủ bán bao nhiêu ngày (`cover_days`), là thông tin chứ không phải ngưỡng.
 
-## 5. Câu hỏi nghiên cứu và cách đo
+## 4. Điều phải nói đúng khi báo cáo
 
-> Dự đoán nhu cầu và độ trễ từng kênh để chia tồn có giảm đơn bị từ chối và bán vượt tồn so với chia cố định không, và ở độ trễ đồng bộ nào thì có lợi?
+1. Mọi số liệu đến từ mô phỏng hoặc dữ liệu công khai (M5, H&M). **Chưa có doanh số thật của shop Việt Nam.** Độ trễ đồng bộ "đo thật" là của kênh mô phỏng, chỉ cho các job đã giao thành công.
+2. EX-ALLOC là mô phỏng với nhu cầu Poisson độc lập giữa các kênh, độ trễ đo hoàn hảo, không đẩy thất bại, không huỷ đơn. **Bán vượt tồn bằng 0 là hệ quả của mô hình, không phải bằng chứng rằng nó không xảy ra ở shop thật.** Shop lớn hơn hoặc đồng bộ chậm nhiều giờ cần thí nghiệm riêng.
+3. Giao thức EX-ALLOC có một sửa đổi trước khi chạy (tồn 500→800, chu kỳ chia lại 6→24 giờ) vì thước đo ban đầu bão hoà; ghi ở mục 9 của `PROTOCOL.md`. Giao thức 2 do kết quả của lần 1 gợi ý, nên dùng seed mới.
+4. Các chính sách chia hàng là chính sách thống kê, không phải mô hình học: đừng gọi chúng là mạng nơ-ron.
+5. Giám sát Isolation Forest huấn luyện trên log mô phỏng, chưa kiểm trên kênh thật. Phương án "độ trễ và tỉ lệ lỗi" là luật đọc được, so với mức nền 7 ngày của chính kênh.
+6. Dự báo: LSTM thắng cách đoán đơn giản trên dữ liệu công khai. Trên shop H&M thật, quy trình huấn luyện có hiệu chỉnh cho kết quả hoà với SES, còn LSTM thô qua dịch vụ phục vụ tốt hơn SES (0,505 so với 0,544) nhưng dự báo thấp hơn 10% và chỉ có một shop, 12 tuần. Hệ thống mặc định chạy SES theo cổng; LSTM là lựa chọn người bán đổi được.
+7. Reservation Lock không được khuyến nghị bật; đó là kết quả, không phải thiếu sót.
+8. Các API ngoài (nhà cung cấp mô hình hosted) còn nguyên mã nhưng không có khoá nên không thử; SKU Matcher, EX06, EX08 không làm.
 
-- **Thước đo:** đơn bị từ chối khi kho còn hàng (fill rate), bán vượt tồn, tồn nhàn rỗi, độ trễ đồng bộ p50/p95.
-- **Kịch bản:** mở rộng bộ chạy `apps/api/cmd/experiment` (đã có seed, hash đầu vào, `stale-channel`, `contention`, `traffic`): nhu cầu cân bằng, lệch kênh, lệch kênh kèm livestream.
-- **Quy tắc:** viết giao thức trước khi chạy; tối thiểu 5 seed; báo cả kết quả âm.
-- **Đối chứng:** cố định · tỉ trọng gần đây · dự báo + phân vị · dự báo + phân vị + độ trễ.
+## 5. Kiểm thử (2026-11-18)
 
-## 6. Các điểm yếu đã biết (phải sửa hoặc nói rõ)
-
-| # | Vấn đề | Cách xử lý |
+| Phần | Lệnh | Kết quả |
 |---|---|---|
-| 1 | Chọn mô hình theo tính năng chỉ đọc, trong khi `Plan.xlsx` ghi "Đã xong" | Làm thật; sửa trạng thái |
-| 2 | Buffer dùng độ trễ nhập tay, không dùng `sync_jobs.latency_ms` | Nối p95 đo thật; nếu thưa thì dùng mặc định và ghi rõ |
-| 3 | `latency_ms` chỉ ghi cho job thành công, trên kênh mô phỏng | Ghi rõ "đo trên kênh mô phỏng" |
-| 4 | Bộ chạy thí nghiệm chưa có nhánh AI, chỉ có `SafetyBuffer` cố định | Thêm nhánh AI vào bộ chạy |
-| 5 | Dữ liệu mẫu trên giao diện nêu tên mô hình không tồn tại | Thay bằng tên thật |
-| 6 | `Plan.xlsx` sai trạng thái theo cả hai chiều | Rà lại từng dòng |
-| 7 | Chưa có doanh số thật của shop; Giám sát huấn luyện trên log mô phỏng | Ghi rõ trong mọi bảng kết quả |
-| 8 | Nhánh `feat/ai-playground` cũ hơn `origin/main` 157 commit | Hợp nhất trước khi viết mã |
+| Go, test đơn vị | `cd apps/api && go test ./...` | qua (55 test trong `modules/ai` và `allocsim`) |
+| Go, test tích hợp (Postgres thật) | `go test -tags integration ./...` với `APP_ENV=test` và `DB_*` | qua (99 test trong `modules/ai` và `allocsim`) |
+| Python | `cd apps/ai && python -m pytest -q` | 99 qua |
+| Seller | `cd apps/seller && npx tsc --noEmit && npx vitest run` | kiểu đúng; 53 test qua |
+| Bản dựng | `npm run build` | qua |
+| Migration | `migration_integration_test.go` | Down rồi Up lại đều chạy |
 
-## 7. Lịch đến mốc đóng tính năng 29/11 (còn 12 ngày)
+Hai điều không thuộc phần AI nhưng cần biết:
 
-| Ngày | Việc |
-|---|---|
-| 0 | Hợp nhất nhánh với `main` |
-| 1–2 | Lưu lựa chọn mô hình theo tính năng (bảng, API đặt/đọc, lịch sử, audit, giao diện) |
-| 2–4 | Hàm đề xuất phân bổ kèm bộ kiểm (tổng ≤ ATS, không đụng phần POS, không dồn vào kênh đang lỗi); nối độ trễ đo thật |
-| 4–5 | Giao thức thí nghiệm; thêm kịch bản lệch kênh vào bộ chạy |
-| 5–8 | Chạy thí nghiệm, phân tích |
-| 8–10 | API đề xuất và màn hình duyệt (dùng lại preview/execute) |
-| 10–12 | Tài liệu, model card, slide, `Plan.xlsx` |
+- `npm run validate:contracts` **thất bại sẵn trên `origin/main`**: schema `confirm` của hai route eBay `inventory-locations` không hợp lệ. Không liên quan thay đổi này; các route AI mới không có lỗi.
+- Ngày 17/11 commit `0a98c07` trên `main` đã **xoá toàn bộ file test** của repo, gồm cả test của phần AI. Test của phần AI đã được khôi phục và mở rộng trong nhánh này; có nên giữ chúng trong repo là quyết định của nhóm.
 
-Nếu trễ, cắt **màn hình duyệt** trước. Kết quả thí nghiệm và việc chọn mô hình là hai thứ được chấm.
+## 6. Chạy lại
 
-## 8. Điều phải nói đúng khi báo cáo
+```
+# thí nghiệm
+cd apps/api
+go run ./cmd/allocsim -protocol ../../docs/ai/allocation/PROTOCOL.md -out ../../docs/ai/allocation/results/allocsim.json -md ../../docs/ai/allocation/RESULTS.md
+go run ./cmd/allocsim -experiment 2 -protocol ../../docs/ai/allocation/PROTOCOL_2.md -out ../../docs/ai/allocation/results/allocsim2.json -md ../../docs/ai/allocation/RESULTS_2.md
+go run ./cmd/allocsim -experiment 3 -protocol ../../docs/ai/allocation/PROTOCOL_3.md -out ../../docs/ai/allocation/results/allocsim3.json -md ../../docs/ai/allocation/RESULTS_3.md
+```
 
-1. Lợi ích của chia theo nhu cầu và độ trễ **chưa được đo** tính đến 17/11. Nếu không hơn chia cố định thì đó vẫn là kết luận hợp lệ.
-2. Mọi số liệu đến từ mô phỏng hoặc dữ liệu công khai (M5, H&M), **chưa phải doanh số thật của shop Việt Nam**; độ trễ đo thật là của kênh mô phỏng.
-3. Dự báo thắng cách đoán đơn giản trên dữ liệu công khai nhưng **hoà** trên shop H&M thật; hệ thống đang chạy SES đã chỉnh.
-4. Lock **không được khuyến nghị bật**; đó là kết quả, không phải thiếu sót.
-5. AI không ghi vào tồn kho; có test kiểm điều này.
+Cả ba chạy trong vài giây và cho kết quả giống hệt từng lần (seed cố định; đã kiểm tra chạy lại sau khi sửa mã).

@@ -111,9 +111,9 @@ export function App() {
   else if (route.name === 'channel-detail') page = null;
   else if (route.name === 'sync') page = <SyncPage mode={mode} />;
   else if (route.name === 'reports') page = <ReportsPage mode={mode} />;
-  else if (route.name === 'ai') page = <AIPage mode={mode} />;
+  else if (route.name === 'ai') page = <AIPage mode={mode} canChange={auth.user.role === 'ADMIN'} />;
   else if (route.name === 'ai-detail' && route.id) page = <RecommendationDetailPage id={route.id} mode={mode} />;
-  else if (route.name === 'settings') page = <SettingsPage mode={mode} />;
+  else if (route.name === 'settings') page = <SettingsPage mode={mode} canManageAi={auth.user.role === 'ADMIN'} />;
   else if (route.name === 'simulator') page = auth.user.role === 'ADMIN' ? <LivestreamSimulatorPage /> : <NotFoundPage />;
   else page = <NotFoundPage />;
   const screen = <Suspense fallback={<section className="mx-auto w-full max-w-[1240px] py-8"><LoadingState label="Đang tải…" /></section>}>{page}</Suspense>;

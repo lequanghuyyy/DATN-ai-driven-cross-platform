@@ -123,7 +123,7 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
         <OperationDisclosure title="Vòng đời và tác vụ danh mục" description="Trạng thái, thêm SKU và nhập CSV">
           <div className="grid gap-5">
             <ProductLifecycle productId={id} status={apiProduct.status} availableToSell={apiProduct.availableToSell} canWrite={canWrite} disabledReason={disabledReason} onTransitioned={page.refresh} />
-            <AddProductVariantPanel productId={id} canWrite={canWrite} disabledReason={disabledReason} onAdded={page.refresh} />
+            <AddProductVariantPanel productId={id} canWrite={canWrite} disabledReason={disabledReason} onAdded={page.refresh} assist={{ name: apiProduct.name, masterSku: apiProduct.masterSku, category: apiProduct.category, variants: apiProduct.variants.map((variant) => ({ sku: variant.sku, color: variant.color, size: variant.size })) }} />
             <ProductImportPanel canWrite={canWrite} disabledReason={disabledReason} onCommitted={page.refresh} />
           </div>
         </OperationDisclosure>

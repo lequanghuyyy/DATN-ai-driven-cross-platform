@@ -67,6 +67,37 @@ func (p *LocalProvider) Model() string {
 	return p.model
 }
 
+// Methods asks the service which `method` values it accepts (GET /health). A service older than the selector reports
+// none, which callers treat as "only what every service has".
+func (p *LocalProvider) Methods(ctx context.Context) ([]string, error) {
+	if p == nil || p.BaseURL == "" {
+		return nil, ErrProviderUnavailable
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.BaseURL+"/health", nil)
+	if err != nil {
+		return nil, err
+	}
+	client := p.Client
+	if client == nil {
+		client = http.DefaultClient
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrProviderFailed, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("%w: forecast service health returned HTTP %d", ErrProviderFailed, resp.StatusCode)
+	}
+	var health struct {
+		Methods []string `json:"methods"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&health); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidResponse, err)
+	}
+	return health.Methods, nil
+}
+
 func (p *LocalProvider) HistoryDays() int {
 	if p == nil || p.HistoryWindow <= 0 {
 		return localHistoryDays
@@ -107,7 +138,11 @@ func (p *LocalProvider) ForecastSeries(ctx context.Context, request SeriesReques
 	if !ok {
 		return SeriesResult{}, nil
 	}
-	body, err := json.Marshal(map[string]any{"horizon_days": request.Horizon, "as_of": request.AsOf.Format("2006-01-02"), "series": series})
+	payload := map[string]any{"horizon_days": request.Horizon, "as_of": request.AsOf.Format("2006-01-02"), "series": series}
+	if request.Method != "" {
+		payload["method"] = request.Method
+	}
+	body, err := json.Marshal(payload)
 	if err != nil {
 		return SeriesResult{}, fmt.Errorf("%w: %v", ErrInvalidResponse, err)
 	}

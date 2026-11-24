@@ -1,4 +1,4 @@
-import { createApiClient } from './client';
+import { apiFetch, createApiClient } from './client';
 import { ApiRequestError, parseApiError } from '../core/api-error';
 
 /**
@@ -26,6 +26,9 @@ export type AiBufferSuggestion = {
   source: 'dynamic' | 'disabled' | 'no_forecast' | 'forecast_invalid' | 'forecast_stale' | 'no_stock' | 'bad_input';
   reason: string;
   valid_until: string;
+  /** The sync delay the policy was given, and where it came from: measured:<channel>, configured, off or none. */
+  delay_seconds?: number;
+  delay_source?: string;
 };
 
 /** A forecast the output guard refused, with the reason. */
@@ -67,6 +70,8 @@ export type AiRecommendation = {
   /** Empty whenever `ready` is false. */
   forecasts: AiForecast[];
   model_version?: string;
+  /** The method the seller selected for this feature (auto, ses, naive). What answered is in `provider`/`model`. */
+  requested_method?: string;
   /** Audit row for this request; absent when the audit write failed. */
   run_id?: string;
   as_of?: string;
@@ -160,6 +165,10 @@ export type AiChannelHealth = {
   type: string;
   environment: string;
   status: 'alarm' | 'watch' | 'ok' | 'idle';
+  /** Filled by the channel_profile monitor: the rule that fired, the recent window and the channel's own 7-day baseline. */
+  reasons?: string[];
+  profile?: AiChannelProfile;
+  baseline?: AiChannelProfile;
   active_windows: number;
   idle_windows: number;
   peak_score: number;
@@ -168,6 +177,8 @@ export type AiChannelHealth = {
 };
 
 export type AiSyncHealth = {
+  /** The monitor the seller selected: iforest or channel_profile. */
+  method?: string;
   /** True only when a monitor answered. */
   ready: boolean;
   reason?: 'no_sync_monitor_configured';
@@ -197,4 +208,138 @@ export async function getAiSyncHealth(minutes = 30, signal?: AbortSignal): Promi
   }
   if (!data) throw new Error('Dữ liệu giám sát đồng bộ nhận về không hợp lệ.');
   return data as unknown as AiSyncHealth;
+}
+
+/** Measured delivery behaviour of one channel. The latency fields are null until enough delivered updates back them. */
+export type AiChannelProfile = {
+  code: string;
+  attempts: number;
+  failed: number;
+  fail_rate: number;
+  latency_samples: number;
+  latency_p50_ms: number | null;
+  latency_p95_ms: number | null;
+};
+
+export type AiSettingKey = 'demand_forecast' | 'allocation' | 'sync_monitor' | 'buffer';
+
+/** One choice of a feature. `available` is false when this deployment cannot run it; `reason` is a code. */
+export type AiOption = { key: string; label: string; description: string; available: boolean; reason?: string };
+
+export type AiFeatureSetting = {
+  key: AiSettingKey;
+  label: string;
+  question: string;
+  default: string;
+  selected: string;
+  /** False while nobody has chosen and the default applies. */
+  saved: boolean;
+  params: Record<string, unknown>;
+  /** False when the SELECTED option cannot run here; `reason` says why. */
+  ready: boolean;
+  reason?: string;
+  options: AiOption[];
+  updated_at?: string;
+  updated_by?: string;
+};
+
+export type AiSettings = { features: AiFeatureSetting[] };
+
+export type AiSettingEvent = {
+  id: number;
+  feature: string;
+  previous: string;
+  selected: string;
+  params: Record<string, unknown>;
+  changed_by?: string;
+  changed_by_email?: string;
+  changed_at: string;
+};
+
+export async function aiJson<T>(path: string, init: RequestInit, fallback: string): Promise<T> {
+  const response = await apiFetch(path, { cache: 'no-store', ...init });
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    body = undefined;
+  }
+  if (!response.ok) {
+    if (body && typeof body === 'object') {
+      try {
+        throw new ApiRequestError(parseApiError(body), response.status);
+      } catch (error) {
+        if (error instanceof ApiRequestError) throw error;
+      }
+    }
+    throw new Error(fallback);
+  }
+  if (!body) throw new Error(fallback);
+  return body as T;
+}
+
+/** The catalogue of methods per feature, with the saved choice. */
+export async function getAiSettings(signal?: AbortSignal): Promise<AiSettings> {
+  return aiJson<AiSettings>('/api/v1/ai/settings', { signal }, 'Không đọc được lựa chọn mô hình AI. Hãy thử lại sau.');
+}
+
+/** Administrators only. Saving a choice only decides which advisory method is asked; it never writes stock. */
+export async function setAiSetting(feature: AiSettingKey, option: string, params?: Record<string, unknown>): Promise<AiFeatureSetting> {
+  return aiJson<AiFeatureSetting>(`/api/v1/ai/settings/${encodeURIComponent(feature)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params && Object.keys(params).length > 0 ? { option, params } : { option }),
+  }, 'Không lưu được lựa chọn mô hình AI. Hãy thử lại sau.');
+}
+
+export async function getAiSettingHistory(feature?: AiSettingKey, limit = 20, signal?: AbortSignal): Promise<AiSettingEvent[]> {
+  const query = new URLSearchParams({ limit: String(limit), ...(feature ? { feature } : {}) });
+  const body = await aiJson<{ events: AiSettingEvent[] }>(`/api/v1/ai/settings/history?${query.toString()}`, { signal }, 'Không đọc được lịch sử thay đổi.');
+  return body.events;
+}
+
+export type AiAllocationStrategy = 'fixed' | 'recent_share' | 'recency_weighted';
+
+export type AiProposalItem = {
+  code: string;
+  listing_id: string;
+  weight: number;
+  share: number;
+  implied_quota: number;
+  units_28d: number;
+  state?: 'idle' | 'ok' | 'watch' | 'alarm';
+  excluded: boolean;
+  reason: string;
+};
+
+/**
+ * Advice only: nothing in this answer has changed stock or any channel quantity. `preview_request` is the body for
+ * the existing allocation preview, which is how a seller looks at the proposal as a real plan.
+ */
+export type AiAllocationProposal = {
+  id?: string;
+  variant_id: string;
+  sku: string;
+  strategy: string;
+  requested_strategy: string;
+  available_to_sell: number;
+  pos_dedicated_quota: number;
+  online_budget: number;
+  demand_source: 'forecast' | 'observed' | 'none';
+  forecast_units: number;
+  horizon_days: number;
+  cover_days: number | null;
+  items: AiProposalItem[];
+  weights: Record<string, number>;
+  preview_request?: { variant_id: string; listing_ids: string[]; weights?: Record<string, number> };
+  warnings: string[];
+  advisory: string;
+};
+
+export async function proposeAiAllocation(variantId: string, strategy?: AiAllocationStrategy): Promise<AiAllocationProposal> {
+  return aiJson<AiAllocationProposal>('/api/v1/ai/allocation/proposals', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(strategy ? { variant_id: variantId, strategy } : { variant_id: variantId }),
+  }, 'Không tạo được đề xuất chia hàng. Hãy thử lại sau.');
 }

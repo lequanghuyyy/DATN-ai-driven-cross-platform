@@ -1,4 +1,4 @@
-export type SettingsSection = 'store' | 'warehouse' | 'access' | 'preferences';
+export type SettingsSection = 'store' | 'warehouse' | 'access' | 'preferences' | 'llm';
 export type SettingsDensity = 'comfortable' | 'compact';
 export type SettingsTimeFormat = '24-hour' | '12-hour';
 

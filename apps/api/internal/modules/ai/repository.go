@@ -51,6 +51,7 @@ func (s *Service) Recommend(ctx context.Context, filter Filter) (Recommendation,
 		return Recommendation{}, ErrValidation
 	}
 	now := s.now().UTC()
+	option, _ := s.selection(ctx, FeatureDemandForecast)
 	rows, err := s.repo.queries.ReportDemandHistory(ctx, dbgen.ReportDemandHistoryParams{
 		Since:    pgtype.Timestamptz{Time: now.AddDate(0, 0, -windowDays), Valid: true},
 		RowLimit: historyVariantLimit,
@@ -94,6 +95,7 @@ func (s *Service) Recommend(ctx context.Context, filter Filter) (Recommendation,
 		Rejected:        []Rejection{},
 		Omitted:         []Omission{},
 		AsOf:            asOf.Format("2006-01-02"),
+		RequestedMethod: option,
 	}
 
 	// No provider attached: the observed history is still returned, and `ready` stays false.
@@ -102,6 +104,12 @@ func (s *Service) Recommend(ctx context.Context, filter Filter) (Recommendation,
 	if s.provider == nil {
 		recommendation.Ready = false
 		recommendation.Reason = "no_ai_provider_configured"
+		return recommendation, nil
+	}
+	// A hosted model has no "SES" or "naive" to select. Running it anyway would record a request for one method
+	// and deliver another, so the answer is "not ready" with the reason, and the screen says so.
+	if _, local := s.provider.(HistoryProvider); !local && option != ForecastAuto {
+		recommendation.Reason = "selected_method_not_supported_by_provider"
 		return recommendation, nil
 	}
 
@@ -114,7 +122,7 @@ func (s *Service) Recommend(ctx context.Context, filter Filter) (Recommendation,
 
 	started := time.Now()
 	used := s.provider
-	result, historyDays, err := s.callPrimary(callCtx, all, shown, asOf, horizon)
+	result, historyDays, err := s.callPrimary(callCtx, all, shown, asOf, horizon, option)
 	if err != nil {
 		if errors.Is(err, ErrProviderUnavailable) {
 			recommendation.Reason = "no_ai_provider_configured"
@@ -123,7 +131,7 @@ func (s *Service) Recommend(ctx context.Context, filter Filter) (Recommendation,
 		// The provider was called and failed. Record it, then try the fallback if one is attached; with
 		// none, the failure is reported as a failure and NOT downgraded to an empty forecast that reads
 		// like a considered answer.
-		s.audit(ctx, auditRecord{provider: used.Name(), model: used.Model(), status: "failed", errorCode: errorCode(err), horizon: horizon, asOf: asOf,
+		s.audit(ctx, auditRecord{requestedOption: option, provider: used.Name(), model: used.Model(), status: "failed", errorCode: errorCode(err), horizon: horizon, asOf: asOf,
 			historyDays: historyDays, requested: len(all), duration: time.Since(started)})
 		if s.fallback == nil || !(errors.Is(err, ErrProviderFailed) || errors.Is(err, context.DeadlineExceeded)) {
 			return Recommendation{}, err
@@ -133,7 +141,7 @@ func (s *Service) Recommend(ctx context.Context, filter Filter) (Recommendation,
 		started = time.Now()
 		forecasts, fallbackErr := s.fallback.Forecast(callCtx, shown, horizon)
 		if fallbackErr != nil {
-			s.audit(ctx, auditRecord{provider: used.Name(), model: used.Model(), status: "failed", errorCode: errorCode(fallbackErr), horizon: horizon, asOf: asOf,
+			s.audit(ctx, auditRecord{requestedOption: option, provider: used.Name(), model: used.Model(), status: "failed", errorCode: errorCode(fallbackErr), horizon: horizon, asOf: asOf,
 				requested: len(shown), duration: time.Since(started), fallbackFrom: recommendation.FallbackFrom})
 			return Recommendation{}, fallbackErr
 		}
@@ -153,6 +161,7 @@ func (s *Service) Recommend(ctx context.Context, filter Filter) (Recommendation,
 	for _, observation := range all {
 		bySKU[observation.SKU] = observation
 	}
+	bufferConfig, delay := s.effectiveBuffer(ctx, now)
 	items := make([]auditItem, 0, len(accepted))
 	for _, forecast := range accepted {
 		observation := bySKU[forecast.SKU]
@@ -160,7 +169,8 @@ func (s *Service) Recommend(ctx context.Context, filter Filter) (Recommendation,
 		// Bind each forecast to a variant the caller can act on, and attach the buffer SUGGESTION. The
 		// suggestion is advice: nothing here writes safety_buffer.
 		probe := forecast
-		suggestion := SuggestBuffer(observation.OnHand, observation.Reserved, &probe, 0, now, s.buffer)
+		suggestion := SuggestBuffer(observation.OnHand, observation.Reserved, &probe, 0, now, bufferConfig)
+		suggestion.DelaySeconds, suggestion.DelaySource = delay.seconds, delay.source
 		forecast.Buffer = &suggestion
 		items = append(items, auditItem{VariantID: forecast.VariantID, SKU: forecast.SKU, Method: methodOrUnknown(forecast.Method), Expected: forecast.Units,
 			Lower: forecast.Lower, Upper: forecast.Upper, Q95: maxFloat(forecast.Q95, forecast.Upper)})
@@ -170,7 +180,7 @@ func (s *Service) Recommend(ctx context.Context, filter Filter) (Recommendation,
 	}
 	recommendation.Rejected = append(recommendation.Rejected, rejected...)
 	recommendation.Omitted = append(recommendation.Omitted, result.Omitted...)
-	recommendation.RunID = s.audit(ctx, auditRecord{provider: used.Name(), model: used.Model(), version: result.ModelVersion, status: "ok", horizon: horizon,
+	recommendation.RunID = s.audit(ctx, auditRecord{requestedOption: option, provider: used.Name(), model: used.Model(), version: result.ModelVersion, status: "ok", horizon: horizon,
 		asOf: asOf, historyDays: historyDays, requested: len(all), rejected: rejected, omitted: len(result.Omitted),
 		fallbackFrom: recommendation.FallbackFrom, simulated: result.Simulated, duration: time.Since(started), items: items})
 	return recommendation, nil
@@ -178,7 +188,7 @@ func (s *Service) Recommend(ctx context.Context, filter Filter) (Recommendation,
 
 // callPrimary asks the primary provider. A history-aware provider is given the daily series of every
 // active variant; any other provider is given the screen's observations, as before.
-func (s *Service) callPrimary(ctx context.Context, all, shown []Observation, asOf time.Time, horizon int) (SeriesResult, int, error) {
+func (s *Service) callPrimary(ctx context.Context, all, shown []Observation, asOf time.Time, horizon int, method string) (SeriesResult, int, error) {
 	history, ok := s.provider.(HistoryProvider)
 	if !ok {
 		forecasts, err := s.provider.Forecast(ctx, shown, horizon)
@@ -203,8 +213,15 @@ func (s *Service) callPrimary(ctx context.Context, all, shown []Observation, asO
 		}
 		all[i].Daily = append(all[i].Daily, DayUnits{Date: row.Day.Time.UTC(), Units: row.Units, Orders: row.Orders, UnitPriceMinor: row.UnitPriceMinor})
 	}
-	result, err := history.ForecastSeries(ctx, SeriesRequest{Observations: all, AsOf: asOf, Horizon: horizon})
+	result, err := history.ForecastSeries(ctx, SeriesRequest{Observations: all, AsOf: asOf, Horizon: horizon, Method: method})
 	return result, days, err
+}
+
+func requestedOptionOrAuto(option string) string {
+	if option == "" {
+		return ForecastAuto
+	}
+	return option
 }
 
 func methodOrUnknown(method string) string {
@@ -245,13 +262,13 @@ type auditItem struct {
 }
 
 type auditRecord struct {
-	provider, model, version, status, errorCode, fallbackFrom string
-	horizon, historyDays, requested, omitted                  int
-	rejected                                                  []Rejection
-	asOf                                                      time.Time
-	simulated                                                 bool
-	duration                                                  time.Duration
-	items                                                     []auditItem
+	provider, model, version, status, errorCode, fallbackFrom, requestedOption string
+	horizon, historyDays, requested, omitted                                   int
+	rejected                                                                   []Rejection
+	asOf                                                                       time.Time
+	simulated                                                                  bool
+	duration                                                                   time.Duration
+	items                                                                      []auditItem
 }
 
 // audit writes one ai_forecast_runs row (and its accepted items). It returns the run id, or "" when the
@@ -274,7 +291,7 @@ func (s *Service) audit(ctx context.Context, record auditRecord) string {
 		AsOf: pgtype.Date{Time: record.asOf, Valid: true}, HistoryDays: int32(record.historyDays),
 		RequestedSeries: int32(record.requested), Accepted: int32(len(items)), Rejected: int32(len(rejected)),
 		Omitted: int32(record.omitted), FallbackFrom: pgtext(record.fallbackFrom), SimulatedTrainingData: record.simulated,
-		DurationMs: int32(record.duration.Milliseconds()), RejectedDetail: detail, Items: itemsJSON,
+		DurationMs: int32(record.duration.Milliseconds()), RejectedDetail: detail, Items: itemsJSON, RequestedOption: requestedOptionOrAuto(record.requestedOption),
 	})
 	if err != nil {
 		slog.Warn("ai forecast audit write failed", "error", err.Error())
