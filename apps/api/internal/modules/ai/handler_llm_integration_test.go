@@ -28,6 +28,7 @@ func llmRouter(h LLMHandler, role auth.Role) http.Handler {
 	r.Post("/api/v1/ai/llm/test", h.Test)
 	r.Post("/api/v1/ai/llm/suggest/product", h.SuggestProduct)
 	r.Post("/api/v1/ai/llm/suggest/variants", h.SuggestVariants)
+	r.Post("/api/v1/ai/llm/suggest/content", h.SuggestContent)
 	return r
 }
 

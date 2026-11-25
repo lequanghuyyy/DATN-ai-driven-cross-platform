@@ -13,6 +13,7 @@ const draft: LlmProductSuggestion = {
   name: 'Áo thun cotton basic', master_sku: 'TEE-CORE', category: 'Thời trang nam', brand: 'OctoFlow', short_description: 'Mát và mềm.', description: 'Chất cotton 100%.',
   attributes: { 'Chất liệu': 'Cotton' }, warnings: [],
   variants: [{ sku: 'TEE-CORE-DEN-M', color: 'DEN', size: 'M', price_minor: 199000 }, { sku: 'TEE-CORE-TRANG-L', color: 'TRANG', size: 'L' }],
+  length_mm: 1500, width_mm: 1200, height_mm: 300, weight_grams: 250, condition: 'used',
 };
 
 beforeEach(() => { getLlmSettings.mockResolvedValue(ready); suggestProduct.mockResolvedValue(draft); });
@@ -39,6 +40,11 @@ describe('CreateProductPanel with the AI suggestion box', () => {
     expect(within(second).getByLabelText('SKU')).toHaveValue('TEE-CORE-TRANG-L');
     expect(within(second).getByLabelText('Giá bán (VND)')).toHaveValue(null); // no price suggested: left for the seller
     expect(within(screen.getByRole('group', { name: 'Biến thể 1' })).getByLabelText('Giá bán (VND)')).toHaveValue(199000);
+    expect(screen.getByLabelText('Chiều dài (mm, tùy chọn)')).toHaveValue(1500);
+    expect(screen.getByLabelText('Chiều rộng (mm, tùy chọn)')).toHaveValue(1200);
+    expect(screen.getByLabelText('Chiều cao (mm, tùy chọn)')).toHaveValue(300);
+    expect(screen.getByLabelText('Trọng lượng (g, tùy chọn)')).toHaveValue(250);
+    expect(screen.getByLabelText('Tình trạng (tùy chọn)')).toHaveValue('used'); // "second hand" in the note reaches the box
     expect(createProduct).not.toHaveBeenCalled();
   });
 
