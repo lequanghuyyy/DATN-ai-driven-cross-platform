@@ -35,6 +35,14 @@ export function suggestVariants(request: LlmVariantRequest, signal?: AbortSignal
   return aiJson<LlmVariantSuggestions>('/api/v1/ai/llm/suggest/variants', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(request), signal }, 'Không tạo được gợi ý biến thể. Hãy thử lại sau.');
 }
 
+export type LlmContentRequest = components['schemas']['AILlmContentRequest'];
+export type LlmContentSuggestion = components['schemas']['AILlmContentSuggestion'];
+
+/** Completes a product the seller has started typing: category, descriptions and attributes from what is already there. */
+export function suggestContent(request: LlmContentRequest, signal?: AbortSignal): Promise<LlmContentSuggestion> {
+  return aiJson<LlmContentSuggestion>('/api/v1/ai/llm/suggest/content', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(request), signal }, 'Không tạo được gợi ý. Hãy thử lại sau.');
+}
+
 const LLM_ERRORS: Record<string, string> = {
   LLM_NOT_CONFIGURED: 'Trợ lý AI chưa được cài đặt. Quản trị viên cần lưu mô hình, địa chỉ và API key trong Cài đặt → Trợ lý AI.',
   LLM_AUTH_FAILED: 'Nhà cung cấp mô hình từ chối API key. Quản trị viên cần kiểm tra lại key trong Cài đặt.',

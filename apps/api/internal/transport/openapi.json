@@ -6536,6 +6536,109 @@
         }
       }
     },
+    "/api/v1/ai/llm/suggest/content": {
+      "post": {
+        "summary": "Fill in the blanks of a product being typed",
+        "description": "Sends the product as typed so far (name and whatever else is filled in) to the configured language model and returns suggested category, short description, description and attributes. A category or brand the seller typed is returned unchanged. The answer is cleaned by the server and is only a suggestion: it creates no product and changes no stock.",
+        "operationId": "suggestAiContent",
+        "tags": [
+          "ai"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AILlmContentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Cleaned suggestions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AILlmContentSuggestion"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The name is missing or a field is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "The assistant is not set up (code LLM_NOT_CONFIGURED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The model service is rate limited (LLM_RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The model refused the key, could not be reached or gave an unusable answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The assistant is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The model took too long (LLM_TIMEOUT).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/products/import": {
       "post": {
         "summary": "Create or extend catalogue rows from a CSV file",
@@ -18525,6 +18628,40 @@
               "$ref": "#/components/schemas/AILlmVariantSuggestion"
             }
           },
+          "weight_grams": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Grams. Omitted when not given. The model converts from kg or g."
+          },
+          "length_mm": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Millimetres. Omitted when not given."
+          },
+          "width_mm": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Millimetres. Omitted when not given."
+          },
+          "height_mm": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Millimetres. Omitted when not given."
+          },
+          "condition": {
+            "type": "string",
+            "enum": [
+              "new",
+              "used",
+              "refurbished",
+              "for_parts"
+            ],
+            "description": "Omitted when the seller did not say. Second-hand maps to used."
+          },
           "warnings": {
             "type": "array",
             "items": {
@@ -18588,6 +18725,168 @@
             "items": {
               "$ref": "#/components/schemas/AILlmVariantSuggestion"
             }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "AILlmContentRequest": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "category": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "brand": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "short_description": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "attributes": {
+            "type": "object",
+            "maxProperties": 100,
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "weight_grams": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Grams. Omitted when not given. Sent so the model does not contradict them."
+          },
+          "length_mm": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Millimetres. Omitted when not given."
+          },
+          "width_mm": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Millimetres. Omitted when not given."
+          },
+          "height_mm": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Millimetres. Omitted when not given."
+          },
+          "condition": {
+            "type": "string",
+            "enum": [
+              "new",
+              "used",
+              "refurbished",
+              "for_parts"
+            ],
+            "description": "The condition already chosen in the form."
+          },
+          "variants": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "properties": {
+                "sku": {
+                  "type": "string"
+                },
+                "color": {
+                  "type": "string"
+                },
+                "size": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "AILlmContentSuggestion": {
+        "type": "object",
+        "required": [
+          "category",
+          "brand",
+          "short_description",
+          "description",
+          "attributes",
+          "warnings"
+        ],
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "brand": {
+            "type": "string"
+          },
+          "short_description": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "attributes": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "master_sku": {
+            "type": "string",
+            "description": "Upper-case code made from the name; empty when none."
+          },
+          "weight_grams": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Grams. Omitted when not given. Filled in only when the seller's text gave it."
+          },
+          "length_mm": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Millimetres. Omitted when not given."
+          },
+          "width_mm": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Millimetres. Omitted when not given."
+          },
+          "height_mm": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Millimetres. Omitted when not given."
+          },
+          "condition": {
+            "type": "string",
+            "enum": [
+              "new",
+              "used",
+              "refurbished",
+              "for_parts"
+            ],
+            "description": "Omitted when the seller did not say. Second-hand maps to used."
           },
           "warnings": {
             "type": "array",

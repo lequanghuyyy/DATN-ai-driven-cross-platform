@@ -2,6 +2,8 @@ import { useRef, useState } from 'react';
 import { createProduct, type CreateProductInput } from '../../../api/products';
 import type { LlmProductSuggestion } from '../../../api/llm';
 import { AiProductSuggestion } from '../../ai-assist/AiSuggestPanels';
+import { AiDescriptionField, type ContentApplied } from '../../ai-assist/AiDescriptionField';
+import type { LlmContentRequest, LlmContentSuggestion } from '../../../api/llm';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { newIdempotencyKey } from '../product.write';
@@ -40,6 +42,15 @@ function parseAttributes(value: string): Record<string, string> | null {
     return null;
   }
 }
+
+/** An upper-case code the product API accepts (accents removed), or '' when nothing usable is left. */
+function toCode(value: string, max: number): string {
+  const code = value.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd').trim().toUpperCase()
+    .replace(/[^A-Z0-9._-]+/g, '-').replace(/-{2,}/g, '-').replace(/^[^A-Z0-9]+|[^A-Z0-9]+$/g, '');
+  return code.length > 0 && code.length <= max && CODE_PATTERN.test(code) ? code : '';
+}
+
+const positiveWhole = (value: string): number | undefined => (/^\d+$/.test(value.trim()) && Number(value) > 0 ? Number(value) : undefined);
 
 function validate(form: FormState): string | null {
   if (!form.name.trim() || form.name.trim().length > 200) return 'Tên sản phẩm là bắt buộc và tối đa 200 ký tự.';
@@ -86,6 +97,84 @@ export function CreateProductPanel({ onClose, onCreated }: { onClose: () => void
   });
 
   // Fills the form from an AI draft. It is a click the seller made, and nothing is saved until "Tạo sản phẩm".
+  // The form as it is now, for the AI description button: it must read what has been typed since the last render.
+  const formRef = useRef(form);
+  formRef.current = form;
+
+  /** The product as typed so far, for "Gợi ý mô tả". Null until there is a name to write about. */
+  const buildContentRequest = (): LlmContentRequest | null => {
+    const current = formRef.current;
+    if (current.name.trim().length < 2) return null;
+    return {
+      name: current.name.trim(),
+      ...(current.category.trim() ? { category: current.category.trim() } : {}),
+      ...(current.brand.trim() ? { brand: current.brand.trim() } : {}),
+      ...(current.shortDescription.trim() ? { short_description: current.shortDescription.trim() } : {}),
+      ...(current.description.trim() ? { description: current.description.trim() } : {}),
+      ...(parseAttributes(current.attributesJson) && Object.keys(parseAttributes(current.attributesJson)!).length > 0 ? { attributes: parseAttributes(current.attributesJson)! } : {}),
+      variants: current.variants.filter((variant) => variant.color.trim() || variant.size.trim()).map((variant) => ({ color: variant.color.trim(), size: variant.size.trim() })),
+      ...(current.condition ? { condition: current.condition as LlmContentRequest['condition'] } : {}),
+      // Sent so the model does not contradict what is already filled in.
+      ...(positiveWhole(current.weightGrams) ? { weight_grams: positiveWhole(current.weightGrams)! } : {}),
+      ...(positiveWhole(current.lengthMM) ? { length_mm: positiveWhole(current.lengthMM)! } : {}),
+      ...(positiveWhole(current.widthMM) ? { width_mm: positiveWhole(current.widthMM)! } : {}),
+      ...(positiveWhole(current.heightMM) ? { height_mm: positiveWhole(current.heightMM)! } : {}),
+    };
+  };
+
+  /**
+   * Puts the suggestion into the form: the description is replaced (that is what the button is for), every other field
+   * only when it is still empty, so nothing the seller typed is overwritten. Returns what changed and how to undo it.
+   */
+  const applyContent = (suggestion: LlmContentSuggestion): ContentApplied => {
+    const current = formRef.current;
+    const patch: Partial<FormState> = {};
+    const filled: string[] = [];
+    if (suggestion.description) { patch.description = suggestion.description; filled.push('mô tả'); }
+    if (!current.category.trim() && suggestion.category) { patch.category = suggestion.category; filled.push('danh mục'); }
+    if (!current.brand.trim() && suggestion.brand) { patch.brand = suggestion.brand; filled.push('thương hiệu'); }
+    if (!current.shortDescription.trim() && suggestion.short_description) { patch.shortDescription = suggestion.short_description; filled.push('mô tả ngắn'); }
+    const noAttributes = Object.keys(parseAttributes(current.attributesJson) ?? { x: 'x' }).length === 0;
+    if (noAttributes && Object.keys(suggestion.attributes).length > 0) { patch.attributesJson = JSON.stringify(suggestion.attributes, null, 2); filled.push('thuộc tính'); }
+    if (!current.condition && suggestion.condition) { patch.condition = suggestion.condition; filled.push('tình trạng'); }
+    // Size and weight go into their own boxes, only where the seller has not typed a number.
+    const sized = [
+      ['lengthMM', suggestion.length_mm], ['widthMM', suggestion.width_mm], ['heightMM', suggestion.height_mm],
+    ] as const;
+    let sizeFilled = false;
+    for (const [key, value] of sized) {
+      if (!current[key].trim() && value) { patch[key] = String(value); sizeFilled = true; }
+    }
+    if (sizeFilled) filled.push('kích thước');
+    if (!current.weightGrams.trim() && suggestion.weight_grams) { patch.weightGrams = String(suggestion.weight_grams); filled.push('trọng lượng'); }
+    // The Master SKU, and from it the variant SKUs: the seller typed colour and size, the code follows.
+    if (!current.masterSku.trim() && suggestion.master_sku) { patch.masterSku = suggestion.master_sku; filled.push('Master SKU'); }
+    const master = toCode(patch.masterSku ?? current.masterSku, 64);
+    if (master) {
+      const onlyEmptyRow = current.variants.length === 1 && Object.values(current.variants[0]!).every((value) => !value.trim());
+      if (onlyEmptyRow) {
+        patch.variants = [{ ...current.variants[0]!, sku: toCode(`${master}-DEFAULT-ONESIZE`, 64), color: 'DEFAULT', size: 'ONESIZE' }];
+        filled.push('biến thể mặc định');
+      } else {
+        let changed = false;
+        const next = current.variants.map((variant) => {
+          if (variant.sku.trim()) return variant;
+          const color = toCode(variant.color, 64);
+          const size = toCode(variant.size, 32);
+          const sku = color && size ? toCode(`${master}-${color}-${size}`, 64) : '';
+          if (!sku) return variant;
+          changed = true;
+          return { ...variant, sku };
+        });
+        if (changed) { patch.variants = next; filled.push('SKU biến thể'); }
+      }
+    }
+    const previous: Partial<FormState> = Object.fromEntries(Object.keys(patch).map((key) => [key, current[key as keyof FormState]]));
+    setForm((state) => ({ ...state, ...patch }));
+    setError(null);
+    return { filled, undo: () => setForm((state) => ({ ...state, ...previous })) };
+  };
+
   const applySuggestion = (suggestion: LlmProductSuggestion) => {
     setForm((current) => ({
       ...current,
@@ -93,13 +182,17 @@ export function CreateProductPanel({ onClose, onCreated }: { onClose: () => void
       masterSku: suggestion.master_sku || current.masterSku,
       category: suggestion.category || current.category,
       brand: suggestion.brand || current.brand,
-      // The form's description is a single line, so paragraph breaks become spaces rather than running words together.
-      description: suggestion.description ? suggestion.description.replace(/\s*\n+\s*/g, ' ') : current.description,
+      description: suggestion.description || current.description,
       shortDescription: suggestion.short_description || current.shortDescription,
       attributesJson: Object.keys(suggestion.attributes).length > 0 ? JSON.stringify(suggestion.attributes, null, 2) : current.attributesJson,
       variants: suggestion.variants.length > 0
         ? suggestion.variants.map((variant) => ({ sku: variant.sku, color: variant.color, size: variant.size, price: variant.price_minor != null ? String(variant.price_minor) : '', barcode: '' }))
         : current.variants,
+      condition: suggestion.condition || current.condition,
+      weightGrams: suggestion.weight_grams != null ? String(suggestion.weight_grams) : current.weightGrams,
+      lengthMM: suggestion.length_mm != null ? String(suggestion.length_mm) : current.lengthMM,
+      widthMM: suggestion.width_mm != null ? String(suggestion.width_mm) : current.widthMM,
+      heightMM: suggestion.height_mm != null ? String(suggestion.height_mm) : current.heightMM,
     }));
     setError(null);
   };
@@ -149,7 +242,9 @@ export function CreateProductPanel({ onClose, onCreated }: { onClose: () => void
         <Input label="Master SKU" maxLength={64} {...field('masterSku')} />
         <Input label="Danh mục" {...field('category')} />
         <Input label="Thương hiệu (không bắt buộc)" {...field('brand')} />
-        <Input label="Mô tả (không bắt buộc)" className="sm:col-span-2" {...field('description')} />
+        <AiDescriptionField id="product-description" label="Mô tả (không bắt buộc)" value={form.description}
+          onChange={(value) => { setForm((current) => ({ ...current, description: value })); setError(null); }}
+          buildRequest={buildContentRequest} apply={applyContent} />
         <Input label="Mô tả ngắn (tối đa 500 ký tự)" maxLength={500} className="sm:col-span-2" {...field('shortDescription')} />
         <Input label="Trọng lượng (g, tùy chọn)" type="number" min={1} max={100000000} step={1} inputMode="numeric" {...field('weightGrams')} />
         <Input label="Chiều dài (mm, tùy chọn)" type="number" min={1} max={10000000} step={1} inputMode="numeric" {...field('lengthMM')} />

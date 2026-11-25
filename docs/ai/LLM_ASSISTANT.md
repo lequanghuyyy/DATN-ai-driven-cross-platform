@@ -4,6 +4,21 @@ Nút **Gợi ý bằng AI** ở biểu mẫu *Thêm sản phẩm* và *Thêm bi�
 
 Đây là phần "tích hợp mô hình có sẵn" theo yêu cầu của thầy: UI cho chọn mô hình, backend kiểm tra kết quả và áp chính sách, AI không tự ghi gì.
 
+## Hai cách dùng ở form Thêm sản phẩm
+
+1. **Khung "Gợi ý bằng AI" ở đầu form:** gõ vài từ về sản phẩm, AI soạn nháp cả sản phẩm (tên, danh mục, mô tả, thuộc tính, biến thể). Chọn "Áp dụng vào biểu mẫu" thì mới điền.
+2. **Ô Mô tả lớn có nút "Gợi ý mô tả" ở góc phải:** AI dựa trên những gì đã nhập trong form (tên, danh mục, thương hiệu, màu, cỡ, mô tả hiện có) để viết mô tả và **điền các ô còn trống** (danh mục, thương hiệu, mô tả ngắn, thuộc tính). Mô tả được thay bằng bản AI viết; các ô khác chỉ điền khi đang trống, nên không ghi đè gì bạn đã gõ. Có nút **Hoàn tác** đưa các ô về như cũ. Cần có tên sản phẩm trước. Nút đổi thành "Viết lại bằng AI" khi ô đã có chữ.
+
+### Tình trạng
+
+Ô **Tình trạng** cũng được điền từ ghi chú: "second hand", "đã qua sử dụng", "cũ" cho `Đã qua sử dụng`; "mới" cho `Mới`; "tân trang" cho `Tân trang`; "xác", "lấy linh kiện" cho `Lấy linh kiện`. Không nói gì thì để trống, **không bao giờ mặc định là mới**. Giá trị lạ ngoài bốn giá trị của API bị bỏ. Tình trạng bạn đã chọn trước được giữ nguyên.
+
+### Kích thước, cân nặng, SKU
+
+Cả hai cách đều điền được **chiều dài/rộng/cao (mm)** và **trọng lượng (g)** vào đúng các ô của form: AI quy đổi từ cm, m, kg nếu người bán ghi đơn vị. Nếu số đo không có đơn vị, AI giả định **cm** (người bán Việt thường dùng cm) và **nói rõ giả định đó** trong mục "Lưu ý" ("AI giả định: ... 150 cm = 1500 mm"), để không có phỏng đoán nào âm thầm. Số 0, số âm, không phải số hoặc quá giới hạn của API bị bỏ.
+
+Về SKU: nút "Gợi ý mô tả" điền **Master SKU** nếu đang trống, rồi dựng **SKU của biến thể** (`MASTER-MÀU-CỠ`, bỏ dấu) cho các dòng biến thể đã có màu và cỡ nhưng chưa có SKU. Nếu form chỉ có một dòng biến thể hoàn toàn trống, nó được điền biến thể mặc định `MASTER-DEFAULT-ONESIZE` (màu `DEFAULT`, cỡ `ONESIZE`). Khung "Gợi ý bằng AI" ở đầu form cũng không bao giờ để bảng biến thể trống: không nêu màu hay cỡ thì AI trả đúng một biến thể mặc định và báo rõ trong "Lưu ý".
+
 ## Cài đặt (quản trị viên)
 
 **Cài đặt → Trợ lý AI**:
@@ -60,11 +75,12 @@ Ghi chú của người bán được đặt trong khung và prompt nói rõ đ�
 | `POST /api/v1/ai/llm/test` | admin + CSRF |
 | `POST /api/v1/ai/llm/suggest/product` | nhân viên + admin + CSRF |
 | `POST /api/v1/ai/llm/suggest/variants` | nhân viên + admin + CSRF |
+| `POST /api/v1/ai/llm/suggest/content` | nhân viên + admin + CSRF (cách 2 ở trên) |
 
 Mô hình có thể mất 20–60 giây để viết một sản phẩm, trong khi máy chủ mặc định cắt mọi phản hồi sau 15 giây. Các route này nới hạn ghi cho riêng kết nối của chúng (tối đa 90 giây chờ mô hình); có test chứng minh một câu trả lời chậm vẫn tới nơi.
 
 ## Giới hạn đã biết
 
 - Chất lượng tiếng Việt và độ đúng phụ thuộc vào mô hình bạn chọn. Mô hình nhỏ/nhanh đôi khi đọc sai dấu (ví dụ "gió" thành "giữ"); luôn đọc lại nháp trước khi tạo.
-- Mô tả trong biểu mẫu tạo sản phẩm là một dòng, nên xuống dòng của AI được nối bằng dấu cách.
+- AI chưa đề xuất Master SKU ở cách 2 (cách 1 có); chưa chọn danh mục từ danh sách danh mục đang có của shop.
 - Chưa có gợi ý ảnh; chưa có lịch sử các lần gợi ý trên giao diện (chỉ bảng `ai_llm_requests`).

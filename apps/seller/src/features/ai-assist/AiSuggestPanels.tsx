@@ -12,6 +12,17 @@ const NOTE_MAX = 800;
 
 const formatVnd = (value: number) => `${new Intl.NumberFormat('vi-VN').format(value)} ₫`;
 
+/** The labels of the form's "Tình trạng" box. */
+const CONDITION_LABELS = { new: 'Mới', used: 'Đã qua sử dụng', refurbished: 'Tân trang', for_parts: 'Lấy linh kiện' } as const;
+
+/** "Dài 1500 × rộng 1200 × cao 300 mm · 250 g", or a dash when the AI gave none. */
+function describeMeasurements(suggestion: Pick<LlmProductSuggestion, 'length_mm' | 'width_mm' | 'height_mm' | 'weight_grams'>): string {
+  const sizes = [['Dài', suggestion.length_mm], ['rộng', suggestion.width_mm], ['cao', suggestion.height_mm]] as const;
+  const size = sizes.filter(([, value]) => value != null).map(([label, value]) => `${label} ${value}`).join(' × ');
+  const parts = [size ? `${size} mm` : '', suggestion.weight_grams != null ? `${suggestion.weight_grams} g` : ''].filter(Boolean);
+  return parts.length > 0 ? parts.join(' · ') : '—';
+}
+
 /**
  * The shared frame of the "Gợi ý bằng AI" boxes: a closed one-line bar, and when opened either the working area or a
  * plain explanation of why it cannot work yet. Suggestions are drafts; nothing here saves anything.
@@ -146,6 +157,8 @@ export function AiProductSuggestion({ category, masterSku, onApply }: { category
             <dt className="font-semibold text-graphite">Mô tả</dt><dd className="whitespace-pre-line">{result.description || '—'}</dd>
             <dt className="font-semibold text-graphite">Thuộc tính</dt>
             <dd>{Object.keys(result.attributes).length === 0 ? '—' : <ul className="flex flex-wrap gap-2">{Object.entries(result.attributes).map(([key, value]) => <li key={key} className="rounded-full bg-surface-container-low px-3 py-1 text-caption"><strong>{key}:</strong> {value}</li>)}</ul>}</dd>
+            <dt className="font-semibold text-graphite">Tình trạng</dt><dd>{result.condition ? CONDITION_LABELS[result.condition] : '—'}</dd>
+            <dt className="font-semibold text-graphite">Kích thước, cân nặng</dt><dd>{describeMeasurements(result)}</dd>
           </dl>
           <div><h4 className="mb-1 font-body text-caption font-bold uppercase tracking-[0.1em] text-graphite">Biến thể đề xuất</h4><VariantTable variants={result.variants} /></div>
           <Warnings items={result.warnings} />

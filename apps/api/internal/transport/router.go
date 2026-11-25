@@ -456,6 +456,7 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/ai/llm/test", llm.Test)
 		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/ai/llm/suggest/product", llm.SuggestProduct)
 		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/ai/llm/suggest/variants", llm.SuggestVariants)
+		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/ai/llm/suggest/content", llm.SuggestContent)
 	}
 	if deps.Orders != nil {
 		history, _ := deps.Orders.(orders.HistoryReader)

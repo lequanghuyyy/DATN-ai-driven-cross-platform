@@ -2080,6 +2080,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/llm/suggest/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fill in the blanks of a product being typed
+         * @description Sends the product as typed so far (name and whatever else is filled in) to the configured language model and returns suggested category, short description, description and attributes. A category or brand the seller typed is returned unchanged. The answer is cleaned by the server and is only a suggestion: it creates no product and changes no stock.
+         */
+        post: operations["suggestAiContent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/products/import": {
         parameters: {
             query?: never;
@@ -6949,6 +6969,31 @@ export interface components {
                 [key: string]: string;
             };
             variants: components["schemas"]["AILlmVariantSuggestion"][];
+            /**
+             * Format: int64
+             * @description Grams. Omitted when not given. The model converts from kg or g.
+             */
+            weight_grams?: number;
+            /**
+             * Format: int64
+             * @description Millimetres. Omitted when not given.
+             */
+            length_mm?: number;
+            /**
+             * Format: int64
+             * @description Millimetres. Omitted when not given.
+             */
+            width_mm?: number;
+            /**
+             * Format: int64
+             * @description Millimetres. Omitted when not given.
+             */
+            height_mm?: number;
+            /**
+             * @description Omitted when the seller did not say. Second-hand maps to used.
+             * @enum {string}
+             */
+            condition?: "new" | "used" | "refurbished" | "for_parts";
             /** @description What the server dropped or changed while cleaning the answer. */
             warnings: string[];
         };
@@ -6965,6 +7010,83 @@ export interface components {
         };
         AILlmVariantSuggestions: {
             variants: components["schemas"]["AILlmVariantSuggestion"][];
+            warnings: string[];
+        };
+        AILlmContentRequest: {
+            name: string;
+            category?: string;
+            brand?: string;
+            short_description?: string;
+            description?: string;
+            attributes?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Grams. Omitted when not given. Sent so the model does not contradict them.
+             */
+            weight_grams?: number;
+            /**
+             * Format: int64
+             * @description Millimetres. Omitted when not given.
+             */
+            length_mm?: number;
+            /**
+             * Format: int64
+             * @description Millimetres. Omitted when not given.
+             */
+            width_mm?: number;
+            /**
+             * Format: int64
+             * @description Millimetres. Omitted when not given.
+             */
+            height_mm?: number;
+            /**
+             * @description The condition already chosen in the form.
+             * @enum {string}
+             */
+            condition?: "new" | "used" | "refurbished" | "for_parts";
+            variants?: {
+                sku?: string;
+                color?: string;
+                size?: string;
+            }[];
+        };
+        AILlmContentSuggestion: {
+            category: string;
+            brand: string;
+            short_description: string;
+            description: string;
+            attributes: {
+                [key: string]: string;
+            };
+            /** @description Upper-case code made from the name; empty when none. */
+            master_sku?: string;
+            /**
+             * Format: int64
+             * @description Grams. Omitted when not given. Filled in only when the seller's text gave it.
+             */
+            weight_grams?: number;
+            /**
+             * Format: int64
+             * @description Millimetres. Omitted when not given.
+             */
+            length_mm?: number;
+            /**
+             * Format: int64
+             * @description Millimetres. Omitted when not given.
+             */
+            width_mm?: number;
+            /**
+             * Format: int64
+             * @description Millimetres. Omitted when not given.
+             */
+            height_mm?: number;
+            /**
+             * @description Omitted when the seller did not say. Second-hand maps to used.
+             * @enum {string}
+             */
+            condition?: "new" | "used" | "refurbished" | "for_parts";
             warnings: string[];
         };
         AIFeatureConfig: {
@@ -13377,6 +13499,89 @@ export interface operations {
                 };
             };
             /** @description The model refused the key, could not be reached or gave an unusable answer (LLM_AUTH_FAILED, LLM_UNREACHABLE, LLM_BAD_RESPONSE). */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The assistant is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The model took too long (LLM_TIMEOUT). */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    suggestAiContent: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AILlmContentRequest"];
+            };
+        };
+        responses: {
+            /** @description Cleaned suggestions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AILlmContentSuggestion"];
+                };
+            };
+            /** @description The name is missing or a field is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The assistant is not set up (code LLM_NOT_CONFIGURED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The model service is rate limited (LLM_RATE_LIMITED). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The model refused the key, could not be reached or gave an unusable answer. */
             502: {
                 headers: {
                     [name: string]: unknown;
