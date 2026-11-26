@@ -64,6 +64,9 @@ type Config struct {
 	Ebay             EbayConfig
 	WooCommerce      WooCommerceConfig
 	Lazada           LazadaConfig
+	// LLMEncryptionKey encrypts the language-model API key an administrator saves in Settings (32 bytes, base64url in
+	// LLM_ENCRYPTION_KEY). Without it the assistant can still be configured for a keyless local model, but a key cannot be stored.
+	LLMEncryptionKey []byte
 }
 
 // LazadaConfig contains server-only credentials. Never serialize or log it.
@@ -145,6 +148,13 @@ func From(get func(string) string) (Config, error) {
 	c := Config{Env: value("APP_ENV", "development"), HTTPAddr: value("HTTP_ADDR", "127.0.0.1:8080"), DBHost: value("DB_HOST", "127.0.0.1"), DBName: value("DB_NAME", "datt"), DBUser: value("DB_USER", "datt"), DBPassword: get("DB_PASSWORD"), DBSSLMode: value("DB_SSLMODE", "disable")}
 	if c.Env != "development" && c.Env != "test" && c.Env != "production" {
 		return c, fmt.Errorf("APP_ENV must be development, test or production")
+	}
+	if key := strings.TrimSpace(get("LLM_ENCRYPTION_KEY")); key != "" {
+		decoded, err := base64.RawURLEncoding.DecodeString(key)
+		if err != nil || len(decoded) != 32 {
+			return c, fmt.Errorf("LLM_ENCRYPTION_KEY must be a base64url encoded 32-byte key")
+		}
+		c.LLMEncryptionKey = decoded
 	}
 	if _, p, err := net.SplitHostPort(c.HTTPAddr); err != nil {
 		return c, fmt.Errorf("HTTP_ADDR must be host:port")

@@ -111,6 +111,8 @@ type SeriesRequest struct {
 	Observations []Observation
 	AsOf         time.Time // last complete day of history
 	Horizon      int
+	// Method is the forecasting method the seller chose (auto, ses, naive). Empty means auto.
+	Method string
 }
 
 // SeriesResult is what a history-aware provider answers.
@@ -153,6 +155,9 @@ type Recommendation struct {
 	Forecasts       []Forecast    `json:"forecasts"`
 
 	ModelVersion string `json:"model_version,omitempty"`
+	// RequestedMethod is the method the seller selected for this feature. What actually answered is in
+	// Provider/Model and in each forecast's Method; a fallback never overwrites this.
+	RequestedMethod string `json:"requested_method"`
 	// RunID points at the audit row (ai_forecast_runs) for this request.
 	RunID string `json:"run_id,omitempty"`
 	AsOf  string `json:"as_of,omitempty"`

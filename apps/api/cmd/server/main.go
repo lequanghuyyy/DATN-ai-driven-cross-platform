@@ -148,6 +148,10 @@ func run(logger *slog.Logger) error {
 	if fallback != nil {
 		deps.AI.WithFallback(fallback)
 	}
+	// The language model behind the "Gợi ý bằng AI" buttons. Its address, model and key are saved in Settings, not here;
+	// only the key that encrypts the saved API key comes from the environment. A model server on this machine is allowed
+	// outside production so a developer can use a local model.
+	deps.LLM = aimod.NewLLMService(pool, cfg.LLMEncryptionKey, cfg.Env != "production")
 	syncHub := syncing.NewHub()
 	deps.SyncHub = syncHub
 	// The change feed is independent of delivery mode. It announces rows that have already

@@ -1,0 +1,439 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Octoflow AI Playground</title>
+<meta name="session-token" content="__SESSION_TOKEN__">
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --ink: #1c2330; --muted: #5d6778; --line: #dde1e8; --accent: #2457d6; --accent-ink: #ffffff;
+    --good: #19794b; --warn: #a15c00; --bad: #b3261e; --bar: #8fa6d9; --bar2: #c9d3ee; --band: rgba(36,87,214,.14);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f131a; --card: #171d27; --ink: #e8ecf3; --muted: #97a1b3; --line: #2a3342; --accent: #6b92f0; --accent-ink: #0b1220;
+            --good: #52c28a; --warn: #e0a24a; --bad: #f07a72; --bar: #5f78b8; --bar2: #35456b; --band: rgba(107,146,240,.18); }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, "Segoe UI", Roboto, sans-serif; }
+  header { padding: 14px 20px 8px; }
+  h1 { margin: 0; font-size: 20px; }
+  .sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chip { font-size: 12px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--muted); }
+  .chip.ok { color: var(--good); } .chip.no { color: var(--warn); }
+  nav { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 20px; border-bottom: 1px solid var(--line); }
+  nav button { background: none; border: 0; padding: 10px 14px; font: inherit; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; }
+  nav button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
+  main { padding: 16px 20px 40px; max-width: 1280px; margin: 0 auto; }
+  section.tab[hidden] { display: none; }
+  .grid { display: grid; grid-template-columns: minmax(280px, 360px) 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 880px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
+  .card h3 { margin: 0 0 8px; font-size: 14px; letter-spacing: .02em; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 8px 0 2px; }
+  input[type=number], input[type=text], select, textarea { width: 100%; padding: 6px 8px; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+  input[type=range] { width: 100%; }
+  .row { display: flex; gap: 8px; } .row > * { flex: 1; }
+  .val { float: right; color: var(--ink); font-variant-numeric: tabular-nums; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 6px; padding: 8px 14px; font: inherit; cursor: pointer; margin-top: 10px; }
+  button.ghost { background: transparent; color: var(--accent); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; font: inherit; cursor: pointer; margin: 6px 6px 0 0; }
+  button:disabled { opacity: .5; cursor: default; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }
+  .kpi { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  .kpi b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+  .kpi span { font-size: 12px; color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th, td { text-align: left; padding: 5px 6px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  tr.best td { color: var(--good); font-weight: 600; }
+  tr.alarm td { color: var(--bad); font-weight: 600; } tr.over td { color: var(--warn); }
+  .bar { display: inline-block; height: 8px; background: var(--bar); border-radius: 4px; vertical-align: middle; }
+  .note { color: var(--muted); font-size: 12.5px; }
+  .tag { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); }
+  .tag.good { color: var(--good); } .tag.warn { color: var(--warn); } .tag.bad { color: var(--bad); }
+  svg text { fill: var(--muted); font-size: 11px; }
+  svg .axis { stroke: var(--line); } svg .grid { stroke: var(--line); stroke-dasharray: 2 3; }
+  .legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+  #toast { position: fixed; right: 16px; bottom: 16px; max-width: 420px; background: var(--bad); color: #fff; padding: 10px 14px; border-radius: 8px; display: none; z-index: 9; }
+  pre { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px; overflow: auto; max-height: 420px; font-size: 12.5px; white-space: pre-wrap; }
+  details { margin-top: 8px; } summary { cursor: pointer; color: var(--accent); font-size: 13px; }
+  .busy { opacity: .55; pointer-events: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Octoflow AI Playground</h1>
+  <div class="sub">Chạy trên máy bạn (127.0.0.1). Mọi con số do chính mã AI của dự án tính; trang này chỉ gọi và vẽ lại. Không ghi vào cơ sở dữ liệu ứng dụng.</div>
+  <div class="chips" id="chips"></div>
+</header>
+<nav role="tablist" id="tabs">
+  <button role="tab" data-tab="forecast" aria-selected="true">Dự báo nhu cầu</button>
+  <button role="tab" data-tab="buffer" aria-selected="false">Gợi ý buffer</button>
+  <button role="tab" data-tab="monitor" aria-selected="false">Giám sát đồng bộ</button>
+  <button role="tab" data-tab="lock" aria-selected="false">Phát hiện sóng đơn &amp; lock</button>
+  <button role="tab" data-tab="tests" aria-selected="false">Chạy test</button>
+</nav>
+<main>
+
+<!-- ============================================ DỰ BÁO -->
+<section class="tab" id="tab-forecast">
+  <div class="grid">
+    <div>
+      <div class="card">
+        <h3>1. Dữ liệu bán hàng</h3>
+        <label>Nguồn</label>
+        <select id="f-source">
+          <option value="synthetic">Mô phỏng (tự đặt tham số)</option>
+          <option value="csv">Tải file CSV (date, sku, qty)</option>
+          <option value="file">Doanh số shop H&amp;M (nếu có trên máy)</option>
+        </select>
+        <div id="f-synth">
+          <div class="row"><div><label>Seed</label><input type="number" id="s-seed" value="3" min="0"></div>
+            <div><label>Số ngày</label><input type="number" id="s-days" value="400" min="120" max="1100"></div>
+            <div><label>Quy mô ×</label><input type="number" id="s-scale" value="1" min="0.1" step="0.1"></div></div>
+          <p class="note">Có sẵn 7 SKU mẫu: ổn định, tăng, giảm theo vòng đời, theo tuần, bán chậm, mới ra mắt, đột biến. Thêm một SKU do bạn tự chỉnh:</p>
+          <label><input type="checkbox" id="c-on" checked> Thêm SKU "TUY-CHINH"</label>
+          <div id="c-box">
+            <label>Mức bán nền (đơn vị/ngày) <span class="val" id="c-level-v"></span></label><input type="range" id="c-level" min="0" max="30" step="0.1" value="3">
+            <label>Xu hướng (% mỗi 30 ngày) <span class="val" id="c-trend-v"></span></label><input type="range" id="c-trend" min="-90" max="200" step="5" value="0">
+            <label>Dao động theo tuần (%) <span class="val" id="c-weekly-v"></span></label><input type="range" id="c-weekly" min="0" max="100" step="5" value="30">
+            <label>Nửa đời suy giảm (ngày, 0 = tắt) <span class="val" id="c-half-v"></span></label><input type="range" id="c-half" min="0" max="240" step="10" value="0">
+            <label>Bắt đầu bán từ ngày thứ <span class="val" id="c-start-v"></span></label><input type="range" id="c-start" min="0" max="370" step="10" value="0">
+            <label><input type="checkbox" id="c-spike"> Có một đợt đột biến</label>
+            <div class="row"><div><label>Ngày thứ</label><input type="number" id="c-sp-day" value="300"></div><div><label>Dài (ngày)</label><input type="number" id="c-sp-len" value="10"></div><div><label>Gấp ×</label><input type="number" id="c-sp-mult" value="5"></div></div>
+          </div>
+        </div>
+        <div id="f-csv" hidden>
+          <label>File CSV</label><input type="file" id="f-csv-file" accept=".csv,text/csv">
+          <p class="note">Cần cột <code>date</code>, <code>sku</code>, <code>qty</code>. Tối đa 300.000 dòng, 1.000 SKU, 1.100 ngày (giới hạn của dịch vụ dự báo).</p>
+        </div>
+        <div id="f-file" hidden><p class="note">Đọc <code>sales_daily.csv</code> của shop H&amp;M. Đặt <code>PLAYGROUND_SALES=đường_dẫn</code> trước khi chạy nếu file nằm chỗ khác.</p></div>
+        <button class="primary" id="f-make">Tạo / nạp dữ liệu</button>
+      </div>
+      <div class="card" id="f-ctl" hidden>
+        <h3>2. Dự báo thử</h3>
+        <p class="note" id="f-note"></p>
+        <label>SKU</label><select id="f-sku"></select>
+        <label>Ngày cắt dữ liệu: <span class="val" id="f-cut-v"></span></label><input type="range" id="f-cut" min="0" max="0" value="0">
+        <p class="note">Mô hình chỉ thấy dữ liệu đến ngày cắt. Phần sau ngày cắt (nếu còn) là "thực tế" để đối chiếu. Kéo thanh để thử các thời điểm khác nhau.</p>
+        <label>Tầm nhìn</label><select id="f-h"><option value="7">7 ngày</option><option value="14">14 ngày</option><option value="28">28 ngày</option></select>
+      </div>
+    </div>
+    <div id="f-out"><div class="card"><p class="note">Tạo dữ liệu ở bên trái, rồi chọn SKU và ngày cắt để xem mô hình dự báo. Mỗi thay đổi sẽ chạy lại ngay.</p></div></div>
+  </div>
+</section>
+
+<!-- ============================================ BUFFER -->
+<section class="tab" id="tab-buffer" hidden>
+  <div class="grid">
+    <div class="card">
+      <h3>Đầu vào</h3>
+      <div class="row"><div><label>Tồn vật lý (on_hand)</label><input type="number" id="b-oh" value="100" min="0"></div><div><label>Đang giữ (reserved)</label><input type="number" id="b-rs" value="10" min="0"></div></div>
+      <div class="row"><div><label>Dự báo (đơn vị cả kỳ)</label><input type="number" id="b-fc" value="700" min="0" step="10"></div><div><label>Kỳ dự báo (ngày)</label><input type="number" id="b-hz" value="7" min="1"></div></div>
+      <label>Độ trễ đồng bộ: <span class="val" id="b-sync-v"></span></label><input type="range" id="b-sync" min="60" max="86400" step="60" value="7200">
+      <label>Phạt bán quá tồn (gấp bao nhiêu lần một đơn bị lỡ): <span class="val" id="b-pen-v"></span></label><input type="range" id="b-pen" min="0" max="100" step="1" value="30">
+      <div class="row"><div><label>Tuổi dự báo (giờ)</label><input type="number" id="b-age" value="0" min="0"></div><div><label>Phương pháp</label>
+        <select id="b-method"><option>ses</option><option>lstm</option><option>ensemble</option><option>glm</option><option>lgb</option><option>magic</option></select></div></div>
+      <details><summary>Tham số chính sách</summary>
+        <div class="row"><div><label>Phân vị</label><input type="number" id="b-p" value="0.9" min="0.5" max="0.999" step="0.01"></div><div><label>Tỉ lệ ngoài kênh</label><input type="number" id="b-share" value="0.3" min="0" max="1" step="0.05"></div></div>
+        <div class="row"><div><label>Phân tán k</label><input type="number" id="b-k" value="4" min="0.1" step="0.5"></div><div><label>Ngưỡng đồng bộ (s)</label><input type="number" id="b-msd" value="3600" min="0" step="300"></div><div><label>Ngưỡng phạt</label><input type="number" id="b-mp" value="25" min="0"></div></div>
+      </details>
+      <p><button class="ghost" data-preset="fast">Đồng bộ nhanh, phạt thấp</button><button class="ghost" data-preset="slow">Đồng bộ chậm, phạt cao</button><button class="ghost" data-preset="hot">SKU đang cháy hàng</button><button class="ghost" data-preset="bad">Dự báo hỏng</button></p>
+    </div>
+    <div id="b-out"></div>
+  </div>
+</section>
+
+<!-- ============================================ MONITOR -->
+<section class="tab" id="tab-monitor" hidden>
+  <div class="grid">
+    <div>
+      <div class="card">
+        <h3>Tạo log đồng bộ mẫu (cửa sổ 60 giây)</h3>
+        <label>Kịch bản ở cuối chuỗi</label>
+        <select id="m-scn">
+          <option value="normal">Bình thường (không lỗi)</option>
+          <option value="outage" selected>Kênh ngừng nhận (outage)</option>
+          <option value="latency">Độ trễ tăng vọt</option>
+          <option value="storm">Bão thử lại (retry storm)</option>
+          <option value="drift">Lệch tồn giữa các kênh</option>
+          <option value="partial">Lỗi một phần</option>
+        </select>
+        <div class="row"><div><label>Số cửa sổ</label><input type="number" id="m-len" value="24" min="6" max="120"></div><div><label>Cửa sổ lỗi</label><input type="number" id="m-fault" value="6" min="1" max="60"></div><div><label>Seed</label><input type="number" id="m-seed" value="0" min="0"></div></div>
+        <button class="primary" id="m-make">Tạo và chấm điểm</button>
+        <p class="note">Phần "bình thường" là các cửa sổ lấy từ log mô phỏng sạch; lỗi được chèn vào các cửa sổ cuối. Báo động cần 2 cửa sổ liên tiếp vượt ngưỡng.</p>
+      </div>
+      <div class="card"><h3>Chỉnh tay cửa sổ cuối</h3><div id="m-edit"></div><p class="note">Sửa số rồi bấm ra ngoài ô: điểm được tính lại ngay. Tỉ lệ nằm trong [0, 1]; số âm bị từ chối.</p></div>
+    </div>
+    <div id="m-out"><div class="card"><p class="note">Bấm "Tạo và chấm điểm".</p></div></div>
+  </div>
+</section>
+
+<!-- ============================================ LOCK -->
+<section class="tab" id="tab-lock" hidden>
+  <div class="grid">
+    <div class="card">
+      <h3>Mô phỏng một đợt sóng đơn</h3>
+      <label>Loại sóng</label><select id="l-kind"><option value="livestream">Livestream (tăng vọt trong 30–60 giây)</option><option value="ramp">Tăng chậm (10–20 phút, khó phát hiện)</option></select>
+      <div class="row"><div><label>Seed</label><input type="number" id="l-seed" value="101" min="0"></div><div><label>Đỉnh sóng ×</label><input type="number" id="l-peak" value="1" min="0.2" max="20" step="0.1"></div><div><label>Quy mô shop ×</label><input type="number" id="l-scale" value="1" min="0.2" max="5" step="0.1"></div></div>
+      <div class="row"><div><label>Đồng bộ mỗi (giây)</label><select id="l-sync"><option>15</option><option>60</option><option>300</option></select></div><div><label>Tồn ≈ số đơn ×</label><input type="number" id="l-stock" value="1" min="0.3" max="3" step="0.1"></div></div>
+      <button class="primary" id="l-run">Chạy mô phỏng</button>
+      <p class="note">Luồng đơn là mô phỏng 3 giờ của cả shop (466 biến thể) với một sóng trên một biến thể. Đổi seed để có kịch bản khác.</p>
+    </div>
+    <div id="l-out"><div class="card"><p class="note">Bấm "Chạy mô phỏng".</p></div></div>
+  </div>
+</section>
+
+<!-- ============================================ TESTS -->
+<section class="tab" id="tab-tests" hidden>
+  <div class="card">
+    <h3>Chạy bộ test tự động của các mô hình</h3>
+    <p class="note">Chạy <code>pytest</code> thật trên máy bạn (thư mục <code>apps/ai</code>). "Tất cả" mất khoảng 20–60 giây.</p>
+    <div id="t-btns"></div>
+    <pre id="t-out" hidden></pre>
+  </div>
+</section>
+</main>
+<div id="toast"></div>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const nf = (n, d = 1) => (n === null || n === undefined || Number.isNaN(n)) ? '—' : Number(n).toLocaleString('vi-VN', { maximumFractionDigits: d, minimumFractionDigits: 0 });
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let toastTimer;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.style.display = 'none', 6000); }
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Playground-Token': document.querySelector('meta[name=session-token]').content }, body: JSON.stringify(body) });
+  let j = null; try { j = await r.json(); } catch (e) { /* không phải JSON */ }
+  if (!r.ok) { const d = j && j.detail; throw new Error(typeof d === 'string' ? d : (d ? JSON.stringify(d).slice(0, 300) : 'Lỗi ' + r.status)); }
+  return j;
+}
+const debounce = (fn, ms = 350) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
+const dur = s => s >= 3600 ? nf(s / 3600, 1) + ' giờ' : s >= 60 ? nf(s / 60, 0) + ' phút' : nf(s, 0) + ' giây';
+
+/* ---------- biểu đồ SVG tối giản ---------- */
+function chart(o) {
+  const w = o.w || 760, h = o.h || 250, p = { l: 46, r: 26, t: 10, b: 28 };
+  const xs = o.series.flatMap(s => s.x);
+  const xmin = o.xmin ?? Math.min(...xs), xmax = o.xmax ?? Math.max(...xs);
+  const ys = o.series.flatMap(s => s.y.filter(v => v !== null)).concat((o.hlines || []).map(l => l.y), o.band ? o.band.hi : []);
+  const ymin = o.ymin ?? 0, ymax = (o.ymax ?? Math.max(1e-9, ...ys)) * 1.08;
+  const X = v => p.l + (v - xmin) / Math.max(xmax - xmin, 1e-9) * (w - p.l - p.r);
+  const Y = v => h - p.b - (v - ymin) / Math.max(ymax - ymin, 1e-9) * (h - p.t - p.b);
+  let g = '';
+  for (let i = 0; i <= 4; i++) { const v = ymin + (ymax - ymin) * i / 4; g += `<line class="grid" x1="${p.l}" x2="${w - p.r}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${p.l - 6}" y="${Y(v) + 4}" text-anchor="end">${nf(v, ymax < 10 ? 1 : 0)}</text>`; }
+  const nt = 6; for (let i = 0; i <= nt; i++) { const v = xmin + (xmax - xmin) * i / nt; g += `<text x="${X(v)}" y="${h - 8}" text-anchor="middle">${o.xfmt ? o.xfmt(v) : nf(v, 0)}</text>`; }
+  g += `<line class="axis" x1="${p.l}" x2="${p.l}" y1="${p.t}" y2="${h - p.b}"/><line class="axis" x1="${p.l}" x2="${w - p.r}" y1="${h - p.b}" y2="${h - p.b}"/>`;
+  if (o.shade) g += `<rect x="${X(o.shade.x0)}" y="${p.t}" width="${Math.max(1, X(o.shade.x1) - X(o.shade.x0))}" height="${h - p.t - p.b}" fill="${o.shade.color || 'var(--band)'}"/>`;
+  if (o.band) { const pts = o.band.x.map((x, i) => `${X(x)},${Y(o.band.hi[i])}`).concat(o.band.x.slice().reverse().map((x, i) => `${X(x)},${Y(o.band.lo[o.band.x.length - 1 - i])}`)); g += `<polygon points="${pts.join(' ')}" fill="var(--band)"/>`; }
+  for (const s of o.series) {
+    const bw = Math.max(1, (w - p.l - p.r) / Math.max(xmax - xmin, 1) * 0.8);
+    if (s.type === 'bar') s.x.forEach((x, i) => { if (s.y[i]) g += `<rect x="${X(x) - bw / 2}" y="${Y(s.y[i])}" width="${bw}" height="${Math.max(0, Y(ymin) - Y(s.y[i]))}" fill="${s.color}" opacity="${s.opacity ?? 1}"/>`; });
+    else if (s.type === 'dots') s.x.forEach((x, i) => { if (s.y[i] !== null) g += `<circle cx="${X(x)}" cy="${Y(s.y[i])}" r="${s.r || 3.5}" fill="${(s.colors && s.colors[i]) || s.color}"/>`; });
+    else { const pts = s.x.map((x, i) => s.y[i] === null ? null : `${X(x)},${Y(s.y[i])}`).filter(Boolean); g += `<polyline fill="none" stroke="${s.color}" stroke-width="${s.width || 2}" points="${pts.join(' ')}"/>`; }
+  }
+  for (const l of o.hlines || []) g += `<line x1="${p.l}" x2="${w - p.r}" y1="${Y(l.y)}" y2="${Y(l.y)}" stroke="${l.color || 'var(--bad)'}" stroke-dasharray="5 4"/><text x="${w - p.r - 2}" y="${Y(l.y) - 4}" text-anchor="end">${esc(l.label || '')}</text>`;
+  for (const l of o.vlines || []) g += `<line x1="${X(l.x)}" x2="${X(l.x)}" y1="${p.t}" y2="${h - p.b}" stroke="${l.color || 'var(--accent)'}" stroke-width="1.5"/><text x="${X(l.x) + 4}" y="${p.t + 11 + (l.row || 0) * 12}">${esc(l.label || '')}</text>`;
+  const leg = (o.legend || []).map(l => `<span><i style="background:${l.color}"></i>${esc(l.label)}</span>`).join('');
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img">${g}</svg><div class="legend">${leg}</div>`;
+}
+
+/* ---------- trạng thái ---------- */
+async function loadStatus() {
+  try {
+    const s = await api('/api/status');
+    const chips = [];
+    chips.push(s.forecast_model ? [`Mô hình dự báo ${s.forecast_model.version} (đang chọn: ${s.forecast_model.final})`, 'ok'] : ['Chưa nạp được mô hình dự báo' + (s.forecast_model_error ? ': ' + s.forecast_model_error : ''), 'no']);
+    chips.push(s.lstm.length ? ['LSTM: ' + s.lstm.join(', '), 'ok'] : ['LSTM chưa dùng được' + (s.lstm_error ? ': ' + s.lstm_error : ''), 'no']);
+    chips.push(s.monitor_artifact ? ['Monitor: artifact đã huấn luyện', 'ok'] : ['Monitor: sẽ huấn luyện nhanh khi dùng lần đầu', 'no']);
+    chips.push(s.shop_sales_file ? ['Có doanh số shop H&M', 'ok'] : ['Không thấy doanh số shop H&M (dùng mô phỏng hoặc CSV)', 'no']);
+    $('#chips').innerHTML = chips.map(([t, c]) => `<span class="chip ${c}">${esc(t)}</span>`).join('');
+    window.STATUS = s;
+    $('#t-btns').innerHTML = s.test_suites.map(x => `<button class="ghost" data-suite="${x}">${{ buffer: 'Buffer', sync_health: 'Giám sát đồng bộ', reservation_lock: 'Reservation Lock', forecast: 'Dự báo + LSTM', all: 'Tất cả' }[x] || x}</button>`).join('');
+  } catch (e) { toast(e.message); }
+}
+
+/* ---------- tab ---------- */
+$('#tabs').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  $$('#tabs button').forEach(x => x.setAttribute('aria-selected', String(x === b)));
+  $$('section.tab').forEach(s => s.hidden = s.id !== 'tab-' + b.dataset.tab);
+});
+
+/* ---------- DỰ BÁO ---------- */
+const F = { ds: null };
+function bindSlider(id, fmt = v => nf(+v, 1)) { const el = $('#' + id), out = $('#' + id + '-v'); const f = () => out.textContent = fmt(el.value); el.addEventListener('input', f); f(); }
+['c-level', 'c-trend', 'c-weekly', 'c-half', 'c-start'].forEach(id => bindSlider(id));
+$('#f-source').addEventListener('change', () => { const v = $('#f-source').value; $('#f-synth').hidden = v !== 'synthetic'; $('#f-csv').hidden = v !== 'csv'; $('#f-file').hidden = v !== 'file'; });
+$('#c-on').addEventListener('change', () => $('#c-box').hidden = !$('#c-on').checked);
+$('#f-make').addEventListener('click', async () => {
+  const src = $('#f-source').value; let body;
+  if (src === 'synthetic') body = { source: 'synthetic', params: { seed: +$('#s-seed').value, days: +$('#s-days').value, scale: +$('#s-scale').value, custom: $('#c-on').checked,
+    c_level: +$('#c-level').value, c_trend: +$('#c-trend').value, c_weekly: +$('#c-weekly').value, c_half_life: +$('#c-half').value, c_start: +$('#c-start').value,
+    c_spike_on: $('#c-spike').checked, c_spike_day: +$('#c-sp-day').value, c_spike_len: +$('#c-sp-len').value, c_spike_mult: +$('#c-sp-mult').value } };
+  else if (src === 'csv') { const f = $('#f-csv-file').files[0]; if (!f) return toast('Hãy chọn một file CSV.'); body = { source: 'csv', text: await f.text() }; }
+  else body = { source: 'file' };
+  $('#f-make').disabled = true;
+  try {
+    const ds = await api('/api/forecast/dataset', body); F.ds = ds;
+    $('#f-ctl').hidden = false; $('#f-note').textContent = ds.note || '';
+    $('#f-sku').innerHTML = ds.skus.map(s => `<option value="${esc(s.sku)}">${esc(s.sku)} — ${nf(s.units, 0)} đv, ${s.active_days} ngày có bán</option>`).join('');
+    const cut = $('#f-cut'); cut.max = ds.n_days - 1; cut.min = Math.min(60, ds.n_days - 2); cut.value = Math.max(+cut.min, ds.n_days - 1 - 14);
+    runForecast();
+  } catch (e) { toast(e.message); } finally { $('#f-make').disabled = false; }
+});
+const runForecast = debounce(async () => {
+  if (!F.ds) return;
+  const cut = +$('#f-cut').value, ds = F.ds;
+  const d = new Date(ds.first + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + cut);
+  $('#f-cut-v').textContent = d.toISOString().slice(0, 10) + ' (ngày thứ ' + cut + ')';
+  $('#f-out').classList.add('busy');
+  try {
+    const r = await api('/api/forecast/run', { id: ds.id, sku: $('#f-sku').value, cutoff: cut, horizon: +$('#f-h').value });
+    renderForecast(r);
+  } catch (e) { $('#f-out').innerHTML = `<div class="card"><p>${esc(e.message)}</p></div>`; }
+  finally { $('#f-out').classList.remove('busy'); }
+}, 300);
+['f-sku', 'f-cut', 'f-h'].forEach(id => $('#' + id).addEventListener('input', runForecast));
+function renderForecast(r) {
+  const H = r.history, n = H.qty.length, fut = r.future;
+  const hx = H.qty.map((_, i) => i - (n - 1)), fx = fut.qty.map((_, i) => i + 1);
+  const s = r.served, daily = s ? s.expected_units / r.horizon : null;
+  const fcx = Array.from({ length: r.horizon }, (_, i) => i + 1);
+  const series = [{ type: 'bar', color: 'var(--bar)', x: hx, y: H.qty }, { type: 'bar', color: 'var(--bar2)', x: fx, y: fut.qty }];
+  if (daily !== null) series.push({ type: 'line', color: 'var(--accent)', width: 2.5, x: [0.5, r.horizon + 0.5], y: [daily, daily] });
+  const band = s ? { x: [0.5, r.horizon + 0.5], lo: [s.lower_units / r.horizon, s.lower_units / r.horizon], hi: [s.upper_units / r.horizon, s.upper_units / r.horizon] } : null;
+  const actual = r.actual_sum;
+  const rows = r.methods.slice().sort((a, b) => (a.abs_error ?? 1e9) - (b.abs_error ?? 1e9));
+  const best = actual !== null ? rows[0] && rows[0].method : null;
+  const maxv = Math.max(1e-9, ...r.methods.map(m => m.value || 0), actual || 0, s ? s.expected_units : 0);
+  const kp = (b, t) => `<div class="kpi"><b>${b}</b><span>${t}</span></div>`;
+  $('#f-out').innerHTML = `
+    <div class="kpis">
+      ${s ? kp(nf(s.expected_units, 1), `Dịch vụ dự báo ${r.horizon} ngày (${esc(s.method)})`) + kp(nf(s.lower_units, 1) + ' – ' + nf(s.upper_units, 1), 'Khoảng ' + Math.round((s.interval_level || 0.8) * 100) + '%') + kp(nf(s.q95_units, 1), 'Mức 95% (để dự trữ)')
+        : kp('—', 'Dịch vụ không dự báo SKU này' + (r.omitted ? ' (' + esc(r.omitted.reason) + ')' : ''))}
+      ${kp(actual === null ? '—' : nf(actual, 1), actual === null ? 'Chưa có dữ liệu thực tế sau ngày cắt' : 'Thực tế ' + r.horizon + ' ngày sau')}
+    </div>
+    <div class="card"><h3>${esc(r.sku)} — dữ liệu đến ${esc(r.cutoff_date)}</h3>
+      ${chart({ series, band, vlines: [{ x: 0.5, label: 'ngày cắt', color: 'var(--muted)' }], xmin: -n, xmax: Math.max(r.horizon, fx.length) + 1, xfmt: v => (v > 0 ? '+' : '') + nf(v, 0) + 'd',
+        legend: [{ color: 'var(--bar)', label: 'Bán thực tế (mô hình thấy)' }, { color: 'var(--bar2)', label: 'Bán thực tế sau ngày cắt (mô hình không thấy)' }, { color: 'var(--accent)', label: 'Dự báo trung bình mỗi ngày' }] })}
+    </div>
+    <div class="card"><h3>So sánh phương pháp (cùng dữ liệu, ${r.horizon} ngày)</h3>
+      <table><thead><tr><th>Phương pháp</th><th>Dự báo</th><th></th><th>Sai số tuyệt đối</th></tr></thead><tbody>
+      ${r.methods.map(m => `<tr class="${m.method === best ? 'best' : ''}"><td>${esc(m.method)}</td><td>${nf(m.value, 1)}</td><td><span class="bar" style="width:${Math.round((m.value || 0) / maxv * 160)}px"></span></td><td>${m.abs_error === null ? '—' : nf(m.abs_error, 1)}</td></tr>`).join('')}
+      </tbody></table>
+      <p class="note">Dịch vụ dự báo đang dùng: <b>${esc(r.model.final || '?')}</b> (phiên bản ${esc(r.model.version)}). Đã gửi ${r.series_sent} SKU có bán tới dịch vụ, vì mô hình tính đặc trưng toàn shop.
+      ${actual === null ? '' : 'Một SKU và một thời điểm chưa nói lên nhiều; đổi ngày cắt và SKU để so các phương pháp. Dòng xanh là phương pháp sai ít nhất ở lần này.'}</p>
+    </div>`;
+}
+
+/* ---------- BUFFER ---------- */
+bindSlider('b-sync', v => dur(+v)); bindSlider('b-pen', v => nf(+v, 0) + '×');
+const bufBody = () => ({ on_hand: +$('#b-oh').value, reserved: +$('#b-rs').value, expected_units: +$('#b-fc').value, horizon_days: +$('#b-hz').value, sync_delay_s: +$('#b-sync').value,
+  penalty_ratio: +$('#b-pen').value, forecast_age_h: +$('#b-age').value, method: $('#b-method').value, p: +$('#b-p').value, out_of_channel_share: +$('#b-share').value,
+  dispersion_k: +$('#b-k').value, min_sync_delay_s: +$('#b-msd').value, min_penalty_ratio: +$('#b-mp').value });
+const SRC = { dynamic: ['good', 'Buffer động'], disabled: ['warn', 'Tắt (mặc định 0)'], no_stock: ['bad', 'Không còn tồn'], no_forecast: ['warn', 'Chưa có dự báo'], forecast_stale: ['warn', 'Dự báo quá cũ'], forecast_invalid: ['bad', 'Dự báo không hợp lệ'], bad_input: ['bad', 'Đầu vào sai'] };
+const runBuffer = debounce(async () => {
+  try {
+    const r = await api('/api/buffer', bufBody()); const x = r.result, t = SRC[x.source] || ['warn', x.source];
+    const mx = Math.max(1, ...r.by_sync_delay.map(v => v.buffer), ...r.by_penalty.map(v => v.buffer));
+    const tbl = (rows, key, lab) => `<table><thead><tr><th>${lab}</th><th>Buffer</th><th></th><th>Trạng thái</th></tr></thead><tbody>${rows.map(v => `<tr><td>${key === 'sync_delay_s' ? dur(v[key]) : nf(v[key], 0) + '×'}</td><td>${v.buffer}</td><td><span class="bar" style="width:${Math.round(v.buffer / mx * 150)}px"></span></td><td>${(SRC[v.source] || ['', v.source])[1]}</td></tr>`).join('')}</tbody></table>`;
+    $('#b-out').innerHTML = `
+      <div class="kpis"><div class="kpi"><b>${x.buffer}</b><span>Buffer gợi ý (đơn vị)</span></div><div class="kpi"><b>${x.cap}</b><span>Trần = tồn − đang giữ</span></div><div class="kpi"><b>${nf(r.available_to_sell - x.buffer, 0)}</b><span>Còn bán được sau buffer</span></div>
+      <div class="kpi"><b><span class="tag ${t[0]}">${esc(t[1])}</span></b><span>${esc(x.reason)}</span></div></div>
+      <div class="card"><h3>Buffer theo độ trễ đồng bộ (phạt ${nf(+$('#b-pen').value, 0)}×)</h3>${tbl(r.by_sync_delay, 'sync_delay_s', 'Độ trễ')}</div>
+      <div class="card"><h3>Buffer theo mức phạt (đồng bộ ${dur(+$('#b-sync').value)})</h3>${tbl(r.by_penalty, 'penalty_ratio', 'Phạt')}</div>
+      <p class="note">${esc(r.note)} Đây chỉ là gợi ý cho người vận hành: hệ thống không tự ghi vào safety_buffer, và gợi ý hết hạn sau 1 giờ.</p>`;
+  } catch (e) { $('#b-out').innerHTML = `<div class="card"><p>${esc(e.message)}</p></div>`; }
+}, 250);
+$$('#tab-buffer input, #tab-buffer select').forEach(el => el.addEventListener('input', runBuffer));
+const BP = { fast: { sync: 900, pen: 3, fc: 700 }, slow: { sync: 7200, pen: 40, fc: 700 }, hot: { sync: 14400, pen: 60, fc: 7000, oh: 400 }, bad: { sync: 7200, pen: 40, fc: 700, method: 'magic' } };
+$$('[data-preset]').forEach(b => b.addEventListener('click', () => { const p = BP[b.dataset.preset]; $('#b-sync').value = p.sync; $('#b-pen').value = p.pen; $('#b-fc').value = p.fc; if (p.oh) $('#b-oh').value = p.oh; $('#b-method').value = p.method || 'ses'; $('#b-sync').dispatchEvent(new Event('input')); $('#b-pen').dispatchEvent(new Event('input')); runBuffer(); }));
+
+/* ---------- MONITOR ---------- */
+const FEATS = ['fail_rate', 'skip_rate', 'retry_share', 'lat_mean_ms', 'lat_p95_ms', 'mismatch_rate', 'staleness_s', 'queue_age_s', 'fail_streak', 'pending_depth'];
+const FLAB = { fail_rate: 'Tỉ lệ lỗi', skip_rate: 'Tỉ lệ bỏ qua', retry_share: 'Tỉ lệ thử lại', lat_mean_ms: 'Độ trễ TB (ms)', lat_p95_ms: 'Độ trễ p95 (ms)', mismatch_rate: 'Tỉ lệ lệch tồn',
+  staleness_s: 'Từ lần đẩy OK cuối (s)', queue_age_s: 'Tuổi hàng đợi (s)', fail_streak: 'Chuỗi lỗi liên tiếp', pending_depth: 'Việc đang chờ' };
+let MON = { windows: [] };
+$('#m-edit').innerHTML = FEATS.map(f => `<label>${FLAB[f]}</label><input type="number" data-feat="${f}" step="any" min="0">`).join('');
+async function scoreMon() {
+  try {
+    const r = await api('/api/monitor/score', { windows: MON.windows }); renderMon(r);
+  } catch (e) { toast(e.message); }
+}
+$('#m-make').addEventListener('click', async () => {
+  try {
+    const p = await api('/api/monitor/preset', { scenario: $('#m-scn').value, length: +$('#m-len').value, fault_len: +$('#m-fault').value, seed: +$('#m-seed').value });
+    MON.windows = p.windows; syncEdit(); await scoreMon();
+  } catch (e) { toast(e.message); }
+});
+function syncEdit() { const w = MON.windows[MON.windows.length - 1] || {}; $$('#m-edit input').forEach(i => i.value = w[i.dataset.feat] === null || w[i.dataset.feat] === undefined ? '' : +(+w[i.dataset.feat]).toFixed(3)); }
+$$('#m-edit input').forEach(i => i.addEventListener('change', () => {
+  if (!MON.windows.length) return; const w = MON.windows[MON.windows.length - 1]; w[i.dataset.feat] = i.value === '' ? null : +i.value; scoreMon();
+}));
+function renderMon(r) {
+  const res = r.results, n = res.length, xs = res.map((_, i) => i - (n - 1));
+  const colors = res.map(x => x.alarm ? 'var(--bad)' : x.over_threshold ? 'var(--warn)' : 'var(--good)');
+  const alarms = res.filter(x => x.alarm).length, over = res.filter(x => x.over_threshold).length;
+  const status = res[n - 1].alarm ? ['bad', 'BÁO ĐỘNG'] : res[n - 1].over_threshold ? ['warn', 'Theo dõi (1 cửa sổ vượt ngưỡng)'] : ['good', 'Bình thường'];
+  $('#m-out').innerHTML = `
+    <div class="kpis"><div class="kpi"><b><span class="tag ${status[0]}">${status[1]}</span></b><span>Cửa sổ mới nhất</span></div><div class="kpi"><b>${nf(res[n - 1].score, 3)}</b><span>Điểm (ngưỡng ${nf(r.threshold, 3)})</span></div>
+      <div class="kpi"><b>${alarms}</b><span>cửa sổ có báo động</span></div><div class="kpi"><b>${over}</b><span>cửa sổ vượt ngưỡng</span></div></div>
+    <div class="card"><h3>Điểm bất thường theo cửa sổ (60 giây)</h3>
+      ${chart({ series: [{ type: 'line', color: 'var(--muted)', x: xs, y: res.map(x => x.score), width: 1.5 }, { type: 'dots', color: 'var(--good)', colors, x: xs, y: res.map(x => x.score) }], hlines: [{ y: r.threshold, label: 'ngưỡng' }],
+        xmin: -n, xmax: 0, ymin: 0, xfmt: v => nf(v, 0) + ' ph', legend: [{ color: 'var(--good)', label: 'Bình thường' }, { color: 'var(--warn)', label: 'Vượt ngưỡng' }, { color: 'var(--bad)', label: 'Báo động (2 cửa sổ liên tiếp)' }] })}
+      <p class="note">Mô hình: ${esc(r.detector)} — ${esc(r.source)}. ${esc(r.note)}</p></div>
+    <div class="card"><h3>Chi tiết từng cửa sổ</h3><table><thead><tr><th>#</th><th>Điểm</th><th>Trạng thái</th><th>Nguyên nhân chính (lệch nhiều nhất so với bình thường)</th></tr></thead><tbody>
+      ${res.map((x, i) => `<tr class="${x.alarm ? 'alarm' : x.over_threshold ? 'over' : ''}"><td>${i - (n - 1)}</td><td>${nf(x.score, 3)}</td><td>${x.alarm ? 'Báo động' : x.over_threshold ? 'Vượt ngưỡng' : 'OK'}</td>
+      <td>${x.explanation.map(e => esc(FLAB[e.feature] || e.feature) + ' = ' + nf(e.value, 2) + (e.robust_z !== undefined && e.robust_z !== null ? ' (z ' + nf(e.robust_z, 1) + ')' : '')).join('; ') || '—'}</td></tr>`).reverse().join('')}</tbody></table></div>`;
+}
+
+/* ---------- LOCK ---------- */
+$('#l-run').addEventListener('click', async () => {
+  $('#l-run').disabled = true;
+  try {
+    const r = await api('/api/lock', { seed: +$('#l-seed').value, kind: $('#l-kind').value, peak_mult: +$('#l-peak').value, scale: +$('#l-scale').value, sync_s: +$('#l-sync').value, stock_factor: +$('#l-stock').value });
+    renderLock(r);
+  } catch (e) { toast(e.message); } finally { $('#l-run').disabled = false; }
+});
+function renderLock(r) {
+  const ev = r.event, mins = r.orders_per_min, xs = mins.map((_, i) => i);
+  const P = r.detectors.poisson, R = r.detectors.rule;
+  const vl = []; if (P.first_alarm_s !== null) vl.push({ x: P.first_alarm_s / 60, label: 'Poisson báo', color: 'var(--accent)' }); if (R.first_alarm_s !== null) vl.push({ x: R.first_alarm_s / 60, label: 'Luật ≥5 đơn/phút báo', color: 'var(--warn)', row: 1 });
+  const sc = P.scores_hero; const thr = P.threshold;
+  const det = (name, d) => `<tr><td>${name}</td><td>${d.detected ? '<span class="tag good">Phát hiện</span>' : '<span class="tag bad">Bỏ sót</span>'}</td><td>${d.delay_s === null ? '—' : nf(d.delay_s, 0) + ' giây'}</td><td>${d.false_alarm_episodes}</td></tr>`;
+  const pol = Object.entries(r.policy);
+  $('#l-out').innerHTML = `
+    <div class="kpis"><div class="kpi"><b>${r.orders_in_burst_variant}</b><span>đơn của biến thể #${r.hero_variant} trong 3 giờ</span></div><div class="kpi"><b>${nf((ev.end - ev.start) / 60, 1)} phút</b><span>độ dài sóng (bắt đầu phút ${nf(ev.start / 60, 1)})</span></div>
+      <div class="kpi"><b>${r.stock}</b><span>tồn đầu kỳ của biến thể</span></div><div class="kpi"><b>${r.total_orders_shop}</b><span>đơn cả shop trong 3 giờ</span></div></div>
+    <div class="card"><h3>Đơn mỗi phút của biến thể có sóng</h3>
+      ${chart({ series: [{ type: 'bar', color: 'var(--bar)', x: xs, y: mins }], shade: { x0: ev.start / 60, x1: ev.end / 60 }, vlines: vl, xmin: 0, xmax: 180, xfmt: v => nf(v, 0) + ' ph',
+        legend: [{ color: 'var(--band)', label: 'Khoảng sóng thật' }, { color: 'var(--bar)', label: 'Đơn mỗi phút' }] })}</div>
+    <div class="card"><h3>Điểm của kiểm Poisson (−log10 xác suất)</h3>
+      ${chart({ series: [{ type: 'line', color: 'var(--accent)', x: sc.t.map(t => t / 60), y: sc.score }], hlines: [{ y: thr, label: 'ngưỡng ' + thr }], shade: { x0: ev.start / 60, x1: ev.end / 60 }, xmin: 0, xmax: 180, xfmt: v => nf(v, 0) + ' ph' })}</div>
+    <div class="card"><h3>Phát hiện</h3><table><thead><tr><th>Bộ phát hiện</th><th>Kết quả</th><th>Độ trễ</th><th>Báo sai (toàn shop)</th></tr></thead><tbody>${det('Kiểm Poisson trên dự báo nền', P)}${det('Luật cứng (≥ 5 đơn/60 giây)', R)}</tbody></table>
+      <p class="note">Báo động cần 2 bước 10 giây liên tiếp. Với sóng "tăng chậm", thử đổi loại sóng để thấy bộ phát hiện bỏ sót hoặc báo trễ hơn.</p></div>
+    <div class="card"><h3>Giá trị của session lock (đồng bộ mỗi ${$('#l-sync').value} giây)</h3><table><thead><tr><th>Chính sách</th><th>Bán được</th><th>Mất đơn (kênh sóng)</th><th>Mất đơn (kênh khác)</th><th>Bán quá tồn</th><th>Tồn dư</th></tr></thead><tbody>
+      ${pol.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${v.sold}</td><td>${v.lost_A}</td><td>${v.lost_B}</td><td>${v.oversell}</td><td>${v.leftover}</td></tr>`).join('')}</tbody></table>
+      <p class="note">${esc(r.note)} Lock chỉ chia lại tồn giữa các kênh, không tạo thêm tồn. Kết quả tổng hợp trên 300 kịch bản nằm trong docs/ai/reservation-lock/RESULTS.md.</p></div>`;
+}
+
+/* ---------- TEST ---------- */
+$('#t-btns').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  $$('#t-btns button').forEach(x => x.disabled = true);
+  const out = $('#t-out'); out.hidden = false; out.textContent = 'Đang chạy ' + b.textContent + '…';
+  try {
+    const r = await api('/api/tests', { suite: b.dataset.suite });
+    out.textContent = (r.passed ? '✔ ĐẠT\n\n' : '✘ KHÔNG ĐẠT (mã ' + r.returncode + ')\n\n') + r.output;
+  } catch (e) { out.textContent = e.message; }
+  finally { $$('#t-btns button').forEach(x => x.disabled = false); }
+});
+
+loadStatus(); runBuffer();
+</script>
+</body>
+</html>

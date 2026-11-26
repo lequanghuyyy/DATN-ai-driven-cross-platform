@@ -9,7 +9,7 @@ import (
 // service changed under us; its numbers are refused rather than shown under a name nobody reviewed.
 var allowedMethods = map[string]bool{
 	"": true, "ses": true, "tsb": true, "ma91": true, "glm": true, "lgb": true, "ens": true, "ensemble": true,
-	"prior": true, "v2": true, "lstm": true, "ses_fallback": true,
+	"prior": true, "v2": true, "lstm": true, "ses_fallback": true, "naive": true,
 }
 
 const (

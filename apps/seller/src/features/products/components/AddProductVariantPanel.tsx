@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react';
 import { createProductVariant, listProductMedia, uploadProductMedia, type CreateProductVariantInput } from '../../../api/products';
+import type { LlmVariantSuggestion } from '../../../api/llm';
+import { AiVariantSuggestion, type VariantSketch } from '../../ai-assist/AiSuggestPanels';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { newIdempotencyKey } from '../product.write';
@@ -8,8 +10,11 @@ type Form = { sku: string; color: string; size: string; price: string; barcode: 
 const empty: Form = { sku: '', color: '', size: '', price: '', barcode: '', length: '', width: '', height: '', weight: '' };
 const CODE = /^[A-Z0-9][A-Z0-9._-]*$/;
 
-export function AddProductVariantPanel({ productId, canWrite, disabledReason, onAdded }: {
-  productId: string; canWrite: boolean; disabledReason?: string; onAdded: () => void;
+/** What the AI needs to propose variants that fit: the product's name and code, and the colours and sizes it already has. */
+export type VariantAssistContext = { name: string; masterSku: string; category: string; variants: VariantSketch[] };
+
+export function AddProductVariantPanel({ productId, canWrite, disabledReason, onAdded, assist }: {
+  productId: string; canWrite: boolean; disabledReason?: string; onAdded: () => void; assist?: VariantAssistContext;
 }) {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<Form>(empty);
@@ -20,6 +25,12 @@ export function AddProductVariantPanel({ productId, canWrite, disabledReason, on
   const [created, setCreated] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const attempt = useRef<{ payload: string; key: string } | null>(null);
+
+  const useSuggestion = (variant: LlmVariantSuggestion) => {
+    setForm((current) => ({ ...current, sku: variant.sku, color: variant.color, size: variant.size, price: variant.price_minor != null ? String(variant.price_minor) : current.price }));
+    setError(null);
+    setSaved(null);
+  };
 
   const submit = async () => {
     const sku = form.sku.trim(); const color = form.color.trim(); const size = form.size.trim(); const barcode = form.barcode.trim();
@@ -81,6 +92,7 @@ export function AddProductVariantPanel({ productId, canWrite, disabledReason, on
       </div>
       {!canWrite ? <p className="font-body text-caption text-graphite">{disabledReason}</p> : null}
       {open ? <>
+        {assist && canWrite && !created ? <AiVariantSuggestion productName={assist.name} masterSku={assist.masterSku} category={assist.category} existing={assist.variants} onPick={useSuggestion} /> : null}
         <fieldset disabled={created} className="grid gap-3 sm:grid-cols-2">
           <Input label="SKU" maxLength={64} value={form.sku} disabled={busy || !canWrite} onChange={(event) => { setForm((current) => ({ ...current, sku: event.target.value })); setError(null); }} />
           <Input label="Màu" maxLength={64} value={form.color} disabled={busy || !canWrite} onChange={(event) => { setForm((current) => ({ ...current, color: event.target.value })); setError(null); }} />

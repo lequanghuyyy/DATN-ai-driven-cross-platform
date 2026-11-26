@@ -32,11 +32,11 @@ func main() {
 
 func run(args []string) error {
 	if len(args) < 1 {
-		return errors.New("usage: dbtool up|status|version|seed|seed-hm|seed-hm-history|seed-hm-stock|seed-channels|verify-shopify-sandbox [--allow-writes]|reset-demo-stock --confirm-destructive|down --confirm-destructive")
+		return errors.New("usage: dbtool up|status|version|seed|seed-hm|seed-hm-history|seed-hm-stock|seed-channels|seed-ai-demo|verify-shopify-sandbox [--allow-writes]|reset-demo-stock --confirm-destructive|down --confirm-destructive")
 	}
 	action := args[0]
 	switch action {
-	case "up", "status", "version", "seed", "seed-hm", "seed-hm-history", "seed-hm-stock", "seed-channels", "verify-shopify-sandbox", "create-user", "reset-demo-stock", "down":
+	case "up", "status", "version", "seed", "seed-hm", "seed-hm-history", "seed-hm-stock", "seed-channels", "seed-ai-demo", "verify-shopify-sandbox", "create-user", "reset-demo-stock", "down":
 	default:
 		return errors.New("unsupported database action")
 	}
@@ -68,13 +68,13 @@ func run(args []string) error {
 		}
 	}
 	if !destructive && action != "create-user" && action != "seed-hm-history" && action != "seed-hm-stock" &&
-		action != "verify-shopify-sandbox" && len(args) != 1 {
+		action != "verify-shopify-sandbox" && action != "seed-ai-demo" && len(args) != 1 {
 		return errors.New("unexpected database command argument")
 	}
 	// The production refusals are checked before anything connects. Opening a pool first
 	// turns "this is disabled here" into "the database was unreachable", which reports a
 	// connection problem where the real answer is a policy one.
-	if cfg.Env == "production" && (action == "seed" || action == "seed-hm" || action == "seed-hm-history" || action == "seed-hm-stock" || action == "seed-channels" || action == "reset-demo-stock") {
+	if cfg.Env == "production" && (action == "seed" || action == "seed-hm" || action == "seed-hm-history" || action == "seed-hm-stock" || action == "seed-channels" || action == "seed-ai-demo" || action == "reset-demo-stock") {
 		return errors.New("demo " + action + " is disabled in production")
 	}
 	if action == "up" || action == "status" || action == "version" {
@@ -174,6 +174,32 @@ func run(args []string) error {
 			return errors.New("opening stock failed; nothing was changed: " + err.Error())
 		}
 		fmt.Printf("Opening stock set on %d empty H&M-catalogue balances (%d weeks of recent demand, minimum 5). Balances that already had stock were left alone.\n", n, *weeks)
+		return nil
+	}
+	if action == "seed-ai-demo" {
+		flags := flag.NewFlagSet("seed-ai-demo", flag.ContinueOnError)
+		top := flags.Int("variants", 8, "list this many best-selling variants on the simulated channels (1-50)")
+		degrade := flags.String("degrade", "", "add a burst of failed deliveries to this demo channel (shop-a, shop-b or shop-c) so the monitor has something to flag")
+		realChannels := flags.String("channels", "", "comma-separated codes of channels that are already connected (for example shopify,woocommerce); use them instead of the simulated channels")
+		retire := flags.Bool("retire-simulated", false, "remove the simulated channels shop-a, shop-b and shop-c (with --channels)")
+		if err := flags.Parse(args[1:]); err != nil {
+			return err
+		}
+		var codes []string
+		for _, code := range strings.Split(*realChannels, ",") {
+			if code = strings.TrimSpace(code); code != "" {
+				codes = append(codes, code)
+			}
+		}
+		report, err := seed.ApplyAIDemo(ctx, pool, cfg.Env, seed.AIDemoOptions{TopVariants: *top, Degrade: *degrade, Channels: codes, RetireSimulated: *retire})
+		if err != nil {
+			return errors.New("AI demo seed failed; nothing was changed: " + err.Error())
+		}
+		if len(codes) > 0 {
+			fmt.Printf("AI demo ready on %s: %d variants listed (%d listings); %d recent imported orders spread over those channels and %d invented delivery records written (synthetic data, not measurements).\n", strings.Join(codes, ", "), report.Variants, report.Listings, report.Relabel, report.Jobs)
+			return nil
+		}
+		fmt.Printf("AI demo ready: %d variants listed on shop-a, shop-b and shop-c (%d listings); %d recent imported orders spread over the three channels 55/30/15 and %d invented delivery records written (demo data, not measurements).\n", report.Variants, report.Listings, report.Relabel, report.Jobs)
 		return nil
 	}
 	if action == "seed-channels" {

@@ -36,7 +36,7 @@ export function ModelRegistry({ registry, loading, error, retry }: ModelRegistry
     <Card className="overflow-hidden p-0">
       <header className="flex flex-col justify-between gap-3 border-b border-outline-variant/50 p-5 sm:flex-row sm:items-center sm:p-6">
         <div>
-          <h2 className="font-display text-xl font-bold text-on-surface">Mô hình theo từng tính năng</h2>
+          <h2 className="font-display text-xl font-bold text-on-surface">Mô hình bên ngoài (tuỳ chọn)</h2>
           <p className="mt-1 font-body text-body-sm text-graphite">
             {ready} trên {registry.features.length} tính năng đã có mô hình. Tính năng chưa có mô hình thì không có gì để chọn.
           </p>

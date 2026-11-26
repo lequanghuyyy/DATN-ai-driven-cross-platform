@@ -60,6 +60,11 @@ type BufferSuggestion struct {
 	Source     string    `json:"source"`
 	Reason     string    `json:"reason"`
 	ValidUntil time.Time `json:"valid_until"`
+	// DelaySeconds / DelaySource say which sync delay the policy was given and where it came from:
+	// "measured:<channel>" (p95 of delivered updates), "configured" (AI_SYNC_DELAY_SECONDS, used only when
+	// nothing could be measured), "off" (the seller turned the buffer off) or "none".
+	DelaySeconds float64 `json:"delay_seconds,omitempty"`
+	DelaySource  string  `json:"delay_source,omitempty"`
 }
 
 // NBQuantile is the smallest n whose negative-binomial CDF reaches p, for the given mean and dispersion k.

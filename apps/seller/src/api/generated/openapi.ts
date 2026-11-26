@@ -1896,6 +1896,210 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Which method each AI feature uses, and the other methods it could use
+         * @description One entry per AI feature (demand_forecast, allocation, sync_monitor, buffer) with its catalogue of options, the saved choice and whether the chosen option can run in this deployment. An option this deployment cannot run is listed with available=false and a reason code; it cannot be saved. A feature nobody has configured reports saved=false and uses its default. Selecting a method never writes stock.
+         */
+        get: operations["getAiSettings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/settings/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * History of AI method changes, newest first
+         * @description Append-only: every change records the previous option, the new one, the parameters and who made the change.
+         */
+        get: operations["listAiSettingEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/settings/{feature}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose the method one AI feature uses (administrators only)
+         * @description Saves the choice and appends a history row in one statement. The option must exist in the feature's catalogue and be available in this deployment (otherwise 409). The only parameter accepted today is penalty_ratio (1-1000) for buffer/dynamic. The choice only decides which advisory method is asked; no option writes stock.
+         */
+        put: operations["setAiSetting"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/allocation/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose how to split one variant's stock between its online channels
+         * @description Advice only. Computes per-channel weights from recent sales by channel and the health of each channel, then runs the proposal through a guard: quotas never exceed the core's sellable stock minus the dedicated POS quota, POS is never touched, and a channel that is alarmed, errored or disconnected receives nothing. A proposal that fails its guard is a 422 and is not stored. The answer carries preview_request, the body to send to POST /api/v1/inventory/allocations/preview to look at it as a real plan; the proposal itself changes no stock and no channel quantity. strategy fixed means 'keep the configured policy' and returns no weights. The POST writes one audit row (ai_allocation_proposals) and nothing else.
+         */
+        post: operations["proposeAiAllocation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/channel-profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Measured delivery behaviour of each channel
+         * @description Attempts, failure rate and p50/p95 end-to-end latency per channel over the last N days. Latency is written by the dispatcher only for succeeded jobs and, in this deployment, comes from simulated channels. A p95 is returned only when at least min_latency_samples delivered updates back it; otherwise it is null and consumers must say they have no measurement.
+         */
+        get: operations["getAiChannelProfiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/llm/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the language-model connection used by the AI suggestion buttons
+         * @description Staff learn whether the assistant is ready. The API key is never returned; an administrator also sees the last four characters of the saved key.
+         */
+        get: operations["getAiLlmSettings"];
+        /**
+         * Save the language-model connection (administrators only)
+         * @description Provider, address, model and API key of the model behind the product-form suggestion buttons. The key is encrypted with the server's LLM_ENCRYPTION_KEY and never read back. Omit api_key to keep the saved key; send clear_api_key to remove it. https is required, except http to a model on this machine outside production.
+         */
+        put: operations["saveAiLlmSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/llm/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check the saved language-model connection (administrators only)
+         * @description Sends a one-word request to the saved connection and reports whether it answered and how long it took.
+         */
+        post: operations["testAiLlm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/llm/suggest/product": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Draft a product from a short note
+         * @description Asks the configured language model for a product draft (name, category, descriptions, attributes and colour/size variants). The answer is parsed and cleaned by the server, and is only a suggestion: it creates no product and changes no stock. The seller reviews it in the create form.
+         */
+        post: operations["suggestAiProduct"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/llm/suggest/variants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suggest more variants for a product
+         * @description Asks the configured language model for new colour/size combinations, excluding the ones listed as existing. The answer is cleaned and only a suggestion.
+         */
+        post: operations["suggestAiVariants"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/llm/suggest/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fill in the blanks of a product being typed
+         * @description Sends the product as typed so far (name and whatever else is filled in) to the configured language model and returns suggested category, short description, description and attributes. A category or brand the seller typed is returned unchanged. The answer is cleaned by the server and is only a suggestion: it creates no product and changes no stock.
+         */
+        post: operations["suggestAiContent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/products/import": {
         parameters: {
             query?: never;
@@ -6580,6 +6784,311 @@ export interface components {
             simulated_training_data: boolean;
             channels: components["schemas"]["AIChannelHealth"][];
         };
+        AIOptionView: {
+            key: string;
+            label: string;
+            description: string;
+            available: boolean;
+            reason?: string;
+        };
+        AIFeatureSetting: {
+            key: string;
+            label: string;
+            question: string;
+            default: string;
+            selected: string;
+            saved: boolean;
+            params: {
+                [key: string]: unknown;
+            };
+            ready: boolean;
+            reason?: string;
+            options: components["schemas"]["AIOptionView"][];
+            /** Format: date-time */
+            updated_at?: string;
+            updated_by?: string;
+        };
+        AISettings: {
+            features: components["schemas"]["AIFeatureSetting"][];
+        };
+        AISettingEvent: {
+            /** Format: int64 */
+            id: number;
+            feature: string;
+            previous: string;
+            selected: string;
+            params: {
+                [key: string]: unknown;
+            };
+            changed_by?: string;
+            changed_by_email?: string;
+            /** Format: date-time */
+            changed_at: string;
+        };
+        AISettingEventList: {
+            events: components["schemas"]["AISettingEvent"][];
+        };
+        AIProposalItem: {
+            code: string;
+            listing_id: string;
+            /** Format: int64 */
+            weight: number;
+            share: number;
+            /** Format: int64 */
+            implied_quota: number;
+            /** Format: int64 */
+            units_28d: number;
+            /** @enum {string} */
+            state?: "idle" | "ok" | "watch" | "alarm";
+            excluded: boolean;
+            reason: string;
+            delay_p95_seconds?: number;
+        };
+        AIAllocationProposal: {
+            id?: string;
+            /** Format: date-time */
+            created_at?: string;
+            /** Format: uuid */
+            variant_id: string;
+            sku: string;
+            strategy: string;
+            requested_strategy: string;
+            /** Format: int64 */
+            available_to_sell: number;
+            /** Format: int64 */
+            pos_dedicated_quota: number;
+            /** Format: int64 */
+            online_budget: number;
+            /** @description Days the sellable stock lasts at the expected pace. Information only: EX-ALLOC found the split matters when stock is about as large as demand, but established no cut-off. */
+            cover_days?: number | null;
+            /**
+             * @description Where the expected demand behind cover_days came from: the newest audited forecast, or the last 28 days scaled to a week.
+             * @enum {string}
+             */
+            demand_source: "forecast" | "observed" | "none";
+            forecast_units: number;
+            horizon_days: number;
+            items: components["schemas"]["AIProposalItem"][];
+            weights: {
+                [key: string]: number;
+            };
+            preview_request?: {
+                /** Format: uuid */
+                variant_id: string;
+                listing_ids: string[];
+                weights?: {
+                    [key: string]: number;
+                };
+            };
+            warnings: string[];
+            advisory: string;
+        };
+        AIChannelProfile: {
+            code: string;
+            /** Format: int64 */
+            attempts: number;
+            /** Format: int64 */
+            failed: number;
+            fail_rate: number;
+            /** Format: int64 */
+            latency_samples: number;
+            latency_p50_ms: number | null;
+            latency_p95_ms: number | null;
+        };
+        AIChannelProfileList: {
+            window_days: number;
+            /** Format: date-time */
+            generated_at: string;
+            min_latency_samples: number;
+            channels: components["schemas"]["AIChannelProfile"][];
+            note: string;
+        };
+        AILlmProviderInfo: {
+            key: string;
+            label: string;
+            default_base_url: string;
+            example_model: string;
+            hint: string;
+        };
+        AILlmSettings: {
+            enabled: boolean;
+            /** @enum {string} */
+            provider: "openai_compatible" | "anthropic";
+            base_url: string;
+            model: string;
+            key_set: boolean;
+            /** @description Last characters of the saved key; administrators only. */
+            key_hint?: string;
+            needs_key: boolean;
+            /** @description Enabled, with model, address and (when needed) key. */
+            ready: boolean;
+            encryption_available: boolean;
+            /** Format: date-time */
+            updated_at?: string;
+            providers: components["schemas"]["AILlmProviderInfo"][];
+        };
+        AILlmSaveRequest: {
+            enabled: boolean;
+            /** @enum {string} */
+            provider: "openai_compatible" | "anthropic";
+            /** @description Empty uses the provider's default address. */
+            base_url: string;
+            model: string;
+            /** @description Omit to keep the saved key. */
+            api_key?: string;
+            clear_api_key?: boolean;
+        };
+        AILlmTestResult: {
+            ok: boolean;
+            /** Format: int64 */
+            latency_ms: number;
+            model: string;
+            reply: string;
+        };
+        AILlmVariantSuggestion: {
+            sku: string;
+            color: string;
+            size: string;
+            /** Format: int64 */
+            price_minor?: number;
+        };
+        AILlmProductRequest: {
+            /** @description What the seller knows about the product. */
+            hint: string;
+            category?: string;
+            master_sku?: string;
+        };
+        AILlmProductSuggestion: {
+            name: string;
+            master_sku: string;
+            category: string;
+            brand: string;
+            short_description: string;
+            description: string;
+            attributes: {
+                [key: string]: string;
+            };
+            variants: components["schemas"]["AILlmVariantSuggestion"][];
+            /**
+             * Format: int64
+             * @description Grams. Omitted when not given. The model converts from kg or g.
+             */
+            weight_grams?: number;
+            /**
+             * Format: int64
+             * @description Millimetres. Omitted when not given.
+             */
+            length_mm?: number;
+            /**
+             * Format: int64
+             * @description Millimetres. Omitted when not given.
+             */
+            width_mm?: number;
+            /**
+             * Format: int64
+             * @description Millimetres. Omitted when not given.
+             */
+            height_mm?: number;
+            /**
+             * @description Omitted when the seller did not say. Second-hand maps to used.
+             * @enum {string}
+             */
+            condition?: "new" | "used" | "refurbished" | "for_parts";
+            /** @description What the server dropped or changed while cleaning the answer. */
+            warnings: string[];
+        };
+        AILlmVariantRequest: {
+            product_name: string;
+            master_sku?: string;
+            category?: string;
+            hint?: string;
+            existing?: {
+                sku?: string;
+                color?: string;
+                size?: string;
+            }[];
+        };
+        AILlmVariantSuggestions: {
+            variants: components["schemas"]["AILlmVariantSuggestion"][];
+            warnings: string[];
+        };
+        AILlmContentRequest: {
+            name: string;
+            category?: string;
+            brand?: string;
+            short_description?: string;
+            description?: string;
+            attributes?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Grams. Omitted when not given. Sent so the model does not contradict them.
+             */
+            weight_grams?: number;
+            /**
+             * Format: int64
+             * @description Millimetres. Omitted when not given.
+             */
+            length_mm?: number;
+            /**
+             * Format: int64
+             * @description Millimetres. Omitted when not given.
+             */
+            width_mm?: number;
+            /**
+             * Format: int64
+             * @description Millimetres. Omitted when not given.
+             */
+            height_mm?: number;
+            /**
+             * @description The condition already chosen in the form.
+             * @enum {string}
+             */
+            condition?: "new" | "used" | "refurbished" | "for_parts";
+            variants?: {
+                sku?: string;
+                color?: string;
+                size?: string;
+            }[];
+        };
+        AILlmContentSuggestion: {
+            category: string;
+            brand: string;
+            short_description: string;
+            description: string;
+            attributes: {
+                [key: string]: string;
+            };
+            /** @description Upper-case code made from the name; empty when none. */
+            master_sku?: string;
+            /**
+             * Format: int64
+             * @description Grams. Omitted when not given. Filled in only when the seller's text gave it.
+             */
+            weight_grams?: number;
+            /**
+             * Format: int64
+             * @description Millimetres. Omitted when not given.
+             */
+            length_mm?: number;
+            /**
+             * Format: int64
+             * @description Millimetres. Omitted when not given.
+             */
+            width_mm?: number;
+            /**
+             * Format: int64
+             * @description Millimetres. Omitted when not given.
+             */
+            height_mm?: number;
+            /**
+             * @description Omitted when the seller did not say. Second-hand maps to used.
+             * @enum {string}
+             */
+            condition?: "new" | "used" | "refurbished" | "for_parts";
+            warnings: string[];
+        };
         AIFeatureConfig: {
             /** @enum {string} */
             key: "demand_forecast" | "replenishment" | "price_review";
@@ -7377,6 +7886,17 @@ export interface operations {
                     weights?: {
                         [key: string]: number;
                     };
+                    /** @description Adjust one SKU by transferring, adding from unallocated stock, or withdrawing to unallocated stock. Cannot be combined with weights or POS changes. */
+                    adjustment?: {
+                        /** @enum {string} */
+                        type: "transfer" | "add" | "withdraw";
+                        /** Format: uuid */
+                        source_listing_id?: string;
+                        /** Format: uuid */
+                        destination_listing_id?: string;
+                        /** Format: int64 */
+                        quantity: number;
+                    };
                 };
             };
         };
@@ -7391,6 +7911,15 @@ export interface operations {
             400: components["responses"]["WriteBadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            /** @description Inventory or allocation changed; refresh the preview */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             503: components["responses"]["WriteUnavailable"];
         };
     };
@@ -12395,6 +12924,683 @@ export interface operations {
             };
             /** @description Storage is unavailable. */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getAiSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The catalogue with the saved choices. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AISettings"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Settings could not be read. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Storage is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listAiSettingEvents: {
+        parameters: {
+            query?: {
+                /** @description Limit to one feature key. */
+                feature?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Change events. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AISettingEventList"];
+                };
+            };
+            /** @description limit out of range. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Unknown feature. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description History could not be read. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    setAiSetting: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                feature: "demand_forecast" | "allocation" | "sync_monitor" | "buffer";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    option: string;
+                    params?: {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description The feature with its new saved choice. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIFeatureSetting"];
+                };
+            };
+            /** @description Unknown option or invalid parameters. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Unknown feature. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The option exists but this deployment cannot run it. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Storage is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    proposeAiAllocation: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    variant_id: string;
+                    /**
+                     * @description Omit to use the saved choice.
+                     * @enum {string}
+                     */
+                    strategy?: "fixed" | "recent_share" | "recency_weighted";
+                };
+            };
+        };
+        responses: {
+            /** @description The proposal. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIAllocationProposal"];
+                };
+            };
+            /** @description Invalid variant id or strategy. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Variant not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The proposal failed its safety checks. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Storage is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getAiChannelProfiles: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Profiles of the channels that delivered anything. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIChannelProfileList"];
+                };
+            };
+            /** @description days out of range. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Profiles could not be read. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getAiLlmSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The saved connection. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AILlmSettings"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Storage is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    saveAiLlmSettings: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AILlmSaveRequest"];
+            };
+        };
+        responses: {
+            /** @description The saved connection. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AILlmSettings"];
+                };
+            };
+            /** @description Invalid provider, address or model (VALIDATION_ERROR, LLM_BAD_URL). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Enabling needs an API key (LLM_NOT_CONFIGURED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The server has no LLM_ENCRYPTION_KEY (LLM_ENCRYPTION_UNAVAILABLE), or storage is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    testAiLlm: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The model answered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AILlmTestResult"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The assistant is not set up. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The model service is rate limited. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The model refused the key or could not be reached. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The model took too long. */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    suggestAiProduct: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AILlmProductRequest"];
+            };
+        };
+        responses: {
+            /** @description A cleaned draft. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AILlmProductSuggestion"];
+                };
+            };
+            /** @description The note is too short or a field is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The assistant is not set up (code LLM_NOT_CONFIGURED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The model service is rate limited (LLM_RATE_LIMITED). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The model refused the key, could not be reached or gave an unusable answer (LLM_AUTH_FAILED, LLM_UNREACHABLE, LLM_BAD_RESPONSE). */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The assistant is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The model took too long (LLM_TIMEOUT). */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    suggestAiVariants: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AILlmVariantRequest"];
+            };
+        };
+        responses: {
+            /** @description Cleaned variant suggestions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AILlmVariantSuggestions"];
+                };
+            };
+            /** @description The note is too short or a field is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The assistant is not set up (code LLM_NOT_CONFIGURED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The model service is rate limited (LLM_RATE_LIMITED). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The model refused the key, could not be reached or gave an unusable answer (LLM_AUTH_FAILED, LLM_UNREACHABLE, LLM_BAD_RESPONSE). */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The assistant is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The model took too long (LLM_TIMEOUT). */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    suggestAiContent: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AILlmContentRequest"];
+            };
+        };
+        responses: {
+            /** @description Cleaned suggestions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AILlmContentSuggestion"];
+                };
+            };
+            /** @description The name is missing or a field is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The assistant is not set up (code LLM_NOT_CONFIGURED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The model service is rate limited (LLM_RATE_LIMITED). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The model refused the key, could not be reached or gave an unusable answer. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The assistant is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The model took too long (LLM_TIMEOUT). */
+            504: {
                 headers: {
                     [name: string]: unknown;
                 };

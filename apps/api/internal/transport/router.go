@@ -115,6 +115,7 @@ type Dependencies struct {
 	Lazada              *lazada.Handler
 	OrderLoad           *orderload.Service
 	AI                  *ai.Service
+	LLM                 *ai.LLMService
 	Reports             *reports.Service
 }
 
@@ -437,6 +438,25 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		// needs the "no provider configured" state precisely in the case with no forecast.
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/ai/features", handler.Features)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/ai/sync-health", handler.SyncHealth)
+		// Per-feature method selection (supervisor's requirement): everyone on staff can read it, only an
+		// administrator can change it, and every change is written to the history table.
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/ai/settings", handler.Settings)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/ai/settings/history", handler.SettingHistory)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Put("/api/v1/ai/settings/{feature}", handler.SetSetting)
+		// A proposal is advice. It is a POST only because it writes an audit row; it never writes stock.
+		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/ai/allocation/proposals", handler.ProposeAllocation)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/ai/channel-profiles", handler.ChannelProfiles)
+	}
+	if deps.LLM != nil {
+		// "Gợi ý bằng AI" on the product forms. The connection (provider, address, model, API key) is an administrator's
+		// setting; every suggestion is text for a person to review, never a write to the catalogue or to stock.
+		llm := ai.LLMHandler{Service: deps.LLM, Timeout: h.Timeout}
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/ai/llm/settings", llm.Settings)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Put("/api/v1/ai/llm/settings", llm.SaveSettings)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/ai/llm/test", llm.Test)
+		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/ai/llm/suggest/product", llm.SuggestProduct)
+		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/ai/llm/suggest/variants", llm.SuggestVariants)
+		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/ai/llm/suggest/content", llm.SuggestContent)
 	}
 	if deps.Orders != nil {
 		history, _ := deps.Orders.(orders.HistoryReader)

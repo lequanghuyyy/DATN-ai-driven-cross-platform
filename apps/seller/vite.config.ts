@@ -17,6 +17,8 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
+    // Development only: lets the app be opened through an ngrok tunnel. A leading dot allows every subdomain.
+    allowedHosts: ['.ngrok-free.app', '.ngrok.app', '.ngrok.io'],
     proxy: {
       '/health': 'http://127.0.0.1:8080',
       '/api': 'http://127.0.0.1:8080',

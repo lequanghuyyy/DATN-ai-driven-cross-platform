@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent } from 'react';
+import { useEffect, useRef, type KeyboardEvent } from 'react';
 import { cn } from '../../../lib/cn';
 import type { SettingsSection } from '../settings.types';
 
@@ -12,10 +12,15 @@ const items: ReadonlyArray<{ value: SettingsSection; label: string; detail: stri
   { value: 'warehouse', label: 'Kho hàng', detail: '1 kho', icon: 'warehouse' },
   { value: 'access', label: 'Thành viên', detail: '4 người', icon: 'group' },
   { value: 'preferences', label: 'Tuỳ chọn', detail: 'Trong phiên', icon: 'tune' },
+  { value: 'llm', label: 'Trợ lý AI', detail: 'Mô hình ngôn ngữ', icon: 'auto_awesome' },
 ];
 
 export function SettingsNavigation({ onChange, value }: SettingsNavigationProps) {
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
+  // On a phone the tab row scrolls sideways; a link such as /settings?section=llm must not leave the chosen tab out of sight.
+  useEffect(() => {
+    refs.current[items.findIndex((item) => item.value === value)]?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
+  }, [value]);
   const focusTab = (index: number) => {
     const normalized = (index + items.length) % items.length;
     const next = items[normalized]!;

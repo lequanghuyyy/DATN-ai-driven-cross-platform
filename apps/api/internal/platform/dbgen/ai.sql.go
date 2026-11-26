@@ -11,20 +11,121 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const channelSyncProfile = `-- name: ChannelSyncProfile :many
+SELECT c.code AS channel_code,
+       count(*)::bigint AS attempts,
+       (count(*) FILTER (WHERE a.status IN ('failed', 'dead')))::bigint AS failed,
+       (count(*) FILTER (WHERE a.status = 'succeeded'))::bigint AS succeeded,
+       (count(j.latency_ms) FILTER (WHERE a.status = 'succeeded'))::bigint AS latency_samples,
+       COALESCE((percentile_cont(0.5) WITHIN GROUP (ORDER BY j.latency_ms) FILTER (WHERE a.status = 'succeeded' AND j.latency_ms IS NOT NULL)), 0)::double precision AS latency_p50_ms,
+       COALESCE((percentile_cont(0.95) WITHIN GROUP (ORDER BY j.latency_ms) FILTER (WHERE a.status = 'succeeded' AND j.latency_ms IS NOT NULL)), 0)::double precision AS latency_p95_ms
+FROM sync_job_attempts a
+JOIN sync_jobs j ON j.id = a.job_id
+JOIN channels c ON c.id = j.channel_id
+WHERE a.finished_at IS NOT NULL
+  AND a.finished_at > $1::timestamptz
+  AND a.finished_at <= $2::timestamptz
+GROUP BY c.code
+ORDER BY c.code
+`
+
+type ChannelSyncProfileParams struct {
+	Since pgtype.Timestamptz `json:"since"`
+	Until pgtype.Timestamptz `json:"until"`
+}
+
+type ChannelSyncProfileRow struct {
+	ChannelCode    string  `json:"channel_code"`
+	Attempts       int64   `json:"attempts"`
+	Failed         int64   `json:"failed"`
+	Succeeded      int64   `json:"succeeded"`
+	LatencySamples int64   `json:"latency_samples"`
+	LatencyP50Ms   float64 `json:"latency_p50_ms"`
+	LatencyP95Ms   float64 `json:"latency_p95_ms"`
+}
+
+// Measured delivery behaviour per channel over (since, until]: how many attempts finished, how many failed, and
+// the end-to-end latency of the succeeded ones. latency_ms is written by the dispatcher only for a job that
+// succeeded, so it describes delivered updates, never lost ones. Channels with no attempts are absent.
+func (q *Queries) ChannelSyncProfile(ctx context.Context, arg ChannelSyncProfileParams) ([]ChannelSyncProfileRow, error) {
+	rows, err := q.db.Query(ctx, channelSyncProfile, arg.Since, arg.Until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ChannelSyncProfileRow{}
+	for rows.Next() {
+		var i ChannelSyncProfileRow
+		if err := rows.Scan(
+			&i.ChannelCode,
+			&i.Attempts,
+			&i.Failed,
+			&i.Succeeded,
+			&i.LatencySamples,
+			&i.LatencyP50Ms,
+			&i.LatencyP95Ms,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const insertAIAllocationProposal = `-- name: InsertAIAllocationProposal :one
+INSERT INTO ai_allocation_proposals (variant_id, strategy, requested_strategy, available_to_sell, weights, detail, created_by)
+VALUES ($1::uuid, $2, $3, $4,
+        $5::jsonb, $6::jsonb, $7::uuid)
+RETURNING id::text AS id, created_at
+`
+
+type InsertAIAllocationProposalParams struct {
+	VariantID         pgtype.UUID `json:"variant_id"`
+	Strategy          string      `json:"strategy"`
+	RequestedStrategy string      `json:"requested_strategy"`
+	AvailableToSell   int64       `json:"available_to_sell"`
+	Weights           []byte      `json:"weights"`
+	Detail            []byte      `json:"detail"`
+	Actor             pgtype.UUID `json:"actor"`
+}
+
+type InsertAIAllocationProposalRow struct {
+	ID        string             `json:"id"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) InsertAIAllocationProposal(ctx context.Context, arg InsertAIAllocationProposalParams) (InsertAIAllocationProposalRow, error) {
+	row := q.db.QueryRow(ctx, insertAIAllocationProposal,
+		arg.VariantID,
+		arg.Strategy,
+		arg.RequestedStrategy,
+		arg.AvailableToSell,
+		arg.Weights,
+		arg.Detail,
+		arg.Actor,
+	)
+	var i InsertAIAllocationProposalRow
+	err := row.Scan(&i.ID, &i.CreatedAt)
+	return i, err
+}
+
 const insertAIForecastRun = `-- name: InsertAIForecastRun :one
 WITH run AS (
     INSERT INTO ai_forecast_runs (feature, provider, model, model_version, status, error_code, horizon_days, as_of,
                                   history_days, requested_series, accepted, rejected, omitted, fallback_from,
-                                  simulated_training_data, duration_ms, rejected_detail)
+                                  simulated_training_data, duration_ms, rejected_detail, requested_option)
     VALUES ($1, $2, $3, $4, $5, $6,
             $7, $8::date, $9, $10, $11,
             $12, $13, $14, $15, $16,
-            $17::jsonb)
+            $17::jsonb, $18)
     RETURNING id
 ), items AS (
     INSERT INTO ai_forecast_items (run_id, variant_id, sku, method, horizon_days, expected_units, lower_units, upper_units, q95_units)
     SELECT run.id, x.variant_id, x.sku, x.method, $7::int, x.expected_units, x.lower_units, x.upper_units, x.q95_units
-    FROM run, jsonb_to_recordset($18::jsonb)
+    FROM run, jsonb_to_recordset($19::jsonb)
          AS x(variant_id uuid, sku text, method text, expected_units double precision, lower_units double precision,
               upper_units double precision, q95_units double precision)
     RETURNING 1
@@ -50,6 +151,7 @@ type InsertAIForecastRunParams struct {
 	SimulatedTrainingData bool        `json:"simulated_training_data"`
 	DurationMs            int32       `json:"duration_ms"`
 	RejectedDetail        []byte      `json:"rejected_detail"`
+	RequestedOption       string      `json:"requested_option"`
 	Items                 []byte      `json:"items"`
 }
 
@@ -75,11 +177,147 @@ func (q *Queries) InsertAIForecastRun(ctx context.Context, arg InsertAIForecastR
 		arg.SimulatedTrainingData,
 		arg.DurationMs,
 		arg.RejectedDetail,
+		arg.RequestedOption,
 		arg.Items,
 	)
 	var id string
 	err := row.Scan(&id)
 	return id, err
+}
+
+const latestVariantForecast = `-- name: LatestVariantForecast :one
+SELECT i.expected_units, i.q95_units, i.horizon_days, i.method, r.created_at
+FROM ai_forecast_items i
+JOIN ai_forecast_runs r ON r.id = i.run_id
+WHERE i.variant_id = $1::uuid
+  AND r.status = 'ok'
+  AND r.created_at >= $2::timestamptz
+ORDER BY r.created_at DESC
+LIMIT 1
+`
+
+type LatestVariantForecastParams struct {
+	VariantID pgtype.UUID        `json:"variant_id"`
+	NotBefore pgtype.Timestamptz `json:"not_before"`
+}
+
+type LatestVariantForecastRow struct {
+	ExpectedUnits float64            `json:"expected_units"`
+	Q95Units      float64            `json:"q95_units"`
+	HorizonDays   int32              `json:"horizon_days"`
+	Method        string             `json:"method"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
+// The newest accepted forecast of one variant, from the audit trail. Used to size an allocation proposal
+// without asking the model again.
+func (q *Queries) LatestVariantForecast(ctx context.Context, arg LatestVariantForecastParams) (LatestVariantForecastRow, error) {
+	row := q.db.QueryRow(ctx, latestVariantForecast, arg.VariantID, arg.NotBefore)
+	var i LatestVariantForecastRow
+	err := row.Scan(
+		&i.ExpectedUnits,
+		&i.Q95Units,
+		&i.HorizonDays,
+		&i.Method,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const listAIFeatureEvents = `-- name: ListAIFeatureEvents :many
+SELECT e.id, e.feature, e.previous, e.selected, e.params, COALESCE(e.changed_by::text, '')::text AS changed_by, e.changed_at,
+       COALESCE(u.email, '') AS changed_by_email
+FROM ai_feature_setting_events e
+LEFT JOIN users u ON u.id = e.changed_by
+WHERE ($1::text IS NULL OR e.feature = $1::text)
+ORDER BY e.changed_at DESC, e.id DESC
+LIMIT $2::int
+`
+
+type ListAIFeatureEventsParams struct {
+	FeatureFilter pgtype.Text `json:"feature_filter"`
+	RowLimit      int32       `json:"row_limit"`
+}
+
+type ListAIFeatureEventsRow struct {
+	ID             int64              `json:"id"`
+	Feature        string             `json:"feature"`
+	Previous       string             `json:"previous"`
+	Selected       string             `json:"selected"`
+	Params         []byte             `json:"params"`
+	ChangedBy      string             `json:"changed_by"`
+	ChangedAt      pgtype.Timestamptz `json:"changed_at"`
+	ChangedByEmail string             `json:"changed_by_email"`
+}
+
+func (q *Queries) ListAIFeatureEvents(ctx context.Context, arg ListAIFeatureEventsParams) ([]ListAIFeatureEventsRow, error) {
+	rows, err := q.db.Query(ctx, listAIFeatureEvents, arg.FeatureFilter, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAIFeatureEventsRow{}
+	for rows.Next() {
+		var i ListAIFeatureEventsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Feature,
+			&i.Previous,
+			&i.Selected,
+			&i.Params,
+			&i.ChangedBy,
+			&i.ChangedAt,
+			&i.ChangedByEmail,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAIFeatureSettings = `-- name: ListAIFeatureSettings :many
+SELECT feature, selected, params, COALESCE(updated_by::text, '')::text AS updated_by, updated_at
+FROM ai_feature_settings
+ORDER BY feature
+`
+
+type ListAIFeatureSettingsRow struct {
+	Feature   string             `json:"feature"`
+	Selected  string             `json:"selected"`
+	Params    []byte             `json:"params"`
+	UpdatedBy string             `json:"updated_by"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+// The saved method of each feature. A feature with no row uses its default (the Go catalogue decides).
+func (q *Queries) ListAIFeatureSettings(ctx context.Context) ([]ListAIFeatureSettingsRow, error) {
+	rows, err := q.db.Query(ctx, listAIFeatureSettings)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAIFeatureSettingsRow{}
+	for rows.Next() {
+		var i ListAIFeatureSettingsRow
+		if err := rows.Scan(
+			&i.Feature,
+			&i.Selected,
+			&i.Params,
+			&i.UpdatedBy,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const reportDailyUnits = `-- name: ReportDailyUnits :many
@@ -379,6 +617,186 @@ func (q *Queries) SyncHealthReconciliation(ctx context.Context, arg SyncHealthRe
 	for rows.Next() {
 		var i SyncHealthReconciliationRow
 		if err := rows.Scan(&i.Status, &i.FinishedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const upsertAIFeatureSetting = `-- name: UpsertAIFeatureSetting :one
+WITH prev AS (
+    SELECT s0.selected FROM ai_feature_settings s0 WHERE s0.feature = $1
+), saved AS (
+    INSERT INTO ai_feature_settings (feature, selected, params, updated_by, updated_at)
+    VALUES ($1, $2, $3::jsonb, $4::uuid, clock_timestamp())
+    ON CONFLICT (feature) DO UPDATE
+        SET selected = EXCLUDED.selected, params = EXCLUDED.params, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at
+    RETURNING feature, selected, params, updated_by, updated_at
+), event AS (
+    INSERT INTO ai_feature_setting_events (feature, previous, selected, params, changed_by)
+    SELECT saved.feature, COALESCE((SELECT selected FROM prev), $5::text), saved.selected, saved.params, saved.updated_by
+    FROM saved
+    RETURNING 1
+)
+SELECT saved.feature, saved.selected, saved.params, COALESCE(saved.updated_by::text, '')::text AS updated_by, saved.updated_at
+FROM saved
+`
+
+type UpsertAIFeatureSettingParams struct {
+	FeatureKey    string      `json:"feature_key"`
+	Selected      string      `json:"selected"`
+	Params        []byte      `json:"params"`
+	Actor         pgtype.UUID `json:"actor"`
+	DefaultOption string      `json:"default_option"`
+}
+
+type UpsertAIFeatureSettingRow struct {
+	Feature   string             `json:"feature"`
+	Selected  string             `json:"selected"`
+	Params    []byte             `json:"params"`
+	UpdatedBy string             `json:"updated_by"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+// Saves the choice and appends the history row in one statement, so a change never exists without its
+// record. `previous` is the saved option, or the default when nothing was saved yet.
+func (q *Queries) UpsertAIFeatureSetting(ctx context.Context, arg UpsertAIFeatureSettingParams) (UpsertAIFeatureSettingRow, error) {
+	row := q.db.QueryRow(ctx, upsertAIFeatureSetting,
+		arg.FeatureKey,
+		arg.Selected,
+		arg.Params,
+		arg.Actor,
+		arg.DefaultOption,
+	)
+	var i UpsertAIFeatureSettingRow
+	err := row.Scan(
+		&i.Feature,
+		&i.Selected,
+		&i.Params,
+		&i.UpdatedBy,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const variantAllocationInputs = `-- name: VariantAllocationInputs :one
+SELECT pv.id::text AS variant_id,
+       pv.sku,
+       COALESCE(sum(b.on_hand), 0)::bigint AS on_hand,
+       COALESCE(sum(b.reserved), 0)::bigint AS reserved,
+       COALESCE(sum(b.safety_buffer), 0)::bigint AS safety_buffer,
+       COALESCE(pa.mode, 'shared')::text AS pos_mode,
+       COALESCE(pa.active_quota, 0)::bigint AS pos_quota
+FROM product_variants pv
+LEFT JOIN inventory_balances b ON b.variant_id = pv.id
+LEFT JOIN variant_pos_allocations pa ON pa.variant_id = pv.id
+WHERE pv.id = $1::uuid
+GROUP BY pv.id, pv.sku, pa.mode, pa.active_quota
+`
+
+type VariantAllocationInputsRow struct {
+	VariantID    string `json:"variant_id"`
+	SKU          string `json:"sku"`
+	OnHand       int64  `json:"on_hand"`
+	Reserved     int64  `json:"reserved"`
+	SafetyBuffer int64  `json:"safety_buffer"`
+	PosMode      string `json:"pos_mode"`
+	PosQuota     int64  `json:"pos_quota"`
+}
+
+// What the allocation proposal needs to know about one variant: stock and the POS share. Read-only.
+func (q *Queries) VariantAllocationInputs(ctx context.Context, variantID pgtype.UUID) (VariantAllocationInputsRow, error) {
+	row := q.db.QueryRow(ctx, variantAllocationInputs, variantID)
+	var i VariantAllocationInputsRow
+	err := row.Scan(
+		&i.VariantID,
+		&i.SKU,
+		&i.OnHand,
+		&i.Reserved,
+		&i.SafetyBuffer,
+		&i.PosMode,
+		&i.PosQuota,
+	)
+	return i, err
+}
+
+const variantChannelDailyUnits = `-- name: VariantChannelDailyUnits :many
+SELECT o.channel_code,
+       (o.placed_at AT TIME ZONE 'UTC')::date AS day,
+       sum(oi.quantity)::bigint AS units
+FROM order_items oi
+JOIN orders o ON o.id = oi.order_id
+WHERE oi.variant_id = $1::uuid
+  AND o.placed_at >= $2::timestamptz
+  AND o.placed_at < $3::timestamptz
+  AND o.status <> 'cancelled'
+GROUP BY o.channel_code, (o.placed_at AT TIME ZONE 'UTC')::date
+ORDER BY o.channel_code, day
+`
+
+type VariantChannelDailyUnitsParams struct {
+	VariantID pgtype.UUID        `json:"variant_id"`
+	Since     pgtype.Timestamptz `json:"since"`
+	Until     pgtype.Timestamptz `json:"until"`
+}
+
+type VariantChannelDailyUnitsRow struct {
+	ChannelCode string      `json:"channel_code"`
+	Day         pgtype.Date `json:"day"`
+	Units       int64       `json:"units"`
+}
+
+// Units sold of one variant per sales channel per UTC day. Cancelled orders are not demand.
+func (q *Queries) VariantChannelDailyUnits(ctx context.Context, arg VariantChannelDailyUnitsParams) ([]VariantChannelDailyUnitsRow, error) {
+	rows, err := q.db.Query(ctx, variantChannelDailyUnits, arg.VariantID, arg.Since, arg.Until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []VariantChannelDailyUnitsRow{}
+	for rows.Next() {
+		var i VariantChannelDailyUnitsRow
+		if err := rows.Scan(&i.ChannelCode, &i.Day, &i.Units); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const variantParticipatingListings = `-- name: VariantParticipatingListings :many
+SELECT l.id::text AS listing_id, c.code AS channel_code, c.status AS channel_status
+FROM channel_listings l
+JOIN channels c ON c.id = l.channel_id
+WHERE l.variant_id = $1::uuid
+  AND l.allocation_state IN ('participating', 'joining')
+ORDER BY c.code
+`
+
+type VariantParticipatingListingsRow struct {
+	ListingID     string `json:"listing_id"`
+	ChannelCode   string `json:"channel_code"`
+	ChannelStatus string `json:"channel_status"`
+}
+
+// The online listings that currently share this variant's stock. Only these can be given a quota.
+func (q *Queries) VariantParticipatingListings(ctx context.Context, variantID pgtype.UUID) ([]VariantParticipatingListingsRow, error) {
+	rows, err := q.db.Query(ctx, variantParticipatingListings, variantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []VariantParticipatingListingsRow{}
+	for rows.Next() {
+		var i VariantParticipatingListingsRow
+		if err := rows.Scan(&i.ListingID, &i.ChannelCode, &i.ChannelStatus); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
