@@ -294,6 +294,7 @@ const channelNames: Record<string, string> = {
   shopee: 'Shopee',
   tiktok: 'TikTok Shop',
   lazada: 'Lazada',
+  tiki: 'Tiki',
   web: 'Website',
 };
 

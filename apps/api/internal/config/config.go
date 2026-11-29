@@ -64,6 +64,7 @@ type Config struct {
 	Ebay             EbayConfig
 	WooCommerce      WooCommerceConfig
 	Lazada           LazadaConfig
+	Tiki             TikiConfig
 	// LLMEncryptionKey encrypts the language-model API key an administrator saves in Settings (32 bytes, base64url in
 	// LLM_ENCRYPTION_KEY). Without it the assistant can still be configured for a keyless local model, but a key cannot be stored.
 	LLMEncryptionKey []byte
@@ -321,6 +322,10 @@ func From(get func(string) string) (Config, error) {
 		return c, err
 	}
 	c.Lazada, err = parseLazadaConfig(get)
+	if err != nil {
+		return c, err
+	}
+	c.Tiki, err = parseTikiConfig(get)
 	if err != nil {
 		return c, err
 	}

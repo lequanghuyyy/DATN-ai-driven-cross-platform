@@ -30,6 +30,7 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/shopify"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/tiki"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/woocommerce"
 )
 
@@ -113,6 +114,7 @@ type Dependencies struct {
 	Ebay                *ebay.Integration
 	WooCommerce         *woocommerce.Handler
 	Lazada              *lazada.Handler
+	Tiki                *tiki.Handler
 	OrderLoad           *orderload.Service
 	AI                  *ai.Service
 	LLM                 *ai.LLMService
@@ -287,6 +289,16 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/orders/reconcile", deps.Shopify.ReconcileOrders)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/webhook-receipts/{receiptId}/reprocess", deps.Shopify.RequeueWebhook)
 		r.Post("/api/v1/webhooks/shopify", deps.Shopify.Webhook.Receive)
+	}
+	if deps.Tiki != nil {
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/tiki/status", deps.Tiki.Status)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/tiki/connect", deps.Tiki.Connect)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/tiki/verify", deps.Tiki.Verify)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/tiki/disconnect", deps.Tiki.Disconnect)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/tiki/products", deps.Tiki.Catalog)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/tiki/products/{productId}", deps.Tiki.Product)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/tiki/mappings/preview", deps.Tiki.PreviewMappings)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/tiki/mappings/import", deps.Tiki.ImportMappings)
 	}
 	if deps.Lazada != nil {
 		r.Post("/api/v1/webhooks/lazada", deps.Lazada.ReceivePush)

@@ -114,6 +114,17 @@ services:
       LAZADA_PRODUCT_WRITE_ENABLED: ${LAZADA_PRODUCT_WRITE_ENABLED:-false}
       LAZADA_INVENTORY_WRITE_ENABLED: ${LAZADA_INVENTORY_WRITE_ENABLED:-false}
       LAZADA_ORDER_WRITE_ENABLED: ${LAZADA_ORDER_WRITE_ENABLED:-false}
+      # Tiki in-house app: client_secret_basic, no callback or refresh token.
+      TIKI_ENABLED: ${TIKI_ENABLED:-false}
+      TIKI_CLIENT_ID: ${TIKI_CLIENT_ID:-}
+      TIKI_CLIENT_SECRET: ${TIKI_CLIENT_SECRET:-}
+      TIKI_EXPECTED_SELLER_ID: ${TIKI_EXPECTED_SELLER_ID:-}
+      TIKI_TOKEN_ENCRYPTION_KEY: ${TIKI_TOKEN_ENCRYPTION_KEY:-}
+      TIKI_ORDER_IMPORT_ENABLED: ${TIKI_ORDER_IMPORT_ENABLED:-false}
+      TIKI_WRITE_ENABLED: ${TIKI_WRITE_ENABLED:-false}
+      TIKI_PRODUCT_WRITE_ENABLED: ${TIKI_PRODUCT_WRITE_ENABLED:-false}
+      TIKI_INVENTORY_WRITE_ENABLED: ${TIKI_INVENTORY_WRITE_ENABLED:-false}
+      TIKI_ORDER_WRITE_ENABLED: ${TIKI_ORDER_WRITE_ENABLED:-false}
       # WooCommerce credentials stay inside the API container. Lifecycle progress and staff-confirmed
       # BACS payment completion are separate opt-in writes for the verified development store.
       WOOCOMMERCE_ENABLED: ${WOOCOMMERCE_ENABLED:-false}

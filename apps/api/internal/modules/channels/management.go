@@ -36,6 +36,7 @@ type RuntimeFeatures struct {
 	LazadaOrderPolling        bool
 	LazadaProductWrite        bool
 	LazadaOrderWrite          bool
+	TikiEnabled               bool
 }
 
 var productStates = map[string]bool{
@@ -310,6 +311,9 @@ func (r *Repository) productActions(channelCode, channelStatus, channelEnvironme
 		actions.Inventory = featureExecutable(r.features.WooCommerceInventoryWrite, connected, evidence["inventory_write"])
 		actions.Pause = productWrite
 		actions.MapSKU = connected && evidence["products_read"] == "VERIFIED"
+	case "tiki":
+		actions.MapSKU = r.features.TikiEnabled && connected && evidence["products_read"] == "VERIFIED"
+		actions.Preflight = false
 	case "lazada":
 		productWrite := featureExecutable(r.features.LazadaProductWrite, connected, evidence["products_write"])
 		actions.Draft = productWrite
@@ -579,6 +583,31 @@ func (r *Repository) Settings(ctx context.Context, channelID string) (ConnectorS
 			"order_import":    featureState(true, true, r.features.WooCommerceOrderImport, settings.ConnectionState, boolEvidence(readCapabilities["orders_read"])),
 			"fulfillment":     featureState(true, true, r.features.WooCommerceOrderWrite, settings.ConnectionState, "NOT_VERIFIED"),
 		}
+	case "tiki":
+		var seller, name, state string
+		var verified, catalog pgtype.Timestamptz
+		err = r.db.QueryRow(ctx, `SELECT seller_id,seller_name,status,last_verified_at,products_read_verified_at
+			FROM tiki_connections WHERE channel_id=$1::uuid`, channelID).Scan(&seller, &name, &state, &verified, &catalog)
+		if errors.Is(err, pgx.ErrNoRows) {
+			settings.ConnectionState = "disconnected"
+		} else if err != nil {
+			return ConnectorSettings{}, err
+		} else {
+			settings.ConnectionState = state
+			settings.ConnectorIdentity = map[string]any{"seller_id": seller, "seller_name": name, "environment": "production"}
+			if verified.Valid {
+				settings.LastVerifiedAt = verified.Time.UTC().Format(time.RFC3339Nano)
+			}
+		}
+		settings.Capabilities = map[string]any{
+			"products_read":   featureState(true, true, r.features.TikiEnabled, settings.ConnectionState, boolEvidence(catalog.Valid)),
+			"inventory_read":  featureState(true, false, false, settings.ConnectionState, "NOT_VERIFIED"),
+			"inventory_write": featureState(true, false, false, settings.ConnectionState, "NOT_VERIFIED"),
+			"order_import":    featureState(true, false, false, settings.ConnectionState, "NOT_VERIFIED"),
+			"order_polling":   featureState(false, false, false, settings.ConnectionState, "NOT_SUPPORTED"),
+			"product_write":   featureState(true, false, false, settings.ConnectionState, "NOT_VERIFIED"),
+			"fulfillment":     featureState(true, false, false, settings.ConnectionState, "NOT_VERIFIED"),
+		}
 	case "lazada":
 		var seller, country, state string
 		var capabilities []byte
@@ -629,6 +658,9 @@ func (r *Repository) latestConnectorCapabilities(ctx context.Context, connector,
 		query = `SELECT capability_key,CASE WHEN capabilities->capability_key='true'::jsonb THEN 'VERIFIED' ELSE 'NOT_VERIFIED' END
 			FROM woocommerce_connections CROSS JOIN (VALUES('products_read'),('orders_read')) AS capability(capability_key)
 			WHERE channel_id=$1::uuid`
+	case "tiki":
+		query = `SELECT 'products_read',CASE WHEN products_read_verified_at IS NOT NULL AND status='connected' THEN 'VERIFIED' ELSE 'NOT_VERIFIED' END
+			FROM tiki_connections WHERE channel_id=$1::uuid`
 	case "lazada":
 		query = `SELECT capability_key,CASE WHEN capabilities->capability_key='true'::jsonb THEN 'VERIFIED' ELSE 'NOT_VERIFIED' END
 			FROM lazada_connections CROSS JOIN (VALUES('products_read'),('orders_read'),('products_write'),('fulfillment_write')) AS capability(capability_key)
@@ -819,6 +851,12 @@ func (r *Repository) Activity(ctx context.Context, channelID string, params Acti
         e.created_at,COALESCE(e.processed_at,e.created_at),e.processed_at,CASE WHEN e.status='processed' THEN 'VERIFIED' ELSE '' END,
         e.status='quarantined','inbound_order_events:'||e.id::text
       FROM inbound_order_events e JOIN channels c ON c.id=e.channel_id WHERE e.channel_id=$1::uuid
+      UNION ALL
+      SELECT 'tiki_audit:'||a.id::text,a.channel_id,'catalog',a.action,'tiki','succeeded',1,
+        ''::text,''::text,''::text,''::text,''::text,a.created_at,a.created_at,
+        CASE WHEN a.action='verify' THEN a.created_at ELSE NULL END,
+        CASE WHEN a.action='verify' THEN 'VERIFIED' ELSE '' END,false,''::text
+      FROM tiki_audit a WHERE a.channel_id=$1::uuid
     )
     SELECT id,channel_id::text,domain,operation,source,state,attempt_count,error_code,product_id,variant_id,order_id,external_id,
       created_at,updated_at,verified_at,verification_state,retryable,detail_ref FROM activity

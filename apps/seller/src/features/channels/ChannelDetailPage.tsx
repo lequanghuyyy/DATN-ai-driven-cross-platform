@@ -17,6 +17,7 @@ import { ShopifyCapabilityPanel } from './components/ShopifyCapabilityPanel';
 import { WooCommerceSettingsPanel } from './components/WooCommerceSettingsPanel';
 import { LazadaPanel } from './components/LazadaPanel';
 import { LazadaOrdersPanel } from './components/LazadaOrdersPanel';
+import { TikiPanel } from './components/TikiPanel';
 import type { SalesChannel } from './channel.types';
 import { AuthContext } from '../auth/AuthProvider';
 import type { Order as FixtureOrder } from '../orders/order.types';
@@ -177,9 +178,16 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
   return <ChannelWorkspaceFrame channelName={displayChannel.name} channelIcon={<ChannelBrandIcon code={displayChannel.code} simulated={displayChannel.type === 'simulator' || displayChannel.environment === 'simulated'} />} activeTab={activeTab} onChange={selectTab} lastSync={displayChannel.last_sync}>
     <h1 className="sr-only" id="channel-detail-title">{displayChannel.name}</h1>
     <div id={`channel-workspace-panel-${activeTab}`} role="tabpanel" tabIndex={0} aria-labelledby="channel-detail-title" className="min-w-0 outline-none">
+      {!fixture && currentChannel?.code === 'tiki' && (activeTab === 'inventory' || activeTab === 'orders') ? <Card role="status" className="mb-5 p-4 text-sm text-graphite">
+        {activeTab === 'inventory'
+          ? 'Đồng bộ tồn Tiki chưa được hỗ trợ. Dữ liệu phân bổ bên dưới thuộc Core; chưa có adapter đọc lại tồn theo kho Tiki. Không gửi số tồn lên gian hàng.'
+          : 'Nhập đơn Tiki qua event queue chưa được triển khai. Chưa có worker, checkpoint hoặc receipt Tiki; không xem danh sách trống là bằng chứng đã đồng bộ đơn.'}
+      </Card> : null}
       {fixture && currentFixture ? <FixtureTab tab={activeTab} channel={currentFixture} mode={mode} /> : null}
       {!fixture && currentChannel && activeTab === 'overview' ? <ChannelOverviewTab key={`${currentChannel.id}:${attempt}`} channel={currentChannel} shopifyStatus={shopifyStatus} mappings={mappings} issues={issues} issueCount={issueCount} onNavigate={selectTab} /> : null}
-      {!fixture && currentChannel && activeTab === 'products' ? currentChannel.code === 'lazada'
+      {!fixture && currentChannel && activeTab === 'products' ? currentChannel.code === 'tiki'
+        ? <TikiPanel key={`${currentChannel.id}:${attempt}`} channel={currentChannel} tab="products" canManage={canManage} onUpdated={refresh} onSettings={() => selectTab('settings')} />
+        : currentChannel.code === 'lazada'
         ? <LazadaPanel key={`${currentChannel.id}:${attempt}`} channel={currentChannel} tab="products" canManage={canManage} onUpdated={refresh} onSettings={() => selectTab('settings')} />
         : <ChannelProductsWorkspace key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} onSettings={() => selectTab('settings')} /> : null}
       {!fixture && currentChannel && activeTab === 'inventory' ? <ChannelInventoryOperations key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} focusListingId={focusListingId} /> : null}
@@ -188,7 +196,9 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
         : <ChannelOrderIngestion key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} /> : null}
       {!fixture && currentChannel && activeTab === 'history' ? <ChannelActivityHistory key={`${currentChannel.id}:${attempt}`} channel={currentChannel} /> : null}
       {!fixture && currentChannel && activeTab === 'settings' ? <div className="grid gap-5">
-        {currentChannel.code === 'lazada'
+        {currentChannel.code === 'tiki'
+          ? <TikiPanel key={`${currentChannel.id}:${attempt}`} channel={currentChannel} tab="settings" canManage={canManage} onUpdated={refresh} />
+          : currentChannel.code === 'lazada'
           ? <LazadaPanel key={`${currentChannel.id}:${attempt}`} channel={currentChannel} tab="settings" canManage={canManage} onUpdated={refresh} />
           : currentChannel.code === 'woocommerce'
           ? <WooCommerceSettingsPanel key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} onUpdated={refresh} />

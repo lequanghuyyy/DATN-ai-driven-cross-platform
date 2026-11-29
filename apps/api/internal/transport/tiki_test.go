@@ -1,0 +1,66 @@
+package transport
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/health"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/tiki"
+)
+
+type tikiAuthFixture struct{ role auth.Role }
+
+func (a tikiAuthFixture) Login(context.Context, string, string, auth.ClientType) (auth.LoginResult, error) {
+	return auth.LoginResult{}, auth.ErrInvalidCredentials
+}
+func (a tikiAuthFixture) Revoke(context.Context, string) error { return nil }
+func (a tikiAuthFixture) Authenticate(context.Context, string) (auth.Principal, error) {
+	return auth.Principal{User: auth.User{ID: "11111111-1111-4111-8111-111111111111", Role: a.role}, Client: auth.ClientWeb, CSRFToken: "fixture-csrf"}, nil
+}
+func TestTikiRoutesRequireSessionAdminAndCSRF(t *testing.T) {
+	for _, path := range []string{
+		"/api/v1/integrations/tiki/connect",
+		"/api/v1/channels/11111111-1111-4111-8111-111111111111/tiki/verify",
+		"/api/v1/channels/11111111-1111-4111-8111-111111111111/tiki/disconnect",
+		"/api/v1/channels/11111111-1111-4111-8111-111111111111/tiki/mappings/preview",
+		"/api/v1/channels/11111111-1111-4111-8111-111111111111/tiki/mappings/import",
+	} {
+		for _, kind := range []string{"anonymous", "staff", "csrf_missing"} {
+			t.Run(path+"/"+kind, func(t *testing.T) {
+				role := auth.RoleAdmin
+				if kind == "staff" {
+					role = auth.RoleStaff
+				}
+				router := New(health.Handler{Timeout: time.Second}, []string{"http://localhost:5173"}, slog.New(slog.NewTextHandler(io.Discard, nil)), &Dependencies{Auth: tikiAuthFixture{role: role}, Tiki: &tiki.Handler{}})
+				req := httptest.NewRequest(http.MethodPost, path, nil)
+				if kind != "anonymous" {
+					req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: "fixture-session"})
+				}
+				req.Header.Set("Origin", "http://localhost:5173")
+				w := httptest.NewRecorder()
+				router.ServeHTTP(w, req)
+				want := 403
+				if kind == "anonymous" {
+					want = 401
+				}
+				if w.Code != want {
+					t.Fatalf("got %d: %s", w.Code, w.Body.String())
+				}
+			})
+		}
+	}
+	router := New(health.Handler{}, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), &Dependencies{Tiki: &tiki.Handler{}})
+	for _, path := range []string{"/api/v1/integrations/tiki/status", "/api/v1/channels/11111111-1111-4111-8111-111111111111/tiki/products"} {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != 401 {
+			t.Fatalf("anonymous read accepted: %d", w.Code)
+		}
+	}
+}
