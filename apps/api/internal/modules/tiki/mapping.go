@@ -205,10 +205,25 @@ func (r *Repository) Mappings(ctx context.Context, channel string, client *Clien
 			if len(p.Inventory) > 0 && json.Unmarshal(p.Inventory, &inventory) != nil {
 				return ErrInvalid
 			}
+			metadata := map[string]json.RawMessage{}
+			if len(p.Inventory) > 0 && string(p.Inventory) != "null" {
+				if json.Unmarshal(p.Inventory, &metadata) != nil {
+					return ErrInvalid
+				}
+			}
+			observation, err := json.Marshal(p.Observation)
+			if err != nil || p.Observation == nil {
+				return ErrInvalid
+			}
+			metadata["observation"] = observation
+			remoteInventory, err := json.Marshal(metadata)
+			if err != nil {
+				return err
+			}
 			command, err := tx.Exec(ctx, `INSERT INTO tiki_listing_metadata(listing_id,channel_id,remote_product_id,tiki_sku,seller_sku,active,inventory_type,remote_inventory)
 				VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,$7,$8) ON CONFLICT(listing_id) DO UPDATE SET
 				active=excluded.active,inventory_type=excluded.inventory_type,remote_inventory=excluded.remote_inventory,observed_at=clock_timestamp()
-				WHERE tiki_listing_metadata.tiki_sku=excluded.tiki_sku`, listing, channel, candidate.ProductID, candidate.TikiSKU, candidate.SellerSKU, p.Active, inventory.Type, nullableJSON(p.Inventory))
+				WHERE tiki_listing_metadata.tiki_sku=excluded.tiki_sku`, listing, channel, candidate.ProductID, candidate.TikiSKU, candidate.SellerSKU, p.Active, inventory.Type, remoteInventory)
 			if err != nil {
 				return err
 			}
@@ -223,10 +238,4 @@ func (r *Repository) Mappings(ctx context.Context, channel string, client *Clien
 		return audit(ctx, tx, channel, actor, "mapping_import")
 	})
 	return report, err
-}
-func nullableJSON(raw json.RawMessage) any {
-	if len(raw) == 0 {
-		return nil
-	}
-	return []byte(raw)
 }

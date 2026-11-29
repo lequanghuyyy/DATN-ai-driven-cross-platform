@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"strconv"
 	"time"
+
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/channels"
 )
 
 var (
@@ -38,11 +41,47 @@ func (id *RemoteID) UnmarshalJSON(raw []byte) error {
 }
 
 type Seller struct {
-	ID              RemoteID `json:"id"`
-	SID             string   `json:"sid"`
-	Name            string   `json:"name"`
-	Active          *int     `json:"active"`
-	OperationModels []string `json:"operation_models"`
+	ID              RemoteID                    `json:"id"`
+	SID             string                      `json:"sid"`
+	Name            string                      `json:"name"`
+	Active          *int                        `json:"active"`
+	OperationModels []string                    `json:"operation_models"`
+	Observation     *channels.RemoteObservation `json:"observation,omitempty"`
+}
+
+func (s *Seller) UnmarshalJSON(raw []byte) error {
+	if len(raw) > maxProductPayload {
+		return ErrInvalid
+	}
+	type seller Seller
+	var value seller
+	m, err := object(raw)
+	if err != nil || json.Unmarshal(raw, &value) != nil {
+		return ErrInvalid
+	}
+	e := newEvidence("tiki:seller:v2", time.Now())
+	e.field(m, "id", "id", "identifier", "", "connected remote seller identity")
+	for _, key := range []string{"sid", "name"} {
+		e.field(m, key, key, "string", "", "remote seller metadata")
+	}
+	e.field(m, "active", "active", "integer", "", "remote 0 inactive / 1 active; identity validation requires 1")
+	e.field(m, "operation_models", "operation_models", "collection", "entries", "remote operation models; not capability grants")
+	for i, model := range value.OperationModels {
+		if len(model) > 64 {
+			return ErrInvalid
+		}
+		// Unknown models are retained, not promoted to a write capability.
+		rawModel, _ := json.Marshal(model)
+		path := "operation_models." + strconv.Itoa(i)
+		e.field(map[string]json.RawMessage{"model": rawModel}, "model", path, "enum", "", "remote operation model; not a capability grant")
+		e.unverified(path)
+	}
+	if e.finish() != nil {
+		return ErrInvalid
+	}
+	*s = Seller(value)
+	s.Observation = &e.RemoteObservation
+	return nil
 }
 
 func (s Seller) validate(expected string) error {

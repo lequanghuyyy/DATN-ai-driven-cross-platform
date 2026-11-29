@@ -14,6 +14,56 @@
     }
   ],
   "paths": {
+    "/api/v1/channels/{channelId}/tiki/products": {
+      "get": {
+        "operationId": "getTikiCatalog",
+        "summary": "Read Tiki catalog evidence without changing Core products or inventory",
+        "parameters": [
+          { "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 1 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "One remote page; not evidence of a complete catalog scan",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TikiCatalog" } } }
+          },
+          "400": { "description": "Invalid page or channel ID" },
+          "401": { "description": "Unauthenticated" },
+          "403": { "description": "Staff or administrator required" },
+          "409": { "description": "Connection or tenant safety guard refused the read" },
+          "502": { "description": "Invalid or unavailable remote response" },
+          "503": { "description": "Connector unavailable or remote retry budget exceeded" }
+        }
+      }
+    },
+    "/api/v1/channels/{channelId}/tiki/products/{productId}": {
+      "get": {
+        "operationId": "getTikiProduct",
+        "summary": "Read a seller-verified Tiki product observation",
+        "parameters": [
+          { "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "productId", "in": "path", "required": true, "schema": { "type": "string", "pattern": "^[1-9][0-9]{0,31}$" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Remote metadata only",
+            "content": { "application/json": { "schema": {
+              "type": "object", "required": ["data", "source"],
+              "properties": {
+                "data": { "$ref": "#/components/schemas/TikiProduct" },
+                "source": { "type": "string", "enum": ["tiki_live"] }
+              }
+            } } }
+          },
+          "400": { "description": "Invalid product or channel ID" },
+          "401": { "description": "Unauthenticated" },
+          "403": { "description": "Staff or administrator required" },
+          "409": { "description": "Connection or tenant safety guard refused the read" },
+          "502": { "description": "Invalid or unavailable remote response" },
+          "503": { "description": "Connector unavailable or remote retry budget exceeded" }
+        }
+      }
+    },
     "/health/live": {
       "get": {
         "security": [],
@@ -11169,6 +11219,80 @@
       }
     },
     "schemas": {
+      "RemoteField": {
+        "type": "object",
+        "required": ["state", "kind", "semantics", "verification"],
+        "properties": {
+          "state": { "type": "string", "enum": ["missing", "null", "value"] },
+          "kind": { "type": "string", "enum": ["string", "identifier", "decimal", "integer", "boolean", "timestamp", "url", "enum", "collection", "object"] },
+          "value": { "type": "string", "maxLength": 2048, "description": "Exact text, including empty string, false and zero. Present only when state=value. Collection values are counts; object values are presence markers." },
+          "unit": { "type": "string" },
+          "semantics": { "type": "string", "maxLength": 200 },
+          "verification": { "type": "string", "enum": ["documented", "unverified"] }
+        }
+      },
+      "RemoteObservation": {
+        "type": "object",
+        "required": ["source", "observed_at", "verification", "fields"],
+        "description": "Allowlisted source paths, never raw payloads or Core commands. Normalization alone does not prove live marketplace behavior.",
+        "properties": {
+          "source": { "type": "string", "maxLength": 128 },
+          "observed_at": { "type": "string", "format": "date-time" },
+          "verification": { "type": "string", "enum": ["contract_only"] },
+          "fields": { "type": "object", "maxProperties": 4096, "additionalProperties": { "$ref": "#/components/schemas/RemoteField" } }
+        }
+      },
+      "TikiProduct": {
+        "type": "object",
+        "required": ["product_id", "sku", "original_sku", "name", "price", "active", "observation"],
+        "description": "Legacy display fields plus lossless evidence. Consult observation for missing versus null. Decimal price and inventory integers are strings to avoid browser rounding. No currency is inferred.",
+        "properties": {
+          "product_id": { "type": "string" },
+          "id": { "type": "string" },
+          "sku": { "type": "string" },
+          "original_sku": { "type": "string" },
+          "name": { "type": "string" },
+          "price": { "type": "string", "nullable": true, "pattern": "^(0|[1-9][0-9]{0,15})(\\.[0-9]{1,4})?$" },
+          "active": { "type": "integer", "nullable": true, "description": "Only 0 and 1 are known; future values are unverified." },
+          "observation": { "$ref": "#/components/schemas/RemoteObservation" },
+          "inventory": {
+            "type": "object",
+            "properties": {
+              "inventory_type": { "type": "string" },
+              "fulfillment_type": { "type": "string" },
+              "warehouse_stocks": {
+                "type": "array",
+                "items": {
+                  "type": "object", "required": ["warehouse_id"],
+                  "properties": {
+                    "warehouse_id": { "type": "string" },
+                    "quantity": { "type": "string" },
+                    "quantity_available": { "type": "string" },
+                    "quantity_reserved": { "type": "string" },
+                    "quantity_sellable": { "type": "string" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "TikiCatalog": {
+        "type": "object", "required": ["data", "paging", "source"],
+        "properties": {
+          "data": { "type": "array", "items": { "$ref": "#/components/schemas/TikiProduct" } },
+          "source": { "type": "string", "enum": ["tiki_live"] },
+          "paging": {
+            "type": "object", "required": ["total", "current_page", "last_page", "per_page"],
+            "properties": {
+              "total": { "type": "integer" },
+              "current_page": { "type": "integer" },
+              "last_page": { "type": "integer" },
+              "per_page": { "type": "integer" }
+            }
+          }
+        }
+      },
       "EbayShippingFulfillmentLineItem": {
         "type":"object","required":["line_item_id","quantity"],
         "properties":{"line_item_id":{"type":"string","minLength":1,"maxLength":128},"quantity":{"type":"integer","minimum":1}},

@@ -5,20 +5,73 @@ import (
 	"encoding/json"
 	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/channels"
 )
 
 type Product struct {
-	ProductID   RemoteID        `json:"product_id"`
-	ID          RemoteID        `json:"id,omitempty"`
-	SKU         string          `json:"sku"`
-	OriginalSKU string          `json:"original_sku"`
-	Name        string          `json:"name"`
-	Price       json.Number     `json:"price"`
-	Active      *int            `json:"active"`
-	Inventory   json.RawMessage `json:"inventory,omitempty"`
+	ProductID   RemoteID                    `json:"product_id"`
+	ID          RemoteID                    `json:"id,omitempty"`
+	SKU         string                      `json:"sku"`
+	OriginalSKU string                      `json:"original_sku"`
+	Name        string                      `json:"name"`
+	Price       json.Number                 `json:"price"`
+	Active      *int                        `json:"active"`
+	Inventory   json.RawMessage             `json:"inventory,omitempty"`
+	Observation *channels.RemoteObservation `json:"observation,omitempty"`
+	fields      map[string]json.RawMessage
 }
+
+func (p *Product) UnmarshalJSON(raw []byte) error {
+	if len(raw) > maxProductPayload {
+		return ErrInvalid
+	}
+	type product Product
+	var value product
+	m, err := object(raw)
+	if err != nil || json.Unmarshal(raw, &value) != nil {
+		return ErrInvalid
+	}
+	*p = Product(value)
+	p.fields = m
+	return nil
+}
+
+// The browser must not parse exact prices, warehouse IDs or quantities as JS numbers.
+func (p Product) MarshalJSON() ([]byte, error) {
+	type product Product
+	var price *string
+	if p.Price != "" {
+		v := p.Price.String()
+		price = &v
+	}
+	var inventory any
+	if len(p.Inventory) > 0 && string(p.Inventory) != "null" {
+		var inv inventoryObservation
+		if json.Unmarshal(p.Inventory, &inv) != nil {
+			return nil, ErrInvalid
+		}
+		stocks := make([]map[string]any, 0, len(inv.WarehouseStocks))
+		for _, s := range inv.WarehouseStocks {
+			row := map[string]any{"warehouse_id": string(s.WarehouseID)}
+			for key, value := range map[string]*int64{"quantity": s.Quantity, "quantity_available": s.Available, "quantity_reserved": s.Reserved, "quantity_sellable": s.Sellable} {
+				if value != nil {
+					row[key] = strconv.FormatInt(*value, 10)
+				}
+			}
+			stocks = append(stocks, row)
+		}
+		inventory = map[string]any{"inventory_type": inv.InventoryType, "fulfillment_type": inv.FulfillmentType, "warehouse_stocks": stocks}
+	}
+	return json.Marshal(struct {
+		product
+		Price     *string `json:"price"`
+		Inventory any     `json:"inventory,omitempty"`
+	}{product(p), price, inventory})
+}
+
 type Paging struct {
 	Total       int `json:"total"`
 	CurrentPage int `json:"current_page"`
@@ -75,11 +128,15 @@ func (c *Client) catalogPage(ctx context.Context, token string, page int) (Catal
 		result.Paging.Total == 0 && len(result.Data) != 0 {
 		return CatalogPage{}, ErrInvalid
 	}
-	for _, p := range result.Data {
+	for i := range result.Data {
+		p := &result.Data[i]
 		if p.ProductID == "" || p.SKU == "" {
 			return CatalogPage{}, ErrInvalid
 		}
 		if err := validateInventory(p.Inventory); err != nil {
+			return CatalogPage{}, err
+		}
+		if err := normalizeProduct(p, "tiki:catalog:v2.1", time.Now()); err != nil {
 			return CatalogPage{}, err
 		}
 	}
@@ -132,23 +189,31 @@ func (r *Repository) Catalog(ctx context.Context, channel string, client *Client
 
 func (r *Repository) Product(ctx context.Context, channel, product string, client *Client) (Product, error) {
 	var result Product
+	if !numericID.MatchString(product) {
+		return result, ErrInvalid
+	}
 	err := r.withToken(ctx, channel, client, func(tx pgx.Tx, token, shop string) error {
 		// Original SKU is not promised in the detail response, so it must never be invented.
+		var raw json.RawMessage
 		var detail struct {
-			Product
 			Seller struct {
 				ID RemoteID `json:"id"`
 			} `json:"seller"`
 		}
-		if err := client.get(ctx, "/integration/v2.1/products/"+product, token, url.Values{"includes": {"seller,inventory"}}, &detail); err != nil {
+		if err := client.get(ctx, "/integration/v2.1/products/"+product, token, url.Values{"includes": {"seller,inventory,images"}}, &raw); err != nil {
 			return err
 		}
-		if string(detail.ID) != product || string(detail.Seller.ID) != r.cfg.ExpectedSellerID {
+		if json.Unmarshal(raw, &result) != nil || json.Unmarshal(raw, &detail) != nil {
+			return ErrInvalid
+		}
+		if string(result.ID) != product || result.ProductID != "" && result.ProductID != result.ID || string(detail.Seller.ID) != r.cfg.ExpectedSellerID {
 			return ErrIdentity
 		}
-		result = detail.Product
-		result.ProductID = detail.ID
-		return validateInventory(result.Inventory)
+		result.ProductID = result.ID
+		if result.SKU == "" || validateInventory(result.Inventory) != nil {
+			return ErrInvalid
+		}
+		return normalizeProduct(&result, "tiki:product:v2.1", time.Now())
 	})
 	return result, err
 }
@@ -158,12 +223,19 @@ func (c *Client) findSKU(ctx context.Context, token, sku string) ([]Product, err
 	if err := c.get(ctx, "/integration/v2/products/findBy", token, url.Values{"original_sku": {sku}}, &result); err != nil {
 		return nil, err
 	}
-	if result.Data == nil || len(result.Data) > 50 || result.Paging.Total != len(result.Data) || result.Paging.LastPage > 1 {
+	if result.Data == nil || len(result.Data) > 50 || result.Paging.Total != len(result.Data) ||
+		result.Paging.CurrentPage != 1 || result.Paging.PerPage < 1 || result.Paging.PerPage > 50 ||
+		len(result.Data) > result.Paging.PerPage || result.Paging.LastPage < 0 || result.Paging.LastPage > 1 ||
+		len(result.Data) > 0 && result.Paging.LastPage != 1 {
 		return nil, ErrInvalid
 	}
-	for _, p := range result.Data {
+	for i := range result.Data {
+		p := &result.Data[i]
 		if p.ProductID == "" || p.OriginalSKU != sku {
 			return nil, ErrIdentity
+		}
+		if validateInventory(p.Inventory) != nil || normalizeProduct(p, "tiki:findBy:v2", time.Now()) != nil {
+			return nil, ErrInvalid
 		}
 	}
 	return result.Data, nil

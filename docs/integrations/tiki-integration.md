@@ -1,5 +1,7 @@
 # Tiki In-house App — implementation and acceptance ledger
 
+> Phase 2 follow-up (2026-11-29): see [`tiki-phase-status.md`](../../tiki-phase-status.md) for the current code, contract matrix, read-only normalization, executed PostgreSQL tests and remaining generation/live-acceptance blockers. The entries below describe the earlier Phase 1 implementation and rollout; they are not the latest test status.
+
 ## Status: partial integration, not marketplace acceptance
 
 - Branch: `feat/tiki-open-api-integration`.

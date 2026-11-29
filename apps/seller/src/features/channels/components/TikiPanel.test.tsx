@@ -4,8 +4,8 @@ import { getTikiStatus, getTikiCatalog, previewTikiMappings, importTikiMappings,
 import { TikiPanel } from './TikiPanel';
 
 vi.mock('../../../api/tiki', () => ({
-  getTikiStatus: vi.fn(), getTikiCatalog: vi.fn(), previewTikiMappings: vi.fn(), importTikiMappings: vi.fn(),
-  verifyTiki: vi.fn(), connectTiki: vi.fn(), disconnectTiki: vi.fn(),
+  getTikiCatalog: vi.fn(), getTikiStatus: vi.fn(), connectTiki: vi.fn(),
+  disconnectTiki: vi.fn(), verifyTiki: vi.fn(), importTikiMappings: vi.fn(), previewTikiMappings: vi.fn(),
 }));
 vi.mock('./ChannelProductsWorkspace', () => ({ ChannelProductsWorkspace: ({ canPublish }: { canPublish: boolean }) => <div>Publish {String(canPublish)}</div> }));
 const channel = { id: 'tiki-channel', code: 'tiki', name: 'Tiki', type: 'marketplace', environment: 'production', status: 'connected', mapping_count: 0 };
@@ -16,6 +16,7 @@ const status: TikiStatus = {
   capabilities: { seller_read: { state: 'verified' }, catalog_read: { state: 'not_verified' }, inventory_write: { state: 'unsupported' }, order_import: { state: 'unsupported' } },
 };
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
+
 it('STAFF sees seller and real capability distinctions but no administrative actions', async () => {
   vi.mocked(getTikiStatus).mockResolvedValue(status);
   render(<TikiPanel channel={channel} tab="settings" canManage={false} onUpdated={() => {}} />);
@@ -58,4 +59,34 @@ it('reports remote failure without retaining stale catalog or switching to fixtu
   fireEvent.click(screen.getByRole('button', { name: 'Đọc catalog Tiki' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Tiki đang giới hạn yêu cầu.');
   expect(screen.queryByText(/Nguồn Tiki API/)).not.toBeInTheDocument();
+});
+
+it('displays exact remote decimals and warehouse identifiers without asserting VND or enabling writes', async () => {
+  vi.mocked(getTikiStatus).mockResolvedValue({
+    enabled: true, configured: true, environment: 'production', capabilities: {},
+    write_enabled: false, product_write_enabled: false, inventory_write_enabled: false,
+    order_write_enabled: false, order_import_enabled: false,
+    connection: { channel_id: 'channel', seller_id: '5678', sid: '', seller_name: 'Synthetic',
+      operation_models: [], status: 'connected' },
+  });
+  vi.mocked(getTikiCatalog).mockResolvedValue({
+    source: 'tiki_live', paging: { total: 1, current_page: 1, last_page: 1, per_page: 50 },
+    data: [{ product_id: '12345678901234567890123456789012', sku: 'TIKI-10',
+      original_sku: '', name: 'Synthetic product', price: '9007199254740993.1250', active: null,
+      observation: { source: 'tiki:catalog:v2.1', observed_at: '2026-11-29T00:00:00Z',
+        verification: 'contract_only', fields: {} },
+      inventory: { warehouse_stocks: [{ warehouse_id: '9007199254740993', quantity_available: '0',
+        quantity_reserved: '-37', quantity_sellable: '37' }] },
+    }],
+  });
+  render(<TikiPanel channel={{ id: 'channel', code: 'tiki', name: 'Synthetic', type: 'marketplace',
+    environment: 'production', status: 'connected', mapping_count: 0 }}
+    tab="products" canManage={false} onUpdated={() => {}} />);
+  const read = screen.getByRole('button', { name: 'Đọc catalog Tiki' });
+  await waitFor(() => expect(read).toBeEnabled());
+  fireEvent.click(read);
+  expect(await screen.findByText('9007199254740993.1250')).toBeInTheDocument();
+  expect(screen.getByText('Giá Tiki (chưa xác minh tiền tệ)')).toBeInTheDocument();
+  expect(screen.getByText(/Kho 9007199254740993: khả dụng 0/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Xác nhận.*liên kết SKU/ })).not.toBeInTheDocument();
 });

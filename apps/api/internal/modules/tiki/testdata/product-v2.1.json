@@ -1,0 +1,26 @@
+{
+  "product_id": 12345678901234567890123456789012,
+  "sku": "4833677185901",
+  "original_sku": "",
+  "master_id": 2088335,
+  "super_id": 0,
+  "name": "Synthetic product",
+  "type": "simple",
+  "entity_type": "seller_simple",
+  "price": 9007199254740993.1250,
+  "thumbnail": "https://salt.tikicdn.com/ts/product/synthetic.jpg",
+  "images": [{"id": 47932612, "url": "https://salt.tikicdn.com/ts/product/synthetic.jpg", "position": 0}],
+  "inventory": {
+    "inventory_type": "backorder",
+    "fulfillment_type": "tiki_delivery",
+    "warehouse_stocks": [{
+      "warehouse_id": 9007199254740993,
+      "quantity": 37,
+      "quantity_available": 0,
+      "quantity_reserved": -37,
+      "quantity_sellable": 37
+    }]
+  },
+  "created_by": "DO-NOT-RETAIN@example.invalid",
+  "unexpected_secret": "DO-NOT-RETAIN"
+}

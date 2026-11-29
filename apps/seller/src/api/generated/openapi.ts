@@ -4,6 +4,40 @@
  */
 
 export interface paths {
+    "/api/v1/channels/{channelId}/tiki/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Tiki catalog evidence without changing Core products or inventory */
+        get: operations["getTikiCatalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/tiki/products/{productId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read a seller-verified Tiki product observation */
+        get: operations["getTikiProduct"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health/live": {
         parameters: {
             query?: never;
@@ -3499,6 +3533,63 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        RemoteField: {
+            /** @enum {string} */
+            state: "missing" | "null" | "value";
+            /** @enum {string} */
+            kind: "string" | "identifier" | "decimal" | "integer" | "boolean" | "timestamp" | "url" | "enum" | "collection" | "object";
+            /** @description Exact text, including empty string, false and zero. Present only when state=value. Collection values are counts; object values are presence markers. */
+            value?: string;
+            unit?: string;
+            semantics: string;
+            /** @enum {string} */
+            verification: "documented" | "unverified";
+        };
+        /** @description Allowlisted source paths, never raw payloads or Core commands. Normalization alone does not prove live marketplace behavior. */
+        RemoteObservation: {
+            source: string;
+            /** Format: date-time */
+            observed_at: string;
+            /** @enum {string} */
+            verification: "contract_only";
+            fields: {
+                [key: string]: components["schemas"]["RemoteField"];
+            };
+        };
+        /** @description Legacy display fields plus lossless evidence. Consult observation for missing versus null. Decimal price and inventory integers are strings to avoid browser rounding. No currency is inferred. */
+        TikiProduct: {
+            product_id: string;
+            id?: string;
+            sku: string;
+            original_sku: string;
+            name: string;
+            price: string | null;
+            /** @description Only 0 and 1 are known; future values are unverified. */
+            active: number | null;
+            observation: components["schemas"]["RemoteObservation"];
+            inventory?: {
+                inventory_type?: string;
+                fulfillment_type?: string;
+                warehouse_stocks?: {
+                    warehouse_id: string;
+                    quantity?: string;
+                    quantity_available?: string;
+                    quantity_reserved?: string;
+                    quantity_sellable?: string;
+                }[];
+            };
+        };
+        TikiCatalog: {
+            data: components["schemas"]["TikiProduct"][];
+            /** @enum {string} */
+            source: "tiki_live";
+            paging: {
+                total: number;
+                current_page: number;
+                last_page: number;
+                per_page: number;
+            };
+        };
         EbayShippingFulfillmentLineItem: {
             line_item_id: string;
             quantity: number;
@@ -7628,6 +7719,141 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    getTikiCatalog: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One remote page; not evidence of a complete catalog scan */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TikiCatalog"];
+                };
+            };
+            /** @description Invalid page or channel ID */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Staff or administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Connection or tenant safety guard refused the read */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid or unavailable remote response */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Connector unavailable or remote retry budget exceeded */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getTikiProduct: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Remote metadata only */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TikiProduct"];
+                        /** @enum {string} */
+                        source: "tiki_live";
+                    };
+                };
+            };
+            /** @description Invalid product or channel ID */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Staff or administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Connection or tenant safety guard refused the read */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid or unavailable remote response */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Connector unavailable or remote retry budget exceeded */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     getLiveness: {
         parameters: {
             query?: never;

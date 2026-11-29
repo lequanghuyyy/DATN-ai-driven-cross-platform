@@ -1,0 +1,44 @@
+{
+  "code": "950030154",
+  "relation_code": "",
+  "fulfillment_type": "cross_border",
+  "status": "complete",
+  "is_rma": false,
+  "is_vat_exporting": false,
+  "has_backorder_items": true,
+  "created_at": "2020-08-13 22:53:18",
+  "updated_at": "2020-08-15 11:10:02",
+  "invoice": {
+    "subtotal": 455000,
+    "grand_total": 0,
+    "collectible_amount": 0,
+    "discount_amount": 474000,
+    "shipping_amount_after_discount": 19000,
+    "total_seller_fee": -69434.34,
+    "total_seller_income": 385565.66,
+    "purchased_at": "2020-08-13 22:53:18"
+  },
+  "items": [{
+    "id": 9007199254740993,
+    "product": {
+      "id": 11464923,
+      "sku": "8609380684187",
+      "name": "Synthetic purchased product",
+      "inventory_type": "backorder",
+      "seller_product_code": "SELLER-9780008141783"
+    },
+    "invoice": {"price": 455000, "quantity": 1, "row_total": 0, "discount_amount": 474000, "seller_fee": -69434.34},
+    "seller": {"id": 5678}
+  }],
+  "shipping": {
+    "partner_name": "Tiki Team",
+    "tracking_code": null,
+    "status": "New",
+    "address": {"full_name": "DO-NOT-RETAIN", "phone": "DO-NOT-RETAIN", "street": "DO-NOT-RETAIN"}
+  },
+  "payment": {"method": "cod", "is_prepaid": false, "status": "success"},
+  "delivery": {"delivery_confirmed": false, "delivery_confirmed_at": null},
+  "customer": {"full_name": "DO-NOT-RETAIN"},
+  "seller_warehouse": {"id": 3302},
+  "tiki_warehouse": {"id": 4}
+}

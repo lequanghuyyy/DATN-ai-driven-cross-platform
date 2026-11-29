@@ -1,5 +1,6 @@
 import { apiFetch } from './client';
 import { ApiRequestError, parseApiError } from '../core/api-error';
+import type { components } from './generated/openapi';
 
 export type TikiConnection = {
   channel_id: string; seller_id: string; sid: string; seller_name: string;
@@ -12,15 +13,8 @@ export type TikiStatus = {
   write_enabled: boolean; product_write_enabled: boolean; inventory_write_enabled: boolean;
   order_write_enabled: boolean; order_import_enabled: boolean;
 };
-export type TikiProduct = {
-  product_id: string; sku: string; original_sku: string; name: string; price: number; active: number | null;
-  inventory?: { inventory_type?: string; fulfillment_type?: string; warehouse_stocks?: Array<{
-    warehouse_id: number; quantity?: number; quantity_available?: number; quantity_reserved?: number; quantity_sellable?: number;
-  }> };
-};
-export type TikiCatalog = {
-  data: TikiProduct[]; paging: { total: number; current_page: number; last_page: number; per_page: number }; source: 'tiki_live';
-};
+export type TikiProduct = components['schemas']['TikiProduct'];
+export type TikiCatalog = components['schemas']['TikiCatalog'];
 export type TikiMappingCandidate = {
   product_id: string; tiki_sku: string; seller_sku: string; core_variant_id?: string; status: string; reason?: string;
 };

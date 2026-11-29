@@ -101,7 +101,7 @@ export function TikiPanel({ channel, tab, canManage, onUpdated, onSettings }: {
           {catalog.data.length === 0 ? <p className="text-sm text-graphite">Trang catalog không có sản phẩm.</p> : null}
           <div className="grid gap-3 sm:grid-cols-2">{catalog.data.map((product) => <article key={product.product_id} className="min-w-0 rounded-control border border-outline-variant p-3 text-sm text-on-surface">
             <h4 className="break-words font-semibold">{product.name || product.product_id}</h4>
-            <dl className="mt-2 grid gap-2"><Field label="Seller SKU" value={product.original_sku || 'Thiếu SKU'} /><Field label="Tiki product ID / SKU" value={`${product.product_id} / ${product.sku}`} /><Field label="Giá Tiki (VND)" value={product.price?.toLocaleString('vi-VN') ?? 'Chưa cung cấp'} /><Field label="Loại tồn" value={product.inventory?.inventory_type || 'Chưa cung cấp'} /></dl>
+            <dl className="mt-2 grid gap-2"><Field label="Seller SKU" value={product.original_sku || 'Thiếu SKU'} /><Field label="Tiki product ID / SKU" value={`${product.product_id} / ${product.sku}`} /><Field label="Giá Tiki (chưa xác minh tiền tệ)" value={product.price ?? 'Chưa cung cấp'} /><Field label="Loại tồn" value={product.inventory?.inventory_type || 'Chưa cung cấp'} /></dl>
             {product.inventory?.warehouse_stocks?.map((warehouse) => <p key={warehouse.warehouse_id} className="mt-2 break-words text-xs text-graphite">Kho {warehouse.warehouse_id}: khả dụng {warehouse.quantity_available ?? '—'} · sellable {warehouse.quantity_sellable ?? '—'} · reserved {warehouse.quantity_reserved ?? '—'}</p>)}
           </article>)}</div>
           <div className="flex flex-wrap gap-2">

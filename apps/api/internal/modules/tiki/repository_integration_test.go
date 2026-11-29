@@ -36,6 +36,23 @@ func TestConnectionMappingRenewalAndDisconnect(t *testing.T) {
 	if _, err := db.Pool.Exec(ctx, `INSERT INTO inventory_balances(variant_id,on_hand,reserved,safety_buffer) VALUES($1::uuid,100,5,3)`, variant); err != nil {
 		t.Fatal(err)
 	}
+	coreSnapshot := func() string {
+		t.Helper()
+		var snapshot string
+		if err := db.Pool.QueryRow(ctx, `SELECT jsonb_build_object(
+			'products',(SELECT jsonb_agg(to_jsonb(p) ORDER BY id) FROM products p),
+			'variants',(SELECT jsonb_agg(to_jsonb(v) ORDER BY id) FROM product_variants v),
+			'stock',(SELECT jsonb_agg(to_jsonb(b) ORDER BY variant_id) FROM inventory_balances b),
+			'orders',(SELECT count(*) FROM orders),
+			'reservations',(SELECT count(*) FROM reservations),
+			'commands',(SELECT count(*) FROM inventory_commands),
+			'adjustments',(SELECT count(*) FROM inventory_adjustments),
+			'sync_events',(SELECT count(*) FROM sync_events))::text`).Scan(&snapshot); err != nil {
+			t.Fatal(err)
+		}
+		return snapshot
+	}
+	before := coreSnapshot()
 	cfg := config.TikiConfig{Enabled: true, ClientID: "test", ClientSecret: "fixture-only", ExpectedSellerID: "5678", TokenEncryptionKey: make([]byte, 32)}
 	var grants atomic.Int32
 	c := fixtureClient(func(req *http.Request) (*http.Response, error) {
@@ -49,6 +66,10 @@ func TestConnectionMappingRenewalAndDisconnect(t *testing.T) {
 			return response(200, `{"data":[{"product_id":10,"sku":"TIKI-10","original_sku":"CORE-A","active":1,"price":100000,"inventory":{"inventory_type":"backorder","warehouse_stocks":[]}}],"paging":{"total":1,"per_page":50,"current_page":1,"last_page":1}}`), nil
 		case "/integration/v2/products/findBy":
 			return response(200, `{"data":[{"product_id":10,"sku":"TIKI-10","original_sku":"CORE-A"}],"paging":{"total":1,"current_page":1,"last_page":1,"per_page":20}}`), nil
+		case "/integration/v2.1/products/10":
+			return response(200, `{"id":10,"sku":"TIKI-10","price":9007199254740993.1250,"seller":{"id":5678},"active":null}`), nil
+		case "/integration/v2/orders/950030154":
+			return response(200, string(fixture(t, "order-v2.json"))), nil
 		default:
 			t.Errorf("unexpected request %s", req.URL.Path)
 			return response(404, `{}`), nil
@@ -62,6 +83,17 @@ func TestConnectionMappingRenewalAndDisconnect(t *testing.T) {
 	}
 	if connection.SellerID != "5678" || connection.Status != "connected" || connection.ProductsReadVerifiedAt != nil {
 		t.Fatal("authentication overstated capabilities")
+	}
+	detail, err := repo.Product(ctx, connection.ChannelID, "10", c)
+	if err != nil || detail.Observation == nil || detail.Observation.Fields["original_sku"].State != "missing" {
+		t.Fatalf("detail did not normalize independently: %v", err)
+	}
+	order, err := repo.OrderObservation(ctx, connection.ChannelID, "950030154", "VND", c)
+	if err != nil || order.Event.LifecycleTarget != "" || order.Event.AmountPaid != nil {
+		t.Fatalf("read-only order path failed: %v", err)
+	}
+	if coreSnapshot() != before {
+		t.Fatal("read normalization changed Core catalogue, money, orders, holds or inventory")
 	}
 	var ciphertext []byte
 	if err = db.Pool.QueryRow(ctx, `SELECT access_token_ciphertext FROM tiki_connections WHERE channel_id=$1::uuid`, connection.ChannelID).Scan(&ciphertext); err != nil {
@@ -95,6 +127,13 @@ func TestConnectionMappingRenewalAndDisconnect(t *testing.T) {
 	}
 	if result.Imported != 1 {
 		t.Fatal("mapping not imported")
+	}
+	if coreSnapshot() != before {
+		t.Fatal("mapping observations changed Core business data")
+	}
+	var evidenceSource string
+	if err = db.Pool.QueryRow(ctx, `SELECT remote_inventory->'observation'->>'source' FROM tiki_listing_metadata WHERE channel_id=$1::uuid`, connection.ChannelID).Scan(&evidenceSource); err != nil || evidenceSource != "tiki:catalog:v2.1" {
+		t.Fatal("mapping metadata lost observation provenance")
 	}
 	var allocation, external string
 	var onHand, reserved, buffer, version int64
