@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../../../components/ui/Button';
 import { Card } from '../../../components/ui/Card';
 import { Input } from '../../../components/ui/Input';
 import { EmptyState, ErrorState, LoadingState } from '../../../components/common/ScreenState';
 import { StatusBadge } from '../../../components/common/StatusBadge';
-import { getChannelPrices, setChannelPrice, type ChannelVariantPrice } from '../../../api/products';
+import { getChannelPrices, reconcileChannelPrice, setChannelPrice, type ChannelVariantPrice } from '../../../api/products';
 import { newIdempotencyKey } from '../product.write';
 
 const stateLabel: Record<string, string> = {
@@ -20,10 +20,12 @@ export function ChannelPriceManager({ productId, canWrite, channelCodes, onSaved
   const [error, setError] = useState<unknown>(null);
   const [busyKey, setBusyKey] = useState('');
   const [message, setMessage] = useState('');
+  const requestKeys = useRef<Record<string, { fingerprint: string; key: string }>>({});
   const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true); setError(null);
     try {
       const result = await getChannelPrices(productId, signal);
+      if (signal?.aborted) return;
       setRows(result.prices);
       setDrafts((current) => {
         const next = { ...current };
@@ -46,17 +48,29 @@ export function ChannelPriceManager({ productId, canWrite, channelCodes, onSaved
     return () => controller.abort();
   }, [load]);
 
+  useEffect(() => {
+    if (!rows.some((row) => row.channel_code === 'tiki' && row.write_enabled && ['pending', 'syncing'].includes(row.sync_state))) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => { void load(controller.signal); }, 3000);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [load, rows]);
+
   const save = async (row: ChannelVariantPrice) => {
     const key = priceKey(row);
     const draft = drafts[key];
     if (!draft) return;
     setBusyKey(key); setError(null); setMessage('');
     try {
-      await setChannelPrice(productId, row.channel_id, row.variant_id, {
+      const fingerprint = JSON.stringify([productId, row.revision, draft]);
+      if (requestKeys.current[key]?.fingerprint !== fingerprint) requestKeys.current[key] = { fingerprint, key: newIdempotencyKey(`channel-price-${row.variant_id}`) };
+      const result = await setChannelPrice(productId, row.channel_id, row.variant_id, {
         currency: draft.currency.trim().toUpperCase(), amount: draft.amount.trim(),
         expected_revision: row.revision, reason: draft.reason.trim(),
-      }, newIdempotencyKey(`channel-price-${row.variant_id}`));
-      setMessage(['lazada', 'tiki'].includes(row.channel_code)
+      }, requestKeys.current[key]!.key);
+      setMessage(row.channel_code === 'tiki' && result.sync_state === 'verified' ? 'Giá Tiki đã được xác minh qua lần đọc lại.'
+        : row.channel_code === 'tiki' && row.write_enabled && ['pending', 'syncing'].includes(result.sync_state)
+        ? 'Đã tiếp nhận yêu cầu ghi giá Tiki. Chỉ xác nhận thành công sau khi đọc lại giá từ Tiki.'
+        : ['lazada', 'tiki'].includes(row.channel_code)
         ? `Đã lưu giá riêng ${draft.amount} ${draft.currency} cho ${row.sku} trong OctoFlow. Giá chưa được gửi lên ${channelLabel[row.channel_code]}.`
         : `Đã lưu giá ${draft.amount} ${draft.currency} cho ${row.sku} · ${channelLabel[row.channel_code] ?? row.channel_code}.`);
       await load();
@@ -77,7 +91,7 @@ export function ChannelPriceManager({ productId, canWrite, channelCodes, onSaved
     {loading ? <LoadingState label="Đang tải giá theo kênh…" /> : null}
     {!loading && error ? <ErrorState error={error} retry={() => void load()} /> : null}
     {!loading && !error && rows.length === 0 ? <EmptyState title="Chưa có kênh đang kết nối" detail="Kết nối một kênh bán để xem hoặc đặt giá riêng theo SKU." /> : null}
-    {!loading && !error && rows.length > 0 && visibleRows.length === 0 ? <p className="text-body-sm text-graphite">Giá marketplace eBay được quản lý trong panel eBay.</p> : null}
+    {!loading && !error && rows.length > 0 && visibleRows.length === 0 ? <p className="text-body-sm text-graphite">Chưa có giá cho các kênh đang chọn.</p> : null}
     {!loading && !error && rows.length > 0 && channelCodes?.includes('lazada') && !visibleRows.some((row) => row.channel_code === 'lazada') ? <p className="rounded-control border border-outline-variant/60 bg-surface-container-low px-3 py-2 text-body-sm text-graphite">Chưa có gian hàng Lazada kết nối để hiển thị giá theo kênh.</p> : null}
     {message ? <p className="rounded-control bg-badge-progress-bg px-3 py-2 text-body-sm text-badge-progress-text" role="status">{message}</p> : null}
     <div className="grid gap-3">
@@ -86,19 +100,25 @@ export function ChannelPriceManager({ productId, canWrite, channelCodes, onSaved
         const draft = drafts[key] ?? { amount: '', currency: row.currency, reason: '' };
         const isBusy = busyKey === key;
         const fallbackCurrencyBlocked = row.channel_code !== 'ebay' && row.core_currency !== row.currency;
-        const localOnly = ['lazada', 'tiki'].includes(row.channel_code);
-        return <article key={key} className="grid min-w-0 gap-3 rounded-control border border-outline-variant/60 bg-surface-container-low p-4 lg:grid-cols-[minmax(10rem,0.8fr)_minmax(7rem,0.5fr)_minmax(7rem,0.5fr)_minmax(9rem,0.55fr)_minmax(12rem,1fr)_auto] lg:items-end">
+        const localOnly = row.channel_code === 'lazada' || row.channel_code === 'tiki' && !row.write_enabled;
+        const invalidTikiPrice = row.channel_code === 'tiki' && !/^[1-9][0-9]{0,13}$/.test(draft.amount.trim());
+        return <article key={key} className="grid min-w-0 gap-3 rounded-control border border-outline-variant/60 bg-surface-container-low p-4 sm:grid-cols-2 xl:grid-cols-3 lg:items-end">
           <div className="min-w-0"><code className="break-all font-mono text-body-sm font-bold text-on-surface">{row.sku}</code><p className="mt-1 text-caption text-graphite">{row.channel_name || channelLabel[row.channel_code] || row.channel_code} · Core {row.core_currency}</p></div>
           <div><span className="text-caption text-graphite">Giá Core</span><strong className="mt-1 block font-mono text-body-sm text-on-surface">{row.core_price_minor ?? '—'} {row.core_currency}</strong></div>
           <Input label="Giá kênh" inputMode="decimal" value={draft.amount} disabled={!canWrite || isBusy || fallbackCurrencyBlocked} onChange={(event) => setDrafts((current) => ({ ...current, [key]: { ...draft, amount: event.target.value } }))} placeholder="Nhập giá" />
-          <Input label="Currency" value={draft.currency} disabled={!canWrite || isBusy || fallbackCurrencyBlocked} onChange={(event) => setDrafts((current) => ({ ...current, [key]: { ...draft, currency: event.target.value.toUpperCase() } }))} maxLength={3} />
+          <Input label="Currency" value={draft.currency} disabled={!canWrite || isBusy || fallbackCurrencyBlocked || row.channel_code === 'tiki'} onChange={(event) => setDrafts((current) => ({ ...current, [key]: { ...draft, currency: event.target.value.toUpperCase() } }))} maxLength={3} />
           <Input label="Lý do thay đổi" value={draft.reason} disabled={!canWrite || isBusy || fallbackCurrencyBlocked} onChange={(event) => setDrafts((current) => ({ ...current, [key]: { ...draft, reason: event.target.value } }))} placeholder="Ví dụ: giá campaign" maxLength={500} />
           <div className="grid gap-2 lg:justify-items-end">
-            <StatusBadge tone={localOnly ? 'warning' : priceTone(row.sync_state)}>{localOnly ? `Chưa gửi lên ${channelLabel[row.channel_code]}` : row.write_enabled ? priceStateLabel(row) : 'Ghi kênh đang tắt'}</StatusBadge>
-            {!localOnly && row.last_error_code ? <code className="text-caption text-error">{row.last_error_code}</code> : null}
-            <Button size="sm" disabled={!canWrite || (!localOnly && !row.write_enabled) || isBusy || fallbackCurrencyBlocked || !draft.amount.trim() || !draft.reason.trim()} loading={isBusy} onClick={() => void save(row)}>{localOnly ? 'Lưu giá riêng' : row.channel_code === 'shopify' ? 'Lưu giá kênh' : 'Lưu và đồng bộ'}</Button>
+            <StatusBadge tone={priceTone(row.sync_state)}>{row.sync_state === 'verified' ? 'Đã xác minh' : localOnly ? `Chưa gửi lên ${channelLabel[row.channel_code]}` : row.write_enabled ? priceStateLabel(row) : 'Ghi kênh đang tắt'}</StatusBadge>
+            {row.last_error_code ? <code className="break-all text-caption text-error">{row.last_error_code}</code> : null}
+            {row.channel_code === 'tiki' && row.last_error_code === 'TIKI_PRICE_OUTCOME_UNKNOWN' ? <Button size="sm" variant="secondary" disabled={!canWrite || !row.write_enabled || isBusy} onClick={() => {
+              setBusyKey(key); setError(null);
+              void reconcileChannelPrice(productId,row.channel_id,row.variant_id).then(() => { setMessage('Đã yêu cầu đọc lại giá; không gửi lại lệnh ghi.'); return load(); }).catch(setError).finally(() => setBusyKey(''));
+            }}>Đọc lại kết quả Tiki</Button> : null}
+            <Button size="sm" disabled={!canWrite || (!localOnly && !row.write_enabled) || isBusy || fallbackCurrencyBlocked || invalidTikiPrice || !draft.amount.trim() || !draft.reason.trim()} loading={isBusy} onClick={() => void save(row)}>{localOnly ? 'Lưu giá riêng' : row.channel_code === 'shopify' ? 'Lưu giá kênh' : 'Lưu và đồng bộ'}</Button>
           </div>
           {fallbackCurrencyBlocked ? <p className="text-caption text-error lg:col-span-full">Currency của kênh chưa khớp với Core; không thể đồng bộ giá này an toàn.</p> : null}
+          {invalidTikiPrice && draft.amount ? <p className="text-caption text-error lg:col-span-full">Giá Tiki phải là số nguyên VND dương, tối đa 14 chữ số.</p> : null}
           {row.last_verified_amount ? <p className="text-caption text-graphite lg:col-span-full">Đã xác minh remote: <strong className="font-mono text-on-surface">{row.last_verified_amount} {row.currency}</strong>{row.last_verified_at ? ` · ${formatDate(row.last_verified_at)}` : ''}</p> : null}
         </article>;
       })}

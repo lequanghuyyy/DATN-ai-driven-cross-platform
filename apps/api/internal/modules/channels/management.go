@@ -38,6 +38,7 @@ type RuntimeFeatures struct {
 	LazadaOrderWrite          bool
 	TikiEnabled               bool
 	TikiOrderImport           bool
+	TikiPriceWrite            bool
 	TikiCredentialFingerprint string
 }
 
@@ -666,7 +667,7 @@ func (r *Repository) Settings(ctx context.Context, channelID string) (ConnectorS
 			"orders_read":     featureState(true, true, r.features.TikiOrderImport, settings.ConnectionState, boolEvidence(orderRead.Valid)),
 			"order_polling":   featureState(true, true, r.features.TikiOrderImport, settings.ConnectionState, boolEvidence(orderRead.Valid)),
 			"product_write":   featureStateWithUnimplementedCode(true, false, false, settings.ConnectionState, "NOT_VERIFIED", TikiProductWriteBlocked),
-			"price_write":     featureStateWithUnimplementedCode(true, false, false, settings.ConnectionState, "NOT_VERIFIED", TikiPriceWriteBlocked),
+			"price_write":     TikiPriceCapability(r.features.TikiPriceWrite, settings.ConnectionState),
 			"active_write":    featureStateWithUnimplementedCode(true, false, false, settings.ConnectionState, "NOT_VERIFIED", TikiActiveWriteBlocked),
 			"fulfillment":     featureState(true, false, false, settings.ConnectionState, "NOT_VERIFIED"),
 		}
@@ -935,10 +936,10 @@ func (r *Repository) Activity(ctx context.Context, channelID string, params Acti
         CASE WHEN r.state='processed' THEN 'IMPORTED' ELSE '' END,(r.state='quarantined'),r.id::text
       FROM tiki_order_receipts r WHERE r.channel_id=$1::uuid
       UNION ALL
-      SELECT 'price_audit:'||a.id::text,a.channel_id,'price','local_price_override','tiki','blocked',0,
-        'TIKI_PRICE_WRITE_UNVERIFIED',a.product_id::text,a.variant_id::text,''::text,''::text,
-        a.created_at,a.created_at,NULL::timestamptz,'LOCAL_ONLY',false,a.id::text
-      FROM channel_variant_price_audit a JOIN channels c ON c.id=a.channel_id
+      SELECT 'price_audit:'||a.id::text,a.channel_id,'price','channel_price','tiki',COALESCE(j.state,'blocked'),COALESCE(j.attempt_count,0),
+        COALESCE(j.safe_error_code,CASE WHEN j.id IS NULL THEN 'TIKI_PRICE_WRITE_UNVERIFIED' ELSE '' END),a.product_id::text,a.variant_id::text,''::text,COALESCE(j.remote_product_id,''),
+        a.created_at,COALESCE(j.updated_at,a.created_at),CASE WHEN j.state='verified' THEN j.updated_at END,CASE WHEN j.state='verified' THEN 'VERIFIED' ELSE 'LOCAL_ONLY' END,false,a.id::text
+      FROM channel_variant_price_audit a JOIN channels c ON c.id=a.channel_id LEFT JOIN channel_price_sync_jobs j ON j.audit_id=a.id
       WHERE a.channel_id=$1::uuid AND c.code='tiki'
     )
     SELECT id,channel_id::text,domain,operation,source,state,attempt_count,error_code,product_id,variant_id,order_id,external_id,
@@ -1068,21 +1069,24 @@ func (r *Repository) ActivityDetail(ctx context.Context, channelID, activityID s
 		if !validUUID(id) {
 			return Activity{}, ErrValidation
 		}
-		var amount, currency string
-		err := r.db.QueryRow(ctx, `SELECT a.product_id::text,a.variant_id::text,a.request_key,a.desired_amount::text,a.currency,a.created_at
-			FROM channel_variant_price_audit a JOIN channels c ON c.id=a.channel_id
+		var amount, currency, jobState, jobError string
+		err := r.db.QueryRow(ctx, `SELECT a.product_id::text,a.variant_id::text,a.request_key,a.desired_amount::text,a.currency,a.created_at,
+			COALESCE(j.state,'blocked'),COALESCE(j.safe_error_code,CASE WHEN j.id IS NULL THEN 'TIKI_PRICE_WRITE_UNVERIFIED' ELSE '' END),COALESCE(j.updated_at,a.created_at),COALESCE(j.attempt_count,0)
+			FROM channel_variant_price_audit a JOIN channels c ON c.id=a.channel_id LEFT JOIN channel_price_sync_jobs j ON j.audit_id=a.id
 			WHERE a.id=$1::uuid AND a.channel_id=$2::uuid AND c.code='tiki'`, id, channelID).
-			Scan(&item.ProductID, &item.VariantID, &item.CorrelationID, &amount, &currency, &created)
+			Scan(&item.ProductID, &item.VariantID, &item.CorrelationID, &amount, &currency, &created, &jobState, &jobError, &updated, &item.AttemptCount)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Activity{}, ErrNotFound
 		}
 		if err != nil {
 			return Activity{}, err
 		}
-		updated = created
 		item.ID, item.ChannelID, item.Domain, item.Operation, item.Source = activityID, channelID, "price", "local_price_override", "tiki"
-		item.State, item.ErrorCode, item.VerificationState = "blocked", TikiPriceWriteBlocked, "LOCAL_ONLY"
-		item.Evidence = []ActivityEvidence{{Type: "local_price_override", State: "blocked", RecordedAt: created.UTC().Format(time.RFC3339Nano),
+		item.State, item.ErrorCode, item.VerificationState = jobState, jobError, "LOCAL_ONLY"
+		if jobState == "verified" {
+			item.VerificationState = "VERIFIED"
+		}
+		item.Evidence = []ActivityEvidence{{Type: "channel_price", State: jobState, RecordedAt: updated.UTC().Format(time.RFC3339Nano),
 			Details: map[string]any{"desired_amount": amount, "currency": currency}}}
 	case strings.HasPrefix(activityID, "publication:"):
 		id := strings.TrimPrefix(activityID, "publication:")

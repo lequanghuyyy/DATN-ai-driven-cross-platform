@@ -13,6 +13,7 @@ export type TikiStatus = {
   capabilities: Record<string, { state: 'verified' | 'not_verified' | 'unsupported' | 'supported'; reason?: string }>;
   write_enabled: boolean; product_write_enabled: boolean; inventory_write_enabled: boolean;
   order_write_enabled: boolean; order_import_enabled: boolean;
+  price_write_enabled?: boolean;
   queue_consume_enabled?: boolean;
 };
 export type TikiProduct = components['schemas']['TikiProduct'];

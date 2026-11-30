@@ -30,6 +30,7 @@ import { ProductPublicationPanel } from './components/ProductPublicationPanel';
 import { LazadaProductDetailPanel } from './components/LazadaProductDetailPanel';
 import { WooCommerceProductPanel } from './components/WooCommerceProductPanel';
 import { ChannelPriceManager } from './components/ChannelPriceManager';
+import { TikiProductPanel } from './components/TikiProductPanel';
 import { ProductAllocationPanel } from '../inventory/components/ProductAllocationPanel';
 
 type ApiProductTab = 'product' | 'operations';
@@ -120,6 +121,9 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
             </OperationDisclosure>
             <OperationDisclosure title="Lazada" description="SKU đã ghép và trạng thái gian hàng">
               <LazadaProductDetailPanel product={apiProduct} canWrite={canManageCatalog} />
+            </OperationDisclosure>
+            <OperationDisclosure title="Tiki" description="Đăng sản phẩm, giá riêng, phân bổ tồn và lịch sử">
+              <TikiProductPanel product={apiProduct} canWrite={canManageCatalog} onRefreshProduct={page.revalidate} />
             </OperationDisclosure>
           </div>
         </OperationDisclosure>

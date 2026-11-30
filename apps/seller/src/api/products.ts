@@ -94,6 +94,12 @@ export async function setChannelPrice(productId: string, channelId: string, vari
   return result;
 }
 
+export async function reconcileChannelPrice(productId: string, channelId: string, variantId: string): Promise<void> {
+  const response = await apiFetch(`/api/v1/products/${encodeURIComponent(productId)}/prices/${encodeURIComponent(channelId)}/${encodeURIComponent(variantId)}/reconcile`, { method: 'POST' });
+  if (!response.ok) throw new ApiRequestError(parseApiError(await response.json()), response.status);
+  notifyChannelChanged({ channelId, productId, kind: 'price' });
+}
+
 export async function listProductPublications(productId: string, signal?: AbortSignal): Promise<ProductPublicationCollection> {
   const client = createApiClient();
   const { data, error, response } = await client.GET('/api/v1/products/{productId}/publications', {

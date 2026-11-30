@@ -6,9 +6,10 @@ import { ErrorState, LoadingState } from '../../../components/common/ScreenState
 import { ChannelPriceManager } from '../../products/components/ChannelPriceManager';
 import { useTikiPublication } from './useTikiPublication';
 
-export function TikiPublicationPanel({ productId, productVersion, channelId, canWrite, onConfigurationChange }: {
+export function TikiPublicationPanel({ productId, productVersion, channelId, canWrite, onConfigurationChange, showPrices = true }: {
   productId: string; productVersion: number; channelId: string; canWrite: boolean;
   onConfigurationChange: (channelId: string, spec: TikiPublicationSpec) => void;
+  showPrices?: boolean;
 }) {
   const state = useTikiPublication(productId, productVersion, channelId);
   const { spec, change } = state;
@@ -73,7 +74,7 @@ export function TikiPublicationPanel({ productId, productVersion, channelId, can
         <Button className="justify-self-start" variant="secondary" disabled={spec.certificates.length >= 20} onClick={() => change({ ...spec, certificates: [...spec.certificates, { type: 'category', url: '' }] })}>Thêm chứng từ</Button>
       </div>
     </fieldset>
-    <ChannelPriceManager productId={productId} canWrite={canWrite} channelCodes={['tiki']} onSaved={() => change(spec)} />
+    {showPrices ? <ChannelPriceManager productId={productId} canWrite={canWrite} channelCodes={['tiki']} onSaved={() => change(spec)} /> : null}
     <div className="flex flex-wrap gap-2">
       <Button variant="secondary" disabled={state.busy || !canWrite} onClick={() => void state.inspect(false)}>Kiểm tra publication Tiki</Button>
       <Button disabled={disabled} loading={state.busy} onClick={() => void state.inspect(true)}>Lưu cấu hình tại OctoFlow</Button>

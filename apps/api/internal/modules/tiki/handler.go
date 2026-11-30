@@ -36,6 +36,9 @@ func (h Handler) Status(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	caps := capabilities(c)
+	if h.Config.PriceWriteEnabled && h.Config.WriteEnabled {
+		caps["price_write"] = Capability{State: "supported", Reason: "GUARDED_PRICE_WRITE"}
+	}
 	if h.Config.OrderImportEnabled {
 		caps["order_import"] = Capability{State: "not_verified", Reason: "QUEUE_CONFIGURATION_AND_ORDER_READ_REQUIRED"}
 		if c != nil {
@@ -51,7 +54,7 @@ func (h Handler) Status(w http.ResponseWriter, req *http.Request) {
 	}
 	h.write(w, map[string]any{"enabled": h.Config.Enabled, "configured": h.Config.ClientID != "" && h.Config.ClientSecret != "" && h.Config.ExpectedSellerID != "" && len(h.Config.TokenEncryptionKey) == 32,
 		"environment": "production", "connection": c, "capabilities": caps,
-		"write_enabled": false, "product_write_enabled": false, "inventory_write_enabled": false, "order_write_enabled": false,
+		"write_enabled": h.Config.WriteEnabled, "price_write_enabled": h.Config.PriceWriteEnabled, "product_write_enabled": false, "inventory_write_enabled": false, "order_write_enabled": false,
 		"order_import_enabled": h.Config.OrderImportEnabled, "queue_consume_enabled": h.Config.QueueConsumeEnabled})
 }
 func (h Handler) Connect(w http.ResponseWriter, req *http.Request) {

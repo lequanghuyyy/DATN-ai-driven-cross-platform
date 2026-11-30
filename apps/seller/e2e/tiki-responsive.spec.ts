@@ -1,6 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 
 const id = '11111111-1111-4111-8111-111111111111';
+const productId = '22222222-2222-4222-8222-222222222222';
+const variantId = '33333333-3333-4333-8333-333333333333';
 const channel = { id, code: 'tiki', name: 'Tiki fixture', type: 'marketplace', environment: 'production', status: 'connected', mapping_count: 0 };
 const blocked = { supported_by_platform: true, implemented_in_connector: false, enabled_by_config: false, allowed_by_scope: false, connection_ready: true, live_verified: false, can_execute: false, reason_code: 'WAREHOUSE_SCOPE_AND_QUANTITY_SEMANTICS_UNVERIFIED' };
 const settings = { channel, shop_currency: 'VND', connection_state: 'connected', granted_scopes: [], connector_identity: { seller_name: 'Synthetic seller' }, capabilities: { inventory_read: blocked, inventory_write: blocked, order_import: blocked, product_write: blocked }, mapping_count: 0 };
@@ -10,6 +12,11 @@ async function fixtureAPI(page: Page, statusFailure = { enabled: false }) {
     const path = new URL(route.request().url()).pathname;
     let data: unknown;
     if (path === '/api/v1/auth/session') data = { user: { id, email: 'fixture@example.test', role: 'ADMIN' }, csrf_token: 'fixture' };
+    else if (path === `/api/v1/products/${productId}`) data = { id: productId, product_version: 1, name: 'Tiki product fixture', category: '', currency: 'VND', status: 'active', variant_count: 1, on_hand: 10, reserved: 0, safety_buffer: 0, available_to_sell: 10, variants: [{ id: variantId, sku: 'CORE-A', price_minor: 100, is_active: true, variant_is_active: true, on_hand: 10, reserved: 0, safety_buffer: 0, available_to_sell: 10 }] };
+    else if (path.endsWith('/publications')) data = { product_id: productId, product_version: 1, channels: [{ channel_id: id, channel_code: 'tiki', channel_name: channel.name, environment: 'production', connection_state: 'connected', publication_state: 'not_exported', mapping_state: 'unmapped', catalog_sync_state: 'not_synced', inventory_sync_state: 'not_synced', allocation_states: [], product_version: 1, can_create_draft: false, can_publish: false, can_unpublish: false }] };
+    else if (path.endsWith('/prices')) data = { product_id: productId, prices: [{ channel_id: id, channel_code: 'tiki', channel_name: 'Tiki', variant_id: variantId, sku: 'CORE-A', core_currency: 'VND', currency: 'VND', core_price_minor: 100, desired_amount: '', revision: 0, sync_state: 'unconfigured', write_enabled: false }] };
+    else if (path.endsWith(`/products/${productId}/inventory`)) data = { items: [] };
+    else if (path === '/api/v1/channels') data = { channels: [channel] };
     else if (path === `/api/v1/channels/${id}`) data = channel;
     else if (path.endsWith('/mappings')) data = { mappings: [], issues: [], issue_count: 0, total_count: 0 };
     else if (path.endsWith('/settings')) data = settings;
@@ -25,6 +32,25 @@ async function fixtureAPI(page: Page, statusFailure = { enabled: false }) {
     else if (path === '/api/v1/orders') data = { orders: [], total_count: 0, status_counts: {} };
     else return route.fulfill({ status: 404, json: { code: 'FIXTURE_NOT_PROVIDED' } });
     await route.fulfill({ status: 200, json: data });
+  });
+}
+
+for (const width of [390, 768, 1440]) {
+  test(`Tiki product operations at ${width}px with synthetic API`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 });
+    await fixtureAPI(page);
+    await page.goto(`/products/${productId}?tab=operations`);
+    await page.locator('summary').filter({ hasText: 'Giá và hiện diện trên kênh' }).click();
+    await page.locator('summary').filter({ hasText: /^Tiki/ }).click();
+    const panel = page.getByRole('region', { name: 'Quản lý sản phẩm Tiki' });
+    await expect(panel.getByLabel('Category ID Tiki')).toBeVisible();
+    await panel.getByRole('tab', { name: 'Giá riêng theo kênh' }).click();
+    await expect(panel.getByRole('button', { name: 'Lưu giá riêng' })).toBeVisible();
+    const pageWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+    expect(pageWidth).toBe(width);
+    await panel.screenshot({ path: testInfo.outputPath(`tiki-product-${width}.png`) });
+    await panel.getByRole('tab', { name: 'Phân bổ tồn đa kênh' }).click();
+    await expect(panel.getByRole('tab', { name: 'Phân bổ tồn đa kênh' })).toHaveAttribute('aria-selected', 'true');
   });
 }
 

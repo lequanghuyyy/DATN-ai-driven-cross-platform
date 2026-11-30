@@ -90,7 +90,7 @@ func run(logger *slog.Logger) error {
 		cfg.Shopify.Enabled && cfg.Shopify.ProductWriteEnabled,
 		cfg.WooCommerce.Enabled && cfg.WooCommerce.ProductWriteEnabled,
 		cfg.Ebay.Enabled && cfg.Ebay.ProductPublishEnabled && cfg.Env != "production",
-	)
+	).WithTikiPriceWrite(cfg.Tiki.Enabled && cfg.Tiki.WriteEnabled && cfg.Tiki.PriceWriteEnabled, tiki.CredentialFingerprint(cfg.Tiki))
 	// Wired OUTSIDE the production gate below, and deliberately so. The reservation audit
 	// surface is a read: it exposes no more than GET /api/v1/inventory already does, and it is
 	// the only way to answer "which hold is stuck" once the write routes are withheld. Gating
@@ -125,6 +125,7 @@ func run(logger *slog.Logger) error {
 		TikiEnabled:               cfg.Tiki.Enabled,
 		TikiOrderImport:           cfg.Tiki.Enabled && cfg.Tiki.OrderImportEnabled,
 		TikiCredentialFingerprint: tiki.CredentialFingerprint(cfg.Tiki),
+		TikiPriceWrite:            cfg.Tiki.Enabled && cfg.Tiki.PriceWriteEnabled && cfg.Tiki.WriteEnabled,
 	})
 	deps.Channels = channelRepository
 	deps.OrderPollRequests = channelRepository
@@ -289,6 +290,12 @@ func run(logger *slog.Logger) error {
 	deps.Ebay = &ebay.Integration{Config: cfg.Ebay, Repo: ebayRepo, Client: ebayClient, Pool: pool, Inbound: deps.Inbound, Timeout: 20 * time.Second, FrontendOrigin: frontendOrigin}
 	deps.Lazada = &lazada.Handler{Config: cfg.Lazada, Repo: lazada.NewRepository(pool, cfg.Lazada.TokenEncryptionKey), Client: lazada.NewClient(cfg.Lazada), FrontendOrigin: frontendOrigin}
 	deps.Tiki = &tiki.Handler{Config: cfg.Tiki, Repo: tiki.NewRepository(pool, cfg.Tiki), Client: tiki.NewClient(cfg.Tiki)}
+	if cfg.Tiki.Enabled && cfg.Tiki.PriceWriteEnabled && cfg.Tiki.WriteEnabled {
+		worker := &tiki.PriceWorker{Repo: deps.Tiki.Repo, Client: deps.Tiki.Client}
+		done := make(chan struct{})
+		go func() { defer close(done); _ = worker.Run(signals) }()
+		defer func() { <-done }()
+	}
 	if cfg.Tiki.Enabled && cfg.Tiki.OrderImportEnabled {
 		// Production generic Core write routes stay closed. This authenticated connector
 		// still uses the same lifecycle and transactional outbox, never a stock shortcut.

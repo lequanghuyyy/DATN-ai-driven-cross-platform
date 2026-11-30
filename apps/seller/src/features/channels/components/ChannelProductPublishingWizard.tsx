@@ -28,6 +28,7 @@ import { createPublicationWorkflow, getPublicationWorkflow, listPublicationWorkf
 import { newIdempotencyKey } from '../../products/product.write';
 import type { TikiPublicationSpec } from '../../../api/tiki';
 import { TikiPublicationPanel } from './TikiPublicationPanel';
+import { TikiProductPanel } from '../../products/components/TikiProductPanel';
 
 type Step = 1 | 2 | 3 | 4 | 5;
 type JobReceipt = { id: string; state: string };
@@ -540,7 +541,7 @@ export function ChannelProductPublishingWizard({
             onSaved={() => onCompleted()}
           /> : null}
           {!['shopify', 'ebay', 'woocommerce', 'lazada', 'tiki'].includes(channel.code) ? <p className="rounded-lg border border-sandstone bg-warm-alabaster p-4 text-sm leading-5 text-graphite">Kênh này chưa có luồng tạo bản nháp đã xác minh.</p> : null}
-          {channel.code === 'tiki' ? <p className="rounded-lg border border-sandstone bg-warm-alabaster p-4 text-sm leading-5 text-graphite">Tiki chỉ hỗ trợ lưu cấu hình và preflight nội bộ. Chưa có luồng tạo bản nháp hoặc ghi giá/trạng thái bán lên Tiki.</p> : null}
+          {channel.code === 'tiki' ? <TikiProductPanel product={detail} channelId={channel.id} canWrite={canWrite} /> : null}
           {channel.code !== 'shopify' && channel.code !== 'lazada' && !draftReady && draftBlocker ? <p role="status" className="text-sm leading-5 text-badge-blocked-text">{draftBlocker}</p> : null}
           {channel.code === 'lazada' && !lazadaReady && lazadaBlocker ? <p role="status" className="text-sm leading-5 text-badge-blocked-text">{lazadaBlocker}</p> : null}
           {channel.code === 'lazada' ? <WizardFooter onBack={() => setStep(2)} onNext={() => setStep(4)} nextLabel={manageMode ? 'Tiếp tục cập nhật Lazada' : 'Tiếp tục xác nhận'} nextDisabled={!stepThreeReady || !canWrite || !submitRef.current} /> : !manageMode ? <WizardFooter onBack={() => setStep(2)} onNext={() => setStep(4)} nextLabel="Tiếp tục xác nhận" nextDisabled={!stepThreeReady || !canWrite || !submitRef.current} /> : null}

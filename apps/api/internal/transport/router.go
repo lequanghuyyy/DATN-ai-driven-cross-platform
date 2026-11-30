@@ -229,6 +229,7 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/products/{productId}/prices", handler.List)
 		if deps.ProductWrites != nil {
 			r.With(security.Authenticate, adminOnly, security.CSRF).Put("/api/v1/products/{productId}/prices/{channelId}/{variantId}", handler.Set)
+			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products/{productId}/prices/{channelId}/{variantId}/reconcile", handler.Reconcile)
 		}
 	}
 	if deps.ProductMedia != nil {

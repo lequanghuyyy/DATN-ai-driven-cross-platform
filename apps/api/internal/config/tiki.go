@@ -11,6 +11,7 @@ import (
 type TikiConfig struct {
 	Enabled, OrderImportEnabled, WriteEnabled, ProductWriteEnabled, InventoryWriteEnabled, OrderWriteEnabled bool
 	QueueConsumeEnabled                                                                                      bool
+	PriceWriteEnabled                                                                                        bool
 	ClientID, ClientSecret, ExpectedSellerID                                                                 string
 	TokenEncryptionKey                                                                                       []byte
 }
@@ -23,6 +24,7 @@ func parseTikiConfig(get func(string) string) (TikiConfig, error) {
 	}{
 		{"TIKI_ENABLED", &c.Enabled}, {"TIKI_ORDER_IMPORT_ENABLED", &c.OrderImportEnabled},
 		{"TIKI_QUEUE_CONSUME_ENABLED", &c.QueueConsumeEnabled},
+		{"TIKI_PRICE_WRITE_ENABLED", &c.PriceWriteEnabled},
 		{"TIKI_WRITE_ENABLED", &c.WriteEnabled}, {"TIKI_PRODUCT_WRITE_ENABLED", &c.ProductWriteEnabled},
 		{"TIKI_INVENTORY_WRITE_ENABLED", &c.InventoryWriteEnabled}, {"TIKI_ORDER_WRITE_ENABLED", &c.OrderWriteEnabled},
 	} {
@@ -48,14 +50,14 @@ func parseTikiConfig(get func(string) string) (TikiConfig, error) {
 		return c, fmt.Errorf("TIKI_ENABLED requires client credentials, a numeric expected seller ID and a 32-byte encryption key; app must use client_secret_basic")
 	}
 	if c.WriteEnabled && !c.Enabled || c.OrderImportEnabled && !c.Enabled ||
-		(c.ProductWriteEnabled || c.InventoryWriteEnabled || c.OrderWriteEnabled) && !c.WriteEnabled {
+		(c.ProductWriteEnabled || c.InventoryWriteEnabled || c.OrderWriteEnabled || c.PriceWriteEnabled) && !c.WriteEnabled {
 		return c, fmt.Errorf("Tiki write flags require TIKI_ENABLED and TIKI_WRITE_ENABLED; order import requires TIKI_ENABLED")
 	}
 	if c.QueueConsumeEnabled && !c.OrderImportEnabled {
 		return c, fmt.Errorf("TIKI_QUEUE_CONSUME_ENABLED requires TIKI_ORDER_IMPORT_ENABLED and explicit per-queue approval")
 	}
-	if c.WriteEnabled || c.ProductWriteEnabled || c.InventoryWriteEnabled || c.OrderWriteEnabled {
-		return c, fmt.Errorf("Tiki marketplace writes are not implemented; keep all TIKI_*WRITE_ENABLED flags false")
+	if c.ProductWriteEnabled || c.InventoryWriteEnabled || c.OrderWriteEnabled || (c.WriteEnabled && !c.PriceWriteEnabled) {
+		return c, fmt.Errorf("Tiki only supports separately enabled price writes; product/inventory/order writes remain unavailable")
 	}
 	return c, nil
 }

@@ -8,3 +8,12 @@ const (
 	TikiPriceWriteBlocked     = "TIKI_PRICE_WRITE_UNVERIFIED"
 	TikiActiveWriteBlocked    = "TIKI_ACTIVE_WRITE_UNVERIFIED"
 )
+
+func TikiPriceCapability(enabled bool, connection string) map[string]any {
+	cap := featureState(true, true, enabled, connection, "NOT_VERIFIED")
+	cap["can_execute"] = enabled && connection == StatusConnected
+	if enabled && connection == StatusConnected {
+		cap["reason_code"], cap["reason_message"] = "GUARDED_PRICE_WRITE", "Queues price-only updates for verified seller/SKU mappings; live permission is checked by the operation, not inferred from catalog access."
+	}
+	return cap
+}

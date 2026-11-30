@@ -1495,6 +1495,27 @@
         }
       }
     },
+    "/api/v1/products/{productId}/prices/{channelId}/{variantId}/reconcile": {
+      "post": {
+        "operationId": "reconcileChannelPrice",
+        "summary": "Schedule read-only reconciliation of an ambiguous channel price intent",
+        "description": "ADMIN and CSRF required. Reads the outcome of an existing Tiki price intent; it never resends the price mutation. Current server price gates must be enabled.",
+        "parameters": [
+          { "$ref": "#/components/parameters/CSRFToken" },
+          { "name": "productId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "variantId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "202": { "description": "Readback scheduled", "content": { "application/json": { "schema": { "type": "object", "required": ["status"], "properties": { "status": { "type": "string", "enum": ["reconciling"] } } } } } },
+          "400": { "$ref": "#/components/responses/WriteValidation" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "409": { "$ref": "#/components/responses/WriteConflict" },
+          "503": { "$ref": "#/components/responses/WriteUnavailable" }
+        }
+      }
+    },
     "/api/v1/products/{productId}": {
       "get": {
         "operationId": "getProduct",

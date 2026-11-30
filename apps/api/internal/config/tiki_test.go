@@ -50,3 +50,22 @@ func TestTikiOrderImportIsIndependentAndQueueConsumptionIsExplicit(t *testing.T)
 		t.Fatal(err)
 	}
 }
+
+func TestTikiPriceWriteRequiresSeparateOptIn(t *testing.T) {
+	values := map[string]string{"TIKI_ENABLED": "true", "TIKI_CLIENT_ID": "fixture", "TIKI_CLIENT_SECRET": "fixture",
+		"TIKI_EXPECTED_SELLER_ID": "5678", "TIKI_TOKEN_ENCRYPTION_KEY": base64.RawURLEncoding.EncodeToString(make([]byte, 32)), "TIKI_PRICE_WRITE_ENABLED": "true"}
+	if _, err := parseTikiConfig(func(k string) string { return values[k] }); err == nil {
+		t.Fatal("price write bypassed global gate")
+	}
+	values["TIKI_WRITE_ENABLED"] = "true"
+	if cfg, err := parseTikiConfig(func(k string) string { return values[k] }); err != nil || !cfg.PriceWriteEnabled {
+		t.Fatalf("price-only opt-in refused: %v", err)
+	}
+	for _, flag := range []string{"TIKI_PRODUCT_WRITE_ENABLED", "TIKI_INVENTORY_WRITE_ENABLED", "TIKI_ORDER_WRITE_ENABLED"} {
+		values[flag] = "true"
+		if _, err := parseTikiConfig(func(k string) string { return values[k] }); err == nil {
+			t.Fatal("unimplemented write enabled")
+		}
+		delete(values, flag)
+	}
+}
