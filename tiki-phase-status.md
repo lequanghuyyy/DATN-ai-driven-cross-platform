@@ -1,6 +1,62 @@
 # Tiki phase status
 
-## Current handoff — Phase 5 safety boundary (partial; writes blocked)
+## Current handoff — Phase 6 shared configuration/preflight (partial; remote publication gated)
+
+- Date: **2026-11-30**. Branch: `feat/tiki-open-api-integration`.
+- Starting HEAD: **`036e5d1`** (`feat(tiki): add durable order intake and fail-closed inventory adapter`). Phase 4/5 was committed at the user's request; this Phase 6 follow-up is uncommitted.
+- **Phase 6 is not complete end-to-end.** Implemented shared configuration, local price overrides, explicit preflight, shared audit and wizard integration. Remote create/update/price/active submission, publication jobs and tracking/recovery remain gated, not simulated as successful.
+- No live Tiki calls, production-write activation, fulfillment mutations, public-schema migration, deployment, commit, push or merge in this follow-up.
+
+### Official documentation checked
+
+Fetched official [create guide](https://open.tiki.vn/docs/docs/current/guides/products/create-new-product-request/), [tracking guide](https://open.tiki.vn/docs/docs/current/guides/products/tracking-product-request/) and [update guide](https://open.tiki.vn/docs/docs/current/guides/products/update-product-information/) again, alongside the Product API reference findings recorded in Phase 5.
+
+- Create: POST `/integration/v2.1/requests`; category/attributes, required documents, publicly fetchable media, seller inventory model and warehouse data must be resolved. Each Core variant can become a separate Tiki product; multiple remote product IDs are not automatically a mapping conflict.
+- The guide documents `meta_data.is_auto_turn_on=false` and describes approved requests becoming inactive. That is documentation evidence, not proof of safe seller-specific initial quantities/warehouse scope. The configuration offers an **explicit requested inactive state**, never silently defaults to a verified inactive/zero create.
+- A create response `{track_id,state:queuing}` acknowledges intake only. GET `/integration/v2/tracking/{track_id}` tracks progress; track IDs expire after **30 days**. Request approval still does not prove active listing identity, seller ownership or synchronized inventory.
+- Content updates use POST `/integration/v2/requests/updateProductInfo` with review; price/active updates have separate updateSku semantics. The v2 guide/v2.1 reference distinction from Phase 5 remains relevant. No combined payload or blind create/replay fallback was added.
+
+### Implemented shared-path changes
+
+- `tiki.PublicationSpec` is typed, bounded **local configuration**, not a raw API body: exact-string category/brand/warehouse/document IDs, attributes, certificate links, media links, operation model, option attributes and requested initial state. Rejects malformed identities, duplicate warehouses, oversized collections, unsafe/private/credential-bearing/query-token URLs and active initialization. URL validation is not a claim that content is accessible, licensed or compliant.
+- Core remains authoritative for name, description and active SKU set. `publications.Preview` returns a `tiki_product` projection; effective prices resolve from existing `channel_variant_prices.override_amount` or Core prices as exact strings. No float conversion, currency inference, stock projection into a create payload, or Core overwrite.
+- Reused **`publications.Service`**, existing preview/action/list/history endpoints, request-key/version deduplication, `channel_publication_requests`, `channel_publication_attempts` and `channel_publication_evidence`. A local configuration save records **`preflight_failed`**, zero remote attempts and explicit evidence; it does not queue a connector job.
+- Migration **116** adds generic `channel_product_publications.configuration`, not Tiki business/product/job tables. Saves/reloads typed configuration through the shared publication collection; failed local Tiki preflight does not overwrite an existing publication fact or attach remote identities. Down refuses to discard saved configuration.
+- `publicationworkflows` accepts `tiki_spec`, delegates its Tiki channel preflight to the same publication service and returns field-specific blockers/effective prices. Confirm remains blocked by publication and Phase 5 inventory readiness. A forged/resumed Tiki workflow is refused at connector dispatch too.
+- Shared pricing now exposes Tiki and supports ADMIN-audited, revision/idempotency-bound **local overrides only**: positive whole VND, at most 14 digits, no currency conversion. `sync_state=blocked`, `TIKI_PRICE_WRITE_UNVERIFIED`; no remote price, stock or active job is queued. Single-Core-shop and production-channel restrictions remain.
+- Existing channel wizard can select Tiki and use `TikiPublicationPanel` to configure, inspect and save locally. Uses existing controls, fonts, spacing and semantic warning tokens; no new visual system/dependencies. Remote publish/active controls are hidden for Tiki. Shared price UI clearly labels local-only saves; field edits clear stale preflight, and ambiguous local-save response retries retain the same request key.
+- OpenAPI and generated seller types updated for configuration and exact-string projections. No new Tiki-specific publication endpoint or parallel publication engine.
+
+### Actual checks
+
+| Command/check | Result |
+|---|---|
+| `go test ./internal/modules/tiki ./internal/modules/publications ./internal/modules/publicationworkflows ./internal/modules/pricing ./internal/transport` | PASS on final code; `publicationworkflows` has no non-integration test files |
+| `go build ./...` | PASS on final code |
+| `go test -tags integration ./internal/modules/publications ./internal/modules/publicationworkflows ./internal/modules/pricing -run '^$'` | PASS — compile only, no DB assertions executed |
+| `go test -tags integration ./internal/modules/publications -run TestTikiSharedPublicationPreflightAuditPricingAndWorkflowGate -count=1 -v` | **BLOCKED**: first attempt lacked `DB_PASSWORD`; second used local Compose PostgreSQL variables without exposing credentials and failed `database unavailable`. No schema was created/applied; public schema untouched. |
+| `npm run api:generate` | PASS |
+| `npm run typecheck` | PASS |
+| `npm test -- src/features/channels/components/TikiPublicationPanel.test.tsx src/features/channels/components/TikiPanel.test.tsx` | PASS, **8 tests** |
+| Same UI command plus `src/features/products/components/ChannelPriceManager.tiki.test.tsx` | PASS on final code, **9 tests / 3 files** |
+| `npm run build` | PASS; Vite reports a >500 kB application-chunk size warning, not addressed by this scoped change |
+| `git diff --check` | PASS |
+| In-memory Swagger validation of Tiki/publication schema subset | PASS; does not replace full contract validation |
+| `npm run validate:contracts` | **FAIL — pre-existing eBay inventory-location `confirm.const` is invalid for OpenAPI 3.0**; not changed in this task |
+
+New isolated-schema test covers shared configuration/audit/replay, changed-spec idempotency conflict, exact local prices, shared collection reload, workflow confirm refusal and untouched Core stock/listings/remote jobs. It is present and compiled but **not runtime-verified** because local PostgreSQL is unavailable. UI tests use synthetic API responses, not browser E2E/live evidence. Responsive screenshots, real keyboard/focus traversal and visual contrast were not browser-tested.
+
+### Remaining acceptance blockers
+
+1. Apply migrations through **116** in an isolated test database and execute the new integration test, then test concurrent configuration/version changes and migration rollback guards before rollout. Deploy API and generated seller together; older schemas cannot serve the new shared configuration column.
+2. Implement seller-bound read-only category/schema/value/brand/document/media and operation-model/warehouse verification. Entering IDs is not that evidence; preflight currently states exactly what is missing.
+3. Implement durable submit intent, lease/fencing, frozen configuration/Core/price revisions and tracking/remote-identity recovery in the shared request/job path **before** allowing create. Unknown submission must enter reconciliation; request-key deduplication alone is not remote idempotency.
+4. Implement approval/rejection polling and independent seller/SKU/product verification before attaching identities. New listings must remain excluded until Phase 5 allocation gates pass. Do not equate queued/approved with published or inventory-synchronized.
+5. Verify quantity-only-safe inactive initialization and separately scoped content/price/active mutations, with audit, bounded retries and independent readback. All those remote writes remain unsupported in this follow-up, including when direct callers bypass the wizard.
+6. Phase 5 remains partial. Publication cannot automatically join allocation or publish full Core stock; inventory must use the existing allocation/outbox/dispatcher when its evidence gates are implemented.
+7. Order confirmation, packing, fulfillment, production-write activation and later phases remain outside this change.
+
+## Historical handoff — Phase 5 safety boundary (partial; writes blocked)
 
 - Date: **2026-11-30**. Branch: `feat/tiki-open-api-integration`.
 - HEAD: **`3739cb4`** (`feat(tiki): fence catalog mapping previews and persist issues`).

@@ -13,7 +13,9 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/ebay"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/publications"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/tiki"
 )
 
 type previewVariant struct {
@@ -122,7 +124,7 @@ func (s *Service) Preview(ctx context.Context, productID string, input PreviewIn
 	}
 	preview.Variants, preview.Blockers = mergeVariantPreview(preview.Blockers, variants, selectedVariants)
 
-	channelPreviews, channelBlockers, err := s.loadPreviewChannels(ctx, input.Channels, allVariants)
+	channelPreviews, channelBlockers, err := s.loadPreviewChannels(ctx, productID, preview.ProductVersion, input.Channels, allVariants)
 	if err != nil {
 		return Preview{}, err
 	}
@@ -271,7 +273,7 @@ func validVariantBalance(variant previewVariant) bool {
 		variant.safetyBuffer >= 0 && variant.reserved <= variant.onHand && variant.safetyBuffer <= variant.onHand-variant.reserved
 }
 
-func (s *Service) loadPreviewChannels(ctx context.Context, selections []ChannelSelection, allSKUs []string) ([]ChannelPreview, []Blocker, error) {
+func (s *Service) loadPreviewChannels(ctx context.Context, productID string, productVersion int64, selections []ChannelSelection, allSKUs []string) ([]ChannelPreview, []Blocker, error) {
 	previews := make([]ChannelPreview, 0, len(selections))
 	blockers := make([]Blocker, 0)
 	for _, selection := range selections {
@@ -282,9 +284,12 @@ func (s *Service) loadPreviewChannels(ctx context.Context, selections []ChannelS
 		if err != nil {
 			return nil, nil, err
 		}
+		if (channel.code != "tiki" && selection.TikiSpec != nil) || !tiki.ValidPublicationSpec(selection.TikiSpec) {
+			return nil, nil, ErrInvalid
+		}
 		preview := ChannelPreview{ChannelID: channel.id, ChannelCode: channel.code, ChannelName: channel.name,
 			Environment: channel.environment, ChannelStatus: channel.status, PublicationID: selection.PublicationID,
-			EbaySpec: selection.EbaySpec, Issues: []Blocker{}}
+			EbaySpec: selection.EbaySpec, TikiSpec: selection.TikiSpec, Issues: []Blocker{}}
 		add := func(code, message string) {
 			preview.Issues = append(preview.Issues, Blocker{Code: code, Message: message, ChannelID: channel.id})
 			blockers = append(blockers, Blocker{Code: code, Message: message, ChannelID: channel.id})
@@ -293,6 +298,26 @@ func (s *Service) loadPreviewChannels(ctx context.Context, selections []ChannelS
 			add("CHANNEL_NOT_CONNECTED", "Kênh chưa kết nối hoặc chưa được xác minh.")
 		}
 		switch channel.code {
+		case "tiki":
+			if s.shopify == nil {
+				add("TIKI_PUBLICATION_UNAVAILABLE", "Dịch vụ publication chung chưa được cấu hình.")
+				break
+			}
+			preflight, err := s.shopify.Preview(ctx, productID, publications.ActionInput{
+				ChannelID: channel.id, ExpectedProductVersion: productVersion,
+				Operation: publications.OperationDraft, TikiSpec: selection.TikiSpec,
+			})
+			if err != nil {
+				return nil, nil, err
+			}
+			preview.TikiProduct = preflight.TikiProduct
+			preview.ConnectionVerified = channel.status == "connected"
+			for _, issue := range preflight.Issues {
+				add(issue.Code, issue.Message)
+				if issue.Code == "TIKI_CONNECTION_NOT_VERIFIED" {
+					preview.ConnectionVerified = false
+				}
+			}
 		case "shopify":
 			preview.ConnectionVerified = channel.shopifyConnection && channel.environment == "sandbox"
 			if !preview.ConnectionVerified {

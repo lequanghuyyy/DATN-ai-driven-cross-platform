@@ -1,6 +1,6 @@
 # Tiki In-house App — implementation and acceptance ledger
 
-> Phase 5 safety-boundary follow-up (2026-11-30): see [`tiki-phase-status.md`](../../tiki-phase-status.md) for the registered, fail-closed inventory adapter, official v2.1 contract findings, actual checks and remaining blockers. Inventory writes, scalar readback and allocation participation remain unsupported; Phase 5 is not complete. HEAD is `3739cb4`; Phase 4/5 work remains uncommitted. The entries below describe the earlier Phase 1 implementation and rollout; they are not the latest status.
+> Phase 6 configuration/preflight follow-up (2026-11-30): see [`tiki-phase-status.md`](../../tiki-phase-status.md) for shared publications/workflow/wizard integration, local-only shared pricing, migration 116, checks and acceptance blockers. Remote create/tracking recovery, price/active writes and Phase 5 inventory participation remain gated; neither phase is complete end-to-end. Starting HEAD is `036e5d1`; this follow-up is uncommitted. The entries below describe the earlier Phase 1 implementation and rollout; they are not the latest status.
 
 ## Status: partial integration, not marketplace acceptance
 

@@ -11,7 +11,7 @@ const stateLabel: Record<string, string> = {
   unconfigured: 'Dùng giá Core', pending: 'Chờ đồng bộ', syncing: 'Đang đồng bộ', verified: 'Đã xác minh',
   drifted: 'Giá remote lệch', failed: 'Đồng bộ lỗi', blocked: 'Bị chặn',
 };
-const channelLabel: Record<string, string> = { shopify: 'Shopify', ebay: 'eBay', woocommerce: 'WooCommerce', lazada: 'Lazada' };
+const channelLabel: Record<string, string> = { shopify: 'Shopify', ebay: 'eBay', woocommerce: 'WooCommerce', lazada: 'Lazada', tiki: 'Tiki' };
 
 export function ChannelPriceManager({ productId, canWrite, channelCodes, onSaved }: { productId: string; canWrite: boolean; channelCodes?: readonly string[]; onSaved?: () => void }) {
   const [rows, setRows] = useState<ChannelVariantPrice[]>([]);
@@ -56,8 +56,8 @@ export function ChannelPriceManager({ productId, canWrite, channelCodes, onSaved
         currency: draft.currency.trim().toUpperCase(), amount: draft.amount.trim(),
         expected_revision: row.revision, reason: draft.reason.trim(),
       }, newIdempotencyKey(`channel-price-${row.variant_id}`));
-      setMessage(row.channel_code === 'lazada'
-        ? `Đã lưu giá riêng ${draft.amount} ${draft.currency} cho ${row.sku} trong OctoFlow. Giá chưa được gửi lên Lazada.`
+      setMessage(['lazada', 'tiki'].includes(row.channel_code)
+        ? `Đã lưu giá riêng ${draft.amount} ${draft.currency} cho ${row.sku} trong OctoFlow. Giá chưa được gửi lên ${channelLabel[row.channel_code]}.`
         : `Đã lưu giá ${draft.amount} ${draft.currency} cho ${row.sku} · ${channelLabel[row.channel_code] ?? row.channel_code}.`);
       await load();
       onSaved?.();
@@ -86,7 +86,7 @@ export function ChannelPriceManager({ productId, canWrite, channelCodes, onSaved
         const draft = drafts[key] ?? { amount: '', currency: row.currency, reason: '' };
         const isBusy = busyKey === key;
         const fallbackCurrencyBlocked = row.channel_code !== 'ebay' && row.core_currency !== row.currency;
-        const lazadaLocalOnly = row.channel_code === 'lazada';
+        const localOnly = ['lazada', 'tiki'].includes(row.channel_code);
         return <article key={key} className="grid min-w-0 gap-3 rounded-control border border-outline-variant/60 bg-surface-container-low p-4 lg:grid-cols-[minmax(10rem,0.8fr)_minmax(7rem,0.5fr)_minmax(7rem,0.5fr)_minmax(9rem,0.55fr)_minmax(12rem,1fr)_auto] lg:items-end">
           <div className="min-w-0"><code className="break-all font-mono text-body-sm font-bold text-on-surface">{row.sku}</code><p className="mt-1 text-caption text-graphite">{row.channel_name || channelLabel[row.channel_code] || row.channel_code} · Core {row.core_currency}</p></div>
           <div><span className="text-caption text-graphite">Giá Core</span><strong className="mt-1 block font-mono text-body-sm text-on-surface">{row.core_price_minor ?? '—'} {row.core_currency}</strong></div>
@@ -94,9 +94,9 @@ export function ChannelPriceManager({ productId, canWrite, channelCodes, onSaved
           <Input label="Currency" value={draft.currency} disabled={!canWrite || isBusy || fallbackCurrencyBlocked} onChange={(event) => setDrafts((current) => ({ ...current, [key]: { ...draft, currency: event.target.value.toUpperCase() } }))} maxLength={3} />
           <Input label="Lý do thay đổi" value={draft.reason} disabled={!canWrite || isBusy || fallbackCurrencyBlocked} onChange={(event) => setDrafts((current) => ({ ...current, [key]: { ...draft, reason: event.target.value } }))} placeholder="Ví dụ: giá campaign" maxLength={500} />
           <div className="grid gap-2 lg:justify-items-end">
-            <StatusBadge tone={lazadaLocalOnly ? 'warning' : priceTone(row.sync_state)}>{lazadaLocalOnly ? 'Chưa gửi lên Lazada' : row.write_enabled ? priceStateLabel(row) : 'Ghi kênh đang tắt'}</StatusBadge>
-            {!lazadaLocalOnly && row.last_error_code ? <code className="text-caption text-error">{row.last_error_code}</code> : null}
-            <Button size="sm" disabled={!canWrite || (!lazadaLocalOnly && !row.write_enabled) || isBusy || fallbackCurrencyBlocked || !draft.amount.trim() || !draft.reason.trim()} loading={isBusy} onClick={() => void save(row)}>{lazadaLocalOnly ? 'Lưu giá riêng' : row.channel_code === 'shopify' ? 'Lưu giá kênh' : 'Lưu và đồng bộ'}</Button>
+            <StatusBadge tone={localOnly ? 'warning' : priceTone(row.sync_state)}>{localOnly ? `Chưa gửi lên ${channelLabel[row.channel_code]}` : row.write_enabled ? priceStateLabel(row) : 'Ghi kênh đang tắt'}</StatusBadge>
+            {!localOnly && row.last_error_code ? <code className="text-caption text-error">{row.last_error_code}</code> : null}
+            <Button size="sm" disabled={!canWrite || (!localOnly && !row.write_enabled) || isBusy || fallbackCurrencyBlocked || !draft.amount.trim() || !draft.reason.trim()} loading={isBusy} onClick={() => void save(row)}>{localOnly ? 'Lưu giá riêng' : row.channel_code === 'shopify' ? 'Lưu giá kênh' : 'Lưu và đồng bộ'}</Button>
           </div>
           {fallbackCurrencyBlocked ? <p className="text-caption text-error lg:col-span-full">Currency của kênh chưa khớp với Core; không thể đồng bộ giá này an toàn.</p> : null}
           {row.last_verified_amount ? <p className="text-caption text-graphite lg:col-span-full">Đã xác minh remote: <strong className="font-mono text-on-surface">{row.last_verified_amount} {row.currency}</strong>{row.last_verified_at ? ` · ${formatDate(row.last_verified_at)}` : ''}</p> : null}

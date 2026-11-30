@@ -8,6 +8,7 @@ import { StatusBadge } from '../../../components/common/StatusBadge';
 import { ChannelProductsWorkspace } from './ChannelProductsWorkspace';
 
 const capabilityNames: Record<string, string> = {
+  publication_preflight: 'Cấu hình và preflight publication nội bộ', price_write: 'Ghi giá Tiki', active_write: 'Bật/tắt bán Tiki',
   seller_read: 'Danh tính gian hàng', catalog_read: 'Đọc danh mục', sku_mapping: 'Liên kết SKU',
   inventory_read: 'Đọc tồn theo kho', inventory_write: 'Ghi tồn kho', order_import: 'Nhập đơn qua event queue',
   product_write: 'Gửi Product Request', order_write: 'Xử lý vận đơn',
@@ -94,14 +95,14 @@ export function TikiPanel({ channel, tab, canManage, onUpdated, onSettings }: {
         <Field label="Đồng bộ thành công gần nhất" value={formatTime(channel.last_sync)} /><Field label="Kết nối" value="Client Credentials · Basic · không callback/refresh token" />
       </dl>
       <p className="text-sm text-graphite">Xác minh danh tính không chứng minh quyền ghi. Tồn kho và đăng sản phẩm chưa được hỗ trợ. {status?.order_import_enabled ? 'Nhập đơn dùng queue đã được ADMIN phê duyệt và InboundService; đơn thiếu điều kiện được lưu quarantine để retry.' : 'Nhập đơn đang tắt tại máy chủ.'}</p>
-      <ul className="grid gap-2 text-sm text-on-surface">{Object.entries(status?.capabilities ?? {}).map(([key, value]) => <li key={key} className="flex flex-wrap justify-between gap-2 border-b border-outline-variant/50 py-2"><span>{capabilityNames[key] ?? key}</span><StatusBadge tone={value.state === 'verified' ? 'success' : 'neutral'}>{value.state === 'verified' ? 'Đã xác minh' : value.state === 'unsupported' ? 'Chưa hỗ trợ' : 'Chưa xác minh'}</StatusBadge></li>)}</ul>
+      <ul className="grid gap-2 text-sm text-on-surface">{Object.entries(status?.capabilities ?? {}).map(([key, value]) => <li key={key} className="flex flex-wrap justify-between gap-2 border-b border-outline-variant/50 py-2"><span>{capabilityNames[key] ?? key}</span><StatusBadge tone={value.state === 'verified' ? 'success' : 'neutral'}>{value.state === 'verified' ? 'Đã xác minh' : value.state === 'supported' ? 'Cấu hình nội bộ' : value.state === 'unsupported' ? 'Chưa hỗ trợ' : 'Chưa xác minh'}</StatusBadge></li>)}</ul>
       {canManage ? <div className="flex flex-wrap gap-2">
         <Button disabled={!status?.enabled || !status.configured} loading={busy} onClick={() => connectionAction('connect')}>Kết nối lại Tiki</Button>
         <Button variant="secondary" disabled={!connected} loading={busy} onClick={() => connectionAction('verify')}>Kiểm tra kết nối Tiki</Button>
         <Button variant="ghost" disabled={!status?.connection || status.connection.status === 'disconnected'} loading={busy} onClick={() => connectionAction('disconnect')}>Ngắt kết nối Tiki</Button>
       </div> : null}
     </Card> : <>
-      <ChannelProductsWorkspace channel={channel} canManage={canManage} canPublish={false} publishBlockedReason="Chưa triển khai Product Request và theo dõi kiểm duyệt Tiki. Chưa thể đăng sản phẩm từ OctoFlow." onSettings={onSettings} refreshRevision={refreshRevision} />
+      <ChannelProductsWorkspace channel={channel} canManage={canManage} canPublish={false} canConfigure publishBlockedReason="Có thể chuẩn bị cấu hình và kiểm tra publication trong wizard chung. Tạo yêu cầu, ghi giá/active và tracking recovery Tiki chưa đủ bằng chứng; chưa thể đăng sản phẩm." onSettings={onSettings} refreshRevision={refreshRevision} />
       <Card className="grid min-w-0 gap-4 p-4 sm:p-5">
         <h3 className="font-display text-lg font-bold text-on-surface">Catalog thật và liên kết SKU Tiki</h3>
         <p className="text-sm text-graphite">Ghép chính xác original_sku với Core SKU, không ghép tên. Tiki product ID và Tiki SKU là định danh riêng. Đọc catalog không sửa tồn kho.</p>

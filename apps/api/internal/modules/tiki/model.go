@@ -118,13 +118,16 @@ func capabilities(c *Connection) map[string]Capability {
 		}
 	}
 	return map[string]Capability{
-		"seller_read":     {State: identity},
-		"catalog_read":    {State: read},
-		"sku_mapping":     {State: read},
-		"inventory_read":  {State: "unsupported", Reason: inventoryReadBlockReason},
-		"inventory_write": {State: "unsupported", Reason: inventoryWriteBlockReason},
-		"order_import":    {State: "not_verified", Reason: "ORDER_IMPORT_REQUIRES_EXPLICIT_CONFIGURATION"},
-		"product_write":   {State: "unsupported", Reason: "PUBLICATION_WORKFLOW_NOT_IMPLEMENTED"},
-		"order_write":     {State: "unsupported", Reason: "OPERATION_MODEL_TRANSITIONS_NOT_IMPLEMENTED"},
+		"seller_read":           {State: identity},
+		"catalog_read":          {State: read},
+		"sku_mapping":           {State: read},
+		"inventory_read":        {State: "unsupported", Reason: inventoryReadBlockReason},
+		"inventory_write":       {State: "unsupported", Reason: inventoryWriteBlockReason},
+		"order_import":          {State: "not_verified", Reason: "ORDER_IMPORT_REQUIRES_EXPLICIT_CONFIGURATION"},
+		"publication_preflight": {State: "supported", Reason: "LOCAL_CONFIGURATION_ONLY"},
+		"product_write":         {State: "unsupported", Reason: "TIKI_SAFE_CREATE_UNVERIFIED"},
+		"price_write":           {State: "unsupported", Reason: "TIKI_PRICE_WRITE_UNVERIFIED"},
+		"active_write":          {State: "unsupported", Reason: "TIKI_ACTIVE_WRITE_UNVERIFIED"},
+		"order_write":           {State: "unsupported", Reason: "OPERATION_MODEL_TRANSITIONS_NOT_IMPLEMENTED"},
 	}
 }

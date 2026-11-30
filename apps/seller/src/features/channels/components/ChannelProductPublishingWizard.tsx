@@ -26,11 +26,13 @@ import { listShopifyPublications, type ShopifyPublicationOption } from '../../..
 import type { EbayProductSpec } from '../../../api/ebay';
 import { createPublicationWorkflow, getPublicationWorkflow, listPublicationWorkflows, previewPublicationWorkflow, retryPublicationWorkflowChannel, type PublicationWorkflowChannelSelection, type PublicationWorkflowDetail, type PublicationWorkflowPreview } from '../../../api/publication-workflows';
 import { newIdempotencyKey } from '../../products/product.write';
+import type { TikiPublicationSpec } from '../../../api/tiki';
+import { TikiPublicationPanel } from './TikiPublicationPanel';
 
 type Step = 1 | 2 | 3 | 4 | 5;
 type JobReceipt = { id: string; state: string };
 type ConnectorSubmit = () => Promise<void>;
-type WorkflowConfig = { publication_id?: string; ebay_spec?: EbayProductSpec; ready: boolean; reason?: string };
+type WorkflowConfig = { publication_id?: string; ebay_spec?: EbayProductSpec; tiki_spec?: TikiPublicationSpec; ready: boolean; reason?: string };
 
 const stepLabels = ['Chọn sản phẩm', 'Kiểm tra', 'Thiết lập bán hàng', 'Xác nhận'];
 const filters: Array<{ id: ChannelProductState; label: string }> = [
@@ -122,7 +124,7 @@ export function ChannelProductPublishingWizard({
     setWorkflowError('');
     const controller = new AbortController();
     void listChannels({ limit: 100 }, controller.signal).then((result) => {
-      if (!controller.signal.aborted) setAvailableChannels(result.items.filter((item) => ['shopify', 'ebay', 'woocommerce'].includes(item.code)));
+      if (!controller.signal.aborted) setAvailableChannels(result.items.filter((item) => ['shopify', 'ebay', 'woocommerce', 'tiki'].includes(item.code)));
     }).catch(() => { if (!controller.signal.aborted) setAvailableChannels([channel]); });
     return () => controller.abort();
   }, [channel, open]);
@@ -224,7 +226,7 @@ export function ChannelProductPublishingWizard({
   const channelOptions = useMemo(() => {
     const values = new Map(availableChannels.map((item) => [item.id, item]));
     values.set(channel.id, channel);
-    return [...values.values()].filter((item) => ['shopify', 'ebay', 'woocommerce'].includes(item.code))
+    return [...values.values()].filter((item) => ['shopify', 'ebay', 'woocommerce', 'tiki'].includes(item.code))
       .sort((a, b) => a.code.localeCompare(b.code));
   }, [availableChannels, channel]);
   const chosenChannels = useMemo(() => selectedChannelIDs.map((id) => channelOptions.find((item) => item.id === id)).filter((item): item is Channel => Boolean(item)), [channelOptions, selectedChannelIDs]);
@@ -332,6 +334,10 @@ export function ChannelProductPublishingWizard({
     if (!channelId) return;
     setWorkflowConfigs((current) => ({ ...current, [channelId]: { ...current[channelId], ebay_spec: spec, ready, reason } }));
   }, []);
+  const receiveTikiWorkflowConfig = useCallback((channelId: string, spec: TikiPublicationSpec) => {
+    setWorkflowPreview(null);
+    setWorkflowConfigs((current) => ({ ...current, [channelId]: { tiki_spec: spec, ready: true } }));
+  }, []);
   const receiveWooWorkflowReadiness = useCallback((ready: boolean, reason?: string) => {
     const woo = chosenChannels.find((item) => item.code === 'woocommerce');
     if (!woo) return;
@@ -344,6 +350,7 @@ export function ChannelProductPublishingWizard({
       channel_id: item.id,
       ...(item.code === 'shopify' && config?.publication_id ? { publication_id: config.publication_id } : {}),
       ...(item.code === 'ebay' && config?.ebay_spec ? { ebay_spec: config.ebay_spec } : {}),
+      ...(item.code === 'tiki' && config?.tiki_spec ? { tiki_spec: config.tiki_spec } : {}),
     };
   });
 
@@ -507,6 +514,7 @@ export function ChannelProductPublishingWizard({
             </div> : null}
             {item.code === 'ebay' ? <EbayProductPanel product={detail} canWrite={canWrite} initialChannelId={item.id} wizardMode onWorkflowConfigurationChange={receiveEbayWorkflowConfig} /> : null}
             {item.code === 'woocommerce' ? <WooCommerceProductPanel product={detail} canWrite={canWrite} wizardMode onDraftReadinessChange={receiveWooWorkflowReadiness} /> : null}
+            {item.code === 'tiki' ? <TikiPublicationPanel productId={detail.id} productVersion={detail.productVersion} channelId={item.id} canWrite={canWrite} onConfigurationChange={receiveTikiWorkflowConfig} /> : null}
             {workflowConfigs[item.id]?.reason ? <p role="status" className="text-sm text-badge-blocked-text">{workflowConfigs[item.id]?.reason}</p> : null}
           </Card>)}
           {workflowError ? <p role="alert" className="rounded-lg border border-badge-error-text/20 bg-badge-error-bg p-3 text-sm text-badge-error-text">{workflowError}</p> : null}

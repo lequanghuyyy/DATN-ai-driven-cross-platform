@@ -12894,13 +12894,49 @@
           "reason": { "type": "string", "maxLength": 500 }
         }
       },
+      "TikiPublicationSpec": {
+        "type": "object",
+        "description": "Local Tiki configuration only; never a raw mutation payload or proof of write capability. All identities and money stay exact strings. No stock, price or active override is accepted here.",
+        "required": ["category_id", "attributes", "certificates", "image_urls", "operation_model", "warehouse_ids", "option_attributes", "initial_state"],
+        "properties": {
+          "category_id": { "type": "string", "pattern": "^(|[1-9][0-9]{0,31})$" },
+          "brand_id": { "type": "string", "pattern": "^(|[1-9][0-9]{0,31})$" },
+          "attributes": { "type": "object", "maxProperties": 100, "additionalProperties": { "type": "string", "maxLength": 2048 } },
+          "certificates": { "type": "array", "maxItems": 20, "items": {
+            "type": "object", "required": ["type", "url"], "additionalProperties": false,
+            "properties": {
+              "document_id": { "type": "string", "pattern": "^(|[1-9][0-9]{0,31})$" },
+              "type": { "type": "string", "enum": ["category", "brand"] },
+              "url": { "type": "string", "format": "uri", "maxLength": 2048 }
+            }
+          } },
+          "image_urls": { "type": "array", "maxItems": 12, "items": { "type": "string", "format": "uri", "maxLength": 2048 } },
+          "operation_model": { "type": "string", "enum": ["", "dropship", "backorder", "seller_backorder", "cross_border", "instock"] },
+          "warehouse_ids": { "type": "array", "maxItems": 20, "items": { "type": "string", "pattern": "^[1-9][0-9]{0,31}$" } },
+          "option_attributes": { "type": "array", "maxItems": 2, "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$" } },
+          "initial_state": { "type": "string", "enum": ["", "inactive"] }
+        },
+        "additionalProperties": false
+      },
+      "TikiPublicationProjection": {
+        "type": "object", "required": ["name", "description", "currency", "variants"],
+        "properties": {
+          "name": { "type": "string" }, "description": { "type": "string" }, "currency": { "type": "string" },
+          "variants": { "type": "array", "items": {
+            "type": "object", "required": ["sku", "price", "source"], "additionalProperties": false,
+            "properties": { "sku": { "type": "string" }, "price": { "type": "string" }, "source": { "type": "string", "enum": ["core", "channel_override"] } }
+          } }
+        },
+        "additionalProperties": false
+      },
       "PublicationWorkflowChannelSelection": {
         "type": "object",
         "required": ["channel_id"],
         "properties": {
           "channel_id": { "type": "string", "format": "uuid" },
           "publication_id": { "type": "string", "pattern": "^gid://shopify/Publication/[1-9][0-9]*$" },
-          "ebay_spec": { "$ref": "#/components/schemas/EbayProductSpec" }
+          "ebay_spec": { "$ref": "#/components/schemas/EbayProductSpec" },
+          "tiki_spec": { "$ref": "#/components/schemas/TikiPublicationSpec" }
         },
         "additionalProperties": false
       },
@@ -12960,6 +12996,8 @@
           "channel_id": { "type": "string", "format": "uuid" }, "channel_code": { "type": "string" }, "channel_name": { "type": "string" },
           "environment": { "type": "string" }, "channel_status": { "type": "string" }, "connection_verified": { "type": "boolean" },
           "inventory_write_enabled": { "type": "boolean" }, "publication_id": { "type": "string" }, "ebay_spec": { "$ref": "#/components/schemas/EbayProductSpec" },
+          "tiki_spec": { "$ref": "#/components/schemas/TikiPublicationSpec" },
+          "tiki_product": { "$ref": "#/components/schemas/TikiPublicationProjection" },
           "already_listed": { "type": "boolean" }, "mapping_state": { "type": "string" }, "publication_state": { "type": "string" },
           "ready": { "type": "boolean" }, "issues": { "type": "array", "items": { "$ref": "#/components/schemas/PublicationWorkflowBlocker" } }
         },
@@ -13094,7 +13132,8 @@
           "operation": { "type": "string", "enum": ["draft", "publish", "unpublish", "catalog_sync", "price_sync", "inventory_sync", "inventory_activate"] },
           "expected_product_version": { "type": "integer", "format": "int64", "minimum": 1 },
           "publication_id": { "type": "string", "pattern": "^gid://shopify/Publication/[1-9][0-9]*$" },
-          "confirm": { "type": "boolean" }
+          "confirm": { "type": "boolean" },
+          "tiki_spec": { "$ref": "#/components/schemas/TikiPublicationSpec" }
         },
         "additionalProperties": false
       },
@@ -13117,7 +13156,8 @@
           "product_version": { "type": "integer", "format": "int64", "minimum": 1 },
           "supported": { "type": "boolean" },
           "ready": { "type": "boolean" },
-          "issues": { "type": "array", "items": { "$ref": "#/components/schemas/PublicationPreflightIssue" } }
+          "issues": { "type": "array", "items": { "$ref": "#/components/schemas/PublicationPreflightIssue" } },
+          "tiki_product": { "$ref": "#/components/schemas/TikiPublicationProjection" }
         },
         "additionalProperties": false
       },
@@ -13127,6 +13167,7 @@
         "properties": {
           "channel_id": { "type": "string", "format": "uuid" },
           "channel_code": { "type": "string" },
+          "tiki_spec": { "$ref": "#/components/schemas/TikiPublicationSpec" },
           "channel_name": { "type": "string" },
           "environment": { "type": "string" },
           "connection_state": { "type": "string" },

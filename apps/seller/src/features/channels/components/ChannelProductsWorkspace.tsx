@@ -23,7 +23,7 @@ const filters: Array<{ id: Filter; label: string }> = [
 ];
 const statStates: Array<Exclude<Filter, 'all'>> = ['active', 'not_published', 'draft', 'syncing', 'needs_attention', 'stopped'];
 
-export function ChannelProductsWorkspace({ channel, canManage, canPublish, publishBlockedReason, onSettings, refreshRevision = 0 }: { channel: Channel; canManage: boolean; canPublish?: boolean; publishBlockedReason?: string; onSettings?: () => void; refreshRevision?: number }) {
+export function ChannelProductsWorkspace({ channel, canManage, canPublish, canConfigure = false, publishBlockedReason, onSettings, refreshRevision = 0 }: { channel: Channel; canManage: boolean; canPublish?: boolean; canConfigure?: boolean; publishBlockedReason?: string; onSettings?: () => void; refreshRevision?: number }) {
   const mayPublish = canPublish ?? canManage;
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
@@ -116,6 +116,7 @@ export function ChannelProductsWorkspace({ channel, canManage, canPublish, publi
       <div className="flex flex-wrap items-center gap-2"><StatusBadge tone={channel.status === 'connected' ? 'success' : channel.status === 'error' ? 'danger' : 'warning'}>{connectionLabel(channel.status)}</StatusBadge><StatusBadge tone="neutral">{environmentLabel(channel.environment)}</StatusBadge></div>
       <div className="flex w-full flex-wrap gap-2 sm:w-auto"><Button disabled={!mayPublish || channel.status !== 'connected'} onClick={openAdd} leadingIcon={<span className="material-symbols-outlined text-base" aria-hidden="true">add</span>}>Thêm sản phẩm từ OctoFlow</Button>{channel.code !== 'woocommerce' ? <Button variant="secondary" onClick={() => setRefreshToken((value) => value + 1)} loading={loading} leadingIcon={<span className="material-symbols-outlined text-base" aria-hidden="true">refresh</span>}>Làm mới trạng thái</Button> : null}</div>
       {!mayPublish && publishBlockedReason ? <p role="status" className="w-full rounded-control border border-outline-variant bg-warm-alabaster p-3 text-sm leading-5 text-graphite">{publishBlockedReason}</p> : null}
+      {canManage && canConfigure ? <Button variant="secondary" onClick={openAdd}>Chuẩn bị cấu hình publication (không gửi kênh)</Button> : null}
       {channel.status !== 'connected' && onSettings ? <Button variant="secondary" onClick={onSettings}>Đi đến cài đặt kết nối</Button> : null}
       {channel.last_sync ? <p className="w-full text-xs text-graphite">Cập nhật gần nhất: {formatTime(channel.last_sync)}</p> : null}
     </header>
@@ -153,7 +154,7 @@ export function ChannelProductsWorkspace({ channel, canManage, canPublish, publi
       <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-outline-variant/60 px-5 py-3 text-xs text-graphite"><span>Đang hiển thị {products.length} / {total.toLocaleString('vi-VN')} sản phẩm</span>{cursor ? <Button size="sm" variant="ghost" loading={loadingMore} onClick={() => void loadPage(undefined, true)}>Xem thêm</Button> : null}</footer>
     </Card> : null}
 
-    <ChannelProductPublishingWizard key={`${managedProduct?.product_id ?? 'new'}:${wizardSession}`} channel={channel} open={wizardOpen} canWrite={mayPublish} initialProduct={managedProduct} onClose={closeWizard} onCompleted={refreshAfterPublish} />
+    <ChannelProductPublishingWizard key={`${managedProduct?.product_id ?? 'new'}:${wizardSession}`} channel={channel} open={wizardOpen} canWrite={mayPublish || (canManage && canConfigure)} initialProduct={managedProduct} onClose={closeWizard} onCompleted={refreshAfterPublish} />
   </div>;
 }
 

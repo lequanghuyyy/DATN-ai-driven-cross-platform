@@ -15,15 +15,16 @@ import (
 )
 
 var (
-	ErrInvalid     = errors.New("invalid channel price")
-	ErrNotFound    = errors.New("product, variant, or channel not found")
-	ErrForbidden   = errors.New("administrator required")
-	ErrConflict    = errors.New("price revision or idempotency conflict")
-	ErrUnavailable = errors.New("channel price storage unavailable")
-	ErrDisabled    = errors.New("channel price writes are disabled")
-	amountPattern  = regexp.MustCompile(`^(0|[1-9][0-9]{0,13})(\.[0-9]{1,4})?$`)
-	uuidPattern    = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-	keyPattern     = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
+	ErrInvalid        = errors.New("invalid channel price")
+	ErrNotFound       = errors.New("product, variant, or channel not found")
+	ErrForbidden      = errors.New("administrator required")
+	ErrConflict       = errors.New("price revision or idempotency conflict")
+	ErrUnavailable    = errors.New("channel price storage unavailable")
+	ErrDisabled       = errors.New("channel price writes are disabled")
+	amountPattern     = regexp.MustCompile(`^(0|[1-9][0-9]{0,13})(\.[0-9]{1,4})?$`)
+	tikiAmountPattern = regexp.MustCompile(`^[1-9][0-9]{0,13}$`)
+	uuidPattern       = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	keyPattern        = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
 )
 
 type Service struct {
@@ -82,7 +83,9 @@ func (s *Service) List(ctx context.Context, productID string) (PriceList, error)
 		FROM product_variants v JOIN products p ON p.id=v.product_id
 		JOIN channels c ON c.status='connected'
 		LEFT JOIN channel_variant_prices cp ON cp.channel_id=c.id AND cp.variant_id=v.id
-		WHERE p.id=$1::uuid AND c.code IN ('shopify','ebay','woocommerce','lazada') ORDER BY c.code,v.sku`, result.ProductID)
+		WHERE p.id=$1::uuid AND c.code IN ('shopify','ebay','woocommerce','lazada','tiki')
+		AND (c.code<>'tiki' OR ((SELECT count(*) FROM shops)=1 AND c.environment='production'))
+		ORDER BY c.code,v.sku`, result.ProductID)
 	if err != nil {
 		return result, err
 	}
@@ -174,13 +177,27 @@ func (s *Service) Set(ctx context.Context, productID, channelID, variantID, requ
 	if old.ChannelCode != "ebay" && in.Currency != old.CoreCurrency {
 		return ChannelVariantPrice{}, ErrInvalid
 	}
-	if old.ChannelCode != "shopify" && old.ChannelCode != "woocommerce" && old.ChannelCode != "ebay" && old.ChannelCode != "lazada" {
+	if old.ChannelCode != "shopify" && old.ChannelCode != "woocommerce" && old.ChannelCode != "ebay" && old.ChannelCode != "lazada" && old.ChannelCode != "tiki" {
 		return ChannelVariantPrice{}, ErrInvalid
 	}
-	// Lazada prices may be configured and audited in OctoFlow, but this local
-	// override must not be mistaken for a remote write while Lazada price writes
-	// remain blocked by platform permissions.
-	if old.ChannelCode != "lazada" && !s.writeEnabled[old.ChannelCode] {
+	if old.ChannelCode == "tiki" {
+		if in.Currency != "VND" || !tikiAmountPattern.MatchString(in.Amount) {
+			return ChannelVariantPrice{}, ErrInvalid
+		}
+		if _, err := tx.Exec(ctx, `LOCK TABLE shops IN SHARE MODE`); err != nil {
+			return ChannelVariantPrice{}, err
+		}
+		var singleShop bool
+		if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM shops)=1 AND environment='production'
+			FROM channels WHERE id=$1::uuid`, channelID).Scan(&singleShop); err != nil {
+			return ChannelVariantPrice{}, err
+		}
+		if !singleShop {
+			return ChannelVariantPrice{}, ErrDisabled
+		}
+	}
+	// Local Lazada/Tiki overrides do not grant permission to write remote prices.
+	if old.ChannelCode != "lazada" && old.ChannelCode != "tiki" && !s.writeEnabled[old.ChannelCode] {
 		return ChannelVariantPrice{}, ErrDisabled
 	}
 	if in.ExpectedRevision != old.Revision {
@@ -280,18 +297,19 @@ func queuePriceSync(ctx context.Context, tx pgx.Tx, channelCode, channelID, prod
 		if err != nil {
 			return err
 		}
-	case "lazada":
+	case "lazada", "tiki":
 		// Intentionally do not enqueue a remote price write. Persist the local
 		// desired price and leave durable evidence that the platform action is blocked.
 	default:
 		return ErrInvalid
 	}
 	_, err := tx.Exec(ctx, `UPDATE channel_variant_prices SET sync_state=CASE
-		WHEN $4='lazada' THEN 'blocked'
+		WHEN $4 IN ('lazada','tiki') THEN 'blocked'
 		WHEN $4='shopify' AND NOT EXISTS(SELECT 1 FROM channel_product_publications pub
 			WHERE pub.channel_id=$1::uuid AND pub.product_id=$5::uuid AND pub.remote_product_id IS NOT NULL)
 			THEN 'pending' ELSE 'syncing' END,
-		last_error_code=CASE WHEN $4='lazada' THEN 'BLOCKED_BY_PLATFORM_PERMISSION' ELSE NULL END,
+		last_error_code=CASE WHEN $4='lazada' THEN 'BLOCKED_BY_PLATFORM_PERMISSION'
+			WHEN $4='tiki' THEN 'TIKI_PRICE_WRITE_UNVERIFIED' ELSE NULL END,
 		updated_at=clock_timestamp()
 		WHERE channel_id=$1::uuid AND variant_id=$2::uuid AND revision=$3`, channelID, variantID, revision, channelCode, productID)
 	return err

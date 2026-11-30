@@ -4716,11 +4716,45 @@ export interface components {
             expected_product_version: number;
             reason?: string;
         };
+        /** @description Local Tiki configuration only; never a raw mutation payload or proof of write capability. All identities and money stay exact strings. No stock, price or active override is accepted here. */
+        TikiPublicationSpec: {
+            category_id: string;
+            brand_id?: string;
+            attributes: {
+                [key: string]: string;
+            };
+            certificates: {
+                document_id?: string;
+                /** @enum {string} */
+                type: "category" | "brand";
+                /** Format: uri */
+                url: string;
+            }[];
+            image_urls: string[];
+            /** @enum {string} */
+            operation_model: "" | "dropship" | "backorder" | "seller_backorder" | "cross_border" | "instock";
+            warehouse_ids: string[];
+            option_attributes: string[];
+            /** @enum {string} */
+            initial_state: "" | "inactive";
+        };
+        TikiPublicationProjection: {
+            name: string;
+            description: string;
+            currency: string;
+            variants: {
+                sku: string;
+                price: string;
+                /** @enum {string} */
+                source: "core" | "channel_override";
+            }[];
+        };
         PublicationWorkflowChannelSelection: {
             /** Format: uuid */
             channel_id: string;
             publication_id?: string;
             ebay_spec?: components["schemas"]["EbayProductSpec"];
+            tiki_spec?: components["schemas"]["TikiPublicationSpec"];
         };
         PublicationWorkflowPreviewRequest: {
             /** Format: int64 */
@@ -4781,6 +4815,8 @@ export interface components {
             inventory_write_enabled: boolean;
             publication_id?: string;
             ebay_spec?: components["schemas"]["EbayProductSpec"];
+            tiki_spec?: components["schemas"]["TikiPublicationSpec"];
+            tiki_product?: components["schemas"]["TikiPublicationProjection"];
             already_listed: boolean;
             mapping_state: string;
             publication_state: string;
@@ -4961,6 +4997,7 @@ export interface components {
             expected_product_version: number;
             publication_id?: string;
             confirm?: boolean;
+            tiki_spec?: components["schemas"]["TikiPublicationSpec"];
         };
         PublicationRetryRequest: {
             /** Format: uuid */
@@ -4979,11 +5016,13 @@ export interface components {
             supported: boolean;
             ready: boolean;
             issues: components["schemas"]["PublicationPreflightIssue"][];
+            tiki_product?: components["schemas"]["TikiPublicationProjection"];
         };
         ProductChannelPublication: {
             /** Format: uuid */
             channel_id: string;
             channel_code: string;
+            tiki_spec?: components["schemas"]["TikiPublicationSpec"];
             channel_name: string;
             environment: string;
             connection_state: string;

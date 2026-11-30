@@ -11,6 +11,8 @@ import (
 
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/health"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/publications"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/publicationworkflows"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/tiki"
 )
 
@@ -18,6 +20,43 @@ type tikiAuthFixture struct{ role auth.Role }
 
 func (a tikiAuthFixture) Login(context.Context, string, string, auth.ClientType) (auth.LoginResult, error) {
 	return auth.LoginResult{}, auth.ErrInvalidCredentials
+}
+
+func TestTikiSharedPublicationActionsKeepAdminAndCSRFGates(t *testing.T) {
+	for _, path := range []string{
+		"/api/v1/products/11111111-1111-4111-8111-111111111111/publications",
+		"/api/v1/products/11111111-1111-4111-8111-111111111111/publications/preview",
+		"/api/v1/products/11111111-1111-4111-8111-111111111111/publication-workflows",
+		"/api/v1/products/11111111-1111-4111-8111-111111111111/publication-workflows/preview",
+	} {
+		for _, kind := range []string{"anonymous", "staff", "csrf_missing"} {
+			t.Run(path+"/"+kind, func(t *testing.T) {
+				role := auth.RoleAdmin
+				if kind == "staff" {
+					role = auth.RoleStaff
+				}
+				router := New(health.Handler{Timeout: time.Second}, []string{"http://localhost:5173"},
+					slog.New(slog.NewTextHandler(io.Discard, nil)), &Dependencies{
+						Auth: tikiAuthFixture{role: role}, Publications: publications.NewService(nil, false),
+						PublicationWorkflows: publicationworkflows.NewService(nil, nil, nil, nil, nil, nil, nil),
+					})
+				req := httptest.NewRequest(http.MethodPost, path, nil)
+				if kind != "anonymous" {
+					req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: "fixture-session"})
+				}
+				req.Header.Set("Origin", "http://localhost:5173")
+				w := httptest.NewRecorder()
+				router.ServeHTTP(w, req)
+				want := http.StatusForbidden
+				if kind == "anonymous" {
+					want = http.StatusUnauthorized
+				}
+				if w.Code != want {
+					t.Fatalf("unauthorized shared publication action: %d %s", w.Code, w.Body.String())
+				}
+			})
+		}
+	}
 }
 func (a tikiAuthFixture) Revoke(context.Context, string) error { return nil }
 func (a tikiAuthFixture) Authenticate(context.Context, string) (auth.Principal, error) {

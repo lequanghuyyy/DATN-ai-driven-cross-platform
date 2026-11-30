@@ -9,12 +9,13 @@ export type TikiConnection = {
 };
 export type TikiStatus = {
   enabled: boolean; configured: boolean; environment: 'production'; connection: TikiConnection | null;
-  capabilities: Record<string, { state: 'verified' | 'not_verified' | 'unsupported'; reason?: string }>;
+  capabilities: Record<string, { state: 'verified' | 'not_verified' | 'unsupported' | 'supported'; reason?: string }>;
   write_enabled: boolean; product_write_enabled: boolean; inventory_write_enabled: boolean;
   order_write_enabled: boolean; order_import_enabled: boolean;
   queue_consume_enabled?: boolean;
 };
 export type TikiProduct = components['schemas']['TikiProduct'];
+export type TikiPublicationSpec = components['schemas']['TikiPublicationSpec'];
 export type TikiCatalog = components['schemas']['TikiCatalog'];
 export type TikiMappingCandidate = components['schemas']['TikiMappingCandidate'];
 export type TikiMappingReport = components['schemas']['TikiMappingReport'];

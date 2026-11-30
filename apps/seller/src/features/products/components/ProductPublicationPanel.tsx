@@ -485,14 +485,17 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
 
               {channel.last_error_code ? <ProductChannelNotice kind="error"><div className="flex flex-wrap items-center justify-between gap-3 text-caption">
                 <div className="grid gap-1">
-                  <strong>Lần gửi gần nhất chưa hoàn tất.</strong>
-                  <span>{publicationFailureMessage(channel.last_error_code)}</span>
+                  <strong>{channel.channel_code === 'tiki' ? 'Preflight Tiki còn bị chặn.' : 'Lần gửi gần nhất chưa hoàn tất.'}</strong>
+                  <span>{channel.channel_code === 'tiki' ? 'Cấu hình nội bộ chưa cấp quyền tạo request, bật bán hoặc ghi tồn trên Tiki.' : publicationFailureMessage(channel.last_error_code)}</span>
                   <code className="break-all font-mono">Mã lỗi: {channel.last_error_code}</code>
                 </div>
                 <Button size="sm" variant="secondary" onClick={() => void toggleHistory(channel)}>Xem lần xử lý</Button>
               </div></ProductChannelNotice> : null}
 
-              {lazadaReadOnly ? <ProductChannelNotice kind="info">
+              {channel.channel_code === 'tiki' ? <ProductChannelNotice kind="info">
+                Publication và đồng bộ tồn là hai kết quả riêng. Tiki hiện chỉ hỗ trợ chuẩn bị cấu hình/preflight nội bộ, chưa gửi hoặc bật bán.
+                <a className="ml-1 font-semibold underline" href={`/channels/${channel.channel_id}?tab=products`}>Mở wizard cấu hình Tiki</a>
+              </ProductChannelNotice> : lazadaReadOnly ? <ProductChannelNotice kind="info">
                 {channel.mapping_state === 'unmapped'
                   ? 'SKU của sản phẩm này chưa được ghép với SKU Lazada. Đọc catalog và nhập mapping chính xác từ trang Kênh bán → Lazada trước khi phân bổ tồn.'
                   : `Mapping Lazada: ${mappingLabels[channel.mapping_state] ?? 'đang cập nhật'}. Mở mục Lazada trong trang chi tiết để thiết lập và kiểm tra điều kiện đăng sản phẩm.`}
