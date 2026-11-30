@@ -23,7 +23,7 @@ const filters: Array<{ id: Filter; label: string }> = [
 ];
 const statStates: Array<Exclude<Filter, 'all'>> = ['active', 'not_published', 'draft', 'syncing', 'needs_attention', 'stopped'];
 
-export function ChannelProductsWorkspace({ channel, canManage, canPublish, publishBlockedReason, onSettings }: { channel: Channel; canManage: boolean; canPublish?: boolean; publishBlockedReason?: string; onSettings?: () => void }) {
+export function ChannelProductsWorkspace({ channel, canManage, canPublish, publishBlockedReason, onSettings, refreshRevision = 0 }: { channel: Channel; canManage: boolean; canPublish?: boolean; publishBlockedReason?: string; onSettings?: () => void; refreshRevision?: number }) {
   const mayPublish = canPublish ?? canManage;
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
@@ -70,7 +70,7 @@ export function ChannelProductsWorkspace({ channel, canManage, canPublish, publi
     void loadPage(controller.signal);
     const timer = channel.code === 'woocommerce' ? window.setInterval(() => { void loadPage(controller.signal, false, true); }, 15000) : undefined;
     return () => { controller.abort(); if (timer) window.clearInterval(timer); };
-  }, [channel.code, loadPage, refreshToken]);
+  }, [channel.code, loadPage, refreshToken, refreshRevision]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -83,7 +83,7 @@ export function ChannelProductsWorkspace({ channel, canManage, canPublish, publi
     readCounts();
     const timer = channel.code === 'woocommerce' ? window.setInterval(readCounts, 15000) : undefined;
     return () => { controller.abort(); if (timer) window.clearInterval(timer); };
-  }, [channel.code, channel.id, refreshToken]);
+  }, [channel.code, channel.id, refreshToken, refreshRevision]);
 
   useEffect(() => {
     setCoreHasProducts(null);
@@ -176,7 +176,7 @@ function productActionLabel(product: ChannelProduct) {
   return product.listing_count ? 'Quản lý sản phẩm' : 'Đăng sản phẩm';
 }
 function listingOriginLabel(origin: string) {
-  return origin === 'octoflow' ? 'OctoFlow tạo' : origin === 'imported' ? 'Listing Lazada có sẵn' : '';
+  return origin === 'octoflow' ? 'OctoFlow tạo' : origin === 'imported' ? 'Listing có sẵn trên kênh' : '';
 }
 function mappingLabel(state: string) { return ({ mapped: 'Đã xác minh', verified: 'Đã xác minh', unmapped: 'Chưa ghép', conflict: 'Cần kiểm tra', verification_pending: 'Đang xác minh' } as Record<string, string>)[state] ?? 'Đang cập nhật'; }
 function syncLabel(state: string) { return ({ verified: 'Đã xác minh', not_synced: 'Chưa gửi', sync_pending: 'Đang chờ', syncing: 'Đang cập nhật', sync_failed: 'Cần xử lý', conflict: 'Xung đột', blocked: 'Bị chặn', drifted: 'Lệch dữ liệu', verification_pending: 'Chờ đọc lại' } as Record<string, string>)[state] ?? 'Đang cập nhật'; }

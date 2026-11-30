@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { connectTiki, disconnectTiki, getTikiCatalog, getTikiStatus, importTikiMappings, previewTikiMappings, verifyTiki, type TikiCatalog, type TikiMappingReport, type TikiStatus } from '../../../api/tiki';
-import type { Channel } from '../../../api/channels';
+import { listChannelMappings, type Channel, type ChannelMappingPage } from '../../../api/channels';
 import { Button } from '../../../components/ui/Button';
 import { Card } from '../../../components/ui/Card';
 import { LoadingState } from '../../../components/common/ScreenState';
@@ -24,6 +24,17 @@ export function TikiPanel({ channel, tab, canManage, onUpdated, onSettings }: {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [attempt, setAttempt] = useState(0);
+  const [refreshRevision, setRefreshRevision] = useState(0);
+  const [savedIssues, setSavedIssues] = useState<ChannelMappingPage | null>(null);
+  const [issuesError, setIssuesError] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    setSavedIssues(null); setIssuesError(false);
+    void listChannelMappings(channel.id, { limit: 50 }, controller.signal).then((page) => {
+      if (!controller.signal.aborted) setSavedIssues(page);
+    }).catch(() => { if (!controller.signal.aborted) setIssuesError(true); });
+    return () => controller.abort();
+  }, [channel.id, refreshRevision]);
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true); setStatus(null); setError('');
@@ -50,6 +61,7 @@ export function TikiPanel({ channel, tab, canManage, onUpdated, onSettings }: {
       setCatalog(null); setMapping(null); setStatus(await getTikiStatus(undefined, channel.id));
       setMessage(kind === 'disconnect' ? 'Đã ngắt kết nối và xóa token mã hóa khỏi máy chủ.' : 'Đã xác minh thao tác qua Tiki API.');
       onUpdated();
+      setRefreshRevision((value) => value + 1);
     });
   };
   const map = (importing: boolean) => {
@@ -62,6 +74,8 @@ export function TikiPanel({ channel, tab, canManage, onUpdated, onSettings }: {
       if (importing) {
         setMessage(`Đã xác nhận ${result.imported} liên kết. Mapping mới chưa tham gia phân bổ; không thay đổi tồn Core.`);
         setStatus(await getTikiStatus(undefined, channel.id));
+        setRefreshRevision((value) => value + 1);
+        onUpdated();
       }
     });
   };
@@ -87,7 +101,7 @@ export function TikiPanel({ channel, tab, canManage, onUpdated, onSettings }: {
         <Button variant="ghost" disabled={!status?.connection || status.connection.status === 'disconnected'} loading={busy} onClick={() => connectionAction('disconnect')}>Ngắt kết nối Tiki</Button>
       </div> : null}
     </Card> : <>
-      <ChannelProductsWorkspace channel={channel} canManage={canManage} canPublish={false} publishBlockedReason="Chưa triển khai Product Request và theo dõi kiểm duyệt Tiki. Chưa thể đăng sản phẩm từ OctoFlow." onSettings={onSettings} />
+      <ChannelProductsWorkspace channel={channel} canManage={canManage} canPublish={false} publishBlockedReason="Chưa triển khai Product Request và theo dõi kiểm duyệt Tiki. Chưa thể đăng sản phẩm từ OctoFlow." onSettings={onSettings} refreshRevision={refreshRevision} />
       <Card className="grid min-w-0 gap-4 p-4 sm:p-5">
         <h3 className="font-display text-lg font-bold text-on-surface">Catalog thật và liên kết SKU Tiki</h3>
         <p className="text-sm text-graphite">Ghép chính xác original_sku với Core SKU, không ghép tên. Tiki product ID và Tiki SKU là định danh riêng. Đọc catalog không sửa tồn kho.</p>
@@ -111,11 +125,28 @@ export function TikiPanel({ channel, tab, canManage, onUpdated, onSettings }: {
         </div> : null}
         {mapping ? <div className="grid min-w-0 gap-3">
           <p role="status" className="text-sm text-on-surface">{mapping.eligible} SKU hợp lệ · {mapping.issues.length} cần xử lý. Mapping mới mặc định excluded khỏi allocation.</p>
+          <p className="text-xs text-graphite">Chỉ ghép với mẫu mã Core đã có, không tạo sản phẩm hoặc đăng bán. Preview hết hạn: {formatTime(mapping.expires_at)}. Nếu dữ liệu thay đổi, cần xem trước lại.</p>
           {mapping.candidates.length + mapping.issues.length > 100 ? <p className="text-xs text-graphite">Hiển thị 100/{mapping.candidates.length + mapping.issues.length} kết quả. Xác nhận áp dụng cho toàn bộ {mapping.eligible} SKU hợp lệ và ghi nhận các liên kết cần xử lý.</p> : null}
           <ul className="max-h-96 space-y-2 overflow-auto text-sm text-on-surface" aria-label="Kết quả xem trước liên kết Tiki">{[...mapping.candidates, ...mapping.issues].slice(0, 100).map((item) => <li key={`${item.product_id}:${item.reason ?? 'match'}`} className="break-all rounded-control border border-outline-variant/50 p-3">
-            <strong>{item.seller_sku || 'Thiếu Seller SKU'}</strong> · Tiki {item.product_id} / {item.tiki_sku || '—'}<br />Core {item.core_variant_id ?? 'Chưa tìm thấy'} · {item.reason ? mappingReason(item.reason) : item.status === 'already_mapped' ? 'Đã có liên kết' : 'Khớp duy nhất'}
+             <strong>{item.seller_sku || 'Thiếu Seller SKU'}</strong> · Tiki {item.product_id} / {item.tiki_sku || '—'}<br />Core {item.core_variant_id ?? 'Chưa tìm thấy'} · {item.reason ? mappingReason(item.reason) : item.status === 'already_mapped' ? 'Đã có liên kết' : 'Khớp duy nhất'}
+             <br />Trạng thái remote: {item.active_state ?? 'unknown'} · {item.verified ? 'Identity đã xác minh' : 'Identity chưa xác minh'}
+             {item.warnings?.map((warning) => <p key={warning}>{mappingReason(warning)}</p>)}
+             {item.recovery ? <p>{item.recovery}</p> : null}
           </li>)}</ul>
         </div> : null}
+        {issuesError ? <p role="alert">Chưa tải được issues đã lưu. <Button size="sm" variant="ghost" onClick={() => setRefreshRevision((value) => value + 1)}>Tải lại issues</Button></p> : null}
+        {savedIssues && savedIssues.issueCount > 0 ? <section className="grid gap-2" aria-label="Issues Tiki đã lưu">
+          <h4 className="font-semibold">{savedIssues.issueCount} vấn đề đã lưu</h4>
+          <p className="text-xs text-graphite">Sửa SKU/trạng thái tại Tiki hoặc danh mục Core, rồi xem trước và xác nhận lại. Không tự chuyển identity sang mẫu mã khác.</p>
+          {savedIssues.issues.map((issue) => <div key={issue.external_variant_id} className="rounded-control border border-outline-variant p-3 text-sm">
+            <strong>{issue.sku || issue.external_product_id}</strong> · {mappingReason(issue.reason)}
+            {issue.recovery ? <p>{issue.recovery}</p> : null}
+          </div>)}
+          {savedIssues.nextIssueCursor ? <Button variant="ghost" onClick={() => void run(async () => {
+            const page = await listChannelMappings(channel.id, { limit: 50, issue_cursor: savedIssues.nextIssueCursor ?? undefined });
+            setSavedIssues((current) => current ? { ...page, issues: [...current.issues, ...page.issues] } : page);
+          })}>Xem thêm issues</Button> : null}
+        </section> : null}
       </Card>
     </>}
   </div>;
@@ -123,5 +154,5 @@ export function TikiPanel({ channel, tab, canManage, onUpdated, onSettings }: {
 function Field({ label, value }: { label: string; value: string }) { return <div className="min-w-0"><dt className="text-xs text-graphite">{label}</dt><dd className="mt-1 break-words text-sm font-semibold text-on-surface [overflow-wrap:anywhere]">{value}</dd></div>; }
 function formatTime(value?: string) { return value ? new Date(value).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : 'Chưa có bằng chứng'; }
 function mappingReason(reason: string) {
-  return ({ missing_or_invalid_sku: 'Thiếu hoặc sai Seller SKU', duplicate_remote_sku: 'Seller SKU trùng trên Tiki', core_sku_missing: 'Chưa có Core SKU', duplicate_core_sku: 'Core SKU không duy nhất', core_variant_inactive: 'Mẫu mã Core ngừng hoạt động', mapping_conflict: 'Xung đột hoặc định danh remote đã thay đổi', remote_product_missing: 'Sản phẩm không còn trong catalog' } as Record<string, string>)[reason] ?? 'Cần kiểm tra liên kết';
+  return ({ missing_or_invalid_sku: 'Thiếu hoặc sai Seller SKU', duplicate_remote_sku: 'Seller SKU trùng trên Tiki', core_sku_missing: 'Chưa có Core SKU', duplicate_core_sku: 'Core SKU không duy nhất', core_variant_inactive: 'Mẫu mã Core ngừng hoạt động', mapping_conflict: 'Xung đột hoặc định danh remote đã thay đổi', external_sku_changed: 'SKU đã đổi so với identity được lưu', remote_product_missing: 'Sản phẩm không còn trong catalog đầy đủ', remote_inactive: 'Sản phẩm remote inactive; mapping không kích hoạt bán', remote_unknown: 'Chưa biết active/inactive của sản phẩm remote', verification_lost: 'Mapping đã mất verification; cần xác nhận lại' } as Record<string, string>)[reason] ?? 'Cần kiểm tra liên kết';
 }

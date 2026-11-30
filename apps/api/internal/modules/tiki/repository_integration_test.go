@@ -67,7 +67,7 @@ func TestConnectionMappingRenewalAndDisconnect(t *testing.T) {
 		case "/integration/v2/products/findBy":
 			return response(200, `{"data":[{"product_id":10,"sku":"TIKI-10","original_sku":"CORE-A"}],"paging":{"total":1,"current_page":1,"last_page":1,"per_page":20}}`), nil
 		case "/integration/v2.1/products/10":
-			return response(200, `{"id":10,"sku":"TIKI-10","price":9007199254740993.1250,"seller":{"id":5678},"active":null}`), nil
+			return response(200, `{"id":10,"sku":"TIKI-10","price":9007199254740993.1250,"seller":{"id":5678},"active":1}`), nil
 		case "/integration/v2/orders/950030154":
 			return response(200, string(fixture(t, "order-v2.json"))), nil
 		default:

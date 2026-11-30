@@ -216,6 +216,7 @@ type MappingIssue struct {
 	SKU               string `json:"sku,omitempty"`
 	ProductTitle      string `json:"product_title,omitempty"`
 	Reason            string `json:"reason"`
+	Recovery          string `json:"recovery,omitempty"`
 	LastSeenAt        string `json:"last_seen_at"`
 }
 

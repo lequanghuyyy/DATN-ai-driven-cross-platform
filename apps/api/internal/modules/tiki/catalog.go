@@ -193,29 +193,41 @@ func (r *Repository) Product(ctx context.Context, channel, product string, clien
 		return result, ErrInvalid
 	}
 	err := r.withToken(ctx, channel, client, func(tx pgx.Tx, token, shop string) error {
-		// Original SKU is not promised in the detail response, so it must never be invented.
-		var raw json.RawMessage
-		var detail struct {
-			Seller struct {
-				ID RemoteID `json:"id"`
-			} `json:"seller"`
-		}
-		if err := client.get(ctx, "/integration/v2.1/products/"+product, token, url.Values{"includes": {"seller,inventory,images"}}, &raw); err != nil {
-			return err
-		}
-		if json.Unmarshal(raw, &result) != nil || json.Unmarshal(raw, &detail) != nil {
-			return ErrInvalid
-		}
-		if string(result.ID) != product || result.ProductID != "" && result.ProductID != result.ID || string(detail.Seller.ID) != r.cfg.ExpectedSellerID {
-			return ErrIdentity
-		}
-		result.ProductID = result.ID
-		if result.SKU == "" || validateInventory(result.Inventory) != nil {
-			return ErrInvalid
-		}
-		return normalizeProduct(&result, "tiki:product:v2.1", time.Now())
+		var err error
+		result, err = client.product(ctx, token, product, r.cfg.ExpectedSellerID)
+		return err
 	})
 	return result, err
+}
+
+func (c *Client) product(ctx context.Context, token, id, seller string) (Product, error) {
+	var result Product
+	if !numericID.MatchString(id) {
+		return result, ErrInvalid
+	}
+	var raw json.RawMessage
+	var detail struct {
+		Seller struct {
+			ID RemoteID `json:"id"`
+		} `json:"seller"`
+	}
+	if err := c.get(ctx, "/integration/v2.1/products/"+id, token, url.Values{"includes": {"seller,inventory,images"}}, &raw); err != nil {
+		return result, err
+	}
+	if json.Unmarshal(raw, &result) != nil || json.Unmarshal(raw, &detail) != nil {
+		return Product{}, ErrInvalid
+	}
+	if string(result.ID) != id || result.ProductID != "" && result.ProductID != result.ID || string(detail.Seller.ID) != seller {
+		return Product{}, ErrIdentity
+	}
+	result.ProductID = result.ID
+	if result.SKU == "" || validateInventory(result.Inventory) != nil {
+		return Product{}, ErrInvalid
+	}
+	if err := normalizeProduct(&result, "tiki:product:v2.1", time.Now()); err != nil {
+		return Product{}, err
+	}
+	return result, nil
 }
 
 func (c *Client) findSKU(ctx context.Context, token, sku string) ([]Product, error) {

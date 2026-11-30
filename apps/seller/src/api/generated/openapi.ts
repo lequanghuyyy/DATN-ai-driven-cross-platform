@@ -4,6 +4,46 @@
  */
 
 export interface paths {
+    "/api/v1/channels/{channelId}/tiki/mappings/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Scan the complete Tiki catalog and persist a five-minute mapping preview without changing Core or listings
+         * @description ADMIN and CSRF protected. No Core product/variant creation. Captures credential generation, remote snapshot hash and Core/mapping revisions. Partial scans fail rather than implying disappearance.
+         */
+        post: operations["previewTikiMappings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/tiki/mappings/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm an unchanged Tiki mapping preview; never create Core products or publish
+         * @description Re-scans outside the write transaction, verifies detail ownership and exact findBy identity, then checks TTL, credential generation and Core/mapping revisions under short locks. Successful repeats replay the original result without new writes. Issues persist for correction and preview/confirm retry.
+         */
+        post: operations["confirmTikiMappings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/channels/{channelId}/tiki/products": {
         parameters: {
             query?: never;
@@ -3533,6 +3573,36 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        TikiMappingCandidate: {
+            product_id: string;
+            tiki_sku: string;
+            seller_sku: string;
+            /** Format: uuid */
+            core_variant_id?: string;
+            /** @enum {string} */
+            status: "eligible" | "already_mapped" | "issue";
+            reason?: string;
+            /** @enum {string} */
+            active_state: "active" | "inactive" | "unknown";
+            /** @description Identity verification, not publication or stock permission */
+            verified: boolean;
+            warnings?: string[];
+            recovery?: string;
+        };
+        TikiMappingReport: {
+            fingerprint: string;
+            eligible: number;
+            imported: number;
+            candidates: components["schemas"]["TikiMappingCandidate"][];
+            issues: components["schemas"]["TikiMappingCandidate"][];
+            /** Format: date-time */
+            snapshot_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            credential_generation: string;
+            confirmed: boolean;
+            replayed: boolean;
+        };
         RemoteField: {
             /** @enum {string} */
             state: "missing" | "null" | "value";
@@ -5901,6 +5971,8 @@ export interface components {
             pending_return: number;
         };
         ChannelMappingIssue: {
+            /** @description Operator correction followed by a fresh preview/confirm; never an automatic identity reassignment */
+            recovery?: string;
             external_variant_id: string;
             external_product_id: string;
             sku?: string;
@@ -7719,6 +7791,133 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    previewTikiMappings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Durable preview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TikiMappingReport"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Administrator and valid CSRF token required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Connection/tenant changed; recalculate preview */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Incomplete or invalid catalog; mappings are unchanged */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Connector unavailable or remote retry budget exceeded */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    confirmTikiMappings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    fingerprint: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Confirmed or replayed result; mapping alone does not authorize allocation or writes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TikiMappingReport"];
+                };
+            };
+            /** @description Invalid confirmation body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Administrator and valid CSRF token required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Expired, stale or generation-mismatched preview; recalculate rather than overwrite */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Remote validation failed; no partial mapping import */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Connector unavailable or remote retry budget exceeded */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     getTikiCatalog: {
         parameters: {
             query?: {

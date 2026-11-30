@@ -15,12 +15,8 @@ export type TikiStatus = {
 };
 export type TikiProduct = components['schemas']['TikiProduct'];
 export type TikiCatalog = components['schemas']['TikiCatalog'];
-export type TikiMappingCandidate = {
-  product_id: string; tiki_sku: string; seller_sku: string; core_variant_id?: string; status: string; reason?: string;
-};
-export type TikiMappingReport = {
-  fingerprint: string; eligible: number; imported: number; candidates: TikiMappingCandidate[]; issues: TikiMappingCandidate[];
-};
+export type TikiMappingCandidate = components['schemas']['TikiMappingCandidate'];
+export type TikiMappingReport = components['schemas']['TikiMappingReport'];
 async function request<T>(path: string, method = 'GET', signal?: AbortSignal, body?: unknown): Promise<T> {
   const response = await apiFetch(path, { method, signal, cache: 'no-store',
     ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),

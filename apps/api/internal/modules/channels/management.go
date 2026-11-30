@@ -65,10 +65,12 @@ const channelProductCTE = `WITH product_rows AS (
                ELSE CASE WHEN listings.listed_count>0 THEN 'published' WHEN listings.listing_count>0 THEN 'draft' ELSE 'not_exported' END END,
                CASE WHEN listings.listed_count>0 THEN 'published' WHEN listings.listing_count>0 THEN 'draft' ELSE 'not_exported' END)
              WHEN 'ebay' THEN COALESCE(ebay.publication_state,CASE WHEN listings.listed_count>0 THEN 'published' WHEN listings.listing_count>0 THEN 'draft' ELSE 'not_exported' END)
-             WHEN 'woocommerce' THEN COALESCE(woo.publication_state,CASE WHEN listings.listed_count>0 THEN 'published' WHEN listings.listing_count>0 THEN 'draft' ELSE 'not_exported' END)
+              WHEN 'woocommerce' THEN COALESCE(woo.publication_state,CASE WHEN listings.listed_count>0 THEN 'published' WHEN listings.listing_count>0 THEN 'draft' ELSE 'not_exported' END)
+              WHEN 'tiki' THEN 'not_exported'
              ELSE CASE WHEN listings.listed_count>0 THEN 'published' WHEN listings.listing_count>0 THEN 'draft' ELSE 'not_exported' END
            END AS publication_state,
-           CASE c.code
+            CASE c.code
+              WHEN 'tiki' THEN CASE WHEN listings.listing_count>0 THEN 'imported' ELSE '' END
              WHEN 'lazada' THEN CASE
                WHEN COALESCE(listings.listing_count,0)=0 THEN ''
                WHEN COALESCE(lz.remote_item_id,'')<>'' THEN 'octoflow'
@@ -77,7 +79,10 @@ const channelProductCTE = `WITH product_rows AS (
            CASE c.code WHEN 'shopify' THEN COALESCE(shopify.mapping_state,'unmapped')
              WHEN 'lazada' THEN COALESCE(lz.mapping_state,CASE WHEN listings.listing_count>0 THEN 'mapped' ELSE 'unmapped' END)
              WHEN 'ebay' THEN COALESCE(ebay.mapping_state,'unmapped')
-             WHEN 'woocommerce' THEN COALESCE(woo.mapping_state,'unmapped')
+              WHEN 'woocommerce' THEN COALESCE(woo.mapping_state,'unmapped')
+              WHEN 'tiki' THEN CASE WHEN tiki_issue.reason IS NOT NULL THEN 'conflict'
+                WHEN listings.listing_count=0 THEN 'unmapped'
+                WHEN tiki.verified_count=listings.listing_count THEN 'mapped' ELSE 'verification_pending' END
              ELSE CASE WHEN listings.listing_count>0 THEN 'mapped' ELSE 'unmapped' END END AS mapping_state,
            CASE c.code WHEN 'shopify' THEN COALESCE(shopify.catalog_sync_state,'not_synced')
              WHEN 'lazada' THEN CASE
@@ -86,7 +91,10 @@ const channelProductCTE = `WITH product_rows AS (
                WHEN lz.state IN ('failed','blocked','needs_reconciliation','qc_rejected','superseded') THEN 'sync_failed'
                ELSE 'not_synced' END
              WHEN 'ebay' THEN COALESCE(ebay.catalog_sync_state,'not_synced')
-             WHEN 'woocommerce' THEN COALESCE(woo.catalog_sync_state,'not_synced')
+              WHEN 'woocommerce' THEN COALESCE(woo.catalog_sync_state,'not_synced')
+              WHEN 'tiki' THEN CASE WHEN tiki_issue.reason IS NOT NULL THEN 'conflict'
+                WHEN listings.listing_count=0 THEN 'not_synced'
+                WHEN tiki.verified_count=listings.listing_count THEN 'verified' ELSE 'verification_pending' END
              ELSE 'not_synced' END AS connector_catalog_state,
            COALESCE(catalog_request.state,'') AS catalog_request_state,
            COALESCE(price_request.state,'') AS price_request_state,
@@ -94,14 +102,20 @@ const channelProductCTE = `WITH product_rows AS (
            COALESCE(inventory_evidence.verification_status,'') AS inventory_evidence_state,
            COALESCE(latest_request.last_error_code,
                     CASE c.code WHEN 'shopify' THEN shopify.last_error_code WHEN 'lazada' THEN lz.last_error_code
-                      WHEN 'ebay' THEN ebay.last_error_code WHEN 'woocommerce' THEN woo.last_error_code END,'') AS last_error_code,
+                       WHEN 'ebay' THEN ebay.last_error_code WHEN 'woocommerce' THEN woo.last_error_code
+                       WHEN 'tiki' THEN tiki_issue.reason END,'') AS last_error_code,
            GREATEST(COALESCE(latest_request.updated_at,'epoch'::timestamptz),
                     COALESCE(shopify.updated_at,'epoch'::timestamptz),COALESCE(lz.updated_at,'epoch'::timestamptz),
                     COALESCE(ebay.updated_at,'epoch'::timestamptz),
-                    COALESCE(woo.updated_at,'epoch'::timestamptz),COALESCE(inventory_evidence.created_at,'epoch'::timestamptz)) AS last_activity_at,
+                     COALESCE(woo.updated_at,'epoch'::timestamptz),COALESCE(inventory_evidence.created_at,'epoch'::timestamptz),
+                     COALESCE(tiki.observed_at,'epoch'::timestamptz),COALESCE(tiki_issue.last_seen_at,'epoch'::timestamptz)) AS last_activity_at,
            COALESCE(successful_activity.last_success,'epoch'::timestamptz) AS last_successful_sync_at,
            c.code AS channel_code,c.status AS channel_status,
-           CASE
+            CASE
+              WHEN c.code='tiki' THEN CASE
+                WHEN tiki_issue.reason IS NOT NULL OR listings.listing_count>tiki.verified_count THEN 'needs_attention'
+                WHEN tiki.active_count>0 THEN 'active' WHEN tiki.inactive_count>0 THEN 'stopped'
+                WHEN listings.listing_count>0 THEN 'needs_attention' ELSE 'not_published' END
              WHEN COALESCE(latest_request.state,'') IN ('queued','publishing','sync_pending','verification_pending') THEN 'syncing'
              WHEN COALESCE(latest_request.state,'') IN ('sync_failed','conflict','blocked','preflight_failed')
                OR COALESCE(shopify.publication_state,'') IN ('preflight_failed','sync_failed','conflict','blocked')
@@ -141,6 +155,23 @@ const channelProductCTE = `WITH product_rows AS (
     LEFT JOIN lazada_product_publications lz ON c.code='lazada' AND lz.channel_id=c.id AND lz.product_id=p.id
     LEFT JOIN ebay_product_publications ebay ON c.code='ebay' AND ebay.channel_id=c.id AND ebay.product_id=p.id
     LEFT JOIN woocommerce_product_publications woo ON c.code='woocommerce' AND woo.channel_id=c.id AND woo.product_id=p.id
+    LEFT JOIN LATERAL (
+        SELECT count(*) FILTER (WHERE tl.external_verified_at IS NOT NULL) AS verified_count,
+            count(*) FILTER (WHERE tm.active=1 AND tl.external_verified_at IS NOT NULL) AS active_count,
+            count(*) FILTER (WHERE tm.active=0 AND tl.external_verified_at IS NOT NULL) AS inactive_count,
+            max(tm.observed_at) AS observed_at
+        FROM channel_listings tl JOIN product_variants tv ON tv.id=tl.variant_id
+        LEFT JOIN tiki_listing_metadata tm ON tm.listing_id=tl.id
+        WHERE c.code='tiki' AND tl.channel_id=c.id AND tv.product_id=p.id
+    ) tiki ON true
+    LEFT JOIN LATERAL (
+        SELECT ti.reason,ti.last_seen_at FROM tiki_mapping_issues ti
+        WHERE c.code='tiki' AND ti.channel_id=c.id AND ti.resolved_at IS NULL AND (
+            EXISTS (SELECT 1 FROM product_variants tv WHERE tv.product_id=p.id AND tv.id::text=ti.core_variant_id)
+            OR EXISTS (SELECT 1 FROM channel_listings tl JOIN product_variants tv ON tv.id=tl.variant_id
+                WHERE tl.channel_id=c.id AND tv.product_id=p.id AND tl.external_product_id=ti.remote_product_id))
+        ORDER BY ti.last_seen_at DESC,ti.remote_product_id DESC LIMIT 1
+    ) tiki_issue ON true
     LEFT JOIN LATERAL (SELECT r.state,r.last_error_code,r.updated_at FROM channel_publication_requests r
         WHERE r.channel_id=c.id AND r.product_id=p.id ORDER BY r.created_at DESC,r.id DESC LIMIT 1) latest_request ON true
     LEFT JOIN LATERAL (SELECT r.state FROM channel_publication_requests r WHERE r.channel_id=c.id AND r.product_id=p.id AND r.operation='catalog_sync'

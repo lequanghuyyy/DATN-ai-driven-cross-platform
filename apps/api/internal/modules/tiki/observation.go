@@ -184,6 +184,7 @@ func normalizeProduct(p *Product, source string, at time.Time) error {
 	}
 	e.unverified("price")
 	e.field(m, "currency", "currency", "string", "", "source currency, if supplied; never inferred from locale")
+	e.field(m, "version", "version", "integer", "revision", "remote catalog revision; not a Core inventory version")
 	for _, key := range []string{"created_at", "updated_at"} {
 		e.field(m, key, key, "string", "", "catalogue timestamp; timezone not independently specified")
 		e.unverified(key)

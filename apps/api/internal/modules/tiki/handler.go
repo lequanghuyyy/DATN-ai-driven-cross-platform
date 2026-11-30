@@ -195,7 +195,7 @@ func (h Handler) fail(w http.ResponseWriter, err error) {
 	case errors.Is(err, ErrIdentity):
 		status, code, message = 409, "TIKI_IDENTITY_MISMATCH", "Danh tính gian hàng hoặc SKU Tiki không khớp. Kiểm tra seller ID và quyền ứng dụng."
 	case errors.Is(err, ErrConflict):
-		status, code, message = 409, "TIKI_MAPPING_CONFLICT", "Danh mục hoặc liên kết SKU đã thay đổi. Xem trước lại trước khi xác nhận."
+		status, code, message = 409, "TIKI_MAPPING_CONFLICT", "Preview đã hết hạn hoặc catalog, Core, mapping hay kết nối đã thay đổi. Cần xem trước lại trước khi xác nhận."
 	case errors.Is(err, ErrInvalid):
 		status, code, message = 502, "TIKI_INVALID_RESPONSE", "Dữ liệu Tiki chưa đầy đủ hoặc không đúng cấu trúc đã xác minh; thao tác đã bị chặn."
 	case errors.As(err, &apiErr):

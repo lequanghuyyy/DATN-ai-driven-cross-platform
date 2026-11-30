@@ -172,7 +172,7 @@ func (r *Repository) Connect(ctx context.Context, client *Client, actor string) 
 		VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,'connected',$7,$8,$9,clock_timestamp())
 		ON CONFLICT(channel_id) DO UPDATE SET sid=excluded.sid,seller_name=excluded.seller_name,operation_models=excluded.operation_models,
 		status='connected',access_token_ciphertext=excluded.access_token_ciphertext,access_token_expires_at=excluded.access_token_expires_at,
-		credential_fingerprint=excluded.credential_fingerprint,last_verified_at=clock_timestamp(),products_read_verified_at=NULL,last_error_code=NULL,updated_at=clock_timestamp()`,
+		credential_fingerprint=excluded.credential_fingerprint,generation=tiki_connections.generation+1,last_verified_at=clock_timestamp(),products_read_verified_at=NULL,last_error_code=NULL,updated_at=clock_timestamp()`,
 		channel, shop, string(identity.ID), identity.SID, identity.Name, models, ciphertext, expiry, fp)
 	if err != nil {
 		return nil, err

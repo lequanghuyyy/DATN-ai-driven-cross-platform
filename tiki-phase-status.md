@@ -1,6 +1,68 @@
 # Tiki phase status
 
-## Handoff — Phase 2 only
+## Current handoff — Phase 3 catalog mapping
+
+- Inspected: **2026-11-30**. Branch: `feat/tiki-open-api-integration`.
+- Starting HEAD: **`9ad0cf2`** (`feat(tiki): normalize read-only marketplace observations`); starting worktree was clean.
+- Phase 3 changes are **uncommitted**. No push, merge, production deployment or public-schema migration was performed.
+- Scope: complete catalog → canonical observations → durable preview → corrections → guarded confirm → shared listings/metadata/issues → audit/refetch.
+- No Core import/create path was connected: existing Core products/variants are the only mapping targets. No order ingestion, publication, allocation opt-in or inventory writer was enabled.
+
+### Verified foundations and official contracts
+
+HEAD/diff, the Phase 2 ledger below, Core product/version triggers, channel listing constraints, shared workspace/issues/capability readers and Tiki connection code were inspected directly.
+
+- Positive Tiki product IDs stay exact strings; Tiki SKU, seller `original_sku` and Core SKU remain separate. Matching is case-sensitive/exact; no name guessing, trimming to find a match, Core SKU rewrite or automatic identity reassignment.
+- Shared uniqueness remains `(channel_id,variant_id)`, `(channel_id,external_sku)` and the existing non-null `(channel_id,external_variant_id)` index. Tiki metadata also enforces `(channel_id,remote_product_id)` and listing identity equality.
+- Phase 1/2 had **no generation fence**. Credential fingerprint and row locks alone were not treated as a version. Migration **114** adds a monotonic generation and fences reconnect/status/credential/seller changes, with durable `verification_lost` issues. Earlier unfenced verification is invalidated once on migration.
+- Core snapshots include product/variant row content and existing product sync versions; mapping snapshots include listing/metadata row content and PostgreSQL row revisions, not inventory balances masquerading as catalog versions.
+- Official [Product API](https://open.tiki.vn/docs/docs/current/api-references/product-api/), [scopes](https://open.tiki.vn/docs/docs/current/getting-started/scope-of-access/) and [common exceptions](https://open.tiki.vn/docs/docs/current/api-references/commons/common-exceptions/) were fetched again for this phase. Confirmed v2.1 catalog `include=inventory`, v2.1 detail plural `includes=seller,inventory,images`, v2 `findBy?original_sku=...`, product scope, bounded page/limit envelope and 429 handling. There is no assumed legacy endpoint/auth fallback.
+
+### Preview/confirm and recovery contract
+
+1. Token acquisition/renewal retains the existing connection guard. Catalog, detail and findBy network calls then run **after its transaction commits**. No catalog scan holds product/listing locks.
+2. Full scan retains the 200-page / 10,000-product cap and rejects duplicate product IDs, missing/empty intermediate pages, changing totals/page metadata and final count mismatch. Any failed scan aborts without a disappearance sweep or partial mapping writes.
+3. `POST .../tiki/mappings/preview` records a five-minute preview in `tiki_mapping_previews`: shop/channel/seller/credential generation, credential fingerprint, exact remote observation digest, Core/mapping state digest, snapshot time, expiry and report. Preview/audit evidence is allowed; it does **not** create mappings, clear verification, create Core products or touch stock.
+4. Preview includes valid/previously mapped candidates, missing/duplicate SKUs, conflicting remote/Core identities, inactive/unknown remote state and lost-verification warnings. Inactive/unknown identity can be mapped without activation; its unresolved state is retained as an issue.
+5. Confirm reloads the stored fingerprint, checks generation/TTL, re-scans, verifies every candidate with findBy and seller-checked detail, and repeats the complete scan to detect catalog movement during validation. Known catalog active state must agree with detail; catalog unknown stays unknown, not an inferred active value.
+6. A short final transaction rechecks tenant/connection generation, Core/mapping digest and TTL under table/connection locks, then atomically writes listings, metadata, durable issues, audit and the confirmed result. Changes require a **new preview**, never an identity overwrite. No HTTP calls occur under these final locks.
+7. Repeated successful confirm returns the recorded result with `replayed=true` and makes no mapping/audit changes or new catalog calls. It is historical confirmation, not a new claim of remote freshness. A changed connection generation still rejects replay.
+8. `tiki_mapping_issues` retains reason, correction/retry instructions and first/last seen/resolution timestamps. A successful complete confirm resolves corrected issues and reopens remaining ones atomically. Failed/partial scans leave previous issues and mappings intact.
+9. SKU/identity conflict, missing remote product and inactive Core target invalidate shared listing verification and clear sale/stock projections using the shared listing lifecycle semantics, without deleting Core or rebinding the identity. If a legacy listing had allocation membership, its delist is recorded through the existing membership outbox rather than silently stealing/reallocating stock.
+10. Correction is performed through the existing Core/Tiki catalog management, followed by another preview/confirm. There is deliberately no force-reassign, remote SKU mutation or new Core-import endpoint. Conflicting identities must be restored/reconciled, not automatically repointed.
+
+Tiki API calls have no atomic snapshot token. Double scanning and independent identity probes detect observed movement but cannot promise that Tiki will not change after the final response; timestamps are observations, not a distributed transaction guarantee.
+
+### Shared workspace and ownership
+
+- Reuses `channel_listings`; confirmed identity is `external_verified_at`. New mappings remain `allocation_state=excluded`, `listed=false`. Mapping is **not** publication or inventory activation, even when remote metadata says active.
+- Shared product workspace reads Tiki metadata for observed active/inactive/unknown state, separate from `publication_state=not_exported`; it exposes verified/pending/conflict mapping and catalog states. Identity issues appear in shared mapping status, issue pagination/counts and product `needs_attention`.
+- Generation changes revoke stale verification/capability evidence; SKU/visibility issues never preserve eligibility from an older observation.
+- Shared capability/action gates are unchanged: Tiki map/read is separate from unsupported product/inventory/order writes. Inventory tracking/write/allocation readiness is not granted by successful mapping.
+- Core name/price/SKU/variant creation, `on_hand`, reservation and other channels are not catalog-owned and are not modified.
+- The seller UI loads durable issues through the existing shared mapping endpoint. After confirm/recovery it refetches issues and capabilities, notifies the parent to refresh channel counts, and invalidates shared product rows/counts through an additive `refreshRevision` prop without remounting the workspace.
+- OpenAPI describes preview/confirm, exact-string generation, TTL, candidate state/warnings, replay and shared issue recovery text. Seller types use regenerated `TikiMappingReport` / `TikiMappingCandidate`.
+
+### Checks actually performed before the stop-testing instruction
+
+- `go test ./internal/modules/tiki ./internal/modules/channels ./internal/transport ./internal/config -count=1`: **PASS**.
+- `go test -tags integration ./internal/modules/tiki -count=1`: **PASS**, 14.510s, isolated schemas and synthetic HTTP responses.
+- The integration test covers preview non-mutation, repeated confirm, stale Core/mapping versions, edits during remote calls, expiry, reconnect generation, incomplete scans, changed/duplicate SKU, complete disappearance, durable shared issues/recovery, inactive/unknown, no Core creation/stock mutation and token-free audit.
+- Remote fixture callbacks use `NOWAIT` locks to prove connection/listing transactions are not held over catalog/detail/findBy requests.
+- `npm run api:generate`: **PASS**.
+- `npm run typecheck`: initially reported old Tiki mapping test fixtures missing the new required fields. Those fixtures and their shared-mapping mocks were updated, but **not rerun**.
+- The final generation-issue migration changes, warning cleanup and UI test updates were made after the last passing integration run. **No test/build/typecheck was run after the user's instruction “không cần test”.** Do not interpret the earlier results as final-tree acceptance.
+- The independent eBay `confirm.const` full OpenAPI validation blocker from Phase 2 is not changed or claimed fixed.
+
+### Handoff limits
+
+- Migration 114 must be applied before running the updated API. It has been exercised only in disposable schemas before the final edits; no user/public database upgrade was run.
+- Final-tree tests remain unexecuted at user request; migration, API/web and generated types should be released together only after an explicitly approved check.
+- Real seller acceptance remains unperformed. No live Tiki token/catalog/probe or production write was requested or performed.
+- Stored previews/audit are retained for evidence; no automatic retention purge is added here.
+- Phase 3 is catalog management only. The older Phase 2 list of future order/event-queue work below is not authorization to implement it.
+
+## Historical handoff — Phase 2
 
 - Inspected: **2026-11-29**.
 - Branch: `feat/tiki-open-api-integration`.

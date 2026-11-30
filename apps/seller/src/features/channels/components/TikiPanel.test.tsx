@@ -1,13 +1,15 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
-import { getTikiStatus, getTikiCatalog, previewTikiMappings, importTikiMappings, verifyTiki, type TikiStatus } from '../../../api/tiki';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { getTikiStatus, getTikiCatalog, previewTikiMappings, importTikiMappings, verifyTiki, type TikiStatus, type TikiMappingReport } from '../../../api/tiki';
+import { listChannelMappings } from '../../../api/channels';
 import { TikiPanel } from './TikiPanel';
 
 vi.mock('../../../api/tiki', () => ({
   getTikiCatalog: vi.fn(), getTikiStatus: vi.fn(), connectTiki: vi.fn(),
   disconnectTiki: vi.fn(), verifyTiki: vi.fn(), importTikiMappings: vi.fn(), previewTikiMappings: vi.fn(),
 }));
-vi.mock('./ChannelProductsWorkspace', () => ({ ChannelProductsWorkspace: ({ canPublish }: { canPublish: boolean }) => <div>Publish {String(canPublish)}</div> }));
+vi.mock('../../../api/channels', () => ({ listChannelMappings: vi.fn() }));
+vi.mock('./ChannelProductsWorkspace', () => ({ ChannelProductsWorkspace: ({ canPublish, refreshRevision }: { canPublish: boolean; refreshRevision?: number }) => <><div>Publish {String(canPublish)}</div><div data-testid="workspace-refresh">{refreshRevision}</div></> }));
 const channel = { id: 'tiki-channel', code: 'tiki', name: 'Tiki', type: 'marketplace', environment: 'production', status: 'connected', mapping_count: 0 };
 const status: TikiStatus = {
   enabled: true, configured: true, environment: 'production', write_enabled: false, inventory_write_enabled: false,
@@ -16,6 +18,11 @@ const status: TikiStatus = {
   capabilities: { seller_read: { state: 'verified' }, catalog_read: { state: 'not_verified' }, inventory_write: { state: 'unsupported' }, order_import: { state: 'unsupported' } },
 };
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
+beforeEach(() => {
+  vi.mocked(listChannelMappings).mockResolvedValue({ items: [], nextCursor: null, totalCount: 0, issues: [], issueCount: 0, nextIssueCursor: null,
+    summary: { product_count: 0, variant_count: 0, missing_balance_count: 0, total_on_hand: null, total_reserved: null,
+      total_available_to_sell: null, total_received: 0, pending_inbound: 0, awaiting_shipment: 0, in_transit: 0, pending_return: 0 } });
+});
 
 it('STAFF sees seller and real capability distinctions but no administrative actions', async () => {
   vi.mocked(getTikiStatus).mockResolvedValue(status);
@@ -37,10 +44,13 @@ it('ADMIN verifies through the connector endpoint', async () => {
 });
 it('requires a preview before importing and disables product publication', async () => {
   vi.mocked(getTikiStatus).mockResolvedValue(status);
-  const mapping = { fingerprint: 'a'.repeat(64), eligible: 1, imported: 0, candidates: [{ product_id: '123', tiki_sku: 'TK123', seller_sku: 'CORE-A', core_variant_id: 'variant-a', status: 'eligible' }], issues: [] };
+  const mapping: TikiMappingReport = { fingerprint: 'a'.repeat(64), eligible: 1, imported: 0,
+    snapshot_at: '2026-11-30T00:00:00Z', expires_at: '2026-11-30T00:05:00Z', credential_generation: '1', confirmed: false, replayed: false,
+    candidates: [{ product_id: '123', tiki_sku: 'TK123', seller_sku: 'CORE-A', core_variant_id: 'variant-a', status: 'eligible', active_state: 'active', verified: false }], issues: [] };
   vi.mocked(previewTikiMappings).mockResolvedValue(mapping);
   vi.mocked(importTikiMappings).mockResolvedValue({ ...mapping, imported: 1 });
-  render(<TikiPanel channel={channel} tab="products" canManage onUpdated={() => {}} />);
+  const updated = vi.fn();
+  render(<TikiPanel channel={channel} tab="products" canManage onUpdated={updated} />);
   expect(screen.getByText('Publish false')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /Xác nhận/ })).not.toBeInTheDocument();
   await waitFor(() => expect(screen.getByRole('button', { name: 'Xem trước liên kết Tiki' })).toBeEnabled());
@@ -50,6 +60,9 @@ it('requires a preview before importing and disables product publication', async
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận 1 liên kết SKU' }));
   await waitFor(() => expect(importTikiMappings).toHaveBeenCalledWith(channel.id, mapping.fingerprint));
   expect(await screen.findByRole('button', { name: 'Xác nhận 1 liên kết SKU' })).toBeDisabled();
+  await waitFor(() => expect(screen.getByTestId('workspace-refresh')).toHaveTextContent('1'));
+  expect(updated).toHaveBeenCalledOnce();
+  expect(listChannelMappings).toHaveBeenCalledTimes(2);
 });
 it('reports remote failure without retaining stale catalog or switching to fixtures', async () => {
   vi.mocked(getTikiStatus).mockResolvedValue(status);

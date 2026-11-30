@@ -180,7 +180,8 @@ func (r *Repository) mappingIssueCount(ctx context.Context, channelID string) (i
 	err := r.db.QueryRow(ctx, `SELECT
 		(SELECT count(*) FROM shopify_mapping_issues WHERE channel_id=$1::uuid)+
 		(SELECT count(*) FROM ebay_mapping_issues WHERE channel_id=$1::uuid)+
-		(SELECT count(*) FROM woocommerce_mapping_issues WHERE channel_id=$1::uuid)`, channelID).Scan(&count)
+		(SELECT count(*) FROM woocommerce_mapping_issues WHERE channel_id=$1::uuid)+
+		(SELECT count(*) FROM tiki_mapping_issues WHERE channel_id=$1::uuid AND resolved_at IS NULL)`, channelID).Scan(&count)
 	return count, err
 }
 
@@ -196,10 +197,11 @@ func (r *Repository) enrichMappings(ctx context.Context, channelID string, mappi
 	}
 	rows, err := r.db.Query(ctx, `SELECT l.id::text,COALESCE(l.external_inventory_item_id,''),
 		COALESCE(l.external_location_id,''),COALESCE(l.woocommerce_stock_managed,l.inventory_tracking_enabled),l.external_verified_at,
-		COALESCE(i.reason,wi.reason,''),l.woocommerce_remote_revision,l.woocommerce_remote_observed_at
+		COALESCE(i.reason,wi.reason,ti.reason,''),l.woocommerce_remote_revision,l.woocommerce_remote_observed_at
 		FROM channel_listings l
 		LEFT JOIN shopify_mapping_issues i ON i.channel_id=l.channel_id AND i.external_variant_id=l.external_variant_id
 		LEFT JOIN woocommerce_mapping_issues wi ON wi.channel_id=l.channel_id AND wi.external_variant_id=l.external_variant_id
+		LEFT JOIN tiki_mapping_issues ti ON ti.channel_id=l.channel_id AND ti.remote_product_id=l.external_product_id AND ti.resolved_at IS NULL
 		WHERE l.channel_id=$1::uuid AND l.id::text=ANY($2::text[])`, channelID, ids)
 	if err != nil {
 		return err
@@ -258,14 +260,17 @@ func (r *Repository) mappingIssues(ctx context.Context, channelID, issueCursor s
 		afterTime, afterID = parsedTime.UTC(), id
 	}
 	rows, err := r.db.Query(ctx, `WITH issues AS (
-		SELECT external_variant_id,external_product_id,COALESCE(sku,'') AS sku,product_title,reason,last_seen_at
+		SELECT external_variant_id,external_product_id,COALESCE(sku,'') AS sku,product_title,reason,last_seen_at,''::text AS recovery
 		FROM shopify_mapping_issues WHERE channel_id=$1::uuid
 		UNION ALL
 		SELECT inventory_item_sku AS external_variant_id,'' AS external_product_id,
-			inventory_item_sku AS sku,'' AS product_title,reason,last_seen_at
+			inventory_item_sku AS sku,'' AS product_title,reason,last_seen_at,''::text AS recovery
 		FROM ebay_mapping_issues WHERE channel_id=$1::uuid
+		UNION ALL
+		SELECT remote_product_id,remote_product_id,seller_sku,'' AS product_title,reason,last_seen_at,recovery
+		FROM tiki_mapping_issues WHERE channel_id=$1::uuid AND resolved_at IS NULL
 	)
-	SELECT external_variant_id,external_product_id,sku,product_title,reason,last_seen_at FROM issues
+	SELECT external_variant_id,external_product_id,sku,product_title,reason,last_seen_at,recovery FROM issues
 		WHERE ($2::timestamptz IS NULL OR (last_seen_at,external_variant_id)<($2::timestamptz,$3::text))
 		ORDER BY last_seen_at DESC,external_variant_id DESC LIMIT $4`, channelID, afterTime, afterID, limit)
 	if err != nil {
@@ -277,7 +282,7 @@ func (r *Repository) mappingIssues(ctx context.Context, channelID, issueCursor s
 		var issue MappingIssue
 		var seen time.Time
 		if err := rows.Scan(&issue.ExternalVariantID, &issue.ExternalProductID, &issue.SKU,
-			&issue.ProductTitle, &issue.Reason, &seen); err != nil {
+			&issue.ProductTitle, &issue.Reason, &seen, &issue.Recovery); err != nil {
 			return nil, "", err
 		}
 		issue.LastSeenAt = seen.UTC().Format(time.RFC3339Nano)
