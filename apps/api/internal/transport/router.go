@@ -299,6 +299,10 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/tiki/products/{productId}", deps.Tiki.Product)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/tiki/mappings/preview", deps.Tiki.PreviewMappings)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/tiki/mappings/import", deps.Tiki.ImportMappings)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/tiki/orders", deps.Tiki.OrderStatus)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/tiki/orders/configure", deps.Tiki.ConfigureOrders)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/tiki/orders/receipts/{receiptId}/retry", deps.Tiki.RetryOrderReceipt)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/tiki/orders/backfill", deps.Tiki.BackfillOrders)
 	}
 	if deps.Lazada != nil {
 		r.Post("/api/v1/webhooks/lazada", deps.Lazada.ReceivePush)

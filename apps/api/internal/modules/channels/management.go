@@ -37,6 +37,8 @@ type RuntimeFeatures struct {
 	LazadaProductWrite        bool
 	LazadaOrderWrite          bool
 	TikiEnabled               bool
+	TikiOrderImport           bool
+	TikiCredentialFingerprint string
 }
 
 var productStates = map[string]bool{
@@ -615,16 +617,21 @@ func (r *Repository) Settings(ctx context.Context, channelID string) (ConnectorS
 			"fulfillment":     featureState(true, true, r.features.WooCommerceOrderWrite, settings.ConnectionState, "NOT_VERIFIED"),
 		}
 	case "tiki":
-		var seller, name, state string
-		var verified, catalog pgtype.Timestamptz
-		err = r.db.QueryRow(ctx, `SELECT seller_id,seller_name,status,last_verified_at,products_read_verified_at
-			FROM tiki_connections WHERE channel_id=$1::uuid`, channelID).Scan(&seller, &name, &state, &verified, &catalog)
+		var seller, name, state, credentialFingerprint string
+		var verified, catalog, orderRead pgtype.Timestamptz
+		err = r.db.QueryRow(ctx, `SELECT t.seller_id,t.seller_name,t.status,t.last_verified_at,t.products_read_verified_at,
+			CASE WHEN q.enabled AND q.generation=t.generation AND q.credential_fingerprint=t.credential_fingerprint AND q.seller_sid=t.sid THEN q.orders_read_verified_at END
+			,t.credential_fingerprint FROM tiki_connections t LEFT JOIN tiki_order_queues q ON q.channel_id=t.channel_id WHERE t.channel_id=$1::uuid`, channelID).Scan(&seller, &name, &state, &verified, &catalog, &orderRead, &credentialFingerprint)
 		if errors.Is(err, pgx.ErrNoRows) {
 			settings.ConnectionState = "disconnected"
 		} else if err != nil {
 			return ConnectorSettings{}, err
 		} else {
 			settings.ConnectionState = state
+			if credentialFingerprint != r.features.TikiCredentialFingerprint {
+				settings.ConnectionState = "error"
+				catalog.Valid, orderRead.Valid = false, false
+			}
 			settings.ConnectorIdentity = map[string]any{"seller_id": seller, "seller_name": name, "environment": "production"}
 			if verified.Valid {
 				settings.LastVerifiedAt = verified.Time.UTC().Format(time.RFC3339Nano)
@@ -634,8 +641,9 @@ func (r *Repository) Settings(ctx context.Context, channelID string) (ConnectorS
 			"products_read":   featureState(true, true, r.features.TikiEnabled, settings.ConnectionState, boolEvidence(catalog.Valid)),
 			"inventory_read":  featureState(true, false, false, settings.ConnectionState, "NOT_VERIFIED"),
 			"inventory_write": featureState(true, false, false, settings.ConnectionState, "NOT_VERIFIED"),
-			"order_import":    featureState(true, false, false, settings.ConnectionState, "NOT_VERIFIED"),
-			"order_polling":   featureState(false, false, false, settings.ConnectionState, "NOT_SUPPORTED"),
+			"order_import":    featureState(true, true, r.features.TikiOrderImport, settings.ConnectionState, boolEvidence(orderRead.Valid)),
+			"orders_read":     featureState(true, true, r.features.TikiOrderImport, settings.ConnectionState, boolEvidence(orderRead.Valid)),
+			"order_polling":   featureState(true, true, r.features.TikiOrderImport, settings.ConnectionState, boolEvidence(orderRead.Valid)),
 			"product_write":   featureState(true, false, false, settings.ConnectionState, "NOT_VERIFIED"),
 			"fulfillment":     featureState(true, false, false, settings.ConnectionState, "NOT_VERIFIED"),
 		}
@@ -690,7 +698,7 @@ func (r *Repository) latestConnectorCapabilities(ctx context.Context, connector,
 			FROM woocommerce_connections CROSS JOIN (VALUES('products_read'),('orders_read')) AS capability(capability_key)
 			WHERE channel_id=$1::uuid`
 	case "tiki":
-		query = `SELECT 'products_read',CASE WHEN products_read_verified_at IS NOT NULL AND status='connected' THEN 'VERIFIED' ELSE 'NOT_VERIFIED' END
+		query = `SELECT 'products_read',CASE WHEN products_read_verified_at IS NOT NULL AND status='connected' AND credential_fingerprint=$2 THEN 'VERIFIED' ELSE 'NOT_VERIFIED' END
 			FROM tiki_connections WHERE channel_id=$1::uuid`
 	case "lazada":
 		query = `SELECT capability_key,CASE WHEN capabilities->capability_key='true'::jsonb THEN 'VERIFIED' ELSE 'NOT_VERIFIED' END
@@ -699,7 +707,11 @@ func (r *Repository) latestConnectorCapabilities(ctx context.Context, connector,
 	default:
 		return map[string]string{}, nil
 	}
-	rows, err := r.db.Query(ctx, query, channelID)
+	params := []any{channelID}
+	if connector == "tiki" {
+		params = append(params, r.features.TikiCredentialFingerprint)
+	}
+	rows, err := r.db.Query(ctx, query, params...)
 	if err != nil {
 		return nil, err
 	}
@@ -888,6 +900,13 @@ func (r *Repository) Activity(ctx context.Context, channelID string, params Acti
         CASE WHEN a.action='verify' THEN a.created_at ELSE NULL END,
         CASE WHEN a.action='verify' THEN 'VERIFIED' ELSE '' END,false,''::text
       FROM tiki_audit a WHERE a.channel_id=$1::uuid
+      UNION ALL
+      SELECT 'tiki_receipt:'||r.id::text,r.channel_id,'order','intake','tiki',
+        CASE r.state WHEN 'quarantined' THEN 'blocked' ELSE r.state END,r.attempts,
+        COALESCE(r.safe_error_code,''),''::text,''::text,COALESCE(r.core_order_id::text,''),r.external_order_id,
+        r.created_at,r.updated_at,CASE WHEN r.state='processed' THEN r.updated_at ELSE NULL END,
+        CASE WHEN r.state='processed' THEN 'VERIFIED' ELSE '' END,false,''::text
+      FROM tiki_order_receipts r WHERE r.channel_id=$1::uuid
     )
     SELECT id,channel_id::text,domain,operation,source,state,attempt_count,error_code,product_id,variant_id,order_id,external_id,
       created_at,updated_at,verified_at,verification_state,retryable,detail_ref FROM activity

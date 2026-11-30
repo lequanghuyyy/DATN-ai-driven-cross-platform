@@ -48,43 +48,45 @@ var inboundIdentifier = regexp.MustCompile(`^[A-Za-z0-9._:/!-]{1,128}$`)
 // CanonicalOrderEvent is independent of any marketplace payload. External identifiers stay
 // external until ResolveInboundListing returns the canonical variant and SKU.
 type CanonicalOrderEvent struct {
-	ShopID              string               `json:"shop_id"`
-	ChannelID           string               `json:"channel_id"`
-	ExternalOrderID     string               `json:"external_order_id"`
-	EventID             string               `json:"event_id"`
-	EventType           string               `json:"event_type"`
-	LifecycleTarget     string               `json:"lifecycle_target,omitempty"`
-	ExternalStatus      string               `json:"external_status"`
-	Source              string               `json:"source,omitempty"`
-	EventTimestamp      time.Time            `json:"event_timestamp"`
-	Currency            string               `json:"currency"`
-	ExternalOrderNumber string               `json:"external_order_number,omitempty"`
-	ExternalCreatedAt   *time.Time           `json:"external_created_at,omitempty"`
-	ExternalUpdatedAt   *time.Time           `json:"external_updated_at,omitempty"`
-	ExternalRevision    string               `json:"external_revision,omitempty"`
-	ItemsSubtotal       *string              `json:"items_subtotal,omitempty"`
-	DiscountTotal       *string              `json:"discount_total,omitempty"`
-	ShippingTotal       *string              `json:"shipping_total,omitempty"`
-	TaxTotal            *string              `json:"tax_total,omitempty"`
-	ExtraCharges        *string              `json:"extra_charges,omitempty"`
-	MarketplaceTotal    *string              `json:"marketplace_total,omitempty"`
-	PaymentStatus       string               `json:"payment_status,omitempty"`
-	PaymentMethod       string               `json:"payment_method,omitempty"`
-	PaymentProvider     string               `json:"payment_provider,omitempty"`
-	AmountPaid          *string              `json:"amount_paid,omitempty"`
-	AmountDue           *string              `json:"amount_due,omitempty"`
-	PaymentObservedAt   *time.Time           `json:"payment_observed_at,omitempty"`
-	Refunds             []CanonicalRefund    `json:"refunds,omitempty"`
-	CustomerName        string               `json:"customer_name,omitempty"`
-	CustomerPhone       string               `json:"customer_phone,omitempty"`
-	CustomerEmail       string               `json:"customer_email,omitempty"`
-	RecipientName       string               `json:"recipient_name,omitempty"`
-	RecipientPhone      string               `json:"recipient_phone,omitempty"`
-	DeliveryAddress     string               `json:"delivery_address,omitempty"`
-	DeliveryNote        string               `json:"delivery_note,omitempty"`
-	DeliveryMethod      string               `json:"delivery_method,omitempty"`
-	Reason              string               `json:"reason,omitempty"`
-	Lines               []CanonicalOrderLine `json:"lines,omitempty"`
+	ShopID               string                  `json:"shop_id"`
+	ChannelID            string                  `json:"channel_id"`
+	ExternalOrderID      string                  `json:"external_order_id"`
+	EventID              string                  `json:"event_id"`
+	EventType            string                  `json:"event_type"`
+	LifecycleTarget      string                  `json:"lifecycle_target,omitempty"`
+	ExternalStatus       string                  `json:"external_status"`
+	Source               string                  `json:"source,omitempty"`
+	EventTimestamp       time.Time               `json:"event_timestamp"`
+	Currency             string                  `json:"currency"`
+	ExternalOrderNumber  string                  `json:"external_order_number,omitempty"`
+	ExternalCreatedAt    *time.Time              `json:"external_created_at,omitempty"`
+	ExternalUpdatedAt    *time.Time              `json:"external_updated_at,omitempty"`
+	ExternalRevision     string                  `json:"external_revision,omitempty"`
+	ConnectionGeneration string                  `json:"connection_generation,omitempty"`
+	Shipping             *UnifiedShippingDetails `json:"shipping,omitempty"`
+	ItemsSubtotal        *string                 `json:"items_subtotal,omitempty"`
+	DiscountTotal        *string                 `json:"discount_total,omitempty"`
+	ShippingTotal        *string                 `json:"shipping_total,omitempty"`
+	TaxTotal             *string                 `json:"tax_total,omitempty"`
+	ExtraCharges         *string                 `json:"extra_charges,omitempty"`
+	MarketplaceTotal     *string                 `json:"marketplace_total,omitempty"`
+	PaymentStatus        string                  `json:"payment_status,omitempty"`
+	PaymentMethod        string                  `json:"payment_method,omitempty"`
+	PaymentProvider      string                  `json:"payment_provider,omitempty"`
+	AmountPaid           *string                 `json:"amount_paid,omitempty"`
+	AmountDue            *string                 `json:"amount_due,omitempty"`
+	PaymentObservedAt    *time.Time              `json:"payment_observed_at,omitempty"`
+	Refunds              []CanonicalRefund       `json:"refunds,omitempty"`
+	CustomerName         string                  `json:"customer_name,omitempty"`
+	CustomerPhone        string                  `json:"customer_phone,omitempty"`
+	CustomerEmail        string                  `json:"customer_email,omitempty"`
+	RecipientName        string                  `json:"recipient_name,omitempty"`
+	RecipientPhone       string                  `json:"recipient_phone,omitempty"`
+	DeliveryAddress      string                  `json:"delivery_address,omitempty"`
+	DeliveryNote         string                  `json:"delivery_note,omitempty"`
+	DeliveryMethod       string                  `json:"delivery_method,omitempty"`
+	Reason               string                  `json:"reason,omitempty"`
+	Lines                []CanonicalOrderLine    `json:"lines,omitempty"`
 }
 
 type CanonicalRefund struct {
@@ -101,6 +103,7 @@ type CanonicalOrderLine struct {
 	ExternalListingID string  `json:"external_listing_id,omitempty"`
 	ExternalVariantID string  `json:"external_variant_id,omitempty"`
 	SKU               string  `json:"sku,omitempty"`
+	ExternalSKU       string  `json:"external_sku,omitempty"`
 	ProductName       string  `json:"product_name,omitempty"`
 	Quantity          int64   `json:"quantity"`
 	OriginalUnitPrice *string `json:"original_unit_price,omitempty"`
@@ -157,9 +160,22 @@ type InboundCommands interface {
 	Reprocess(context.Context, string) (InboundResult, error)
 }
 
+type TransactionalInboundCommands interface {
+	ReceiveTx(context.Context, pgx.Tx, ChannelAdapter, []byte) (InboundResult, error)
+}
+
 type InboundService struct {
-	pool   *pgxpool.Pool
-	events func(*dbgen.Queries) outbox.Recorder
+	pool            *pgxpool.Pool
+	events          func(*dbgen.Queries) outbox.Recorder
+	tikiOrderImport bool
+	tikiFingerprint string
+}
+
+func (s *InboundService) WithTikiOrderImport(enabled bool, credentialFingerprint string) *InboundService {
+	copied := *s
+	copied.tikiOrderImport = enabled
+	copied.tikiFingerprint = credentialFingerprint
+	return &copied
 }
 
 func NewInboundService(pool *pgxpool.Pool) *InboundService { return &InboundService{pool: pool} }
@@ -187,6 +203,13 @@ func validateInboundEvent(event CanonicalOrderEvent) error {
 		return ErrValidation
 	}
 	if len(event.ExternalOrderNumber) > 128 || len(event.ExternalRevision) > 128 || len(event.PaymentStatus) > 32 || len(event.PaymentMethod) > 64 || len(event.PaymentProvider) > 64 {
+		return ErrValidation
+	}
+	if len(event.ConnectionGeneration) > 20 || event.ConnectionGeneration != "" && !regexp.MustCompile(`^[1-9][0-9]*$`).MatchString(event.ConnectionGeneration) {
+		return ErrValidation
+	}
+	if event.Shipping != nil && (len(pointerString(event.Shipping.Carrier)) > 200 || len(pointerString(event.Shipping.TrackingNumber)) > 128 ||
+		len(pointerString(event.Shipping.RemoteState)) > 64 || event.Shipping.TrackingURL != nil || event.Shipping.TrackingNumber != nil && strings.ContainsAny(*event.Shipping.TrackingNumber, "\r\n")) {
 		return ErrValidation
 	}
 	for _, amount := range []*string{event.ItemsSubtotal, event.DiscountTotal, event.ShippingTotal, event.TaxTotal, event.ExtraCharges, event.MarketplaceTotal, event.AmountPaid, event.AmountDue} {
@@ -235,7 +258,7 @@ func validateInboundEvent(event CanonicalOrderEvent) error {
 			line.ExternalVariantID != "" && !inboundIdentifier.MatchString(line.ExternalVariantID) {
 			return ErrValidation
 		}
-		if len(line.ExternalLineID) > 128 || len(line.ExternalProductID) > 128 || len(line.SKU) > 128 || len(line.ProductName) > 500 {
+		if len(line.ExternalLineID) > 128 || len(line.ExternalProductID) > 128 || len(line.SKU) > 128 || len(line.ExternalSKU) > 128 || len(line.ProductName) > 500 {
 			return ErrValidation
 		}
 		for _, amount := range []*string{line.OriginalUnitPrice, line.DiscountTotal, line.FinalLineTotal, line.TaxTotal} {
@@ -263,6 +286,13 @@ func ValidateExternalAmount(value string) bool { return validExternalAmount(valu
 
 var inboundCurrency = regexp.MustCompile(`^[A-Z]{3}$`)
 
+func pointerString(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
+}
+
 // ValidateCanonicalOrderEvent is the shared validation boundary for marketplace adapters.
 // InboundService calls each adapter's Normalize method before persistence, so concrete
 // adapters must be able to apply the exact same Core contract as the simulator.
@@ -285,6 +315,38 @@ func (s *InboundService) Receive(ctx context.Context, adapter ChannelAdapter, ra
 }
 
 func (s *InboundService) receiveCanonical(ctx context.Context, event CanonicalOrderEvent) (InboundResult, error) {
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return InboundResult{}, err
+	}
+	defer tx.Rollback(context.Background())
+	result, err := s.receiveCanonicalTx(ctx, tx, event)
+	if err != nil {
+		return InboundResult{}, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return InboundResult{}, err
+	}
+	return result, nil
+}
+
+// ReceiveTx keeps connector generation/lease fencing and the shared business outbox atomic.
+// The caller owns commit; this uses exactly the same canonical validation and lifecycle.
+func (s *InboundService) ReceiveTx(ctx context.Context, tx pgx.Tx, adapter ChannelAdapter, raw []byte) (InboundResult, error) {
+	if s == nil || s.pool == nil || tx == nil || adapter == nil || len(raw) == 0 || len(raw) > maxInboundPayload {
+		return InboundResult{}, ErrValidation
+	}
+	event, err := adapter.Normalize(raw)
+	if err != nil {
+		return InboundResult{}, err
+	}
+	if err = ValidateCanonicalOrderEvent(event); err != nil {
+		return InboundResult{}, err
+	}
+	return s.receiveCanonicalTx(ctx, tx, event)
+}
+
+func (s *InboundService) receiveCanonicalTx(ctx context.Context, tx pgx.Tx, event CanonicalOrderEvent) (InboundResult, error) {
 	payload, err := json.Marshal(event)
 	if err != nil {
 		return InboundResult{}, err
@@ -293,11 +355,6 @@ func (s *InboundService) receiveCanonical(ctx context.Context, event CanonicalOr
 	if err != nil {
 		return InboundResult{}, err
 	}
-	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
-	if err != nil {
-		return InboundResult{}, err
-	}
-	defer func() { _ = tx.Rollback(context.Background()) }()
 	q := dbgen.New(tx)
 	if err := q.LockInboundOrderIdentity(ctx, dbgen.LockInboundOrderIdentityParams{
 		ShopID: event.ShopID, ChannelID: event.ChannelID, ExternalOrderID: event.ExternalOrderID,
@@ -349,9 +406,6 @@ func (s *InboundService) receiveCanonical(ctx context.Context, event CanonicalOr
 	if err != nil {
 		return InboundResult{}, err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return InboundResult{}, err
-	}
 	return result, nil
 }
 
@@ -366,6 +420,26 @@ func (s *InboundService) processInboundTx(ctx context.Context, tx pgx.Tx, q *dbg
 	if channel.Status != "connected" && channel.Status != "syncing" {
 		return s.updateInbound(ctx, q, eventRowID, InboundQuarantined, reasonChannelUnavailable, "channel is not accepting inbound orders", nil, nil)
 	}
+	if channel.Code == "tiki" {
+		if _, err := tx.Exec(ctx, `LOCK TABLE shops IN SHARE MODE`); err != nil {
+			return InboundResult{}, err
+		}
+		var tenantOK bool
+		if err := tx.QueryRow(ctx, `SELECT count(*)=1 AND count(*) FILTER(WHERE id=$1::uuid)=1 FROM shops`, event.ShopID).Scan(&tenantOK); err != nil {
+			return InboundResult{}, err
+		}
+		var allowed bool
+		err := tx.QueryRow(ctx, `SELECT q.enabled AND t.status='connected' AND q.generation=t.generation
+			AND q.credential_fingerprint=t.credential_fingerprint AND t.credential_fingerprint=$3 AND q.seller_sid=t.sid AND t.generation::text=$2
+			FROM tiki_connections t JOIN tiki_order_queues q ON q.channel_id=t.channel_id
+			WHERE t.channel_id=$1::uuid FOR SHARE OF t,q`, event.ChannelID, event.ConnectionGeneration, s.tikiFingerprint).Scan(&allowed)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return InboundResult{}, err
+		}
+		if !tenantOK || !s.tikiOrderImport || s.tikiFingerprint == "" || event.Source != "polling" || !allowed {
+			return s.updateInbound(ctx, q, eventRowID, InboundQuarantined, reasonChannelUnavailable, "Tiki order import disabled or connection generation changed", nil, nil)
+		}
+	}
 
 	if event.EventType == InboundCancelled {
 		return s.processInboundCancellation(ctx, tx, q, event, eventRowID)
@@ -377,7 +451,7 @@ func (s *InboundService) processInboundTx(ctx context.Context, tx pgx.Tx, q *dbg
 		return s.processInboundPaymentObservation(ctx, tx, q, event, eventRowID)
 	}
 
-	mapped, missing, reason, err := s.resolveInboundLines(ctx, q, event)
+	mapped, missing, reason, err := s.resolveInboundLines(ctx, tx, q, event)
 	if err != nil {
 		return InboundResult{}, err
 	}
@@ -433,6 +507,11 @@ func (s *InboundService) processInboundTx(ctx context.Context, tx pgx.Tx, q *dbg
 		if err := json.Unmarshal(pendingRow.Payload, &cancel); err != nil {
 			return InboundResult{}, err
 		}
+		if channel.Code == "tiki" {
+			// Queue notices are not authoritative snapshots. The durable receipt retry
+			// must refetch latest detail instead of applying a cached pre-create cancel.
+			continue
+		}
 		order, err = s.cancelInboundOrder(ctx, tx, q, cancel, pendingRow.ID, order.ID)
 		if err != nil {
 			return InboundResult{}, err
@@ -474,7 +553,7 @@ func (s *InboundService) processInboundOrderUpdate(ctx context.Context, tx pgx.T
 		}
 		return s.updateInbound(ctx, q, eventRowID, InboundProcessed, "", "", nil, &order)
 	}
-	mapped, missing, reason, err := s.resolveInboundLines(ctx, q, event)
+	mapped, missing, reason, err := s.resolveInboundLines(ctx, tx, q, event)
 	if err != nil {
 		return InboundResult{}, err
 	}
@@ -506,7 +585,7 @@ func (s *InboundService) processInboundOrderUpdate(ctx context.Context, tx pgx.T
 // was resolved through GetInboundOrder under the inbound advisory lock. Only blank
 // fields are filled, so existing source values and merchant edits remain authoritative.
 func (s *InboundService) enrichMarketplaceOrderContact(ctx context.Context, tx pgx.Tx, order Order, event CanonicalOrderEvent) error {
-	if (order.ChannelCode != "shopify" && order.ChannelCode != "lazada") || (event.Source != "webhook" && event.Source != "polling") {
+	if (order.ChannelCode != "shopify" && order.ChannelCode != "lazada" && order.ChannelCode != "tiki") || (event.Source != "webhook" && event.Source != "polling") {
 		return nil
 	}
 	if event.CustomerName == "" && event.CustomerPhone == "" && event.CustomerEmail == "" &&
@@ -634,6 +713,9 @@ func (s *InboundService) applyObservedLifecycle(ctx context.Context, tx pgx.Tx, 
 }
 
 func (s *InboundService) processPendingOrderUpdates(ctx context.Context, tx pgx.Tx, q *dbgen.Queries, identity dbgen.GetInboundOrderParams, order Order) (Order, error) {
+	if order.ChannelCode == "tiki" {
+		return order, nil
+	} // Fresh detail is required on every retry.
 	rows, err := tx.Query(ctx, `SELECT id::text, payload FROM inbound_order_events
 		WHERE shop_id=$1::uuid AND channel_id=$2::uuid AND external_order_id=$3
 		  AND event_type='updated' AND status='quarantined' AND reason_code=$4
@@ -664,7 +746,7 @@ func (s *InboundService) processPendingOrderUpdates(ctx context.Context, tx pgx.
 		if err := json.Unmarshal(item.payload, &event); err != nil {
 			return Order{}, ErrInboundConflict
 		}
-		result, err := s.processInboundOrderUpdate(ctx, tx, q, event, item.id)
+		result, err := s.processInboundTx(ctx, tx, q, event, item.id)
 		if err != nil {
 			return Order{}, err
 		}
@@ -703,7 +785,7 @@ type mappedInboundLine struct {
 	quantity  int64
 }
 
-func (s *InboundService) resolveInboundLines(ctx context.Context, q *dbgen.Queries, event CanonicalOrderEvent) ([]mappedInboundLine, []string, string, error) {
+func (s *InboundService) resolveInboundLines(ctx context.Context, tx pgx.Tx, q *dbgen.Queries, event CanonicalOrderEvent) ([]mappedInboundLine, []string, string, error) {
 	merged := map[string]int64{}
 	canonicalSKU := map[string]string{}
 	order := []string{}
@@ -730,7 +812,21 @@ func (s *InboundService) resolveInboundLines(ctx context.Context, q *dbgen.Queri
 			missing = append(missing, key)
 			continue
 		}
-		if !row.Listed || !row.IsActive || row.ProductStatus != "active" || !row.PriceMinor.Valid {
+		ready := row.Listed
+		if row.ChannelCode == "tiki" {
+			err := tx.QueryRow(ctx, `SELECT true FROM channel_listings l
+				JOIN tiki_listing_metadata m ON m.listing_id=l.id JOIN product_variants v ON v.id=l.variant_id
+				JOIN products p ON p.id=v.product_id
+				WHERE l.id=$1::uuid AND l.external_verified_at IS NOT NULL AND m.tiki_sku=$2
+				AND m.seller_sku=v.sku AND l.external_sku=v.sku AND v.sku=$3 AND p.is_active
+				FOR SHARE OF l,m,v,p`, row.ListingID, line.ExternalSKU, row.SKU).Scan(&ready)
+			if errors.Is(err, pgx.ErrNoRows) {
+				ready = false
+			} else if err != nil {
+				return nil, nil, "", err
+			}
+		}
+		if !ready || !row.IsActive || row.ProductStatus != "active" || !row.PriceMinor.Valid {
 			missing = append(missing, key)
 			continue
 		}
@@ -812,9 +908,25 @@ WHERE order_external_snapshots.external_updated_at IS NULL OR EXCLUDED.external_
 		if lineID == "" {
 			lineID = fmt.Sprintf("line-%03d", i+1)
 		}
+		sku := line.SKU
+		if line.ExternalSKU != "" {
+			sku = line.ExternalSKU
+		}
 		_, err = tx.Exec(ctx, `INSERT INTO order_external_lines(order_id,external_line_id,external_product_id,external_variant_id,sku,product_name,quantity,currency,original_unit_price,discount_total,final_line_total,tax_total,source,revision,observed_at,fingerprint)
-VALUES($1::uuid,$2,NULLIF($3,''),NULLIF($4,''),NULLIF($5,''),NULLIF($6,''),$7,$8,$9,$10,$11,$12,$13,NULLIF($14,''),clock_timestamp(),$15) ON CONFLICT(order_id,external_line_id,fingerprint) DO NOTHING`, order.ID, lineID, line.ExternalProductID, line.ExternalVariantID, line.SKU, line.ProductName, line.Quantity, event.Currency, line.OriginalUnitPrice, line.DiscountTotal, line.FinalLineTotal, line.TaxTotal, source, event.ExternalRevision, fingerprintValue)
+VALUES($1::uuid,$2,NULLIF($3,''),NULLIF($4,''),NULLIF($5,''),NULLIF($6,''),$7,$8,$9,$10,$11,$12,$13,NULLIF($14,''),clock_timestamp(),$15) ON CONFLICT(order_id,external_line_id,fingerprint) DO NOTHING`, order.ID, lineID, line.ExternalProductID, line.ExternalVariantID, sku, line.ProductName, line.Quantity, event.Currency, line.OriginalUnitPrice, line.DiscountTotal, line.FinalLineTotal, line.TaxTotal, source, event.ExternalRevision, fingerprintValue)
 		if err != nil {
+			return err
+		}
+	}
+	if event.Shipping != nil {
+		raw, err := json.Marshal(event.Shipping)
+		if err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO order_shipping_observations(order_id,source,observed_at,details)
+			VALUES($1::uuid,$2,$3,$4) ON CONFLICT(order_id) DO UPDATE SET
+			source=excluded.source,observed_at=excluded.observed_at,details=excluded.details
+			WHERE excluded.observed_at>=order_shipping_observations.observed_at`, order.ID, source, updated, raw); err != nil {
 			return err
 		}
 	}
@@ -859,6 +971,31 @@ func (s *InboundService) processInboundCancellation(ctx context.Context, tx pgx.
 	order, err := s.orderFromID(ctx, q, row.OID)
 	if err != nil {
 		return InboundResult{}, err
+	}
+	if order.ChannelCode == "tiki" {
+		var latest pgtype.Timestamptz
+		err := tx.QueryRow(ctx, `SELECT external_updated_at FROM order_external_snapshots WHERE order_id=$1::uuid`, order.ID).Scan(&latest)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return InboundResult{}, err
+		}
+		if latest.Valid && event.EventTimestamp.Before(latest.Time) {
+			return s.updateInbound(ctx, q, eventRowID, InboundProcessed, "", "older Tiki cancellation retained without business mutation", nil, &order)
+		}
+		mapped, missing, reason, err := s.resolveInboundLines(ctx, tx, q, event)
+		if err != nil {
+			return InboundResult{}, err
+		}
+		if len(missing) > 0 {
+			return s.updateInbound(ctx, q, eventRowID, InboundQuarantined, reasonMappingMissing, reason, missing, nil)
+		}
+		if !s.inboundOrderMatches(ctx, q, order.ID, mapped) {
+			return s.updateInbound(ctx, q, eventRowID, InboundQuarantined, reasonExternalOrderConflict, "Tiki cancellation line set changed; review required", nil, nil)
+		}
+		// The shared cancellation guard requires durable remote cancellation evidence.
+		// Store it in this same transaction before asking Core to release stock.
+		if err := persistExternalSnapshot(ctx, tx, order, event); err != nil {
+			return InboundResult{}, err
+		}
 	}
 	current, err := q.GetOrderStatus(ctx, order.ID)
 	if err != nil {

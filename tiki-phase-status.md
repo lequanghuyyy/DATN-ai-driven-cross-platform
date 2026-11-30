@@ -1,6 +1,123 @@
 # Tiki phase status
 
-## Current handoff — Phase 3 catalog mapping
+## Current handoff — Phase 5 safety boundary (partial; writes blocked)
+
+- Date: **2026-11-30**. Branch: `feat/tiki-open-api-integration`.
+- HEAD: **`3739cb4`** (`feat(tiki): fence catalog mapping previews and persist issues`).
+- Preserved the substantial uncommitted Phase 4 working tree. Phase 5 changes are also uncommitted; no push, merge, deployment, public-schema migration or production writes.
+- **This is not completion of Phase 5.** No safe warehouse/model write scope or scalar inventory interpretation has been established, so no write-capable adapter or successful allocation → remote write → verified readback is claimed.
+
+### Official contract findings (fetched again)
+
+| Official source | Finding / consequence |
+|---|---|
+| [Product API](https://open.tiki.vn/docs/docs/current/api-references/product-api/#update-variant-price-quantity-active-v2-1) | The reference explicitly documents **PUT `/integration/v2.1/products/updateSku`**, `product_id` or `original_sku`, optional `warehouse_quantities[{warehouse_id,qty_available}]`, optional `seller_warehouse`, `price`, `active`; response `state=approved`. `instock` inventory cannot be seller-updated. This v2.1 candidate must not be confused with the deprecated POST/scalar v2 contract. |
+| [Update product guide](https://open.tiki.vn/docs/docs/current/guides/products/update-product-information/) | Single update example still uses PUT **v2**. Batch PUT **v2.1** `updateSkus` explicitly requires the full warehouse array or omitted warehouses get quantity zero. No v2 fallback, partial multi-warehouse payload, replay of out-of-scope quantities, price/status/active mutation or warehouse-membership change has been implemented. |
+| [Seller warehouse](https://open.tiki.vn/docs/docs/current/guides/tiki-theory-v2/seller-inventory-v2/) | Seller warehouses carry exact `id`, `seller_id`, active status and requisition/withdrawal type. A catalog warehouse ID or primary flag is not a verified Core mapping or seller-write authority. Tiki fulfillment warehouses are not interchangeable with seller warehouses. |
+| [Operation models](https://open.tiki.vn/docs/docs/current/guides/operation-models/) | Seller-held `backorder` models and Tiki-held `instock` have different authority. Seller registration alone does not prove authority for a particular listing/warehouse. |
+
+The earlier v2 method conflict is **not** evidence that no v2.1 write API exists. The current blocking reason is instead `WAREHOUSE_SCOPE_AND_QUANTITY_SEMANTICS_UNVERIFIED`: complete verified seller/product warehouse scope, quantity semantics and safe omission/concurrency behavior are still absent. Shared catalog observations remain available and explicitly unverified; they are not summed or treated as ATS.
+
+### Changes and shared-path boundaries
+
+- Added `tiki.InventoryAdapter`, registered for the exact production Tiki channel in `cmd/server/main.go` through existing `syncing.AdapterRouter`. Connection identity uses the existing single-shop, credentials-bound `Repository.Status`.
+- `Push` always returns a typed permanent refusal plus shared `BLOCKED` evidence and the same reason exposed by capabilities. It has no HTTP client or inventory mutation path. Even direct calls, repairs, stale versions and an accidentally enabled registry entry cannot open writes.
+- `ReadStock` refuses with `WAREHOUSE_MAPPING_NOT_IMPLEMENTED`; it does **not** turn missing/ambiguous warehouse evidence into a successful zero-unit snapshot. `RepairEnabled=false` closes reconciliation and force-resync write eligibility.
+- No new stock ledger, queue, allocator, reservation or POS quota implementation. Existing `allocation_plan.go` requires tracking, mapping, publication and inventory-write eligibility; Tiki tracking remains false and new mappings remain unlisted/excluded.
+- Existing `AllocationOrchestrator`, dispatcher/outbox/jobs, attempts/evidence and reconciler remain the only delivery path. The new adapter can expose refusal evidence through those interfaces, but no DB-persisted attempt trace was executed in this follow-up.
+- Core order changes still flow through Phase 4 shared inbound/Core/outbox, not a Tiki-to-marketplace bridge. Cross-channel order/POS/receiving/adjustment/cancellation propagation has not been re-executed here.
+
+### Actual checks / evidence limits
+
+- `go test ./internal/modules/tiki ./internal/modules/syncing ./internal/config ./internal/modules/orders ./internal/modules/channels ./internal/transport`: **PASS**. `syncing` and `orders` report **no test files** without the integration build tag; this is not a DB proof.
+- `go build ./...`: **PASS** on the Phase 4/5 tree.
+- `git diff --check`: **PASS**.
+- New unit checks cover explicit refusal evidence, no acknowledgement/readback fabrication, zero/decrease/increase/direct repair refusal, matching capability reasons, environment mismatch, router write/repair policy and independent sibling routing. These use synthetic identity lookup, not a live connection or concurrent dispatcher.
+- Existing non-integration Tiki tests (including Phase 4 fixtures) ran in the command above. Phase 4's earlier “not run” entry below is historical; integration-tag tests, migrations 114/115, SQL/crash/concurrency and E2E behavior remain unexecuted.
+- No live seller request, warehouse mutation, queue pull/ack or remote stock read/write was made. Documentation fetches do not establish marketplace acceptance. No zero-overselling guarantee.
+
+### Remaining Phase 5 blockers / prerequisites before Phase 6
+
+1. Verify seller/product/warehouse ownership and operation model; persist an explicit complete authorized warehouse scope with connection generation, credential, mapping and capability revisions. Do not infer permission from identity-only catalog mapping.
+2. Validate the quantity-only v2.1 contract, omitted-field/warehouse behavior and readback quantity basis against approved seller evidence. If any warehouse is outside authorized scope and cannot safely be omitted, keep the product read-only; do not replay stale values just to form a full array.
+3. Implement writes only from shared allocated targets with target/allocation/lease/version supersession fences and atomic final preflight. Retain default-off flags. No Core `on_hand`/ATS fan-out.
+4. Add durable Tiki order-backlog/freshness/unexplained-decrease gates on increases, including force-resync; do not reuse other channels' readiness checkpoints. These gates are **not implemented** by the unconditional refusal.
+5. Execute isolated DB tests with migrations 114/115, then allocation → job → attempt → acknowledgement → independent observed-state evidence; verify stale worker, timeout/unknown acknowledgement, retry, partial multi-warehouse response and concurrent target change behavior.
+6. Execute cross-channel allocation/POS reservation/quota and valid order/cancellation/receiving/adjustment scenarios; show that Tiki outages do not block sibling dispatcher jobs. Unit routing isolation is not sufficient E2E evidence.
+7. Keep Phase 6/product publishing and production-write activation closed until the above evidence and explicit rollout approval exist.
+
+## Historical handoff — Phase 4 durable order intake
+
+- Date: **2026-11-30**. Branch: `feat/tiki-open-api-integration`.
+- Phase 3 was committed at the user's request as **`3739cb4`** (`feat(tiki): fence catalog mapping previews and persist issues`). That is the starting HEAD for Phase 4.
+- Phase 4 is an **uncommitted working-tree change**. No merge/push, public database migration, API/web deployment or live Tiki token/queue/order request was performed.
+- Workspace search found no applicable repository `AGENTS.md`; existing project/skill conventions were retained.
+
+### Verified contracts and boundaries
+
+Official pages fetched again for this phase:
+
+| Evidence | Contract used |
+|---|---|
+| [Event Queue API](https://open.tiki.vn/docs/docs/current/api-references/event-queue-api/) | App-owned queue identity; queue/subscription GET/POST; pull/ack are POST, maximum 100 notifications; ack applies to the previous **whole batch**, not selected successful orders |
+| [In-house queue guide](https://open.tiki.vn/docs/docs/current/guides/event-queues/event-queue-for-in-house-app/) | In-house token owns queues; at-least-once notifications and UUID deduplication; empty-pull slowdown; queues/subscriptions may lose events after a prolonged seven-day outage/large backlog |
+| [Event types](https://open.tiki.vn/docs/docs/current/guides/tiki-theory/event-type/) | `ORDER_CREATED_SUCCESSFULLY` v1 fires at `queueing`; `ORDER_STATUS_UPDATED` v1 is a notification containing order code/status, not a complete authoritative order |
+| [Event model](https://open.tiki.vn/docs/docs/current/guides/tiki-theory/event/) | UUID event ID and seller SID. Notification timestamp type is inconsistent with API examples, so full bytes are preserved rather than inventing a timestamp conversion/watermark |
+| [Order API](https://open.tiki.vn/docs/docs/current/api-references/order-api-v2/) | Detail GET v2, explicit `status_histories` include; bounded list discovery by **created** dates and page/limit; updated-date filters are deprecated and are never used |
+| [Order item](https://open.tiki.vn/docs/docs/current/guides/tiki-theory-v2/order-item-v2/), [operation models](https://open.tiki.vn/docs/docs/current/guides/operation-models/) | `backorder` is seller-held stock; `instock` is Tiki-held and `preorder` is not available stock; seller confirmation and physical fulfillment are independent evidence |
+
+Catalog/mapping identity and generation fences were inspected from HEAD and code, not inferred from a successful connection. Product IDs remain external variant identities; shared `external_listing_id` means recorded **external SKU**, not product ID. Intake uses external variant ID plus an independent Tiki `external_sku` checked against metadata and current exact Core SKU. A verified mapping can accept a genuine order without being marked `listed`, published, allocation-participating or inventory-write-enabled.
+
+### Implemented flow
+
+1. **Explicit setup, no duplicate creation:** ADMIN/CSRF attaches an existing app-owned, dedicated order queue. Both active v1 order subscriptions and seller SID are verified by GET; foreign or unrelated active subscriptions fail closed. Queue/subscription creation is deliberately **not automated**. Provision them separately using the official in-house-app procedure, then attach their actual identity.
+2. Queue approval records actor, queue UUID, seller SID, credential fingerprint and connection generation. Queue identity cannot silently be replaced in place. Same-queue reapproval after reconnect/secret rotation is explicit; a move to another application/queue requires a separate evidence-preserving migration.
+3. Reuses `channel_order_poll_requests`, its scheduler/lease/retry/observability worker and connector registry. A one-minute scheduler only enqueues approved Tiki work; it does not create remote resources. Connector execution uses a pinned session advisory lock; receipts use `SKIP LOCKED`, expiry and a unique lease ID, with the existing shared bounded retry delay.
+4. Pull uses `ack_id:null`, avoiding implicit acknowledgement of any not-yet-durable response. The entire bounded response and every notification are encrypted and committed, with batch-position-to-receipt membership. Duplicate notifications share a receipt; different content for the same UUID is retained and quarantined, not overwritten.
+5. Only after that commit and a complete membership-count check does explicit ack begin. Ack intent is committed as `unknown` first. A short connection/configuration fence covers the bounded ack POST; POST is not blindly retried. On timeout/crash, the next fresh pull rediscovers whatever remains unacknowledged instead of replaying an uncertain old ack token. An ambiguous historical ack remains visible as such; no business-success assumption is used to acknowledge messages.
+6. Notifications with unknown type/version, bad identity or foreign seller are also retained in full as encrypted durable receipts/quarantine. Raw payloads and ack tokens never appear in operator API responses or logs.
+7. Every retry fetches **latest order detail**. The narrow intake policy currently supports known seller-stock fulfillment models, explicit `is_rma=false`, no split/replacement relation, `backorder` items and seller confirmation (`seller_confirmed` / `ready_to_pick`). Pre-acceptance, waiting/held payment states, unknown states/models, Tiki-held/preorder stock, partial cancellations/withdrawals and RMA/refund structures remain quarantined.
+8. Accepted snapshots enter the existing `InboundService` through additive **`ReceiveTx`**, which factors the existing receive implementation rather than duplicating business logic. Receipt lease/generation validation, Core order creation/progress/cancellation and transactional outbox commit together; a business savepoint failure keeps encrypted evidence and durable quarantine without partial Core writes.
+9. Shared inbound checks Tiki's server import gate, current server credential fingerprint, exact single-shop tenant guard, approved queue, seller SID and generation, including the generic reprocess path. Connection/channel lock order is aligned with Core inbound. Old credentials, stale generations and expired/replaced receipt leases cannot apply business work.
+10. Core lifecycle remains the only stock writer. Multiple lines resolving to the same variant use the existing shared merge/match/idempotency behavior. Canonical event IDs derive from normalized revision/content/generation, not changing retry time or duplicate notification UUIDs. Source remains the existing `polling` enum (queue pull / created-date recovery); no source allowlist bypass or unverified updated-date polling was added.
+11. Cancellation-before-create stays durable. Tiki never auto-applies a cached pre-create cancel/progress payload: retry must refetch authoritative detail. Full cancellation requires understood pre-fulfillment history, exact complete Core line matching and shared lifecycle permission. Shipped/delivered/returned history, unknown cancellation history and partial/RMA/refund evidence do **not** become a stock return.
+12. Exact external totals/payment observations and bounded contact/fulfillment data use shared external snapshots/lines/payment records, Core contact enrichment and additive shared `order_shipping_observations`. COD `payment.status=success`, prepaid flags and `complete` do not invent a paid/settled Core balance. Core catalog prices are never replaced by external totals.
+
+### Quarantine, recovery and backfill
+
+- Migration **115** adds queue configuration, encrypted batch/receipt evidence, membership, lease/retry state, bounded backfill checkpoints and shared shipping observations. It does not add parallel business-order or stock tables. Down refuses to discard intake/shipping evidence.
+- Metadata/receipt/backfill state: `GET /api/v1/channels/{channelId}/tiki/orders?page=1` (STAFF/ADMIN, no PII/raw body/ack token).
+- Queue attach/disable: `POST .../tiki/orders/configure`, requiring explicit boolean approvals. Disable works without remote verification. Enabling verifies app ownership/subscriptions; restart never provisions duplicates.
+- After mapping/data correction: `POST .../tiki/orders/receipts/{receiptId}/retry` (ADMIN/CSRF). It resets retry scheduling, not validation, and goes through fresh detail plus the same `InboundService`. No force-accept endpoint exists.
+- Backfill/recovery: `POST .../tiki/orders/backfill` with idempotent request key and fixed past whole-second RFC3339 bounds, maximum **7 days / 50 pages / 1,000 orders**. Discovery stores codes/receipts and advances the checkpoint in one transaction. Detail is fetched separately before business intake. Missing paging fields, duplicates, changing totals and incomplete final counts do not advance a false completion; moving scans require review/new explicit recovery. Generation changes require reapproval/new recovery.
+- Scheduler handles at most ten receipt attempts and one discovery page per connector execution. At 500 outstanding retryable receipts, consumption pauses to drain durable work. Permanent quarantines remain retained and visible for operator recovery.
+- The existing Sync Center activity includes Tiki receipt outcomes and shared manual poll jobs. Dedicated retry is used rather than exposing a generic retry that cannot safely identify the receipt.
+- Initial historical backfill is an explicit operational action: its window must agree with the merchant's physical stock baseline. No automatic historical stock adjustment, refund/restock or arbitrary Core-order matching is performed.
+
+### Gates and deployment prerequisites
+
+```dotenv
+TIKI_ORDER_IMPORT_ENABLED=false
+TIKI_QUEUE_CONSUME_ENABLED=false
+TIKI_WRITE_ENABLED=false
+TIKI_PRODUCT_WRITE_ENABLED=false
+TIKI_INVENTORY_WRITE_ENABLED=false
+TIKI_ORDER_WRITE_ENABLED=false
+```
+
+`order_import` can now be enabled independently of unimplemented marketplace writes. Actual pull/ack additionally requires `TIKI_QUEUE_CONSUME_ENABLED=true` **and** per-queue `enabled=true, consume_events=true` ADMIN approval. Read-only created-date recovery can be approved without queue consumption. Settings/capabilities distinguish configured intake, actual seller-bound order-read evidence and unsupported product/inventory/fulfillment writes.
+
+Apply migrations through **115** and deploy API/generated seller types together before considering opt-in. Production acceptance, database failure/crash/concurrency execution and retention/key-rotation policy remain prerequisites. No local/production environment flags were enabled or edited; shipped defaults remain off. An outage beyond Tiki's retention cannot be claimed fully recovered by a single bounded backfill window.
+
+### Actual checks and remaining risk
+
+- `go build ./...`: **PASS** during implementation (compilation only, not a database/marketplace acceptance test).
+- `npm run api:generate`: **PASS**; new endpoint/shared canonical contracts and seller API bindings are generated.
+- Added synthetic tests for acceptance/quarantine, stable IDs/exact values, cancellation/refund boundaries, missing paging fields, complete-batch-before-ack, ambiguous ack recovery, unknown notifications, mapping repair via shared inbound, repeated processing, stale lease/generation, stock/outbox ownership and bounded created-date recovery.
+- **Tests have not been run**, respecting the user's instruction. Neither PostgreSQL migration/runtime queries nor a real seller integration is claimed accepted. The existing eBay full-OpenAPI-validation blocker is not changed.
+- No queue/subscription provision, pull, ack, live order backfill or production write was executed by the assistant. Only official documentation was fetched.
+
+## Historical handoff — Phase 3 catalog mapping
 
 - Inspected: **2026-11-30**. Branch: `feat/tiki-open-api-integration`.
 - Starting HEAD: **`9ad0cf2`** (`feat(tiki): normalize read-only marketplace observations`); starting worktree was clean.

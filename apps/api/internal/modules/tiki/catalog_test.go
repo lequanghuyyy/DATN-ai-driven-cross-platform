@@ -96,10 +96,13 @@ func TestMappingUsesOnlyUniqueExactSKUAndPreservesRemoteIdentity(t *testing.T) {
 }
 func TestUnimplementedCapabilitiesNeverEnabledByIdentity(t *testing.T) {
 	for _, c := range []*Connection{nil, {Status: "connected"}} {
-		for _, key := range []string{"order_import", "inventory_write", "product_write", "order_write"} {
+		for _, key := range []string{"inventory_write", "product_write", "order_write"} {
 			if capabilities(c)[key].State != "unsupported" {
 				t.Fatalf("%s enabled without implementation", key)
 			}
+		}
+		if capabilities(c)["order_import"].State == "verified" {
+			t.Fatal("identity alone enabled order import")
 		}
 	}
 }

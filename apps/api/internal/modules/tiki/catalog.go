@@ -78,6 +78,23 @@ type Paging struct {
 	LastPage    int `json:"last_page"`
 	PerPage     int `json:"per_page"`
 }
+
+func (p *Paging) UnmarshalJSON(raw []byte) error {
+	type paging Paging
+	var value paging
+	fields, err := object(raw)
+	if err != nil || json.Unmarshal(raw, &value) != nil {
+		return ErrInvalid
+	}
+	for _, key := range []string{"total", "current_page", "last_page", "per_page"} {
+		if len(fields[key]) == 0 || string(fields[key]) == "null" {
+			return ErrInvalid
+		}
+	}
+	*p = Paging(value)
+	return nil
+}
+
 type CatalogPage struct {
 	Data   []Product `json:"data"`
 	Paging Paging    `json:"paging"`

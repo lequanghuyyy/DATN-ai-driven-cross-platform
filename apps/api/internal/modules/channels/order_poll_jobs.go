@@ -152,6 +152,8 @@ func (r *Repository) orderPollEnabled(connector string) bool {
 		return r.features.WooCommerceOrderImport
 	case "lazada":
 		return r.features.LazadaOrderPolling
+	case "tiki":
+		return r.features.TikiEnabled && r.features.TikiOrderImport
 	default:
 		return false
 	}

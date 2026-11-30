@@ -9,3 +9,5 @@ Inspected 2026-11-29. These are synthetic, reduced fixtures, **not live API capt
 - Inline pagination fixtures in `catalog_test.go` model the Product API `data`/`paging` envelope, with synthetic missing/duplicate/changing pages.
 
 No currency is documented in these bodies. Order tests supply `VND` explicitly as caller-established context; catalog prices remain currency-unverified.
+
+Phase 4 tests derive accepted/quarantined snapshots from the same reduced Order V2 fixture, adding explicit seller confirmation and cancellation history. Queue envelopes/subscriptions in `order_worker_integration_test.go` follow the [in-house queue guide](https://open.tiki.vn/docs/docs/current/guides/event-queues/event-queue-for-in-house-app/), [Event Queue API](https://open.tiki.vn/docs/docs/current/api-references/event-queue-api/) and [event type definitions](https://open.tiki.vn/docs/docs/current/guides/tiki-theory/event-type/), re-inspected 2026-11-30. UUIDs, ack values, credentials and PII canaries are synthetic. These fixtures do not prove seller permissions or production acceptance.

@@ -19,6 +19,7 @@ type Handler struct {
 	Config config.TikiConfig
 	Repo   *Repository
 	Client *Client
+	Orders *OrderWorker
 }
 
 func (h Handler) Status(w http.ResponseWriter, req *http.Request) {
@@ -34,9 +35,24 @@ func (h Handler) Status(w http.ResponseWriter, req *http.Request) {
 		h.fail(w, err)
 		return
 	}
+	caps := capabilities(c)
+	if h.Config.OrderImportEnabled {
+		caps["order_import"] = Capability{State: "not_verified", Reason: "QUEUE_CONFIGURATION_AND_ORDER_READ_REQUIRED"}
+		if c != nil {
+			verified, err := h.Repo.orderImportVerified(ctx, c.ChannelID)
+			if err != nil {
+				h.fail(w, err)
+				return
+			}
+			if c.Status == "connected" && verified {
+				caps["order_import"] = Capability{State: "verified", Reason: "GUARDED_INBOUND_IMPORT"}
+			}
+		}
+	}
 	h.write(w, map[string]any{"enabled": h.Config.Enabled, "configured": h.Config.ClientID != "" && h.Config.ClientSecret != "" && h.Config.ExpectedSellerID != "" && len(h.Config.TokenEncryptionKey) == 32,
-		"environment": "production", "connection": c, "capabilities": capabilities(c),
-		"write_enabled": false, "product_write_enabled": false, "inventory_write_enabled": false, "order_write_enabled": false, "order_import_enabled": false})
+		"environment": "production", "connection": c, "capabilities": caps,
+		"write_enabled": false, "product_write_enabled": false, "inventory_write_enabled": false, "order_write_enabled": false,
+		"order_import_enabled": h.Config.OrderImportEnabled, "queue_consume_enabled": h.Config.QueueConsumeEnabled})
 }
 func (h Handler) Connect(w http.ResponseWriter, req *http.Request) {
 	actor, ok := h.admin(w, req)

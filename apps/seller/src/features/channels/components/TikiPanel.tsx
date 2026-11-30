@@ -93,7 +93,7 @@ export function TikiPanel({ channel, tab, canManage, onUpdated, onSettings }: {
         <Field label="Credentials tại máy chủ" value={status?.configured ? 'Đã cấu hình' : 'Chưa cấu hình'} /><Field label="Xác minh gần nhất" value={formatTime(status?.connection?.last_verified_at)} />
         <Field label="Đồng bộ thành công gần nhất" value={formatTime(channel.last_sync)} /><Field label="Kết nối" value="Client Credentials · Basic · không callback/refresh token" />
       </dl>
-      <p className="text-sm text-graphite">Xác minh danh tính không chứng minh quyền ghi. Tồn kho, nhập đơn và đăng sản phẩm hiện chưa được hỗ trợ; bật cờ cấu hình không mở các thao tác này.</p>
+      <p className="text-sm text-graphite">Xác minh danh tính không chứng minh quyền ghi. Tồn kho và đăng sản phẩm chưa được hỗ trợ. {status?.order_import_enabled ? 'Nhập đơn dùng queue đã được ADMIN phê duyệt và InboundService; đơn thiếu điều kiện được lưu quarantine để retry.' : 'Nhập đơn đang tắt tại máy chủ.'}</p>
       <ul className="grid gap-2 text-sm text-on-surface">{Object.entries(status?.capabilities ?? {}).map(([key, value]) => <li key={key} className="flex flex-wrap justify-between gap-2 border-b border-outline-variant/50 py-2"><span>{capabilityNames[key] ?? key}</span><StatusBadge tone={value.state === 'verified' ? 'success' : 'neutral'}>{value.state === 'verified' ? 'Đã xác minh' : value.state === 'unsupported' ? 'Chưa hỗ trợ' : 'Chưa xác minh'}</StatusBadge></li>)}</ul>
       {canManage ? <div className="flex flex-wrap gap-2">
         <Button disabled={!status?.enabled || !status.configured} loading={busy} onClick={() => connectionAction('connect')}>Kết nối lại Tiki</Button>

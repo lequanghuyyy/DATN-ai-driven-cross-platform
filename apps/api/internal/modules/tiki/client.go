@@ -87,6 +87,9 @@ func (c *Client) request(ctx context.Context, method, path, token string, body [
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		} else {
 			req.Header.Set("Authorization", "Bearer "+token)
+			if method == http.MethodPost {
+				req.Header.Set("Content-Type", "application/json")
+			}
 		}
 		response, err := c.http.Do(req)
 		if err != nil {

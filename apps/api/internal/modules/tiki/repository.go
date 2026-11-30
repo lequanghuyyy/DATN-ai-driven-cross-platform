@@ -49,8 +49,23 @@ func singleShop(ctx context.Context, tx pgx.Tx) (string, error) {
 	}
 	return ids[0], nil
 }
+
+func lockTikiChannel(ctx context.Context, tx pgx.Tx, channel, shop string) error {
+	var id string
+	err := tx.QueryRow(ctx, `SELECT id::text FROM channels WHERE id=$1::uuid AND shop_id=$2::uuid
+		AND code='tiki' AND environment='production' FOR UPDATE`, channel, shop).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotConnected
+	}
+	return err
+}
 func (r *Repository) fingerprint() string {
-	sum := sha256.Sum256([]byte(r.cfg.ClientID + "\x00" + r.cfg.ClientSecret + "\x00" + r.cfg.ExpectedSellerID))
+	return CredentialFingerprint(r.cfg)
+}
+
+// CredentialFingerprint binds shared inbound fencing without exposing credentials or tokens.
+func CredentialFingerprint(cfg config.TikiConfig) string {
+	sum := sha256.Sum256([]byte(cfg.ClientID + "\x00" + cfg.ClientSecret + "\x00" + cfg.ExpectedSellerID))
 	return hex.EncodeToString(sum[:])
 }
 func tokenAAD(shop, channel, seller, fp string) string {
@@ -208,6 +223,9 @@ func (r *Repository) withToken(ctx context.Context, channel string, client *Clie
 	if err != nil {
 		return err
 	}
+	if err = lockTikiChannel(ctx, tx, channel, shop); err != nil {
+		return err
+	}
 	var seller, status, fp string
 	var ciphertext []byte
 	var expiry *time.Time
@@ -312,6 +330,9 @@ func (r *Repository) Disconnect(ctx context.Context, channel, actor string) erro
 	defer tx.Rollback(context.Background())
 	shop, err := singleShop(ctx, tx)
 	if err != nil {
+		return err
+	}
+	if err = lockTikiChannel(ctx, tx, channel, shop); err != nil {
 		return err
 	}
 	command, err := tx.Exec(ctx, `UPDATE tiki_connections SET status='disconnected',access_token_ciphertext=NULL,access_token_expires_at=NULL,

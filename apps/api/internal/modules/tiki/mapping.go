@@ -184,10 +184,20 @@ func (r *Repository) mappingTransaction(ctx context.Context, scope mappingScope)
 	if err != nil {
 		return nil, err
 	}
-	abort := func(err error) (pgx.Tx, error) { _ = tx.Rollback(context.Background()); return nil, err }
+	if err = r.requireScope(ctx, tx, scope); err != nil {
+		_ = tx.Rollback(context.Background())
+		return nil, err
+	}
+	return tx, nil
+}
+
+func (r *Repository) requireScope(ctx context.Context, tx pgx.Tx, scope mappingScope) error {
 	shop, err := singleShop(ctx, tx)
 	if err != nil {
-		return abort(err)
+		return err
+	}
+	if err = lockTikiChannel(ctx, tx, scope.Channel, shop); err != nil {
+		return err
 	}
 	var generation int64
 	var seller, fp, state, channelState string
@@ -196,13 +206,13 @@ func (r *Repository) mappingTransaction(ctx context.Context, scope mappingScope)
 		WHERE t.channel_id=$1::uuid AND t.shop_id=$2::uuid AND c.code='tiki' AND c.environment='production'
 		FOR UPDATE OF t,c`, scope.Channel, shop).Scan(&generation, &seller, &fp, &state, &channelState)
 	if err != nil {
-		return abort(err)
+		return err
 	}
 	if shop != scope.Shop || generation != scope.Generation || seller != scope.Seller ||
 		fp != scope.Credentials || fp != r.fingerprint() || state != "connected" || channelState != "connected" {
-		return abort(ErrConflict)
+		return ErrConflict
 	}
-	return tx, nil
+	return nil
 }
 
 func loadMappingState(ctx context.Context, tx pgx.Tx, channel string, products []Product) ([]coreVariant, []existingListing, string, error) {
@@ -341,7 +351,9 @@ func (r *Repository) Mappings(ctx context.Context, channel string, client *Clien
 		for _, candidate := range preview.Candidates {
 			found, err := client.findSKU(ctx, token, candidate.SellerSKU)
 			if err != nil {
-				if errors.Is(err,ErrIdentity) { return empty,ErrConflict }
+				if errors.Is(err, ErrIdentity) {
+					return empty, ErrConflict
+				}
 				return empty, r.mappingFailure(ctx, scope, err)
 			}
 			if len(found) != 1 || string(found[0].ProductID) != candidate.ProductID || found[0].SKU != candidate.TikiSKU {

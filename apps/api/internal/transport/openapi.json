@@ -14,6 +14,76 @@
     }
   ],
   "paths": {
+    "/api/v1/channels/{channelId}/tiki/orders": {
+      "get": {
+        "operationId": "getTikiOrderIntake",
+        "summary": "Read durable Tiki receipts, quarantine, ack ambiguity and bounded backfill checkpoints without raw payloads",
+        "parameters": [
+          { "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 1 } }
+        ],
+        "responses": {
+          "200": { "description": "Metadata only, 50 receipts/page; encrypted payloads and ack tokens are never returned", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TikiOrderIntake" } } } },
+          "400": { "description": "Invalid receipt page" },
+          "401": { "description": "Unauthenticated" }, "403": { "description": "Staff or administrator required" },
+          "409": { "description": "Tenant guard refused access" }, "503": { "description": "Intake unavailable" }
+        }
+      }
+    },
+    "/api/v1/channels/{channelId}/tiki/orders/configure": {
+      "post": {
+        "operationId": "configureTikiOrders",
+        "summary": "Explicitly attach/disable an existing app-owned queue and approve local import and optional remote pull/ack",
+        "description": "ADMIN plus CSRF. Verifies queue ownership, active subscriptions and seller SID. Does not create queues/subscriptions. Order import and queue consumption have independent default-off server gates. Queue identity cannot be replaced in place. A fresh approval is required after reconnect/generation changes.",
+        "parameters": [{ "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TikiQueueConfiguration" } } } },
+        "responses": {
+          "200": { "description": "Configuration audited; no queue creation or implicit startup consumption" },
+          "400": { "description": "Invalid configuration" }, "401": { "description": "Unauthenticated" },
+          "403": { "description": "Administrator and CSRF required" }, "409": { "description": "Identity, subscription or generation conflict" },
+          "502": { "description": "Remote verification refused" }, "503": { "description": "Server gate or connector unavailable" }
+        }
+      }
+    },
+    "/api/v1/channels/{channelId}/tiki/orders/receipts/{receiptId}/retry": {
+      "post": {
+        "operationId": "retryTikiOrderReceipt",
+        "summary": "Requeue durable quarantine after correction; always refetch current detail and use the same InboundService",
+        "parameters": [
+          { "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "receiptId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "200": { "description": "Retry queued and audited; no force-accept or direct stock mutation" },
+          "401": { "description": "Unauthenticated" }, "403": { "description": "Administrator and CSRF required" },
+          "409": { "description": "Receipt processed, leased, absent or connection changed" }, "503": { "description": "Import disabled or unavailable" }
+        }
+      }
+    },
+    "/api/v1/channels/{channelId}/tiki/orders/backfill": {
+      "post": {
+        "operationId": "backfillTikiOrders",
+        "summary": "Request an idempotent bounded created-date recovery scan; never use deprecated updated-date polling",
+        "description": "ADMIN plus CSRF and order_import gate. Fixed past window <=7 days with whole-second RFC3339 bounds. At most 50 pages/1000 orders; per-page receipt persistence and checkpoint commit atomically. Moving/incomplete pagination requires review and a new explicit request. Listing is discovery only; every order is fetched by detail before intake.",
+        "parameters": [{ "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": {
+          "type": "object", "additionalProperties": false, "required": ["request_key", "created_from", "created_to"],
+          "properties": {
+            "request_key": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,128}$" },
+            "created_from": { "type": "string", "format": "date-time" },
+            "created_to": { "type": "string", "format": "date-time" }
+          }
+        } } } },
+        "responses": {
+          "200": { "description": "Checkpointed request recorded or idempotently replayed", "content": { "application/json": { "schema": {
+            "type": "object", "required": ["id", "status"], "properties": { "id": { "type": "string", "format": "uuid" }, "status": { "type": "string", "enum": ["queued", "recorded"] } }
+          } } } },
+          "400": { "description": "Invalid key/window" }, "401": { "description": "Unauthenticated" },
+          "403": { "description": "Administrator and CSRF required" }, "409": { "description": "Request or generation conflict" },
+          "503": { "description": "Import disabled or unavailable" }
+        }
+      }
+    },
     "/api/v1/channels/{channelId}/tiki/mappings/preview": {
       "post": {
         "operationId": "previewTikiMappings",
@@ -11256,6 +11326,51 @@
       }
     },
     "schemas": {
+      "TikiQueueConfiguration": {
+        "type": "object", "additionalProperties": false, "required": ["queue_code", "enabled", "consume_events"],
+        "properties": {
+          "queue_code": { "type": "string", "format": "uuid" },
+          "enabled": { "type": "boolean", "description": "Explicit local import approval; disabling does not require remote verification" },
+          "consume_events": { "type": "boolean", "description": "Explicit production pull/ack permission, in addition to the separate server gate" }
+        }
+      },
+      "TikiOrderReceipt": {
+        "type": "object",
+        "required": ["id", "external_order_id", "event_id", "state", "safe_error_code", "attempts", "inbound_event_id", "core_order_id", "updated_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" }, "external_order_id": { "type": "string" },
+          "event_id": { "type": "string" }, "state": { "type": "string", "enum": ["pending", "running", "quarantined", "processed"] },
+          "safe_error_code": { "type": "string" }, "attempts": { "type": "integer" },
+          "inbound_event_id": { "type": "string", "format": "uuid", "nullable": true },
+          "core_order_id": { "type": "string", "format": "uuid", "nullable": true },
+          "updated_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "TikiOrderBackfill": {
+        "type": "object",
+        "required": ["id", "created_from", "created_to", "next_page", "state", "safe_error_code", "expected_total", "credential_generation", "updated_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "created_from": { "type": "string", "format": "date-time" }, "created_to": { "type": "string", "format": "date-time" },
+          "next_page": { "type": "integer" }, "state": { "type": "string", "enum": ["queued", "completed", "needs_review"] },
+          "safe_error_code": { "type": "string", "nullable": true }, "expected_total": { "type": "integer", "nullable": true },
+          "credential_generation": { "type": "string" }, "updated_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "TikiOrderIntake": {
+        "type": "object",
+        "required": ["queue", "credential_generation", "current_generation", "order_import_enabled", "queue_consume_enabled", "orders_read_verified", "safe_error_code", "pending", "quarantined", "ack_unknown", "receipts", "has_more", "backfills"],
+        "properties": {
+          "queue": { "nullable": true, "allOf": [{ "$ref": "#/components/schemas/TikiQueueConfiguration" }] },
+          "credential_generation": { "type": "string" }, "current_generation": { "type": "boolean" },
+          "order_import_enabled": { "type": "boolean" }, "queue_consume_enabled": { "type": "boolean" },
+          "orders_read_verified": { "type": "boolean" }, "safe_error_code": { "type": "string", "nullable": true },
+          "pending": { "type": "integer", "format": "int64" }, "quarantined": { "type": "integer", "format": "int64" },
+          "ack_unknown": { "type": "integer", "format": "int64", "description": "Ack result lost/ambiguous; next cycle pulls without replaying a stale token" },
+          "receipts": { "type": "array", "items": { "$ref": "#/components/schemas/TikiOrderReceipt" } },
+          "has_more": { "type": "boolean" }, "backfills": { "type": "array", "items": { "$ref": "#/components/schemas/TikiOrderBackfill" } }
+        }
+      },
       "TikiMappingCandidate": {
         "type": "object",
         "required": ["product_id", "tiki_sku", "seller_sku", "status", "active_state", "verified"],
@@ -17141,7 +17256,7 @@
       },
       "CanonicalInboundOrderEvent": {
         "type": "object",
-        "description": "Canonical simulator payload. External listing identifiers are resolved through channel_listings and are never treated as canonical SKUs.",
+        "description": "Shared canonical marketplace/simulator event. external_listing_id means the recorded external_sku, not remote product_id; external_variant_id is the channel-scoped mapping identity. Source polling also covers Tiki event-queue pull and explicitly approved created-date recovery. No source allowlist bypass.",
         "required": [
           "shop_id",
           "channel_id",
@@ -17153,6 +17268,23 @@
           "currency"
         ],
         "properties": {
+          "connection_generation": { "type": "string", "pattern": "^[1-9][0-9]{0,19}$", "description": "Required by Tiki's fenced inbound gate, optional for existing connectors" },
+          "shipping": { "$ref": "#/components/schemas/UnifiedShippingDetails" },
+          "source": { "type": "string", "enum": ["webhook", "polling", "simulator"] },
+          "lifecycle_target": { "type": "string", "enum": ["confirmed", "packed", "shipped", "delivered"] },
+          "external_revision": { "type": "string", "maxLength": 128 },
+          "external_created_at": { "type": "string", "format": "date-time" },
+          "external_updated_at": { "type": "string", "format": "date-time" },
+          "external_order_number": { "type": "string", "maxLength": 128 },
+          "items_subtotal": { "type": "string" }, "discount_total": { "type": "string" },
+          "shipping_total": { "type": "string" }, "tax_total": { "type": "string" },
+          "extra_charges": { "type": "string" }, "marketplace_total": { "type": "string" },
+          "payment_status": { "type": "string" }, "payment_method": { "type": "string" }, "payment_provider": { "type": "string" },
+          "amount_paid": { "type": "string" }, "amount_due": { "type": "string" }, "payment_observed_at": { "type": "string", "format": "date-time" },
+          "customer_name": { "type": "string", "maxLength": 200 }, "customer_phone": { "type": "string", "maxLength": 64 },
+          "customer_email": { "type": "string", "maxLength": 200 }, "recipient_name": { "type": "string", "maxLength": 200 },
+          "recipient_phone": { "type": "string", "maxLength": 64 }, "delivery_address": { "type": "string", "maxLength": 500 },
+          "delivery_note": { "type": "string", "maxLength": 500 }, "delivery_method": { "type": "string", "maxLength": 100 },
           "shop_id": {
             "type": "string",
             "format": "uuid"
@@ -17173,7 +17305,9 @@
             "type": "string",
             "enum": [
               "created",
-              "cancelled"
+              "cancelled",
+              "updated",
+              "payment_observed"
             ]
           },
           "external_status": {
@@ -17200,6 +17334,13 @@
             "items": {
               "type": "object",
               "properties": {
+                "external_sku": { "type": "string", "maxLength": 128, "description": "Independent platform SKU, e.g. Tiki sku; not a Core SKU rewrite" },
+                "external_line_id": { "type": "string", "maxLength": 128 },
+                "external_product_id": { "type": "string", "maxLength": 128 },
+                "sku": { "type": "string", "maxLength": 128 },
+                "product_name": { "type": "string", "maxLength": 500 },
+                "original_unit_price": { "type": "string" }, "discount_total": { "type": "string" },
+                "final_line_total": { "type": "string" }, "tax_total": { "type": "string" },
                 "external_listing_id": {
                   "type": "string",
                   "maxLength": 128

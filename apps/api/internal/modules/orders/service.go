@@ -1341,6 +1341,18 @@ func enrichMarketplaceCancellationGuard(ctx context.Context, db dbgen.DBTX, orde
 }
 
 func enrichUnifiedShipping(ctx context.Context, db dbgen.DBTX, order *Order) {
+	if order.ChannelCode == "tiki" {
+		var raw []byte
+		if err := db.QueryRow(ctx, `SELECT details FROM order_shipping_observations WHERE order_id=$1::uuid`, order.ID).Scan(&raw); err == nil {
+			var observed UnifiedShippingDetails
+			if json.Unmarshal(raw, &observed) == nil {
+				observed.RecipientName, observed.RecipientPhone = order.RecipientName, order.RecipientPhone
+				observed.DeliveryAddress, observed.DeliveryMethod = order.DeliveryAddress, order.DeliveryMethod
+				order.UnifiedShipping = &observed
+				return
+			}
+		}
+	}
 	shipping := UnifiedShippingDetails{
 		DeliveryMethod:  order.DeliveryMethod,
 		RecipientName:   order.RecipientName,

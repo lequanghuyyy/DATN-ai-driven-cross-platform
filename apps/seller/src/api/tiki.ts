@@ -12,6 +12,7 @@ export type TikiStatus = {
   capabilities: Record<string, { state: 'verified' | 'not_verified' | 'unsupported'; reason?: string }>;
   write_enabled: boolean; product_write_enabled: boolean; inventory_write_enabled: boolean;
   order_write_enabled: boolean; order_import_enabled: boolean;
+  queue_consume_enabled?: boolean;
 };
 export type TikiProduct = components['schemas']['TikiProduct'];
 export type TikiCatalog = components['schemas']['TikiCatalog'];
@@ -35,3 +36,13 @@ export const getTikiCatalog = (id: string, page = 1, signal?: AbortSignal) =>
 export const previewTikiMappings = (id: string) => request<TikiMappingReport>(`${channelPath(id)}/mappings/preview`, 'POST');
 export const importTikiMappings = (id: string, fingerprint: string) =>
   request<TikiMappingReport>(`${channelPath(id)}/mappings/import`, 'POST', undefined, { fingerprint });
+export type TikiOrderIntake = components['schemas']['TikiOrderIntake'];
+export type TikiQueueConfiguration = components['schemas']['TikiQueueConfiguration'];
+export const getTikiOrderIntake = (id: string, page = 1, signal?: AbortSignal) =>
+  request<TikiOrderIntake>(`${channelPath(id)}/orders?page=${page}`, 'GET', signal);
+export const configureTikiOrders = (id: string, configuration: TikiQueueConfiguration) =>
+  request<{ status: string }>(`${channelPath(id)}/orders/configure`, 'POST', undefined, configuration);
+export const retryTikiOrderReceipt = (id: string, receiptId: string) =>
+  request<{ status: string }>(`${channelPath(id)}/orders/receipts/${encodeURIComponent(receiptId)}/retry`, 'POST');
+export const backfillTikiOrders = (id: string, input: { request_key: string; created_from: string; created_to: string }) =>
+  request<{ id: string; status: 'queued' | 'recorded' }>(`${channelPath(id)}/orders/backfill`, 'POST', undefined, input);

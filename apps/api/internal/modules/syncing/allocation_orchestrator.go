@@ -1197,6 +1197,9 @@ func retryDelay(attempt int32) time.Duration {
 	return time.Second * time.Duration(1<<uint(attempt-1))
 }
 
+// RetryDelay is the bounded worker backoff shared with connector intake.
+func RetryDelay(attempt int32) time.Duration { return retryDelay(attempt) }
+
 func (o *AllocationOrchestrator) verifyDirection(ctx context.Context, plan allocationPlanRun, items []allocationRunItem, direction string) error {
 	rows, err := o.pool.Query(ctx, `SELECT id::text,listing_id::text,direction,status,before_quantity,target_quantity,
 		attempt_count FROM allocation_execution_steps WHERE plan_id=$1::uuid AND direction=$2 ORDER BY listing_id`, plan.id, direction)

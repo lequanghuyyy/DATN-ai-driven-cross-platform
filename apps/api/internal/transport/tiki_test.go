@@ -30,6 +30,9 @@ func TestTikiRoutesRequireSessionAdminAndCSRF(t *testing.T) {
 		"/api/v1/channels/11111111-1111-4111-8111-111111111111/tiki/disconnect",
 		"/api/v1/channels/11111111-1111-4111-8111-111111111111/tiki/mappings/preview",
 		"/api/v1/channels/11111111-1111-4111-8111-111111111111/tiki/mappings/import",
+		"/api/v1/channels/11111111-1111-4111-8111-111111111111/tiki/orders/configure",
+		"/api/v1/channels/11111111-1111-4111-8111-111111111111/tiki/orders/backfill",
+		"/api/v1/channels/11111111-1111-4111-8111-111111111111/tiki/orders/receipts/22222222-2222-4222-8222-222222222222/retry",
 	} {
 		for _, kind := range []string{"anonymous", "staff", "csrf_missing"} {
 			t.Run(path+"/"+kind, func(t *testing.T) {
@@ -56,7 +59,7 @@ func TestTikiRoutesRequireSessionAdminAndCSRF(t *testing.T) {
 		}
 	}
 	router := New(health.Handler{}, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), &Dependencies{Tiki: &tiki.Handler{}})
-	for _, path := range []string{"/api/v1/integrations/tiki/status", "/api/v1/channels/11111111-1111-4111-8111-111111111111/tiki/products"} {
+	for _, path := range []string{"/api/v1/integrations/tiki/status", "/api/v1/channels/11111111-1111-4111-8111-111111111111/tiki/products", "/api/v1/channels/11111111-1111-4111-8111-111111111111/tiki/orders"} {
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 		if w.Code != 401 {

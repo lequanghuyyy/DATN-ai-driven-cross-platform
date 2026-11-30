@@ -4,6 +4,80 @@
  */
 
 export interface paths {
+    "/api/v1/channels/{channelId}/tiki/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read durable Tiki receipts, quarantine, ack ambiguity and bounded backfill checkpoints without raw payloads */
+        get: operations["getTikiOrderIntake"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/tiki/orders/configure": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Explicitly attach/disable an existing app-owned queue and approve local import and optional remote pull/ack
+         * @description ADMIN plus CSRF. Verifies queue ownership, active subscriptions and seller SID. Does not create queues/subscriptions. Order import and queue consumption have independent default-off server gates. Queue identity cannot be replaced in place. A fresh approval is required after reconnect/generation changes.
+         */
+        post: operations["configureTikiOrders"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/tiki/orders/receipts/{receiptId}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Requeue durable quarantine after correction; always refetch current detail and use the same InboundService */
+        post: operations["retryTikiOrderReceipt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/tiki/orders/backfill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request an idempotent bounded created-date recovery scan; never use deprecated updated-date polling
+         * @description ADMIN plus CSRF and order_import gate. Fixed past window <=7 days with whole-second RFC3339 bounds. At most 50 pages/1000 orders; per-page receipt persistence and checkpoint commit atomically. Moving/incomplete pagination requires review and a new explicit request. Listing is discovery only; every order is fetched by detail before intake.
+         */
+        post: operations["backfillTikiOrders"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/channels/{channelId}/tiki/mappings/preview": {
         parameters: {
             query?: never;
@@ -3573,6 +3647,67 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        TikiQueueConfiguration: {
+            /** Format: uuid */
+            queue_code: string;
+            /** @description Explicit local import approval; disabling does not require remote verification */
+            enabled: boolean;
+            /** @description Explicit production pull/ack permission, in addition to the separate server gate */
+            consume_events: boolean;
+        };
+        TikiOrderReceipt: {
+            /** Format: uuid */
+            id: string;
+            external_order_id: string;
+            event_id: string;
+            /** @enum {string} */
+            state: "pending" | "running" | "quarantined" | "processed";
+            safe_error_code: string;
+            attempts: number;
+            /** Format: uuid */
+            inbound_event_id: string | null;
+            /** Format: uuid */
+            core_order_id: string | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        TikiOrderBackfill: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            created_from: string;
+            /** Format: date-time */
+            created_to: string;
+            next_page: number;
+            /** @enum {string} */
+            state: "queued" | "completed" | "needs_review";
+            safe_error_code: string | null;
+            expected_total: number | null;
+            credential_generation: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        TikiOrderIntake: {
+            queue: components["schemas"]["TikiQueueConfiguration"] | null;
+            credential_generation: string;
+            current_generation: boolean;
+            order_import_enabled: boolean;
+            queue_consume_enabled: boolean;
+            orders_read_verified: boolean;
+            safe_error_code: string | null;
+            /** Format: int64 */
+            pending: number;
+            /** Format: int64 */
+            quarantined: number;
+            /**
+             * Format: int64
+             * @description Ack result lost/ambiguous; next cycle pulls without replaying a stale token
+             */
+            ack_unknown: number;
+            receipts: components["schemas"]["TikiOrderReceipt"][];
+            has_more: boolean;
+            backfills: components["schemas"]["TikiOrderBackfill"][];
+        };
         TikiMappingCandidate: {
             product_id: string;
             tiki_sku: string;
@@ -6534,8 +6669,42 @@ export interface components {
             limit?: number;
             offset?: number;
         };
-        /** @description Canonical simulator payload. External listing identifiers are resolved through channel_listings and are never treated as canonical SKUs. */
+        /** @description Shared canonical marketplace/simulator event. external_listing_id means the recorded external_sku, not remote product_id; external_variant_id is the channel-scoped mapping identity. Source polling also covers Tiki event-queue pull and explicitly approved created-date recovery. No source allowlist bypass. */
         CanonicalInboundOrderEvent: {
+            /** @description Required by Tiki's fenced inbound gate, optional for existing connectors */
+            connection_generation?: string;
+            shipping?: components["schemas"]["UnifiedShippingDetails"];
+            /** @enum {string} */
+            source?: "webhook" | "polling" | "simulator";
+            /** @enum {string} */
+            lifecycle_target?: "confirmed" | "packed" | "shipped" | "delivered";
+            external_revision?: string;
+            /** Format: date-time */
+            external_created_at?: string;
+            /** Format: date-time */
+            external_updated_at?: string;
+            external_order_number?: string;
+            items_subtotal?: string;
+            discount_total?: string;
+            shipping_total?: string;
+            tax_total?: string;
+            extra_charges?: string;
+            marketplace_total?: string;
+            payment_status?: string;
+            payment_method?: string;
+            payment_provider?: string;
+            amount_paid?: string;
+            amount_due?: string;
+            /** Format: date-time */
+            payment_observed_at?: string;
+            customer_name?: string;
+            customer_phone?: string;
+            customer_email?: string;
+            recipient_name?: string;
+            recipient_phone?: string;
+            delivery_address?: string;
+            delivery_note?: string;
+            delivery_method?: string;
             /** Format: uuid */
             shop_id: string;
             /** Format: uuid */
@@ -6543,7 +6712,7 @@ export interface components {
             external_order_id: string;
             event_id: string;
             /** @enum {string} */
-            event_type: "created" | "cancelled";
+            event_type: "created" | "cancelled" | "updated" | "payment_observed";
             external_status: string;
             /** Format: date-time */
             event_timestamp: string;
@@ -6551,6 +6720,16 @@ export interface components {
             currency: "VND";
             reason?: string;
             lines?: {
+                /** @description Independent platform SKU, e.g. Tiki sku; not a Core SKU rewrite */
+                external_sku?: string;
+                external_line_id?: string;
+                external_product_id?: string;
+                sku?: string;
+                product_name?: string;
+                original_unit_price?: string;
+                discount_total?: string;
+                final_line_total?: string;
+                tax_total?: string;
                 external_listing_id?: string;
                 external_variant_id?: string;
                 /** Format: int64 */
@@ -7791,6 +7970,252 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    getTikiOrderIntake: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Metadata only, 50 receipts/page; encrypted payloads and ack tokens are never returned */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TikiOrderIntake"];
+                };
+            };
+            /** @description Invalid receipt page */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Staff or administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Tenant guard refused access */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Intake unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    configureTikiOrders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TikiQueueConfiguration"];
+            };
+        };
+        responses: {
+            /** @description Configuration audited; no queue creation or implicit startup consumption */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid configuration */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Administrator and CSRF required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Identity, subscription or generation conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Remote verification refused */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Server gate or connector unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    retryTikiOrderReceipt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+                receiptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Retry queued and audited; no force-accept or direct stock mutation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Administrator and CSRF required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Receipt processed, leased, absent or connection changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Import disabled or unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    backfillTikiOrders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    request_key: string;
+                    /** Format: date-time */
+                    created_from: string;
+                    /** Format: date-time */
+                    created_to: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Checkpointed request recorded or idempotently replayed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** @enum {string} */
+                        status: "queued" | "recorded";
+                    };
+                };
+            };
+            /** @description Invalid key/window */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Administrator and CSRF required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request or generation conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Import disabled or unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     previewTikiMappings: {
         parameters: {
             query?: never;

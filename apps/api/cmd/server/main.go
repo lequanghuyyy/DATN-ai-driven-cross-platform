@@ -123,6 +123,8 @@ func run(logger *slog.Logger) error {
 		LazadaProductWrite:        cfg.Lazada.Enabled && cfg.Lazada.ProductWriteEnabled,
 		LazadaOrderWrite:          cfg.Lazada.Enabled && cfg.Lazada.WriteEnabled && cfg.Lazada.OrderWriteEnabled,
 		TikiEnabled:               cfg.Tiki.Enabled,
+		TikiOrderImport:           cfg.Tiki.Enabled && cfg.Tiki.OrderImportEnabled,
+		TikiCredentialFingerprint: tiki.CredentialFingerprint(cfg.Tiki),
 	})
 	deps.Channels = channelRepository
 	deps.OrderPollRequests = channelRepository
@@ -192,7 +194,7 @@ func run(logger *slog.Logger) error {
 		deps.BulkAdjust = inventory.NewBulkAdjustService(pool).WithEvents(recorder)
 		deps.InventoryExport = inventory.NewExportService(pool)
 		deps.Orders = orders.NewService(pool).WithEvents(recorder)
-		deps.Inbound = orders.NewInboundService(pool).WithEvents(recorder)
+		deps.Inbound = orders.NewInboundService(pool).WithEvents(recorder).WithTikiOrderImport(cfg.Tiki.OrderImportEnabled, tiki.CredentialFingerprint(cfg.Tiki))
 		deps.Receiving = receiving.NewService(pool).WithEvents(recorder)
 		// The catalogue lifecycle writer sits in the same gate. It moves no stock, but
 		// archiving a product removes it from LookupReservableVariant and there is no
@@ -287,6 +289,26 @@ func run(logger *slog.Logger) error {
 	deps.Ebay = &ebay.Integration{Config: cfg.Ebay, Repo: ebayRepo, Client: ebayClient, Pool: pool, Inbound: deps.Inbound, Timeout: 20 * time.Second, FrontendOrigin: frontendOrigin}
 	deps.Lazada = &lazada.Handler{Config: cfg.Lazada, Repo: lazada.NewRepository(pool, cfg.Lazada.TokenEncryptionKey), Client: lazada.NewClient(cfg.Lazada), FrontendOrigin: frontendOrigin}
 	deps.Tiki = &tiki.Handler{Config: cfg.Tiki, Repo: tiki.NewRepository(pool, cfg.Tiki), Client: tiki.NewClient(cfg.Tiki)}
+	if cfg.Tiki.Enabled && cfg.Tiki.OrderImportEnabled {
+		// Production generic Core write routes stay closed. This authenticated connector
+		// still uses the same lifecycle and transactional outbox, never a stock shortcut.
+		tikiInbound := orders.NewInboundService(pool).WithTikiOrderImport(true, tiki.CredentialFingerprint(cfg.Tiki)).
+			WithEvents(func(q *dbgen.Queries) outbox.Recorder { return outbox.NewSQLRecorder(q) })
+		tikiOrders := &tiki.OrderWorker{Repo: deps.Tiki.Repo, Client: deps.Tiki.Client, Inbound: tikiInbound}
+		deps.Tiki.Orders = tikiOrders
+		if deps.OrderPollers == nil {
+			deps.OrderPollers = make(map[string]channels.OrderPoller)
+		}
+		deps.OrderPollers["tiki"] = tikiOrders
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			if err := tikiOrders.Run(signals); err != nil && !errors.Is(err, context.Canceled) {
+				logger.Error("Tiki order scheduler stopped", "error_code", "TIKI_ORDER_SCHEDULER_STOPPED")
+			}
+		}()
+		defer func() { <-done }()
+	}
 	if cfg.Lazada.Enabled {
 		lazadaInbound := deps.Inbound
 		if lazadaInbound == nil {
@@ -447,6 +469,11 @@ func run(logger *slog.Logger) error {
 		lazadaInventoryAdapter := &lazada.InventoryAdapter{Config: cfg.Lazada, Pool: pool, Repo: deps.Lazada.Repo, Client: deps.Lazada.Client}
 		channelAdapters["lazada"] = syncing.AdapterPair{Environment: "production", Deliverer: lazadaInventoryAdapter, Reader: lazadaInventoryAdapter,
 			InventoryWriteEnabled: cfg.Lazada.InventoryWriteEnabled}
+	}
+	if cfg.Tiki.Enabled {
+		tikiInventoryAdapter := tiki.NewInventoryAdapter(deps.Tiki.Repo)
+		channelAdapters["tiki"] = syncing.AdapterPair{Environment: "production", Deliverer: tikiInventoryAdapter, Reader: tikiInventoryAdapter,
+			InventoryWriteEnabled: false}
 	}
 	newAdapterRouter := func(activeSimulator *syncing.Simulator) *syncing.AdapterRouter {
 		if len(channelAdapters) == 0 && activeSimulator == nil {

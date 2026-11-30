@@ -121,9 +121,9 @@ func capabilities(c *Connection) map[string]Capability {
 		"seller_read":     {State: identity},
 		"catalog_read":    {State: read},
 		"sku_mapping":     {State: read},
-		"inventory_read":  {State: "unsupported", Reason: "WAREHOUSE_MAPPING_NOT_IMPLEMENTED"},
-		"inventory_write": {State: "unsupported", Reason: "UPDATE_SKU_VERSION_CONFLICT_AND_WAREHOUSE_SEMANTICS"},
-		"order_import":    {State: "unsupported", Reason: "EVENT_QUEUE_INGESTION_NOT_IMPLEMENTED"},
+		"inventory_read":  {State: "unsupported", Reason: inventoryReadBlockReason},
+		"inventory_write": {State: "unsupported", Reason: inventoryWriteBlockReason},
+		"order_import":    {State: "not_verified", Reason: "ORDER_IMPORT_REQUIRES_EXPLICIT_CONFIGURATION"},
 		"product_write":   {State: "unsupported", Reason: "PUBLICATION_WORKFLOW_NOT_IMPLEMENTED"},
 		"order_write":     {State: "unsupported", Reason: "OPERATION_MODEL_TRANSITIONS_NOT_IMPLEMENTED"},
 	}
