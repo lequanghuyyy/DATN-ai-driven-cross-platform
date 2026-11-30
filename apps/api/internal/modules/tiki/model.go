@@ -125,9 +125,9 @@ func capabilities(c *Connection) map[string]Capability {
 		"inventory_write":       {State: "unsupported", Reason: inventoryWriteBlockReason},
 		"order_import":          {State: "not_verified", Reason: "ORDER_IMPORT_REQUIRES_EXPLICIT_CONFIGURATION"},
 		"publication_preflight": {State: "supported", Reason: "LOCAL_CONFIGURATION_ONLY"},
-		"product_write":         {State: "unsupported", Reason: "TIKI_SAFE_CREATE_UNVERIFIED"},
-		"price_write":           {State: "unsupported", Reason: "TIKI_PRICE_WRITE_UNVERIFIED"},
-		"active_write":          {State: "unsupported", Reason: "TIKI_ACTIVE_WRITE_UNVERIFIED"},
+		"product_write":         {State: "unsupported", Reason: channels.TikiProductWriteBlocked},
+		"price_write":           {State: "unsupported", Reason: channels.TikiPriceWriteBlocked},
+		"active_write":          {State: "unsupported", Reason: channels.TikiActiveWriteBlocked},
 		"order_write":           {State: "unsupported", Reason: "OPERATION_MODEL_TRANSITIONS_NOT_IMPLEMENTED"},
 	}
 }

@@ -27,6 +27,8 @@ type OrderReceiptView struct {
 	UpdatedAt       time.Time `json:"updated_at"`
 }
 type OrderIntakeState struct {
+	LastPullAt         *time.Time          `json:"last_pull_at,omitempty"`
+	OrdersReadAt       *time.Time          `json:"orders_read_at,omitempty"`
 	Queue              *QueueConfiguration `json:"queue"`
 	Generation         string              `json:"credential_generation"`
 	Current            bool                `json:"current_generation"`
@@ -67,9 +69,9 @@ func (r *Repository) OrderIntake(ctx context.Context, channel string, page int) 
 	var config QueueConfiguration
 	err = tx.QueryRow(ctx, `SELECT q.queue_code::text,q.enabled,q.consume_events,q.generation::text,
 		q.generation=t.generation AND q.credential_fingerprint=t.credential_fingerprint AND q.credential_fingerprint=$2 AND q.seller_sid=t.sid,
-		q.orders_read_verified_at IS NOT NULL,q.safe_error_code FROM tiki_order_queues q JOIN tiki_connections t ON t.channel_id=q.channel_id
+		q.orders_read_verified_at IS NOT NULL,q.safe_error_code,q.last_pull_at,q.orders_read_verified_at FROM tiki_order_queues q JOIN tiki_connections t ON t.channel_id=q.channel_id
 		WHERE q.channel_id=$1::uuid`, channel, r.fingerprint()).
-		Scan(&config.QueueCode, &config.Enabled, &config.ConsumeEvents, &state.Generation, &state.Current, &state.OrdersReadVerified, &state.SafeError)
+		Scan(&config.QueueCode, &config.Enabled, &config.ConsumeEvents, &state.Generation, &state.Current, &state.OrdersReadVerified, &state.SafeError, &state.LastPullAt, &state.OrdersReadAt)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return state, err
 	}

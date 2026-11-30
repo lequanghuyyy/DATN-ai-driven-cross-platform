@@ -2,6 +2,7 @@ import type { components, operations } from './generated/openapi';
 import { apiFetch, createApiClient } from './client';
 import { ApiRequestError, parseApiError } from '../core/api-error';
 import { pageOf, type Page } from './list';
+import { notifyChannelChanged } from './channel-changes';
 
 export type ProductSummary = components['schemas']['ProductSummary'];
 export type ProductDetail = components['schemas']['ProductDetail'];
@@ -88,7 +89,9 @@ export async function setChannelPrice(productId: string, channelId: string, vari
     const body = await response.json().catch(() => undefined);
     throw new ApiRequestError(body && typeof body === 'object' ? parseApiError(body) : { code: 'CHANNEL_PRICE_WRITE_FAILED', message: 'Không thể lưu giá theo kênh.', request_id: '' }, response.status);
   }
-  return response.json() as Promise<ChannelVariantPrice>;
+  const result = await response.json() as ChannelVariantPrice;
+  notifyChannelChanged({ channelId, productId, kind: 'price' });
+  return result;
 }
 
 export async function listProductPublications(productId: string, signal?: AbortSignal): Promise<ProductPublicationCollection> {
@@ -127,6 +130,7 @@ export async function createProductPublication(productId: string, input: Publica
     throw new Error('Không thể gửi yêu cầu đăng sản phẩm.');
   }
   if (!data) throw new Error('Phản hồi yêu cầu đăng sản phẩm không hợp lệ.');
+  notifyChannelChanged({ channelId: input.channel_id, productId, kind: 'catalog' });
   return data;
 }
 
@@ -154,6 +158,7 @@ export async function retryProductPublication(productId: string, channelId: stri
     throw new Error('Không thể gửi yêu cầu thử lại.');
   }
   if (!data) throw new Error('Phản hồi thử lại đăng sản phẩm không hợp lệ.');
+  notifyChannelChanged({ channelId, productId, kind: 'catalog' });
   return data;
 }
 

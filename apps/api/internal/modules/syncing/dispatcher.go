@@ -973,7 +973,7 @@ func recordListingPush(ctx context.Context, pool *pgxpool.Pool, listingID string
 }
 
 func recordAttemptEvidence(ctx context.Context, pool *pgxpool.Pool, req PushRequest, result PushResult, cause error) error {
-	if (req.ChannelCode != "shopify" && req.ChannelCode != "ebay" && req.ChannelCode != "woocommerce" && req.ChannelCode != "lazada") || !result.EvidenceAvailable {
+	if (req.ChannelCode != "shopify" && req.ChannelCode != "ebay" && req.ChannelCode != "woocommerce" && req.ChannelCode != "lazada" && req.ChannelCode != "tiki") || !result.EvidenceAvailable {
 		return nil
 	}
 	status := result.VerificationStatus

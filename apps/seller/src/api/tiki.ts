@@ -1,6 +1,7 @@
 import { apiFetch } from './client';
 import { ApiRequestError, parseApiError } from '../core/api-error';
 import type { components } from './generated/openapi';
+import { notifyChannelChanged } from './channel-changes';
 
 export type TikiConnection = {
   channel_id: string; seller_id: string; sid: string; seller_name: string;
@@ -24,7 +25,12 @@ async function request<T>(path: string, method = 'GET', signal?: AbortSignal, bo
     ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   });
   if (!response.ok) throw new ApiRequestError(parseApiError(await response.json()), response.status);
-  return response.json() as Promise<T>;
+  const data = await response.json() as T;
+  if (method !== 'GET' && !path.endsWith('/mappings/preview')) {
+    const channelId = path.match(/\/channels\/([^/]+)\//)?.[1] ?? (data as { connection?: { channel_id?: string } }).connection?.channel_id;
+    if (channelId) notifyChannelChanged({ channelId, kind: path.includes('/orders') ? 'orders' : path.includes('/mappings/') ? 'mapping' : 'connection' });
+  }
+  return data;
 }
 const channelPath = (id: string) => `/api/v1/channels/${encodeURIComponent(id)}/tiki`;
 export const getTikiStatus = (signal?: AbortSignal, channelId?: string) =>

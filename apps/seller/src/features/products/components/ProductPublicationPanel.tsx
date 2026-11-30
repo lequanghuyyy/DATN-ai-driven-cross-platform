@@ -19,6 +19,7 @@ import { ChannelBrandIcon } from '../../../components/common/ChannelBrandIcon';
 import { Modal } from '../../../components/ui/Modal';
 import { newIdempotencyKey } from '../product.write';
 import { ProductInventorySync } from './ProductInventorySync';
+import { useChannelChanges } from '../../shared/useChannelChanges';
 import { ProductChannelActionCard, ProductChannelNotice, ProductChannelProgressNotice, ProductChannelStatusGrid } from './ProductChannelUi';
 
 const publicationLabels: Record<string, string> = {
@@ -152,6 +153,9 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
     setCollection(result);
     setStatusLoadError(null);
   }, [productId]);
+  useChannelChanges(channelFilter, (change) => {
+    if (!change.productId || change.productId === productId) void refresh().catch((cause: unknown) => setStatusLoadError(userError(cause, 'Không thể làm mới trạng thái kênh.')));
+  });
 
   useEffect(() => {
     const controller = new AbortController();

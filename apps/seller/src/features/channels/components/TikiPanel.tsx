@@ -6,10 +6,11 @@ import { Card } from '../../../components/ui/Card';
 import { LoadingState } from '../../../components/common/ScreenState';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { ChannelProductsWorkspace } from './ChannelProductsWorkspace';
+import { channelCapabilityMessage } from '../channel-messages';
 
 const capabilityNames: Record<string, string> = {
   publication_preflight: 'Cấu hình và preflight publication nội bộ', price_write: 'Ghi giá Tiki', active_write: 'Bật/tắt bán Tiki',
-  seller_read: 'Danh tính gian hàng', catalog_read: 'Đọc danh mục', sku_mapping: 'Liên kết SKU',
+  seller_read: 'Danh tính gian hàng', catalog_read: 'Đọc danh mục', products_read: 'Đọc danh mục', sku_mapping: 'Liên kết SKU',
   inventory_read: 'Đọc tồn theo kho', inventory_write: 'Ghi tồn kho', order_import: 'Nhập đơn qua event queue',
   product_write: 'Gửi Product Request', order_write: 'Xử lý vận đơn',
 };
@@ -85,7 +86,7 @@ export function TikiPanel({ channel, tab, canManage, onUpdated, onSettings }: {
     {loading ? <LoadingState label="Đang đọc trạng thái Tiki…" /> : null}
     {error ? <div role="alert" className="rounded-control border border-error/40 p-3 text-sm text-error"><p>{error}</p><Button size="sm" variant="ghost" onClick={() => setAttempt((value) => value + 1)}>Đọc lại trạng thái</Button></div> : null}
     {message ? <p role="status" className="text-sm text-on-surface">{message}</p> : null}
-    {tab === 'settings' ? <Card className="grid min-w-0 gap-5 p-5 sm:p-6">
+    {tab === 'settings' && status ? <Card className="grid min-w-0 gap-5 p-5 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-display text-xl font-bold text-on-surface">Gian hàng Tiki · In-house App</h2>
         <StatusBadge tone={connected ? 'success' : status?.connection?.status === 'error' ? 'danger' : 'neutral'}>{connected ? 'Đã xác minh danh tính' : status?.connection?.status === 'error' ? 'Cần xác minh lại' : 'Chưa kết nối'}</StatusBadge></div>
       <dl className="grid min-w-0 gap-4 sm:grid-cols-2">
@@ -94,15 +95,15 @@ export function TikiPanel({ channel, tab, canManage, onUpdated, onSettings }: {
         <Field label="Credentials tại máy chủ" value={status?.configured ? 'Đã cấu hình' : 'Chưa cấu hình'} /><Field label="Xác minh gần nhất" value={formatTime(status?.connection?.last_verified_at)} />
         <Field label="Đồng bộ thành công gần nhất" value={formatTime(channel.last_sync)} /><Field label="Kết nối" value="Client Credentials · Basic · không callback/refresh token" />
       </dl>
-      <p className="text-sm text-graphite">Xác minh danh tính không chứng minh quyền ghi. Tồn kho và đăng sản phẩm chưa được hỗ trợ. {status?.order_import_enabled ? 'Nhập đơn dùng queue đã được ADMIN phê duyệt và InboundService; đơn thiếu điều kiện được lưu quarantine để retry.' : 'Nhập đơn đang tắt tại máy chủ.'}</p>
-      <ul className="grid gap-2 text-sm text-on-surface">{Object.entries(status?.capabilities ?? {}).map(([key, value]) => <li key={key} className="flex flex-wrap justify-between gap-2 border-b border-outline-variant/50 py-2"><span>{capabilityNames[key] ?? key}</span><StatusBadge tone={value.state === 'verified' ? 'success' : 'neutral'}>{value.state === 'verified' ? 'Đã xác minh' : value.state === 'supported' ? 'Cấu hình nội bộ' : value.state === 'unsupported' ? 'Chưa hỗ trợ' : 'Chưa xác minh'}</StatusBadge></li>)}</ul>
+      <p className="text-sm text-graphite">Xác minh danh tính không chứng minh quyền ghi. Ghi tồn, gửi sản phẩm/giá và bật-trạng thái bán lên Tiki chưa được hỗ trợ; chỉ lưu cấu hình/preflight nội bộ. {status?.order_import_enabled ? 'Nhập đơn dùng queue đã được ADMIN phê duyệt và InboundService; đơn thiếu điều kiện được lưu quarantine để retry.' : 'Nhập đơn đang tắt tại máy chủ.'}</p>
+      <ul className="grid gap-2 text-sm text-on-surface">{Object.entries(status.capabilities).map(([key, value]) => <li key={key} className="flex flex-wrap justify-between gap-2 border-b border-outline-variant/50 py-2"><span>{capabilityNames[key] ?? key}{value.reason ? <code className="mt-1 block break-all text-xs text-graphite">{value.reason}</code> : null}</span><StatusBadge tone={value.state === 'verified' ? 'success' : 'neutral'}>{value.state === 'verified' ? 'Đã xác minh' : value.state === 'supported' ? 'Cấu hình nội bộ' : value.state === 'unsupported' ? 'Chưa hỗ trợ' : 'Chưa xác minh'}</StatusBadge></li>)}</ul>
       {canManage ? <div className="flex flex-wrap gap-2">
         <Button disabled={!status?.enabled || !status.configured} loading={busy} onClick={() => connectionAction('connect')}>Kết nối lại Tiki</Button>
         <Button variant="secondary" disabled={!connected} loading={busy} onClick={() => connectionAction('verify')}>Kiểm tra kết nối Tiki</Button>
         <Button variant="ghost" disabled={!status?.connection || status.connection.status === 'disconnected'} loading={busy} onClick={() => connectionAction('disconnect')}>Ngắt kết nối Tiki</Button>
       </div> : null}
-    </Card> : <>
-      <ChannelProductsWorkspace channel={channel} canManage={canManage} canPublish={false} canConfigure publishBlockedReason="Có thể chuẩn bị cấu hình và kiểm tra publication trong wizard chung. Tạo yêu cầu, ghi giá/active và tracking recovery Tiki chưa đủ bằng chứng; chưa thể đăng sản phẩm." onSettings={onSettings} refreshRevision={refreshRevision} />
+    </Card> : tab === 'products' ? <>
+      <ChannelProductsWorkspace channel={channel} canManage={canManage} canPublish={Boolean(canManage && status?.product_write_enabled && status.capabilities.product_write?.state === 'verified')} canConfigure={status?.capabilities.publication_preflight?.state === 'supported'} publishBlockedReason={channelCapabilityMessage(status?.capabilities.product_write?.reason)} onSettings={onSettings} refreshRevision={refreshRevision} />
       <Card className="grid min-w-0 gap-4 p-4 sm:p-5">
         <h3 className="font-display text-lg font-bold text-on-surface">Catalog thật và liên kết SKU Tiki</h3>
         <p className="text-sm text-graphite">Ghép chính xác original_sku với Core SKU, không ghép tên. Tiki product ID và Tiki SKU là định danh riêng. Đọc catalog không sửa tồn kho.</p>
@@ -149,7 +150,7 @@ export function TikiPanel({ channel, tab, canManage, onUpdated, onSettings }: {
           })}>Xem thêm issues</Button> : null}
         </section> : null}
       </Card>
-    </>}
+    </> : null}
   </div>;
 }
 function Field({ label, value }: { label: string; value: string }) { return <div className="min-w-0"><dt className="text-xs text-graphite">{label}</dt><dd className="mt-1 break-words text-sm font-semibold text-on-surface [overflow-wrap:anywhere]">{value}</dd></div>; }

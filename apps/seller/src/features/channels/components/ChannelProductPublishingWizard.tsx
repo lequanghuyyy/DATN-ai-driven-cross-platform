@@ -52,7 +52,7 @@ export function ChannelProductPublishingWizard({
   onCompleted: () => void;
 }) {
   const [step, setStep] = useState<Step>(initialProduct ? 2 : 1);
-  const [workflowMode, setWorkflowMode] = useState(channel.code !== 'lazada');
+  const [workflowMode, setWorkflowMode] = useState(!['lazada', 'tiki'].includes(channel.code));
   const [availableChannels, setAvailableChannels] = useState<Channel[]>([]);
   const [selectedChannelIDs, setSelectedChannelIDs] = useState<string[]>([channel.id]);
   const [selectedVariantIDs, setSelectedVariantIDs] = useState<string[]>([]);
@@ -115,7 +115,7 @@ export function ChannelProductPublishingWizard({
 
   useEffect(() => {
     if (!open) return;
-    setWorkflowMode(channel.code !== 'lazada');
+    setWorkflowMode(!['lazada', 'tiki'].includes(channel.code));
     setSelectedChannelIDs([channel.id]);
     setSelectedVariantIDs([]);
     setWorkflowConfigs({});
@@ -455,7 +455,7 @@ export function ChannelProductPublishingWizard({
       {selected && !receipt && !workflow && step >= 2 ? <>
         {step === 2 ? <section className="grid gap-4" aria-label="Kiểm tra thông tin sản phẩm">
           <div><p className="font-body text-caption font-semibold uppercase tracking-[0.13em] text-octo-ember">BƯỚC 2</p><h3 className="mt-1 font-display text-xl font-bold text-on-surface">{workflowMode ? 'Chọn SKU và kênh đăng bán' : 'Kiểm tra sản phẩm trước khi đăng'}</h3><p className="mt-1 text-sm leading-5 text-graphite">{workflowMode ? 'Chọn tối đa ba kênh. OctoFlow sẽ kiểm tra riêng quyền, kết nối và điều kiện của từng kênh.' : `${channel.name} sẽ nhận thông tin từ sản phẩm gốc trong OctoFlow. Kiểm tra giá, mẫu mã và ảnh trước khi tiếp tục.`}</p></div>
-          {channel.code !== 'lazada' ? <label className="flex items-start gap-3 rounded-lg border border-outline-variant bg-pure-white p-3 text-sm leading-5"><input type="checkbox" checked={workflowMode} onChange={(event) => { setWorkflowMode(event.target.checked); setWorkflowPreview(null); setWorkflowConfigs({}); setSelectedChannelIDs(event.target.checked ? [channel.id] : [channel.id]); }} className="mt-1 size-4 accent-octo-ember" /><span><strong className="block text-on-surface">Điều phối đăng và phân bổ tồn theo một quy trình</strong><span className="text-graphite">Tắt lựa chọn này để tiếp tục luồng đăng một kênh hiện có.</span></span></label> : null}
+          {!['lazada', 'tiki'].includes(channel.code) ? <label className="flex items-start gap-3 rounded-lg border border-outline-variant bg-pure-white p-3 text-sm leading-5"><input type="checkbox" checked={workflowMode} onChange={(event) => { setWorkflowMode(event.target.checked); setWorkflowPreview(null); setWorkflowConfigs({}); setSelectedChannelIDs(event.target.checked ? [channel.id] : [channel.id]); }} className="mt-1 size-4 accent-octo-ember" /><span><strong className="block text-on-surface">Điều phối đăng và phân bổ tồn theo một quy trình</strong><span className="text-graphite">Tắt lựa chọn này để tiếp tục luồng đăng một kênh hiện có.</span></span></label> : null}
           {loadingDetail ? <LoadingState label="Đang đọc sản phẩm và ảnh từ OctoFlow…" /> : null}
           {detailError ? <ErrorState error={detailError} retry={() => setSelected({ ...selected })} /> : null}
           {detail ? <>
@@ -539,7 +539,8 @@ export function ChannelProductPublishingWizard({
             onQueued={(result) => recordQueued({ id: result.job.id, state: result.job.state })}
             onSaved={() => onCompleted()}
           /> : null}
-          {!['shopify', 'ebay', 'woocommerce', 'lazada'].includes(channel.code) ? <p className="rounded-lg border border-sandstone bg-warm-alabaster p-4 text-sm leading-5 text-graphite">Kênh này chưa có luồng tạo bản nháp đã xác minh.</p> : null}
+          {!['shopify', 'ebay', 'woocommerce', 'lazada', 'tiki'].includes(channel.code) ? <p className="rounded-lg border border-sandstone bg-warm-alabaster p-4 text-sm leading-5 text-graphite">Kênh này chưa có luồng tạo bản nháp đã xác minh.</p> : null}
+          {channel.code === 'tiki' ? <p className="rounded-lg border border-sandstone bg-warm-alabaster p-4 text-sm leading-5 text-graphite">Tiki chỉ hỗ trợ lưu cấu hình và preflight nội bộ. Chưa có luồng tạo bản nháp hoặc ghi giá/trạng thái bán lên Tiki.</p> : null}
           {channel.code !== 'shopify' && channel.code !== 'lazada' && !draftReady && draftBlocker ? <p role="status" className="text-sm leading-5 text-badge-blocked-text">{draftBlocker}</p> : null}
           {channel.code === 'lazada' && !lazadaReady && lazadaBlocker ? <p role="status" className="text-sm leading-5 text-badge-blocked-text">{lazadaBlocker}</p> : null}
           {channel.code === 'lazada' ? <WizardFooter onBack={() => setStep(2)} onNext={() => setStep(4)} nextLabel={manageMode ? 'Tiếp tục cập nhật Lazada' : 'Tiếp tục xác nhận'} nextDisabled={!stepThreeReady || !canWrite || !submitRef.current} /> : !manageMode ? <WizardFooter onBack={() => setStep(2)} onNext={() => setStep(4)} nextLabel="Tiếp tục xác nhận" nextDisabled={!stepThreeReady || !canWrite || !submitRef.current} /> : null}

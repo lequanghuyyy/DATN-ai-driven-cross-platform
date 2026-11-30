@@ -68,7 +68,7 @@ const channelProductCTE = `WITH product_rows AS (
                CASE WHEN listings.listed_count>0 THEN 'published' WHEN listings.listing_count>0 THEN 'draft' ELSE 'not_exported' END)
              WHEN 'ebay' THEN COALESCE(ebay.publication_state,CASE WHEN listings.listed_count>0 THEN 'published' WHEN listings.listing_count>0 THEN 'draft' ELSE 'not_exported' END)
               WHEN 'woocommerce' THEN COALESCE(woo.publication_state,CASE WHEN listings.listed_count>0 THEN 'published' WHEN listings.listing_count>0 THEN 'draft' ELSE 'not_exported' END)
-              WHEN 'tiki' THEN 'not_exported'
+              WHEN 'tiki' THEN COALESCE(shopify.publication_state,'not_exported')
              ELSE CASE WHEN listings.listed_count>0 THEN 'published' WHEN listings.listing_count>0 THEN 'draft' ELSE 'not_exported' END
            END AS publication_state,
             CASE c.code
@@ -114,7 +114,8 @@ const channelProductCTE = `WITH product_rows AS (
            COALESCE(successful_activity.last_success,'epoch'::timestamptz) AS last_successful_sync_at,
            c.code AS channel_code,c.status AS channel_status,
             CASE
-              WHEN c.code='tiki' THEN CASE
+               WHEN c.code='tiki' THEN CASE
+                 WHEN latest_request.state IN ('preflight_failed','blocked','conflict','sync_failed') THEN 'needs_attention'
                 WHEN tiki_issue.reason IS NOT NULL OR listings.listing_count>tiki.verified_count THEN 'needs_attention'
                 WHEN tiki.active_count>0 THEN 'active' WHEN tiki.inactive_count>0 THEN 'stopped'
                 WHEN listings.listing_count>0 THEN 'needs_attention' ELSE 'not_published' END
@@ -153,7 +154,7 @@ const channelProductCTE = `WITH product_rows AS (
         FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id
         WHERE l.channel_id=c.id AND v.product_id=p.id
     ) listings ON true
-    LEFT JOIN channel_product_publications shopify ON c.code='shopify' AND shopify.channel_id=c.id AND shopify.product_id=p.id
+    LEFT JOIN channel_product_publications shopify ON c.code IN ('shopify','tiki') AND shopify.channel_id=c.id AND shopify.product_id=p.id
     LEFT JOIN lazada_product_publications lz ON c.code='lazada' AND lz.channel_id=c.id AND lz.product_id=p.id
     LEFT JOIN ebay_product_publications ebay ON c.code='ebay' AND ebay.channel_id=c.id AND ebay.product_id=p.id
     LEFT JOIN woocommerce_product_publications woo ON c.code='woocommerce' AND woo.channel_id=c.id AND woo.product_id=p.id
@@ -427,6 +428,14 @@ func (r *Repository) OrderIngestion(ctx context.Context, channelID string, param
         (r.ingestion_status IN ('quarantined','failed') AND r.next_retry_at IS NOT NULL)
       FROM woocommerce_order_poll_receipts r WHERE r.channel_id=$1::uuid
       UNION ALL
+      SELECT 'tiki_receipt:'||r.id::text,r.external_order_id,r.event_identity,COALESCE(r.core_order_id::text,''),
+        CASE r.state WHEN 'processed' THEN 'imported' WHEN 'running' THEN 'pending' WHEN 'pending' THEN 'pending'
+          WHEN 'quarantined' THEN 'quarantined' ELSE 'other' END,
+        r.state,'tiki_queue',r.attempts,COALESCE(r.safe_error_code,''),
+        CASE WHEN r.state='quarantined' THEN 'resolve_mapping_or_order_data' ELSE '' END,
+        r.created_at,r.updated_at,(r.state='quarantined')
+      FROM tiki_order_receipts r WHERE r.channel_id=$1::uuid
+      UNION ALL
       SELECT e.id::text,e.external_order_id,e.external_event_id,COALESCE(e.internal_order_id::text,''),
         CASE e.status WHEN 'processed' THEN 'imported' WHEN 'received' THEN 'pending'
           WHEN 'quarantined' THEN 'quarantined' WHEN 'rejected' THEN 'failed' WHEN 'conflict' THEN 'failed' ELSE 'other' END,
@@ -438,6 +447,7 @@ func (r *Repository) OrderIngestion(ctx context.Context, channelID string, param
         AND NOT EXISTS (SELECT 1 FROM shopify_order_poll_receipts r WHERE r.channel_id=e.channel_id AND r.external_order_id=e.external_order_id)
         AND NOT EXISTS (SELECT 1 FROM ebay_order_receipts r WHERE r.channel_id=e.channel_id AND r.external_order_id=e.external_order_id)
         AND NOT EXISTS (SELECT 1 FROM woocommerce_order_poll_receipts r WHERE r.channel_id=e.channel_id AND r.external_order_id=e.external_order_id)
+        AND NOT EXISTS (SELECT 1 FROM tiki_order_receipts r WHERE r.channel_id=e.channel_id AND r.inbound_event_id=e.id)
     ), summary AS (
       SELECT count(*) FILTER (WHERE status='imported')::bigint AS imported,
         count(*) FILTER (WHERE status='pending')::bigint AS pending,
@@ -617,6 +627,13 @@ func (r *Repository) Settings(ctx context.Context, channelID string) (ConnectorS
 			"fulfillment":     featureState(true, true, r.features.WooCommerceOrderWrite, settings.ConnectionState, "NOT_VERIFIED"),
 		}
 	case "tiki":
+		var shopCount int
+		if err := r.db.QueryRow(ctx, `SELECT count(*) FROM shops`).Scan(&shopCount); err != nil {
+			return ConnectorSettings{}, err
+		}
+		if shopCount != 1 {
+			return ConnectorSettings{}, ErrValidation
+		}
 		var seller, name, state, credentialFingerprint string
 		var verified, catalog, orderRead pgtype.Timestamptz
 		err = r.db.QueryRow(ctx, `SELECT t.seller_id,t.seller_name,t.status,t.last_verified_at,t.products_read_verified_at,
@@ -637,16 +654,25 @@ func (r *Repository) Settings(ctx context.Context, channelID string) (ConnectorS
 				settings.LastVerifiedAt = verified.Time.UTC().Format(time.RFC3339Nano)
 			}
 		}
+		if !r.features.TikiEnabled {
+			settings.ConnectionState = "disconnected"
+			catalog.Valid, orderRead.Valid = false, false
+		}
 		settings.Capabilities = map[string]any{
 			"products_read":   featureState(true, true, r.features.TikiEnabled, settings.ConnectionState, boolEvidence(catalog.Valid)),
-			"inventory_read":  featureState(true, false, false, settings.ConnectionState, "NOT_VERIFIED"),
-			"inventory_write": featureState(true, false, false, settings.ConnectionState, "NOT_VERIFIED"),
+			"inventory_read":  featureStateWithUnimplementedCode(true, false, false, settings.ConnectionState, "NOT_VERIFIED", TikiInventoryReadBlocked),
+			"inventory_write": featureStateWithUnimplementedCode(true, false, false, settings.ConnectionState, "NOT_VERIFIED", TikiInventoryWriteBlocked),
 			"order_import":    featureState(true, true, r.features.TikiOrderImport, settings.ConnectionState, boolEvidence(orderRead.Valid)),
 			"orders_read":     featureState(true, true, r.features.TikiOrderImport, settings.ConnectionState, boolEvidence(orderRead.Valid)),
 			"order_polling":   featureState(true, true, r.features.TikiOrderImport, settings.ConnectionState, boolEvidence(orderRead.Valid)),
-			"product_write":   featureState(true, false, false, settings.ConnectionState, "NOT_VERIFIED"),
+			"product_write":   featureStateWithUnimplementedCode(true, false, false, settings.ConnectionState, "NOT_VERIFIED", TikiProductWriteBlocked),
+			"price_write":     featureStateWithUnimplementedCode(true, false, false, settings.ConnectionState, "NOT_VERIFIED", TikiPriceWriteBlocked),
+			"active_write":    featureStateWithUnimplementedCode(true, false, false, settings.ConnectionState, "NOT_VERIFIED", TikiActiveWriteBlocked),
 			"fulfillment":     featureState(true, false, false, settings.ConnectionState, "NOT_VERIFIED"),
 		}
+		local := featureState(true, true, true, settings.ConnectionState, "NOT_VERIFIED")
+		local["can_execute"], local["reason_code"], local["reason_message"] = true, "LOCAL_CONFIGURATION_ONLY", "Local configuration/preflight only; no marketplace mutation."
+		settings.Capabilities["publication_preflight"] = local
 	case "lazada":
 		var seller, country, state string
 		var capabilities []byte
@@ -895,18 +921,25 @@ func (r *Repository) Activity(ctx context.Context, channelID string, params Acti
         e.status='quarantined','inbound_order_events:'||e.id::text
       FROM inbound_order_events e JOIN channels c ON c.id=e.channel_id WHERE e.channel_id=$1::uuid
       UNION ALL
-      SELECT 'tiki_audit:'||a.id::text,a.channel_id,'catalog',a.action,'tiki','succeeded',1,
-        ''::text,''::text,''::text,''::text,''::text,a.created_at,a.created_at,
+      SELECT 'tiki_audit:'||a.id::text,a.channel_id,
+        CASE WHEN a.action IN ('order_retry','order_backfill','queue_configure') THEN 'order' ELSE 'catalog' END,a.action,'tiki',
+        CASE WHEN a.action='verify_failed' THEN 'failed' ELSE 'succeeded' END,1,
+        CASE WHEN a.action='verify_failed' THEN 'TIKI_VERIFICATION_FAILED' ELSE '' END,''::text,''::text,''::text,''::text,a.created_at,a.created_at,
         CASE WHEN a.action='verify' THEN a.created_at ELSE NULL END,
         CASE WHEN a.action='verify' THEN 'VERIFIED' ELSE '' END,false,''::text
       FROM tiki_audit a WHERE a.channel_id=$1::uuid
       UNION ALL
-      SELECT 'tiki_receipt:'||r.id::text,r.channel_id,'order','intake','tiki',
-        CASE r.state WHEN 'quarantined' THEN 'blocked' ELSE r.state END,r.attempts,
+      SELECT 'tiki_receipt:'||r.id::text,r.channel_id,'order','intake','tiki',r.state,r.attempts,
         COALESCE(r.safe_error_code,''),''::text,''::text,COALESCE(r.core_order_id::text,''),r.external_order_id,
         r.created_at,r.updated_at,CASE WHEN r.state='processed' THEN r.updated_at ELSE NULL END,
-        CASE WHEN r.state='processed' THEN 'VERIFIED' ELSE '' END,false,''::text
+        CASE WHEN r.state='processed' THEN 'IMPORTED' ELSE '' END,(r.state='quarantined'),r.id::text
       FROM tiki_order_receipts r WHERE r.channel_id=$1::uuid
+      UNION ALL
+      SELECT 'price_audit:'||a.id::text,a.channel_id,'price','local_price_override','tiki','blocked',0,
+        'TIKI_PRICE_WRITE_UNVERIFIED',a.product_id::text,a.variant_id::text,''::text,''::text,
+        a.created_at,a.created_at,NULL::timestamptz,'LOCAL_ONLY',false,a.id::text
+      FROM channel_variant_price_audit a JOIN channels c ON c.id=a.channel_id
+      WHERE a.channel_id=$1::uuid AND c.code='tiki'
     )
     SELECT id,channel_id::text,domain,operation,source,state,attempt_count,error_code,product_id,variant_id,order_id,external_id,
       created_at,updated_at,verified_at,verification_state,retryable,detail_ref FROM activity
@@ -985,6 +1018,72 @@ func (r *Repository) ActivityDetail(ctx context.Context, channelID, activityID s
 	var created, updated time.Time
 	var verified pgtype.Timestamptz
 	switch {
+	case strings.HasPrefix(activityID, "tiki_receipt:"):
+		id := strings.TrimPrefix(activityID, "tiki_receipt:")
+		if !validUUID(id) {
+			return Activity{}, ErrValidation
+		}
+		err := r.db.QueryRow(ctx, `SELECT r.state,r.attempts,COALESCE(r.safe_error_code,''),
+			r.external_order_id,COALESCE(r.core_order_id::text,''),r.event_identity,r.created_at,r.updated_at
+			FROM tiki_order_receipts r WHERE r.id=$1::uuid AND r.channel_id=$2::uuid`, id, channelID).
+			Scan(&item.State, &item.AttemptCount, &item.ErrorCode, &item.ExternalID, &item.OrderID, &item.CorrelationID, &created, &updated)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Activity{}, ErrNotFound
+		}
+		if err != nil {
+			return Activity{}, err
+		}
+		item.ID, item.ChannelID, item.Domain, item.Operation, item.Source, item.DetailRef = activityID, channelID, "order", "intake", "tiki", id
+		if item.State == "processed" {
+			item.VerificationState = "IMPORTED"
+		}
+		item.Evidence = []ActivityEvidence{{Type: "durable_order_receipt", State: item.State, ErrorCode: item.ErrorCode,
+			RecordedAt: updated.UTC().Format(time.RFC3339Nano)}}
+	case strings.HasPrefix(activityID, "tiki_audit:"):
+		id, err := strconv.ParseInt(strings.TrimPrefix(activityID, "tiki_audit:"), 10, 64)
+		if err != nil || id <= 0 {
+			return Activity{}, ErrValidation
+		}
+		err = r.db.QueryRow(ctx, `SELECT action,created_at FROM tiki_audit WHERE id=$1 AND channel_id=$2::uuid`, id, channelID).
+			Scan(&item.Operation, &created)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Activity{}, ErrNotFound
+		}
+		if err != nil {
+			return Activity{}, err
+		}
+		updated = created
+		item.ID, item.ChannelID, item.Source, item.State = activityID, channelID, "tiki", "succeeded"
+		item.Domain = "catalog"
+		switch item.Operation {
+		case "order_retry", "order_backfill", "queue_configure":
+			item.Domain = "order"
+		case "verify_failed":
+			item.State, item.ErrorCode = "failed", "TIKI_VERIFICATION_FAILED"
+		}
+		item.Evidence = []ActivityEvidence{{Type: "connection_audit", State: item.State, ErrorCode: item.ErrorCode,
+			RecordedAt: created.UTC().Format(time.RFC3339Nano)}}
+	case strings.HasPrefix(activityID, "price_audit:"):
+		id := strings.TrimPrefix(activityID, "price_audit:")
+		if !validUUID(id) {
+			return Activity{}, ErrValidation
+		}
+		var amount, currency string
+		err := r.db.QueryRow(ctx, `SELECT a.product_id::text,a.variant_id::text,a.request_key,a.desired_amount::text,a.currency,a.created_at
+			FROM channel_variant_price_audit a JOIN channels c ON c.id=a.channel_id
+			WHERE a.id=$1::uuid AND a.channel_id=$2::uuid AND c.code='tiki'`, id, channelID).
+			Scan(&item.ProductID, &item.VariantID, &item.CorrelationID, &amount, &currency, &created)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Activity{}, ErrNotFound
+		}
+		if err != nil {
+			return Activity{}, err
+		}
+		updated = created
+		item.ID, item.ChannelID, item.Domain, item.Operation, item.Source = activityID, channelID, "price", "local_price_override", "tiki"
+		item.State, item.ErrorCode, item.VerificationState = "blocked", TikiPriceWriteBlocked, "LOCAL_ONLY"
+		item.Evidence = []ActivityEvidence{{Type: "local_price_override", State: "blocked", RecordedAt: created.UTC().Format(time.RFC3339Nano),
+			Details: map[string]any{"desired_amount": amount, "currency": currency}}}
 	case strings.HasPrefix(activityID, "publication:"):
 		id := strings.TrimPrefix(activityID, "publication:")
 		if !validUUID(id) {
@@ -994,9 +1093,9 @@ func (r *Repository) ActivityDetail(ctx context.Context, channelID, activityID s
 		err := r.db.QueryRow(ctx, `SELECT 'publication:'||r.id::text,r.channel_id::text,
 			CASE WHEN r.operation='price_sync' THEN 'price' ELSE 'catalog' END,r.operation,c.code,r.state,r.attempt_count,
 			COALESCE(r.last_error_code,''),r.product_id::text,COALESCE(r.remote_product_id,r.remote_listing_id,''),
-			r.created_at,r.updated_at,r.verified_at,(r.state IN ('sync_failed','failed','blocked') AND r.operation NOT IN ('publish','retry'))
+			r.created_at,r.updated_at,r.verified_at,(r.state IN ('sync_failed','failed','blocked') AND r.operation NOT IN ('publish','retry')),r.correlation_id::text
 			FROM channel_publication_requests r JOIN channels c ON c.id=r.channel_id
-			WHERE r.id=$1::uuid AND r.channel_id=$2::uuid`, id, channelID).Scan(&item.ID, &item.ChannelID, &item.Domain, &item.Operation, &code, &item.State, &item.AttemptCount, &item.ErrorCode, &item.ProductID, &item.ExternalID, &created, &updated, &verified, &item.Retryable)
+			WHERE r.id=$1::uuid AND r.channel_id=$2::uuid`, id, channelID).Scan(&item.ID, &item.ChannelID, &item.Domain, &item.Operation, &code, &item.State, &item.AttemptCount, &item.ErrorCode, &item.ProductID, &item.ExternalID, &created, &updated, &verified, &item.Retryable, &item.CorrelationID)
 		item.Source = code
 		item.DetailRef = id
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -1043,6 +1142,8 @@ func (r *Repository) ActivityDetail(ctx context.Context, channelID, activityID s
 		if err != nil {
 			return Activity{}, err
 		}
+		// The inventory activity union exposes the event correlation as its external ID.
+		item.CorrelationID = item.ExternalID
 		item.DetailRef = strconv.FormatInt(id, 10)
 		var ev ActivityEvidence
 		var at time.Time

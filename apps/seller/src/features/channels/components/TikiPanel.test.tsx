@@ -74,6 +74,14 @@ it('reports remote failure without retaining stale catalog or switching to fixtu
   expect(screen.queryByText(/Nguồn Tiki API/)).not.toBeInTheDocument();
 });
 
+it('does not present an unavailable status as a disconnected seller', async () => {
+  vi.mocked(getTikiStatus).mockRejectedValue(new Error('Không tải được trạng thái'));
+  render(<TikiPanel channel={channel} tab="settings" canManage onUpdated={() => {}} />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Không tải được trạng thái');
+  expect(screen.queryByText('Chưa kết nối')).not.toBeInTheDocument();
+  expect(screen.queryByText('Chưa cấu hình')).not.toBeInTheDocument();
+});
+
 it('displays exact remote decimals and warehouse identifiers without asserting VND or enabling writes', async () => {
   vi.mocked(getTikiStatus).mockResolvedValue({
     enabled: true, configured: true, environment: 'production', capabilities: {},

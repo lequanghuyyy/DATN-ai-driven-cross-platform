@@ -6,6 +6,8 @@ import { Button } from '../../components/ui/Button';
 import { getProducts, type DemoMode } from '../../mocks/mock-api';
 import { useApiPage } from '../shared/useApiPage';
 import { useSystemSnapshot } from '../shared/useSystemSnapshot';
+import { useChannelChanges } from '../shared/useChannelChanges';
+import { useRealtimeRefresh } from '../realtime/RealtimeProvider';
 import { CreateProductPanel } from './components/CreateProductPanel';
 import { InventoryGuardBanner } from './components/InventoryGuardBanner';
 import { ProductApiTable } from './components/ProductApiTable';
@@ -65,9 +67,11 @@ export function ProductsPage({ mode, canManageCatalog = false }: { mode: DemoMod
     loadFixture,
     mode,
     50,
-     { requestKey, getRowKey: (row) => row.id, pendingUntilResolved: true },
+     { requestKey, getRowKey: (row) => row.id, pendingUntilResolved: true, fallbackOnError: false },
   );
   const isApi = apiPage.source === 'api';
+  useChannelChanges(undefined, () => { if (mode === 'default') apiPage.refresh(); });
+  useRealtimeRefresh(['products', 'channels'], () => { if (mode === 'default') apiPage.refresh(); }, { pollWhileDegradedMs: 15000 });
   const apiRows = isApi ? apiPage.rows as ProductApiRow[] : [];
   const fixtureRows = isApi ? [] : filterProducts(apiPage.rows as ProductCatalogItem[], { ...filters, query: deferredQuery });
   const rowsShown = isApi ? apiRows.length : fixtureRows.length;
@@ -120,7 +124,7 @@ export function ProductsPage({ mode, canManageCatalog = false }: { mode: DemoMod
       {apiPage.source === 'fixture' && apiPage.error ? <div className="flex items-center"><Button variant="secondary" size="sm" onClick={apiPage.refresh}>Thử lại</Button></div> : null}
       <ProductMetricGrid rows={apiRows} source={apiPage.source} />
        <ProductFiltersPanel filters={filters} onChange={changeFilters} apiCategories={[...new Set([...knownCategories, ...apiRows.map((row) => row.category)])]} source={apiPage.source} />
-      <ProductToolbar resultCount={rowsShown} totalCount={apiPage.rows.length} selectedCount={selectedIds.size} filtersActive={filtersActive} viewMode={viewMode} fixtureOnly={apiPage.source === 'fixture'} onReset={resetFilters} onViewModeChange={setViewMode} onExportSelected={isApi ? () => void runExport('selected') : undefined} />
+      {apiPage.source !== 'pending' ? <ProductToolbar resultCount={rowsShown} totalCount={apiPage.rows.length} selectedCount={selectedIds.size} filtersActive={filtersActive} viewMode={viewMode} fixtureOnly={apiPage.source === 'fixture'} onReset={resetFilters} onViewModeChange={setViewMode} onExportSelected={isApi ? () => void runExport('selected') : undefined} /> : null}
       {apiPage.loading ? <LoadingState label="Đang tải catalog…" /> : null}
       {!apiPage.loading && apiPage.fixtureError ? <ErrorState error={apiPage.fixtureError} retry={apiPage.refresh} /> : null}
       {!apiPage.loading && !apiPage.fixtureError && apiPage.rows.length === 0 ? <EmptyState title="Chưa có sản phẩm trong catalogue" detail={isApi ? 'API không trả sản phẩm nào cho bộ lọc hiện tại.' : 'Catalog fixture đang ở trạng thái empty.'} /> : null}

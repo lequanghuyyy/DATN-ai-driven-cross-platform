@@ -140,6 +140,7 @@ const channelLabels: Record<string, string> = {
   woocommerce: 'WooCommerce',
   ebay: 'eBay',
   lazada: 'Lazada',
+  tiki: 'Tiki',
 };
 
 export function channelCodeLabel(code: string): string {

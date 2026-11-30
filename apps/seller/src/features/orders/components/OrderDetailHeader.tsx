@@ -52,7 +52,7 @@ export function OrderDetailHeader({
   busy = false,
 }: OrderDetailHeaderProps) {
   const isPos = order.channelCode === 'pos';
-  const nextActionMeta = order.channelCode === 'lazada' ? null : getNextActionTarget(order.status);
+  const nextActionMeta = ['lazada', 'tiki'].includes(order.channelCode) ? null : getNextActionTarget(order.status);
   const nextActionLabel = nextActionMeta
     ? isPos && nextActionMeta.target === 'shipped'
       ? 'Bàn giao tại quầy'

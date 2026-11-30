@@ -78,7 +78,7 @@ export function OrdersPage({ mode }: { mode: DemoMode }) {
     loadFixture,
     mode,
     50,
-    { requestKey, getRowKey: (row) => row.id },
+    { requestKey, getRowKey: (row) => row.id, pendingUntilResolved: true, fallbackOnError: false },
   );
 
   const refreshOrders = useCallback(() => {
@@ -134,10 +134,7 @@ export function OrdersPage({ mode }: { mode: DemoMode }) {
     return () => controller.abort();
   }, [isApi]);
   const loading = page.loading;
-  // Only the fixture's OWN failure is fatal. When the API failed and the fixture answered,
-  // the fallback is on screen and a page-level error block would contradict the numbers
-  // below it — and the source of that fallback is never 'api', so gating this on `isApi`
-  // would hide the error in exactly the case where there is nothing left to show.
+  // Live API failures remain visible rather than switching to fixture data.
   const error = page.loading ? null : page.fixtureError;
   const refresh = page.refresh;
 
@@ -210,17 +207,17 @@ export function OrdersPage({ mode }: { mode: DemoMode }) {
 
   return <section className="mx-auto flex w-full max-w-[1280px] flex-col gap-7 py-8">
     <OrdersHeader onExport={() => void runExport()} onBulk={() => { setBulkNotice(null); setBulkOpen(true); }} bulkEnabled={isApi && selectedIds.size>0} exporting={exporting} exportEnabled={isApi && !loading && !exporting && (page.totalCount ?? 0) > 0} />
-    {isApi ? <OrderApiMetricsGrid metrics={apiMetrics} totalRows={page.totalCount ?? totalRows} /> : <OrderMetricsGrid />}
-    <OrderStatusTabs
+    {page.source === 'pending' ? null : isApi ? <OrderApiMetricsGrid metrics={apiMetrics} totalRows={page.totalCount ?? totalRows} /> : <OrderMetricsGrid />}
+    {page.source !== 'pending' ? <OrderStatusTabs
       value={status}
       onChange={setStatus}
       isApi={isApi}
       apiValue={apiStatus}
       onApiChange={setApiStatus}
       apiCounts={apiStatusCounts}
-    />
-    <OrderFiltersPanel filters={filters} onChange={setFilters} isApi={isApi} channels={channelOptions} apiFilters={apiFilters} onApiChange={setApiFilters} />
-    <div className="flex flex-wrap items-center justify-between gap-3"><p className="font-body text-body-sm text-graphite"><strong className="text-on-surface">{matchingCount}</strong> đơn hàng phù hợp</p>{filtersActive ? <Button variant="ghost" size="sm" onClick={resetFilters}>Đặt lại bộ lọc</Button> : null}</div>
+    /> : null}
+    {page.source !== 'pending' ? <OrderFiltersPanel filters={filters} onChange={setFilters} isApi={isApi} channels={channelOptions} apiFilters={apiFilters} onApiChange={setApiFilters} /> : null}
+    {page.source !== 'pending' ? <div className="flex flex-wrap items-center justify-between gap-3"><p className="font-body text-body-sm text-graphite"><strong className="text-on-surface">{matchingCount}</strong> đơn hàng phù hợp</p>{filtersActive ? <Button variant="ghost" size="sm" onClick={resetFilters}>Đặt lại bộ lọc</Button> : null}</div> : null}
     {exportError ? <p role="alert" className="rounded-control bg-error-container px-4 py-3 font-body text-body-sm text-on-error-container">Xuất CSV thất bại: {exportError}</p> : null}
     {bulkNotice ? <p role="status" className="rounded-control bg-secondary-fixed px-4 py-3 font-body text-body-sm text-on-surface">{bulkNotice}</p> : null}
     {loading ? <LoadingState label={'Đang tải đơn hàng…'} /> : null}

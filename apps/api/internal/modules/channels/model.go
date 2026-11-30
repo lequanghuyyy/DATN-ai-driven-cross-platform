@@ -364,6 +364,7 @@ type ActivityParams struct {
 }
 
 type Activity struct {
+	CorrelationID     string             `json:"correlation_id,omitempty"`
 	ID                string             `json:"id"`
 	ChannelID         string             `json:"channel_id"`
 	Domain            string             `json:"domain"`

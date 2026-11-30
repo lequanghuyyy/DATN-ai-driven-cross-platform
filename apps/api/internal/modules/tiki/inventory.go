@@ -3,12 +3,13 @@ package tiki
 import (
 	"context"
 
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/channels"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
 )
 
 const (
-	inventoryReadBlockReason  = "WAREHOUSE_MAPPING_NOT_IMPLEMENTED"
-	inventoryWriteBlockReason = "WAREHOUSE_SCOPE_AND_QUANTITY_SEMANTICS_UNVERIFIED"
+	inventoryReadBlockReason  = channels.TikiInventoryReadBlocked
+	inventoryWriteBlockReason = channels.TikiInventoryWriteBlocked
 )
 
 // InventoryAdapter exposes the unsupported contract to shared workers without inventing stock.

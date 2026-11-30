@@ -10,6 +10,8 @@ import { listProducts } from '../../../api/products';
 import { ChannelProductPublishingWizard } from './ChannelProductPublishingWizard';
 import { ChannelProductImage } from './ChannelProductImage';
 import { ChannelProductPrice } from './ChannelProductPrice';
+import { useChannelChanges } from '../../shared/useChannelChanges';
+import { useRealtimeRefresh } from '../../realtime/RealtimeProvider';
 
 type Filter = ChannelProductState;
 const filters: Array<{ id: Filter; label: string }> = [
@@ -40,6 +42,12 @@ export function ChannelProductsWorkspace({ channel, canManage, canPublish, canCo
   const [wizardOpen, setWizardOpen] = useState(false);
   const [managedProduct, setManagedProduct] = useState<ChannelProduct | null>(null);
   const [wizardSession, setWizardSession] = useState(0);
+  useChannelChanges(channel.id, (change) => {
+    if (change.kind === 'connection' || change.kind === 'mapping' || change.kind === 'catalog' || change.kind === 'price') {
+      setRefreshToken((value) => value + 1);
+    }
+  });
+  useRealtimeRefresh(['products', 'channels', 'sync'], () => setRefreshToken((value) => value + 1), { pollWhileDegradedMs: 15000 });
 
   const loadPage = useCallback(async (signal?: AbortSignal, append = false, quiet = false) => {
     if (append) setLoadingMore(true); else if (!quiet) setLoading(true);
@@ -79,7 +87,7 @@ export function ChannelProductsWorkspace({ channel, canManage, canPublish, canCo
       return [state, page.total_count] as const;
     })).then((entries) => {
       if (!controller.signal.aborted) setCounts(Object.fromEntries(entries));
-    }).catch(() => {}); };
+    }).catch(() => { if (!controller.signal.aborted) setCounts({}); }); };
     readCounts();
     const timer = channel.code === 'woocommerce' ? window.setInterval(readCounts, 15000) : undefined;
     return () => { controller.abort(); if (timer) window.clearInterval(timer); };

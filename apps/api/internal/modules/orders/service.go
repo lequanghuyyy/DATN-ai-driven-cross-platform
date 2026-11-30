@@ -483,7 +483,7 @@ func (s *Service) Transition(ctx context.Context, orderID, key string, input Tra
 			return Order{}, err
 		}
 		// Lazada lifecycle is observed through order polling after the remote fulfillment API accepts it.
-		if channelCode == "lazada" {
+		if channelCode == "lazada" || channelCode == "tiki" {
 			return Order{}, ErrStateConflict
 		}
 	}
@@ -2043,7 +2043,7 @@ ON CONFLICT(operation,request_key) DO NOTHING RETURNING 1`, key, hash).Scan(&cla
 			return BulkShipResult{}, err
 		}
 		count++
-		if status != "packed" || channelCode == "lazada" {
+		if status != "packed" || channelCode == "lazada" || channelCode == "tiki" {
 			eligible = false
 		}
 	}

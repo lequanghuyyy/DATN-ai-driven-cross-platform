@@ -1,6 +1,7 @@
 import type { components, operations } from './generated/openapi';
 import { createApiClient } from './client';
 import { ApiRequestError, parseApiError } from '../core/api-error';
+import { notifyChannelChanged } from './channel-changes';
 
 export type PublicationWorkflowChannelSelection = components['schemas']['PublicationWorkflowChannelSelection'];
 export type PublicationWorkflowPreviewInput = components['schemas']['PublicationWorkflowPreviewRequest'];
@@ -32,7 +33,9 @@ export async function createPublicationWorkflow(productId: string, input: Public
   const { data, error, response } = await createApiClient().POST('/api/v1/products/{productId}/publication-workflows', {
     params: { path: { productId }, header: { 'Idempotency-Key': idempotencyKey } }, body: input, cache: 'no-store',
   });
-  return checked(response, error, data, 'Không thể bắt đầu quy trình đăng đa kênh.');
+  const result = await checked(response, error, data, 'Không thể bắt đầu quy trình đăng đa kênh.');
+  for (const channel of input.channels) notifyChannelChanged({ channelId: channel.channel_id, productId, kind: 'catalog' });
+  return result;
 }
 
 export async function getPublicationWorkflow(productId: string, workflowId: string, signal?: AbortSignal): Promise<PublicationWorkflowDetail> {
@@ -53,5 +56,7 @@ export async function retryPublicationWorkflowChannel(productId: string, workflo
   const { data, error, response } = await createApiClient().POST('/api/v1/products/{productId}/publication-workflows/{workflowId}/channels/{channelId}/retry', {
     params: { path: { productId, workflowId, channelId }, header: { 'Idempotency-Key': idempotencyKey } }, body: { confirm: true }, cache: 'no-store',
   });
-  return checked(response, error, data, 'Không thể thử lại kênh lỗi.');
+  const result = await checked(response, error, data, 'Không thể thử lại kênh lỗi.');
+  notifyChannelChanged({ channelId, productId, kind: 'catalog' });
+  return result;
 }

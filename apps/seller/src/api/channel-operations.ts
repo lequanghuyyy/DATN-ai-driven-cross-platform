@@ -29,7 +29,7 @@ export type OrderIngestionPage = {
 export type OrderPollJob = { job_id: string; channel_id: string; connector: string; status: string; attempt_count: number; processed_count: number; error_code?: string; repeated: boolean; created_at: string; finished_at?: string };
 export type ChannelActivity = {
   id: string; channel_id: string; domain: string; operation: string; source: string; state: string; attempt_count: number;
-  error_code?: string; product_id?: string; variant_id?: string; order_id?: string; external_id?: string;
+  error_code?: string; product_id?: string; variant_id?: string; order_id?: string; external_id?: string; correlation_id?: string;
   created_at: string; updated_at: string; verified_at?: string; verification_state?: string; retryable: boolean;
   detail_ref: string; evidence?: Array<{ type: string; state?: string; error_code?: string; verification_status?: string; remote_identifier?: string; recorded_at: string; details?: Record<string, unknown> }>;
 };

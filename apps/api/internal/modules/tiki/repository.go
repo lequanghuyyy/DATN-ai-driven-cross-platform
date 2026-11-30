@@ -304,7 +304,7 @@ func (r *Repository) commitAuthFailure(ctx context.Context, tx pgx.Tx, channel s
 }
 
 func (r *Repository) Verify(ctx context.Context, channel string, client *Client, actor string) error {
-	return r.withToken(ctx, channel, client, func(tx pgx.Tx, token, shop string) error {
+	err := r.withToken(ctx, channel, client, func(tx pgx.Tx, token, shop string) error {
 		seller, err := client.seller(ctx, token)
 		if err != nil {
 			return err
@@ -320,6 +320,22 @@ func (r *Repository) Verify(ctx context.Context, channel string, client *Client,
 		}
 		return audit(ctx, tx, channel, actor, "verify")
 	})
+	// The main transaction is already rolled back (or committed as an auth failure) on error.
+	// Keep an audit-only fact so the activity view can distinguish failed verification from
+	// a missing attempt, without copying remote error text into the ledger.
+	if err != nil && !errors.Is(err, ErrNotConnected) {
+		r.auditVerifyFailure(ctx, channel, actor)
+	}
+	return err
+}
+
+func (r *Repository) auditVerifyFailure(ctx context.Context, channel, actor string) {
+	if r == nil || r.pool == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	_, _ = r.pool.Exec(ctx, `INSERT INTO tiki_audit(channel_id,actor_id,action) VALUES($1::uuid,$2::uuid,'verify_failed')`, channel, actor)
 }
 
 func (r *Repository) Disconnect(ctx context.Context, channel, actor string) error {

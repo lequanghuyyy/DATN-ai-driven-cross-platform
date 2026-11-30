@@ -3695,6 +3695,16 @@ export interface components {
             queue_consume_enabled: boolean;
             orders_read_verified: boolean;
             safe_error_code: string | null;
+            /**
+             * Format: date-time
+             * @description Last successful queue pull, when the worker has recorded one. Absence is not proof that no order exists.
+             */
+            last_pull_at?: string;
+            /**
+             * Format: date-time
+             * @description When order-read scope was verified for the current queue generation.
+             */
+            orders_read_at?: string;
             /** Format: int64 */
             pending: number;
             /** Format: int64 */

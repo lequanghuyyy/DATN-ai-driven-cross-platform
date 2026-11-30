@@ -8,6 +8,8 @@ import { getProduct as getProductFromApi, type ProductDetail } from '../../api/p
 import { getProduct, type DemoMode } from '../../mocks/mock-api';
 import { useApiPage } from '../shared/useApiPage';
 import { useSystemSnapshot } from '../shared/useSystemSnapshot';
+import { useChannelChanges } from '../shared/useChannelChanges';
+import { useRealtimeRefresh } from '../realtime/RealtimeProvider';
 import { toProductApiDetail, type ProductApiDetail } from './product.detail.api';
 import type { ProductCatalogItem } from './product.types';
 import { ChannelMappingPreview } from './components/ChannelMappingPreview';
@@ -63,6 +65,10 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
   const [allocationDeepLink, setAllocationDeepLink] = useState(readAllocationDeepLink);
   const [editingVariantId, setEditingVariantId] = useState<string | null>(null);
   const [channelPriceRevision, setChannelPriceRevision] = useState(0);
+  useChannelChanges(undefined, (change) => {
+    if (mode === 'default' && (change.kind === 'mapping' || change.kind === 'connection')) page.refresh();
+  });
+  useRealtimeRefresh(['products', 'channels'], () => { if (mode === 'default') page.refresh(); }, { pollWhileDegradedMs: 15000 });
   const system = useSystemSnapshot();
   const canWrite = canManageCatalog && system.snapshot?.system.catalog_write_available === true;
   const disabledReason = !canManageCatalog ? 'Chỉ ADMIN được quản lý danh mục.'
@@ -105,7 +111,7 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
       {activeApiTab === 'operations' ? <div id="api-product-panel-operations" role="tabpanel" aria-labelledby="api-product-tab-operations" className="grid gap-4">
         <OperationDisclosure id="product-channel-publication" title="Giá và hiện diện trên kênh" description="">
           <div className="grid gap-5">
-            <ChannelPriceManager productId={id} canWrite={canManageCatalog} channelCodes={['shopify', 'woocommerce', 'lazada']} onSaved={() => setChannelPriceRevision((revision) => revision + 1)} />
+            <ChannelPriceManager productId={id} canWrite={canManageCatalog} channelCodes={['shopify', 'woocommerce', 'lazada', 'tiki']} onSaved={() => setChannelPriceRevision((revision) => revision + 1)} />
             <OperationDisclosure title="Shopify" description="Đăng bán, đồng bộ và lịch sử" defaultOpen>
               <ProductPublicationPanel productId={id} productVersion={apiProduct.productVersion} canWrite={canManageCatalog} channelCodeFilter="shopify" />
             </OperationDisclosure>

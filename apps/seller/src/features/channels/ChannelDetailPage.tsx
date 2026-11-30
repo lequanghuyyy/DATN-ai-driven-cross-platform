@@ -18,6 +18,9 @@ import { WooCommerceSettingsPanel } from './components/WooCommerceSettingsPanel'
 import { LazadaPanel } from './components/LazadaPanel';
 import { LazadaOrdersPanel } from './components/LazadaOrdersPanel';
 import { TikiPanel } from './components/TikiPanel';
+import { TikiOrderQueueControls } from './components/TikiOrderQueueControls';
+import { ChannelOrdersTab } from './components/ChannelOrdersTab';
+import { useChannelChanges } from '../shared/useChannelChanges';
 import type { SalesChannel } from './channel.types';
 import { AuthContext } from '../auth/AuthProvider';
 import type { Order as FixtureOrder } from '../orders/order.types';
@@ -40,6 +43,7 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
   const [issues, setIssues] = useState<ChannelMappingIssue[]>([]);
   const [issueCount, setIssueCount] = useState(0);
   const [loadedMappingKey, setLoadedMappingKey] = useState<string | null>(null);
+  const [mappingError, setMappingError] = useState<unknown>();
   const [channelLoading, setChannelLoading] = useState(true);
   const [channelError, setChannelError] = useState<unknown>(null);
   const [attempt, setAttempt] = useState(0);
@@ -115,6 +119,7 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
     if (loadedMappingKey === key) return;
     const controller = new AbortController();
     const epoch = requestEpoch.current;
+    setMappingError(undefined);
     void listChannelMappings(id, { limit: PAGE_SIZE }, controller.signal).then((page) => {
       if (controller.signal.aborted || epoch !== requestEpoch.current) return;
       setMappings(page.items);
@@ -123,7 +128,7 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
       setLoadedMappingKey(key);
     }).catch((cause: unknown) => {
       if (controller.signal.aborted || epoch !== requestEpoch.current) return;
-      console.warn('Channel overview mappings could not be loaded.', cause);
+      setMappingError(cause);
       setLoadedMappingKey(key);
     });
     return () => controller.abort();
@@ -151,10 +156,13 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
     setChannelError(null);
     setAttempt((value) => value + 1);
   }, []);
+  useChannelChanges(id, (change) => {
+    if (mode === 'default' && (change.kind === 'connection' || change.kind === 'mapping')) refresh();
+  });
 
-  useRealtimeRefresh(['inventory'], () => {
+  useRealtimeRefresh(['inventory', 'orders', 'channels', 'products'], () => {
     const route = parseRoute(window.location.pathname);
-    if (mode === 'default' && route.name === 'channel-detail' && route.id === id && loadedId === id && channel?.id === id) refresh();
+    if (mode === 'default' && activeTab !== 'products' && route.name === 'channel-detail' && route.id === id && loadedId === id && channel?.id === id) refresh();
   }, { refreshOnResync: false });
 
   if (channelLoading || loadedId !== id) return <ChannelWorkspaceFrame activeTab={activeTab} onChange={selectTab}><LoadingState label="Đang tải kênh bán…" /></ChannelWorkspaceFrame>;
@@ -178,11 +186,8 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
   return <ChannelWorkspaceFrame channelName={displayChannel.name} channelIcon={<ChannelBrandIcon code={displayChannel.code} simulated={displayChannel.type === 'simulator' || displayChannel.environment === 'simulated'} />} activeTab={activeTab} onChange={selectTab} lastSync={displayChannel.last_sync}>
     <h1 className="sr-only" id="channel-detail-title">{displayChannel.name}</h1>
     <div id={`channel-workspace-panel-${activeTab}`} role="tabpanel" tabIndex={0} aria-labelledby="channel-detail-title" className="min-w-0 outline-none">
-      {!fixture && currentChannel?.code === 'tiki' && (activeTab === 'inventory' || activeTab === 'orders') ? <Card role="status" className="mb-5 p-4 text-sm text-graphite">
-        {activeTab === 'inventory'
-          ? 'Đồng bộ tồn Tiki chưa được hỗ trợ. Dữ liệu phân bổ bên dưới thuộc Core; chưa có adapter đọc lại tồn theo kho Tiki. Không gửi số tồn lên gian hàng.'
-          : 'Nhập đơn Tiki qua event queue chưa được triển khai. Chưa có worker, checkpoint hoặc receipt Tiki; không xem danh sách trống là bằng chứng đã đồng bộ đơn.'}
-      </Card> : null}
+      {fixture ? <Card role="status" className="mb-5 p-4 text-sm text-graphite">Dữ liệu fixture/mô phỏng, không phải bằng chứng kết nối hoặc đồng bộ live.</Card> : null}
+      {!fixture && activeTab === 'overview' && mappingError ? <ErrorState error={mappingError} retry={refresh} /> : null}
       {fixture && currentFixture ? <FixtureTab tab={activeTab} channel={currentFixture} mode={mode} /> : null}
       {!fixture && currentChannel && activeTab === 'overview' ? <ChannelOverviewTab key={`${currentChannel.id}:${attempt}`} channel={currentChannel} shopifyStatus={shopifyStatus} mappings={mappings} issues={issues} issueCount={issueCount} onNavigate={selectTab} /> : null}
       {!fixture && currentChannel && activeTab === 'products' ? currentChannel.code === 'tiki'
@@ -191,7 +196,9 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
         ? <LazadaPanel key={`${currentChannel.id}:${attempt}`} channel={currentChannel} tab="products" canManage={canManage} onUpdated={refresh} onSettings={() => selectTab('settings')} />
         : <ChannelProductsWorkspace key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} onSettings={() => selectTab('settings')} /> : null}
       {!fixture && currentChannel && activeTab === 'inventory' ? <ChannelInventoryOperations key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} focusListingId={focusListingId} /> : null}
-      {!fixture && currentChannel && activeTab === 'orders' ? currentChannel.code === 'lazada'
+      {!fixture && currentChannel && activeTab === 'orders' ? currentChannel.code === 'tiki'
+        ? <div className="grid gap-5"><TikiOrderQueueControls channelId={currentChannel.id} canManage={canManage} /><ChannelOrderIngestion channel={currentChannel} canManage={canManage} /><ChannelOrdersTab channel={currentChannel} canManage={canManage} /></div>
+        : currentChannel.code === 'lazada'
         ? <LazadaOrdersPanel key={`${currentChannel.id}:${attempt}`} channelId={currentChannel.id} canManage={canManage} connected={currentChannel.status === 'connected'} />
         : <ChannelOrderIngestion key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} /> : null}
       {!fixture && currentChannel && activeTab === 'history' ? <ChannelActivityHistory key={`${currentChannel.id}:${attempt}`} channel={currentChannel} /> : null}

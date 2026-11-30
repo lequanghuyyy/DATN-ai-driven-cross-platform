@@ -11365,6 +11365,8 @@
           "credential_generation": { "type": "string" }, "current_generation": { "type": "boolean" },
           "order_import_enabled": { "type": "boolean" }, "queue_consume_enabled": { "type": "boolean" },
           "orders_read_verified": { "type": "boolean" }, "safe_error_code": { "type": "string", "nullable": true },
+          "last_pull_at": { "type": "string", "format": "date-time", "description": "Last successful queue pull, when the worker has recorded one. Absence is not proof that no order exists." },
+          "orders_read_at": { "type": "string", "format": "date-time", "description": "When order-read scope was verified for the current queue generation." },
           "pending": { "type": "integer", "format": "int64" }, "quarantined": { "type": "integer", "format": "int64" },
           "ack_unknown": { "type": "integer", "format": "int64", "description": "Ack result lost/ambiguous; next cycle pulls without replaying a stale token" },
           "receipts": { "type": "array", "items": { "$ref": "#/components/schemas/TikiOrderReceipt" } },
