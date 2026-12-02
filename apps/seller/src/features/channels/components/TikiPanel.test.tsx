@@ -1,8 +1,9 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { getTikiStatus, getTikiCatalog, previewTikiMappings, importTikiMappings, verifyTiki, type TikiStatus, type TikiMappingReport } from '../../../api/tiki';
 import { listChannelMappings } from '../../../api/channels';
 import { TikiPanel } from './TikiPanel';
+import { notifyChannelChanged } from '../../../api/channel-changes';
 
 vi.mock('../../../api/tiki', () => ({
   getTikiCatalog: vi.fn(), getTikiStatus: vi.fn(), connectTiki: vi.fn(),
@@ -41,6 +42,15 @@ it('ADMIN verifies through the connector endpoint', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Kiểm tra kết nối Tiki' }));
   await waitFor(() => expect(verifyTiki).toHaveBeenCalledWith(channel.id));
   await waitFor(() => expect(updated).toHaveBeenCalledOnce());
+});
+it('updates retained product permissions after the connection changes in settings', async () => {
+  vi.mocked(getTikiStatus).mockResolvedValue(status);
+  render(<TikiPanel channel={channel} tab="products" canManage onUpdated={() => {}} />);
+  await waitFor(() => expect(getTikiStatus).toHaveBeenCalledOnce());
+  expect(screen.getByText('Publish false')).toBeInTheDocument();
+  vi.mocked(getTikiStatus).mockResolvedValue({ ...status, product_write_enabled: true, capabilities: { product_write: { state: 'verified' } } });
+  act(() => notifyChannelChanged({ channelId: channel.id, kind: 'connection' }));
+  await screen.findByText('Publish true');
 });
 it('requires a preview before importing and disables product publication', async () => {
   vi.mocked(getTikiStatus).mockResolvedValue(status);

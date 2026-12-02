@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/api/v1/channels/{channelId}/tiki/listings/{listingId}/verify-inventory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify one seller warehouse and a zero remote baseline; does not write stock or join allocation. */
+        post: operations["verifyTikiInventoryScope"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/channels/{channelId}/tiki/orders": {
         parameters: {
             query?: never;
@@ -112,6 +129,40 @@ export interface paths {
          * @description Re-scans outside the write transaction, verifies detail ownership and exact findBy identity, then checks TTL, credential generation and Core/mapping revisions under short locks. Successful repeats replay the original result without new writes. Issues persist for correction and preview/confirm retry.
          */
         post: operations["confirmTikiMappings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/tiki/product-media/{productId}/{mediaId}/{expires}/{signature}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one frozen Core image using an expiring content-bound capability */
+        get: operations["readTikiCoreProductMedia"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channelId}/tiki/publication-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read seller-scoped Tiki reference data for guided publication */
+        get: operations["getTikiPublicationOptions"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3663,23 +3714,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/channels/{channelId}/tiki/listings/{listingId}/verify-inventory": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Verify one seller warehouse and a zero remote baseline; does not write stock or join allocation. */
-        post: operations["verifyTikiInventoryScope"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4763,6 +4797,39 @@ export interface components {
             expected_product_version: number;
             reason?: string;
         };
+        TikiPublicationChoice: {
+            id: string;
+            name: string;
+            code?: string;
+        };
+        TikiPublicationAttribute: {
+            id: string;
+            code: string;
+            display_name: string;
+            is_required: boolean;
+            input_type: string;
+            data_type: string;
+        };
+        TikiPublicationOptions: {
+            models?: string[];
+            warehouses?: components["schemas"]["TikiPublicationChoice"][];
+            choices?: components["schemas"]["TikiPublicationChoice"][];
+            attributes?: components["schemas"]["TikiPublicationAttribute"][];
+            documents?: {
+                id: string;
+                name: string;
+                /** @enum {string} */
+                type: "category" | "brand";
+            }[];
+            /**
+             * @description permission_denied means requirements are unknown; creation must remain blocked.
+             * @enum {string}
+             */
+            documents_status?: "verified" | "permission_denied";
+            category_name?: string;
+            brand_required: boolean;
+            has_more: boolean;
+        };
         /** @description Local Tiki configuration only; never a raw mutation payload or proof of write capability. All identities and money stay exact strings. No stock, price or active override is accepted here. */
         TikiPublicationSpec: {
             category_id: string;
@@ -4786,6 +4853,24 @@ export interface components {
             initial_state: "" | "inactive";
         };
         TikiPublicationProjection: {
+            attributes?: {
+                [key: string]: string;
+            };
+            short_description?: string;
+            /** Format: int64 */
+            weight_grams?: number;
+            /** Format: int64 */
+            length_mm?: number;
+            /** Format: int64 */
+            width_mm?: number;
+            /** Format: int64 */
+            height_mm?: number;
+            media?: {
+                /** Format: uuid */
+                id: string;
+                sha256: string;
+                mime_type: string;
+            }[];
             name: string;
             description: string;
             currency: string;
@@ -5036,6 +5121,8 @@ export interface components {
             field?: string;
         };
         PublicationActionRequest: {
+            /** @description Save Tiki configuration locally without scheduling a remote request. */
+            configuration_only?: boolean;
             /** Format: uuid */
             channel_id: string;
             /** @enum {string} */
@@ -5045,8 +5132,6 @@ export interface components {
             publication_id?: string;
             confirm?: boolean;
             tiki_spec?: components["schemas"]["TikiPublicationSpec"];
-            /** @description Save Tiki configuration locally without scheduling a remote request. */
-            configuration_only?: boolean;
         };
         PublicationRetryRequest: {
             /** Format: uuid */
@@ -5068,6 +5153,17 @@ export interface components {
             tiki_product?: components["schemas"]["TikiPublicationProjection"];
         };
         ProductChannelPublication: {
+            tiki_write_enabled?: boolean;
+            tiki_delivery?: {
+                request_id: string;
+                correlation_id: string;
+                operation: string;
+                state: string;
+                track_id: string;
+                tracking_state: string;
+                safe_error_code: string;
+                updated_at: string;
+            };
             /** Format: uuid */
             channel_id: string;
             channel_code: string;
@@ -5095,16 +5191,6 @@ export interface components {
             can_activate_inventory: boolean;
             /** Format: date-time */
             updated_at?: string;
-            tiki_delivery?: {
-                request_id: string;
-                correlation_id: string;
-                operation: string;
-                state: string;
-                track_id: string;
-                tracking_state: string;
-                safe_error_code: string;
-                updated_at: string;
-            };
         };
         ProductPublicationCollection: {
             /** Format: uuid */
@@ -8068,6 +8154,70 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    verifyTikiInventoryScope: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+                listingId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    warehouse_id: string;
+                    /** @enum {boolean} */
+                    confirm: true;
+                };
+            };
+        };
+        responses: {
+            /** @description Verified zero baseline from Tiki */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description ADMIN and CSRF required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Nonzero remote stock, holds or allocation conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Remote verification unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     getTikiOrderIntake: {
         parameters: {
             query?: {
@@ -8433,6 +8583,110 @@ export interface operations {
                 content?: never;
             };
             /** @description Connector unavailable or remote retry budget exceeded */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readTikiCoreProductMedia: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+                mediaId: string;
+                expires: string;
+                signature: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Authorized PNG/JPEG image */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                    "image/jpeg": string;
+                };
+            };
+            /** @description Invalid, expired, missing or changed image capability */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getTikiPublicationOptions: {
+        parameters: {
+            query: {
+                resource: "setup" | "categories" | "attributes" | "values" | "documents";
+                q?: string;
+                category_id?: string;
+                attribute_id?: string;
+                brand_id?: string;
+                cross_border?: boolean;
+            };
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Read-only reference data; not a publication permission */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TikiPublicationOptions"];
+                };
+            };
+            /** @description Invalid lookup */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Staff or administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Connection or tenant guard refused read */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid remote reference data */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Reference data unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -18922,70 +19176,6 @@ export interface operations {
                 content?: never;
             };
             /** @description Retry queue unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    verifyTikiInventoryScope: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                channelId: string;
-                listingId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    warehouse_id: string;
-                    /** @enum {boolean} */
-                    confirm: true;
-                };
-            };
-        };
-        responses: {
-            /** @description Verified zero baseline from Tiki */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Invalid request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description ADMIN and CSRF required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Nonzero remote stock, holds or allocation conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Remote verification unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

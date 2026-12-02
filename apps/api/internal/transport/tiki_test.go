@@ -99,7 +99,7 @@ func TestTikiRoutesRequireSessionAdminAndCSRF(t *testing.T) {
 		}
 	}
 	router := New(health.Handler{}, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), &Dependencies{Tiki: &tiki.Handler{}})
-	for _, path := range []string{"/api/v1/integrations/tiki/status", "/api/v1/channels/11111111-1111-4111-8111-111111111111/tiki/products", "/api/v1/channels/11111111-1111-4111-8111-111111111111/tiki/orders"} {
+	for _, path := range []string{"/api/v1/integrations/tiki/status", "/api/v1/channels/11111111-1111-4111-8111-111111111111/tiki/products", "/api/v1/channels/11111111-1111-4111-8111-111111111111/tiki/orders", "/api/v1/channels/11111111-1111-4111-8111-111111111111/tiki/publication-options?resource=setup"} {
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 		if w.Code != 401 {

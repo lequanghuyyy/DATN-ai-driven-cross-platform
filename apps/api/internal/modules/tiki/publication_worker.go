@@ -165,6 +165,11 @@ func (w *PublicationWorker) Step(ctx context.Context) (bool, error) {
 			return nil
 		}
 		if state == "queued" {
+			payload, err = w.Repo.prepareCoreImages(ctx, tx, product, payload)
+			if err != nil {
+				code = safeProductError(err)
+				return err
+			}
 			body, err := w.Client.validateCreate(ctx, token, payload)
 			if err != nil {
 				code = safeProductError(err)

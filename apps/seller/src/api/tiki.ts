@@ -18,6 +18,9 @@ export type TikiStatus = {
 };
 export type TikiProduct = components['schemas']['TikiProduct'];
 export type TikiPublicationSpec = components['schemas']['TikiPublicationSpec'];
+export type TikiPublicationOptions = components['schemas']['TikiPublicationOptions'];
+export type TikiPublicationChoice = components['schemas']['TikiPublicationChoice'];
+export type TikiPublicationAttribute = components['schemas']['TikiPublicationAttribute'];
 export type TikiCatalog = components['schemas']['TikiCatalog'];
 export type TikiMappingCandidate = components['schemas']['TikiMappingCandidate'];
 export type TikiMappingReport = components['schemas']['TikiMappingReport'];
@@ -34,6 +37,9 @@ async function request<T>(path: string, method = 'GET', signal?: AbortSignal, bo
   return data;
 }
 const channelPath = (id: string) => `/api/v1/channels/${encodeURIComponent(id)}/tiki`;
+export function getTikiPublicationOptions(id: string, query: { resource: 'setup' | 'categories' | 'attributes' | 'values' | 'documents'; q?: string; category_id?: string; brand_id?: string; attribute_id?: string; cross_border?: string }, signal?: AbortSignal) {
+  return request<TikiPublicationOptions>(`${channelPath(id)}/publication-options?${new URLSearchParams(query)}`, 'GET', signal);
+}
 export const getTikiStatus = (signal?: AbortSignal, channelId?: string) =>
   request<TikiStatus>(`/api/v1/integrations/tiki/status${channelId ? `?channel_id=${encodeURIComponent(channelId)}` : ''}`, 'GET', signal);
 export const connectTiki = () => request<{ connection: TikiConnection }>('/api/v1/integrations/tiki/connect', 'POST');

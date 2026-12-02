@@ -7,6 +7,8 @@ import { LazadaInventoryPanel } from './LazadaInventoryPanel';
 import { LazadaCategoryPanel } from './LazadaCategoryPanel';
 import { ChannelProductsWorkspace } from './ChannelProductsWorkspace';
 import type { Channel } from '../../../api/channels';
+import { useChannelChanges } from '../../shared/useChannelChanges';
+import { notifyChannelChanged } from '../../../api/channel-changes';
 
 export function LazadaPanel({ channel, tab, canManage, onUpdated, onSettings }: { channel: Channel; tab: 'products' | 'settings'; canManage: boolean; onUpdated: () => void; onSettings?: () => void }) {
   const channelId = channel.id;
@@ -17,12 +19,16 @@ export function LazadaPanel({ channel, tab, canManage, onUpdated, onSettings }: 
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [mapping, setMapping] = useState<LazadaMappingReport | null>(null);
+  const [connectionRevision, setConnectionRevision] = useState(0);
+  useChannelChanges(channelId, (change) => {
+    if (change.kind === 'connection') setConnectionRevision((value) => value + 1);
+  });
   useEffect(() => {
     const controller = new AbortController();
     void getLazadaStatus(controller.signal, channelId).then((value) => { if (!controller.signal.aborted) setStatus(value); })
       .catch(() => { if (!controller.signal.aborted) setError('Không đọc được trạng thái Lazada.'); });
     return () => controller.abort();
-  }, [channelId]);
+  }, [channelId, connectionRevision]);
 
   const readProducts = async (offset = 0) => {
     setLoading(true); setError('');
@@ -37,7 +43,9 @@ export function LazadaPanel({ channel, tab, canManage, onUpdated, onSettings }: 
       if (action === 'connect') { window.location.assign(await startLazadaOAuth()); return; }
       if (action === 'verify') { await verifyLazada(channelId); setMessage('Quyền đọc sản phẩm đã được API Lazada xác minh.'); }
       else { await disconnectLazada(channelId); setMessage('Đã ngắt kết nối và xóa token đã lưu.'); }
-      setStatus(await getLazadaStatus(undefined, channelId)); onUpdated();
+      setStatus(await getLazadaStatus(undefined, channelId));
+      notifyChannelChanged({ channelId, kind: 'connection' });
+      onUpdated();
     } catch { setError(action === 'verify' ? 'Chưa xác minh được quyền đọc sản phẩm.' : 'Thao tác kết nối Lazada chưa hoàn tất.'); }
     finally { setBusy(false); }
   };
@@ -47,7 +55,7 @@ export function LazadaPanel({ channel, tab, canManage, onUpdated, onSettings }: 
     try {
       const result = importing ? await importLazadaMappings(channelId, mapping!.fingerprint) : await previewLazadaMappings(channelId);
       setMapping(result);
-      if (importing) { setMessage(`Đã ghép ${result.imported} SKU hợp lệ. ${result.issues.length} SKU cần xử lý.`); onUpdated(); }
+      if (importing) { setMessage(`Đã ghép ${result.imported} SKU hợp lệ. ${result.issues.length} SKU cần xử lý.`); notifyChannelChanged({ channelId, kind: 'mapping' }); onUpdated(); }
     } catch { setMapping(null); setError(importing ? 'Catalog hoặc Core đã thay đổi. Hãy xem trước lại trước khi ghép SKU.' : 'Không thể đọc trọn catalog để xem trước mapping.'); }
     finally { setBusy(false); }
   };

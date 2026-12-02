@@ -14,7 +14,15 @@ async function fixtureAPI(page: Page, statusFailure = { enabled: false }) {
     if (path === '/api/v1/auth/session') data = { user: { id, email: 'fixture@example.test', role: 'ADMIN' }, csrf_token: 'fixture' };
     else if (path === `/api/v1/products/${productId}`) data = { id: productId, product_version: 1, name: 'Tiki product fixture', category: '', currency: 'VND', status: 'active', variant_count: 1, on_hand: 10, reserved: 0, safety_buffer: 0, available_to_sell: 10, variants: [{ id: variantId, sku: 'CORE-A', price_minor: 100, is_active: true, variant_is_active: true, on_hand: 10, reserved: 0, safety_buffer: 0, available_to_sell: 10 }] };
     else if (path.endsWith('/publications')) data = { product_id: productId, product_version: 1, channels: [{ channel_id: id, channel_code: 'tiki', channel_name: channel.name, environment: 'production', connection_state: 'connected', publication_state: 'not_exported', mapping_state: 'unmapped', catalog_sync_state: 'not_synced', inventory_sync_state: 'not_synced', allocation_states: [], product_version: 1, can_create_draft: false, can_publish: false, can_unpublish: false }] };
-    else if (path.endsWith('/prices')) data = { product_id: productId, prices: [{ channel_id: id, channel_code: 'tiki', channel_name: 'Tiki', variant_id: variantId, sku: 'CORE-A', core_currency: 'VND', currency: 'VND', core_price_minor: 100, desired_amount: '', revision: 0, sync_state: 'unconfigured', write_enabled: false }] };
+    else if (path.endsWith('/publication-options')) {
+      const resource = new URL(route.request().url()).searchParams.get('resource');
+      data = resource === 'setup' ? { models: ['backorder'], warehouses: [{ id: '42', name: 'Kho fixture' }] }
+        : resource === 'categories' ? { choices: [{ id: '9988', name: 'Danh mục fixture' }], has_more: false }
+        : resource === 'attributes' ? { category_name: 'Danh mục fixture', attributes: [] }
+        : { documents: [], documents_status: 'verified', brand_required: false, has_more: false };
+    }
+    else if (path.endsWith('/prices')) data = { product_id: productId, prices: ['tiki', 'lazada'].map((code) => ({ channel_id: code === 'tiki' ? id : 'lazada-fixture', channel_code: code, channel_name: code === 'tiki' ? 'octoflow' : 'Lazada VN', variant_id: variantId, sku: 'CORE-A', core_currency: 'VND', currency: 'VND', core_price_minor: 790000, desired_amount: '', revision: 0, sync_state: 'unconfigured', write_enabled: false })) };
+    else if (path === '/api/v1/inventory/CORE-A') data = { sku: 'CORE-A', on_hand: 10, reserved: 0, safety_buffer: 0, available_to_sell: 10, version: 1, pos_mode: 'shared', desired_pos_mode: 'shared', desired_pos_quota: 0, active_pos_quota: 0, pos_remaining: 10, pos_revision: 1, pos_transition_state: 'stable', pos_sellable: 10, online_budget: 10 };
     else if (path.endsWith(`/products/${productId}/inventory`)) data = { items: [] };
     else if (path === '/api/v1/channels') data = { channels: [channel] };
     else if (path === `/api/v1/channels/${id}`) data = channel;
@@ -62,10 +70,10 @@ for (const width of [390, 768, 1440]) {
     await page.locator('summary').filter({ hasText: 'Giá và hiện diện trên kênh' }).click();
     await page.locator('summary').filter({ hasText: /^Tiki/ }).click();
     const panel = page.getByRole('region', { name: 'Quản lý sản phẩm Tiki' });
-    const send = panel.getByRole('button', { name: 'Gửi tạo sản phẩm inactive' });
+    const send = panel.getByRole('button', { name: 'Tạo bản nháp Tiki' });
     await expect(send).toBeDisabled();
-    await panel.getByRole('button', { name: 'Kiểm tra publication Tiki' }).click();
-    await expect(panel.getByText(/Đủ điều kiện xếp hàng/)).toBeVisible();
+    await panel.getByRole('button', { name: 'Kiểm tra điều kiện' }).click();
+    await expect(panel.getByText(/Thông tin đã sẵn sàng/)).toBeVisible();
     await expect(send).toBeDisabled();
     await panel.getByRole('checkbox', { name: /Tôi xác nhận nội dung/ }).check();
     await send.focus(); await page.keyboard.press('Enter');
@@ -74,8 +82,8 @@ for (const width of [390, 768, 1440]) {
     await expect(panel.getByText('Đang theo dõi duyệt')).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     await panel.screenshot({ path: testInfo.outputPath(`tiki-tracking-${width}.png`) });
-    await panel.getByRole('tab', { name: 'Phân bổ tồn đa kênh' }).click();
-    const scope = panel.getByRole('region', { name: 'Xác minh phạm vi tồn Tiki' });
+    await page.locator('summary').filter({ hasText: /^Phân bổ tồn đa kênh/ }).click();
+    const scope = page.getByRole('region', { name: 'Xác minh phạm vi tồn Tiki' });
     await scope.getByLabel('Warehouse ID cho CORE-A').fill('42');
     await scope.getByRole('checkbox').check();
     const verify = scope.getByRole('button', { name: 'Đọc và xác minh kho CORE-A' });
@@ -91,18 +99,51 @@ for (const width of [390, 768, 1440]) {
   test(`Tiki product operations at ${width}px with synthetic API`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
     await fixtureAPI(page);
+    let priceReads = 0;
+    const pageErrors: string[] = [];
+    page.on('request', (request) => { if (new URL(request.url()).pathname.endsWith('/prices')) priceReads++; });
+    page.on('pageerror', (error) => pageErrors.push(error.message));
     await page.goto(`/products/${productId}?tab=operations`);
     await page.locator('summary').filter({ hasText: 'Giá và hiện diện trên kênh' }).click();
     await page.locator('summary').filter({ hasText: /^Tiki/ }).click();
     const panel = page.getByRole('region', { name: 'Quản lý sản phẩm Tiki' });
-    await expect(panel.getByLabel('Category ID Tiki')).toBeVisible();
-    await panel.getByRole('tab', { name: 'Giá riêng theo kênh' }).click();
-    await expect(panel.getByRole('button', { name: 'Lưu giá riêng' })).toBeVisible();
+    await expect(panel.getByLabel('Danh mục Tiki', { exact: true })).toBeVisible();
+    await expect(panel.getByRole('tablist')).toHaveCount(0);
+    await expect(panel.getByRole('heading', { name: 'Đăng và đồng bộ' })).toBeVisible();
+    await panel.getByLabel('Tìm danh mục Tiki').fill('Danh mục fixture');
+    await expect(panel.getByLabel('Danh mục Tiki', { exact: true })).toHaveValue('9988');
+    const price = page.locator('article').filter({ hasText: 'Tiki · Core VND' });
+    await expect(price.getByText('Gian hàng: octoflow')).toBeVisible();
+    await price.getByLabel('Giá kênh').fill('800000');
+    await price.getByLabel('Lý do thay đổi').fill('Giá nháp Tiki');
+    await expect(price.getByRole('button', { name: 'Lưu giá riêng' })).toBeEnabled();
+    const inputs = await Promise.all(['Giá kênh', 'Currency', 'Lý do thay đổi'].map((label) => price.getByLabel(label).boundingBox()));
+    if (width >= 1024) expect(new Set(inputs.map((box) => Math.round(box!.y))).size).toBe(1);
+    else expect(inputs.every((box) => box!.width > 0 && box!.x + box!.width <= width)).toBe(true);
+    await price.screenshot({ path: testInfo.outputPath(`channel-price-${width}.png`) });
+    await page.locator('summary').filter({ hasText: /^Tiki/ }).click();
+    await page.locator('summary').filter({ hasText: /^Tiki/ }).click();
+    await expect(panel.getByLabel('Danh mục Tiki', { exact: true })).toHaveValue('9988');
+    await page.getByRole('tab', { name: 'Thông tin sản phẩm', exact: true }).click();
+    await expect(price).toBeHidden();
+    await page.getByRole('tab', { name: 'Kênh bán & quản lý', exact: true }).click();
+    await expect(price.getByLabel('Giá kênh')).toHaveValue('800000');
+    await expect(price.getByLabel('Lý do thay đổi')).toHaveValue('Giá nháp Tiki');
+    await expect(panel.getByLabel('Danh mục Tiki', { exact: true })).toHaveValue('9988');
+    expect(priceReads).toBe(1);
     const pageWidth = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(pageWidth).toBe(width);
     await panel.screenshot({ path: testInfo.outputPath(`tiki-product-${width}.png`) });
-    await panel.getByRole('tab', { name: 'Phân bổ tồn đa kênh' }).click();
-    await expect(panel.getByRole('tab', { name: 'Phân bổ tồn đa kênh' })).toHaveAttribute('aria-selected', 'true');
+    await page.locator('summary').filter({ hasText: /^Phân bổ tồn đa kênh/ }).click();
+    const allocation = page.getByRole('region', { name: 'Phân bổ tồn đa kênh', exact: true });
+    await expect(allocation.getByRole('heading', { name: 'Quota theo kênh bán' })).toBeVisible();
+    await allocation.getByLabel('Chế độ tồn POS mong muốn').selectOption('dedicated');
+    await allocation.getByLabel('Quota POS mong muốn').fill('4');
+    await page.getByRole('tab', { name: 'Thông tin sản phẩm', exact: true }).click();
+    await page.getByRole('button', { name: 'Điều chỉnh tồn theo kênh', exact: true }).click();
+    await expect(allocation.getByLabel('Quota POS mong muốn')).toHaveValue('4');
+    await expect(allocation.getByRole('region', { name: 'Xác minh phạm vi tồn Tiki' })).toBeVisible();
+    expect(pageErrors).toEqual([]);
   });
 }
 
@@ -121,6 +162,11 @@ for (const width of [390, 768, 1440]) {
   test(`Tiki workspace at ${width}px with synthetic API`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
     await fixtureAPI(page);
+    let productReads = 0;
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      if (url.pathname === `/api/v1/channels/${id}/products` && url.searchParams.get('limit') === '25') productReads++;
+    });
     await page.goto(`/channels/${id}`);
     const tabs = page.getByRole('tablist', { name: 'Mục quản lý kênh' }).filter({ visible: true });
     await expect(tabs.getByRole('tab', { name: 'Tổng quan' })).toHaveAttribute('aria-selected', 'true');
@@ -156,5 +202,6 @@ for (const width of [390, 768, 1440]) {
     await page.keyboard.press('ArrowRight');
     await expect(tabs.getByRole('tab', { name: 'Sản phẩm' })).toBeFocused();
     await expect(tabs.getByRole('tab', { name: 'Sản phẩm' })).toHaveAttribute('aria-selected', 'true');
+    expect(productReads).toBe(1);
   });
 }

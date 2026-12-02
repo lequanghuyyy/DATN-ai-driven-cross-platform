@@ -3,21 +3,38 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { TikiProductPanel } from './TikiProductPanel';
 import type { ProductApiDetail } from '../product.detail.api';
 
-vi.mock('../../../api/products', () => ({ listProductPublications: vi.fn().mockResolvedValue({ channels: [{ channel_id: 'tiki', channel_code: 'tiki', channel_name: 'Tiki fixture', connection_state: 'connected' }] }) }));
-vi.mock('../../channels/components/TikiPublicationPanel', () => ({ TikiPublicationPanel: () => <div>Shared publication configuration</div> }));
-vi.mock('./ChannelPriceManager', () => ({ ChannelPriceManager: ({ canWrite }: { canWrite: boolean }) => <div>Shared price · {String(canWrite)}</div> }));
-vi.mock('../../inventory/components/ProductAllocationPanel', () => ({ ProductAllocationPanel: ({ canExecute }: { canExecute: boolean }) => <div>Shared allocation · {String(canExecute)}</div> }));
-vi.mock('./ProductPublicationPanel', () => ({ ProductPublicationPanel: () => <div>Shared publication history</div> }));
-vi.mock('./TikiInventoryScopePanel', () => ({ TikiInventoryScopePanel: () => <div>Verified warehouse controls</div> }));
-afterEach(cleanup);
+const api = vi.hoisted(() => ({ list: vi.fn(), history: vi.fn() }));
+vi.mock('../../../api/products', () => ({ listProductPublications: api.list, getProductPublicationHistory: api.history }));
+vi.mock('../../channels/components/TikiPublicationPanel', () => ({
+  TikiPublicationPanel: ({ canWrite, showPrices }: { canWrite: boolean; showPrices: boolean }) => <div>
+    <input aria-label="Cấu hình Tiki" disabled={!canWrite} defaultValue="" />
+    {showPrices ? <div>Duplicate price manager</div> : null}
+  </div>,
+}));
+afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
-it('uses common price, allocation and publication controls in the Tiki product workspace', async () => {
-  render(<TikiProductPanel product={{ id: 'product', name: 'Fixture', productVersion: 1 } as ProductApiDetail} canWrite={false} />);
-  await screen.findByText('Shared publication configuration');
-  fireEvent.click(screen.getByRole('tab', { name: 'Giá riêng theo kênh' }));
-  expect(screen.getByText('Shared price · false')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('tab', { name: 'Phân bổ tồn đa kênh' }));
-  expect(screen.getByText('Shared allocation · false')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('tab', { name: 'Trạng thái & lịch sử' }));
-  expect(screen.getByText('Shared publication history')).toBeInTheDocument();
+it('uses shared channel status and history without repeating price or allocation tabs', async () => {
+  api.list.mockResolvedValue({ channels: [
+    { channel_id: 'tiki', channel_code: 'tiki', channel_name: 'octoflow', connection_state: 'connected', publication_state: 'not_exported' },
+    { channel_id: 'other', channel_code: 'shopify', channel_name: 'Other store' },
+  ] });
+  api.history.mockResolvedValue({ requests: [] });
+  render(<TikiProductPanel product={{ id: 'product', productVersion: 1 } as ProductApiDetail} canWrite />);
+  await screen.findByLabelText('Cấu hình Tiki');
+  expect(screen.getByRole('heading', { name: 'Đăng và đồng bộ' })).toBeInTheDocument();
+  expect(screen.getByText('Ghép mã sản phẩm')).toBeInTheDocument();
+  expect(screen.queryByText('Other store')).not.toBeInTheDocument();
+  expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+  expect(screen.queryByText('Duplicate price manager')).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Cấu hình Tiki'), { target: { value: 'Draft category' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Xem lịch sử' }));
+  await screen.findByText('Chưa có thao tác nào.');
+  expect(api.history).toHaveBeenCalledWith('product', 'tiki');
+  expect(screen.getByLabelText('Cấu hình Tiki')).toHaveValue('Draft category');
+});
+
+it('keeps channel configuration read-only for users without write access', async () => {
+  api.list.mockResolvedValue({ channels: [{ channel_id: 'tiki', channel_code: 'tiki', channel_name: 'Tiki' }] });
+  render(<TikiProductPanel product={{ id: 'product', productVersion: 1 } as ProductApiDetail} channelId="tiki" canWrite={false} />);
+  expect(await screen.findByLabelText('Cấu hình Tiki')).toBeDisabled();
 });

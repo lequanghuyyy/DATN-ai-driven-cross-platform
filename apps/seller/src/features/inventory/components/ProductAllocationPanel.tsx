@@ -22,6 +22,7 @@ import { Input } from '../../../components/ui/Input';
 import { Modal } from '../../../components/ui/Modal';
 import { Select } from '../../../components/ui/Select';
 import { variantLabel, type ProductApiDetail } from '../../products/product.detail.api';
+import { TikiInventoryScopePanel } from '../../products/components/TikiInventoryScopePanel';
 import { useProductChannelAllocations } from '../hooks/useProductChannelAllocations';
 import { usePOSAllocation } from '../hooks/usePOSAllocation';
 import {
@@ -666,6 +667,10 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
     {loadError && entries.length > 0 ? <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-amber-300 bg-amber-50 px-4 py-3 font-body text-body-sm text-amber-950"><span>Không thể làm mới danh sách kênh. Dữ liệu đã tải trước đó vẫn hiển thị.</span><Button size="sm" variant="secondary" onClick={refreshData} loading={refreshing}>Thử tải lại</Button></div> : null}
     {error ? <p role="alert" className="rounded-control border border-error/20 bg-error-container/40 px-4 py-3 font-body text-body-sm text-error">{error}</p> : null}
     {notice ? <p role="status" className="rounded-control border border-badge-progress-text/15 bg-badge-progress-bg px-4 py-3 font-body text-body-sm text-badge-progress-text">{notice}</p> : null}
+    {entries.filter(({ channel }) => channel.code === 'tiki').map(({ channel }) => <div key={channel.id} className="grid min-w-0 gap-2">
+      <p className="font-body text-caption text-graphite">Tiki · {channel.name}</p>
+      <TikiInventoryScopePanel productId={product.id} channelId={channel.id} canWrite={canExecute} onVerified={refreshData} />
+    </div>)}
     {posState?.pos_transition_state === 'pending' && !execution ? <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-amber-300 bg-amber-50 px-4 py-3 font-body text-body-sm text-amber-950"><span>Chuyển quota chưa hoàn tất. POS bị khóa; quota mong muốn chưa có hiệu lực. Làm mới dữ liệu để xem kênh chưa xác minh và tiếp tục xử lý.</span><Button size="sm" variant="secondary" onClick={refreshData} loading={posLoading || loading || refreshing}>Làm mới trạng thái</Button></div> : null}
 
     <Card className="grid gap-4 p-5">

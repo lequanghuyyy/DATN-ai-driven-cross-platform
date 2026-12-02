@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
@@ -12,6 +13,7 @@ import (
 
 func (s *Service) WithTikiConfig(cfg config.TikiConfig) *Service {
 	s.tikiEnabled, s.tikiSeller, s.tikiCredentials = cfg.Enabled, cfg.ExpectedSellerID, tiki.CredentialFingerprint(cfg)
+	s.tikiMediaPublicURL = cfg.MediaPublicURL
 	s.tikiProductWrite = cfg.Enabled && cfg.WriteEnabled && cfg.ProductWriteEnabled
 	return s
 }
@@ -52,9 +54,16 @@ func (s *Service) tikiPreflight(ctx context.Context, q queryer, productID string
 		return Preview{}, ErrInvalid
 	}
 	core := tiki.PublicationProjection{Variants: []tiki.PublicationVariant{}}
-	if err := q.QueryRow(ctx, `SELECT name,COALESCE(description,''),currency FROM products WHERE id=$1::uuid`, productID).
-		Scan(&core.Name, &core.Description, &core.Currency); err != nil {
+	var catalog []byte
+	if err := q.QueryRow(ctx, `SELECT name,COALESCE(description,''),currency,catalog_metadata FROM products WHERE id=$1::uuid`, productID).
+		Scan(&core.Name, &core.Description, &core.Currency, &catalog); err != nil {
 		return Preview{}, err
+	}
+	if json.Unmarshal(catalog, &core.PublicationCatalogFields) != nil {
+		return Preview{}, ErrInvalid
+	}
+	if strings.TrimSpace(core.Description) == "" {
+		core.Description = core.ShortDescription
 	}
 	rows, err := q.Query(ctx, `SELECT v.sku,
 		CASE WHEN cp.override_amount IS NOT NULL AND cp.currency<>p.currency THEN ''
@@ -79,9 +88,34 @@ func (s *Service) tikiPreflight(ctx context.Context, q queryer, productID string
 	if err := rows.Err(); err != nil {
 		return Preview{}, err
 	}
+	rows.Close()
+	mediaRows, err := q.Query(ctx, `SELECT m.id::text,m.sha256,m.mime_type FROM product_media m
+		WHERE m.product_id=$1::uuid AND (m.variant_id IS NULL OR m.variant_id IN (SELECT id FROM product_variants WHERE product_id=$1::uuid AND is_active))
+		ORDER BY m.is_primary DESC,m.position,m.id LIMIT 12`, productID)
+	if err != nil {
+		return Preview{}, err
+	}
+	for mediaRows.Next() {
+		var image tiki.PublicationMedia
+		if err := mediaRows.Scan(&image.ID, &image.SHA256, &image.MimeType); err != nil {
+			mediaRows.Close()
+			return Preview{}, err
+		}
+		core.Media = append(core.Media, image)
+	}
+	mediaErr := mediaRows.Err()
+	mediaRows.Close()
+	if mediaErr != nil {
+		return Preview{}, mediaErr
+	}
 	result.TikiProduct = &core
 	issues := tiki.PublicationIssues(spec, core, string(input.Operation))
-	if s.tikiProductWrite && !input.ConfigurationOnly && input.Operation == OperationDraft {
+	if spec != nil && len(spec.ImageURLs) == 0 && len(core.Media) > 0 {
+		if err := tiki.CheckCoreMediaGateway(ctx, s.tikiMediaPublicURL); err != nil {
+			result.addIssue("TIKI_CORE_MEDIA_GATEWAY_UNREACHABLE", "Ảnh sản phẩm đã có trong OctoFlow, nhưng cổng HTTPS phục vụ ảnh chưa được cấu hình hoặc không truy cập được. Cần cập nhật địa chỉ máy chủ; không cần tải lại ảnh.", "image_urls")
+		}
+	}
+	if s.tikiProductWrite && input.Operation == OperationDraft {
 		issues = tiki.CreateIssues(spec, core)
 		result.Supported = true
 		var exists bool

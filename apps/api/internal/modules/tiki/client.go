@@ -154,3 +154,21 @@ func (c *Client) seller(ctx context.Context, token string) (Seller, error) {
 	}
 	return seller, nil
 }
+
+// A resource-specific 403 is not evidence that the seller token is invalid.
+func (c *Client) classifyAccessError(ctx context.Context, token string, cause error) error {
+	var apiErr *APIError
+	if !errors.As(cause, &apiErr) || apiErr.Status != http.StatusForbidden {
+		return cause
+	}
+	_, identityErr := c.seller(ctx, token)
+	if identityErr == nil {
+		return ErrPermission
+	}
+	var identityAPI *APIError
+	if errors.Is(identityErr, ErrIdentity) || errors.As(identityErr, &identityAPI) && (identityAPI.Status == 401 || identityAPI.Status == 403) {
+		return identityErr
+	}
+	// An unavailable identity read cannot justify discarding a still usable token.
+	return ErrPermission
+}

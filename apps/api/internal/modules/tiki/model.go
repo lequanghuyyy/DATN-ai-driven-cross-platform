@@ -13,6 +13,7 @@ import (
 
 var (
 	ErrNotConnected = errors.New("TIKI_NOT_CONNECTED")
+	ErrPermission   = errors.New("TIKI_PERMISSION_DENIED")
 	ErrIdentity     = errors.New("TIKI_SELLER_IDENTITY_MISMATCH")
 	ErrTenant       = errors.New("TIKI_SINGLE_SHOP_REQUIRED")
 	ErrInvalid      = errors.New("TIKI_INVALID_RESPONSE")

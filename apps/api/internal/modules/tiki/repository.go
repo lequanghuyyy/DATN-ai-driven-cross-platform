@@ -276,7 +276,7 @@ func (r *Repository) withToken(ctx context.Context, channel string, client *Clie
 		if rollbackErr := operation.Rollback(ctx); rollbackErr != nil {
 			return rollbackErr
 		}
-		return r.commitAuthFailure(ctx, tx, channel, err)
+		return r.commitAuthFailure(ctx, tx, channel, client.classifyAccessError(ctx, token, err))
 	}
 	if err = operation.Commit(ctx); err != nil {
 		return err

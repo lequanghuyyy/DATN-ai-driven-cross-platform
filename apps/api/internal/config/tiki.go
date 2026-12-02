@@ -14,10 +14,18 @@ type TikiConfig struct {
 	PriceWriteEnabled                                                                                        bool
 	ClientID, ClientSecret, ExpectedSellerID                                                                 string
 	TokenEncryptionKey                                                                                       []byte
+	MediaPublicURL                                                                                           string
 }
 
 func parseTikiConfig(get func(string) string) (TikiConfig, error) {
 	c := TikiConfig{ClientID: strings.TrimSpace(get("TIKI_CLIENT_ID")), ClientSecret: strings.TrimSpace(get("TIKI_CLIENT_SECRET")), ExpectedSellerID: strings.TrimSpace(get("TIKI_EXPECTED_SELLER_ID"))}
+	c.MediaPublicURL = strings.TrimSpace(get("TIKI_MEDIA_PUBLIC_URL"))
+	if c.MediaPublicURL == "" {
+		c.MediaPublicURL = strings.TrimSpace(get("SHOPIFY_WEBHOOK_PUBLIC_URL"))
+	}
+	if c.MediaPublicURL != "" && !validPublicHTTPSURL(c.MediaPublicURL) {
+		return c, fmt.Errorf("TIKI_MEDIA_PUBLIC_URL must be a public HTTPS URL")
+	}
 	for _, flag := range []struct {
 		name   string
 		target *bool

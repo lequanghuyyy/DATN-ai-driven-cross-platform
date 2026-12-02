@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -41,13 +42,68 @@ type PublicationVariant struct {
 }
 
 type PublicationProjection struct {
+	PublicationCatalogFields
+	Media       []PublicationMedia   `json:"media,omitempty"`
 	Name        string               `json:"name"`
 	Description string               `json:"description"`
 	Currency    string               `json:"currency"`
 	Variants    []PublicationVariant `json:"variants"`
 }
 
-var attributeCode = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+// Canonical Core units travel with the reviewed projection, never with form overrides.
+type PublicationCatalogFields struct {
+	Attributes       map[string]string `json:"attributes,omitempty"`
+	ShortDescription string            `json:"short_description,omitempty"`
+	WeightGrams      *int64            `json:"weight_grams,omitempty"`
+	LengthMM         *int64            `json:"length_mm,omitempty"`
+	WidthMM          *int64            `json:"width_mm,omitempty"`
+	HeightMM         *int64            `json:"height_mm,omitempty"`
+}
+
+func (p PublicationProjection) attributeValue(code string) (string, bool) {
+	var amount *int64
+	divisor := int64(10)
+	switch code {
+	case "name":
+		return p.Name, true
+	case "description":
+		return p.Description, true
+	case "price":
+		if len(p.Variants) == 1 {
+			return p.Variants[0].Price, true
+		}
+		return "", true
+	case "product_height":
+		amount = p.HeightMM
+	case "product_length":
+		amount = p.LengthMM
+	case "product_width":
+		amount = p.WidthMM
+	case "product_weight_kg":
+		amount, divisor = p.WeightGrams, 1000
+	default:
+		return "", false
+	}
+	if amount == nil || *amount <= 0 {
+		value := p.Attributes[code]
+		return value, strings.TrimSpace(value) != ""
+	}
+	whole, fraction := *amount/divisor, *amount%divisor
+	value := strconv.FormatInt(whole, 10)
+	if fraction != 0 {
+		decimal := strconv.FormatInt(divisor+fraction, 10)[1:]
+		value += "." + strings.TrimRight(decimal, "0")
+	}
+	return value, true
+}
+
+type PublicationMedia struct {
+	ID       string `json:"id"`
+	SHA256   string `json:"sha256"`
+	MimeType string `json:"mime_type"`
+}
+
+var attributeCode = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_]{0,63}$`)
 var wholeVNDPrice = regexp.MustCompile(`^[1-9][0-9]{0,13}$`)
 
 // ValidPublicationSpec bounds persisted configuration, including URLs retained in audit evidence.
@@ -144,8 +200,11 @@ func PublicationIssues(spec *PublicationSpec, core PublicationProjection, operat
 	if operation != "draft" && operation != "catalog_sync" {
 		return issues
 	}
-	if strings.TrimSpace(core.Name) == "" || strings.TrimSpace(core.Description) == "" {
-		add("TIKI_CORE_CONTENT_REQUIRED", "Bổ sung tên và mô tả sản phẩm Core.", "product")
+	if strings.TrimSpace(core.Name) == "" {
+		add("TIKI_CORE_CONTENT_REQUIRED", "Bổ sung tên trong Thông tin sản phẩm.", "name")
+	}
+	if strings.TrimSpace(core.Description) == "" {
+		add("TIKI_CORE_CONTENT_REQUIRED", "Bổ sung mô tả trong Thông tin sản phẩm trước khi gửi Tiki.", "description")
 	}
 	if core.Currency != "VND" {
 		add("TIKI_CURRENCY_UNVERIFIED", "Chỉ chuẩn bị giá nguyên VND; không tự chuyển đổi tiền tệ.", "prices")
@@ -168,8 +227,8 @@ func PublicationIssues(spec *PublicationSpec, core PublicationProjection, operat
 	}
 	add("TIKI_CATEGORY_SCHEMA_UNVERIFIED", "Chưa có bằng chứng danh mục lá được phép đăng và schema/giá trị thuộc tính hiện hành.", "attributes")
 	add("TIKI_DOCUMENT_REQUIREMENTS_UNVERIFIED", "Chưa đối chiếu requiredDocs theo category/brand và quyền sử dụng chứng từ.", "certificates")
-	if len(spec.ImageURLs) == 0 {
-		add("TIKI_PUBLIC_MEDIA_REQUIRED", "Ảnh Core cần URL HTTPS công khai đã xác minh; không gửi URL media riêng tư của OctoFlow.", "image_urls")
+	if len(spec.ImageURLs) == 0 && len(core.Media) == 0 {
+		add("TIKI_PUBLIC_MEDIA_REQUIRED", "Thêm ảnh vào sản phẩm trong OctoFlow hoặc bổ sung ảnh theo kênh.", "image_urls")
 	}
 	add("TIKI_MEDIA_CONTENT_UNVERIFIED", "Chưa xác minh ảnh/chứng từ tải được, kích thước và quyền sử dụng; URL hợp lệ không phải bằng chứng nội dung.", "image_urls")
 	if spec.OperationModel == "" {
@@ -208,8 +267,8 @@ func CreateIssues(spec *PublicationSpec, core PublicationProjection) []Publicati
 	if len(core.Variants) != 1 || spec != nil && len(spec.OptionAttributes) != 0 {
 		result = append(result, PublicationIssue{"TIKI_SINGLE_SKU_REQUIRED", "Luồng hiện tại hỗ trợ một SKU, không có option attributes.", "variants"})
 	}
-	if spec != nil && (len(spec.WarehouseIDs) != 1 || !SupportedSellerModel(spec.OperationModel)) {
-		result = append(result, PublicationIssue{"TIKI_SINGLE_SELLER_WAREHOUSE_REQUIRED", "Cần một kho seller và inventory type backorder, seller_backorder hoặc cross_border đã đăng ký.", "warehouse_ids"})
+	if spec != nil && (len(spec.WarehouseIDs) != 1 || !supportedCreateModel(spec.OperationModel)) {
+		result = append(result, PublicationIssue{"TIKI_SINGLE_SELLER_WAREHOUSE_REQUIRED", "Cần một kho seller và mô hình dropship, backorder, seller_backorder hoặc cross_border đã đăng ký.", "warehouse_ids"})
 	}
 	return result
 }

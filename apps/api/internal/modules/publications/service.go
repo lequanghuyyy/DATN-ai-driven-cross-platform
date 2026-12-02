@@ -25,6 +25,7 @@ type Service struct {
 	tikiEnabled                       bool
 	tikiProductWrite                  bool
 	tikiSeller, tikiCredentials       string
+	tikiMediaPublicURL                string
 }
 
 func NewService(pool *pgxpool.Pool, shopifyDraftEnabled bool, lifecycleFlags ...bool) *Service {
@@ -210,6 +211,7 @@ func (s *Service) List(ctx context.Context, productID string) (PublicationCollec
 				return PublicationCollection{}, err
 			}
 			item.TikiSpec = saved.TikiSpec
+			item.TikiWriteEnabled = &s.tikiProductWrite
 			item.TikiDelivery = saved.Delivery
 			item.CanCreateDraft = s.tikiProductWrite && item.ConnectionState == "connected" && item.RemoteProductID == "" && item.PublicationState != "queued" && item.PublicationState != "publishing"
 			item.CanPublish = s.tikiProductWrite && item.ConnectionState == "connected" && item.InventoryTrackingReady && item.PublicationState == "draft"

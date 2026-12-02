@@ -7,6 +7,7 @@ import { LoadingState } from '../../../components/common/ScreenState';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { ChannelProductsWorkspace } from './ChannelProductsWorkspace';
 import { channelCapabilityMessage } from '../channel-messages';
+import { useChannelChanges } from '../../shared/useChannelChanges';
 
 const capabilityNames: Record<string, string> = {
   publication_preflight: 'Cấu hình và preflight publication nội bộ', price_write: 'Ghi giá Tiki', active_write: 'Bật/tắt bán Tiki',
@@ -26,6 +27,9 @@ export function TikiPanel({ channel, tab, canManage, onUpdated, onSettings }: {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [attempt, setAttempt] = useState(0);
+  useChannelChanges(channel.id, (change) => {
+    if (change.kind === 'connection') setAttempt((value) => value + 1);
+  });
   const [refreshRevision, setRefreshRevision] = useState(0);
   const [savedIssues, setSavedIssues] = useState<ChannelMappingPage | null>(null);
   const [issuesError, setIssuesError] = useState(false);

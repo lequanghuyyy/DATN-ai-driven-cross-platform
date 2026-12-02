@@ -3,6 +3,7 @@ import { navigate, parseRoute } from '../../app/routes';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { Card } from '../../components/ui/Card';
+import { PortalVisibilityProvider } from '../../components/ui/PortalVisibilityContext';
 import { getChannel as getChannelFromApi, listChannelMappings, type Channel, type ChannelMapping, type ChannelMappingIssue } from '../../api/channels';
 import { getShopifyStatus, type ShopifyStatus } from '../../api/shopify';
 import { getChannel, getOrders, type DemoMode } from '../../mocks/mock-api';
@@ -36,6 +37,7 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
   const auth = useContext(AuthContext);
   const focusListingId = new URLSearchParams(window.location.search).get('listing') ?? undefined;
   const [activeTab, setActiveTab] = useState<ChannelWorkspaceTab>(readTab);
+  const [productsTabId, setProductsTabId] = useState<string | null>(() => readTab() === 'products' ? id : null);
   const [channel, setChannel] = useState<Channel | null>(null);
   const [fixtureChannel, setFixtureChannel] = useState<SalesChannel | null>(null);
   const [loadedId, setLoadedId] = useState<string | null>(null);
@@ -59,7 +61,11 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
   useEffect(() => {
     const update = () => {
       const route = parseRoute(window.location.pathname);
-      if (route.name === 'channel-detail' && route.id === id) setActiveTab(readTab());
+      if (route.name === 'channel-detail' && route.id === id) {
+        const tab = readTab();
+        setActiveTab(tab);
+        if (tab === 'products') setProductsTabId(id);
+      }
     };
     window.addEventListener('popstate', update);
     update();
@@ -68,6 +74,7 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
 
   const selectTab = (tab: ChannelWorkspaceTab) => {
     setActiveTab(tab);
+    if (tab === 'products') setProductsTabId(id);
     const url = new URL(window.location.href);
     url.searchParams.set('tab', tab);
     navigate(`${url.pathname}${url.search}${url.hash}`);
@@ -190,11 +197,11 @@ export function ChannelDetailPage({ id, mode }: { id: string; mode: DemoMode }) 
       {!fixture && activeTab === 'overview' && mappingError ? <ErrorState error={mappingError} retry={refresh} /> : null}
       {fixture && currentFixture ? <FixtureTab tab={activeTab} channel={currentFixture} mode={mode} /> : null}
       {!fixture && currentChannel && activeTab === 'overview' ? <ChannelOverviewTab key={`${currentChannel.id}:${attempt}`} channel={currentChannel} shopifyStatus={shopifyStatus} mappings={mappings} issues={issues} issueCount={issueCount} onNavigate={selectTab} /> : null}
-      {!fixture && currentChannel && activeTab === 'products' ? currentChannel.code === 'tiki'
-        ? <TikiPanel key={`${currentChannel.id}:${attempt}`} channel={currentChannel} tab="products" canManage={canManage} onUpdated={refresh} onSettings={() => selectTab('settings')} />
+      {!fixture && currentChannel && productsTabId === id ? <PortalVisibilityProvider active={activeTab === 'products'}><div hidden={activeTab !== 'products'} key={currentChannel.id}>{currentChannel.code === 'tiki'
+        ? <TikiPanel channel={currentChannel} tab="products" canManage={canManage} onUpdated={refresh} onSettings={() => selectTab('settings')} />
         : currentChannel.code === 'lazada'
-        ? <LazadaPanel key={`${currentChannel.id}:${attempt}`} channel={currentChannel} tab="products" canManage={canManage} onUpdated={refresh} onSettings={() => selectTab('settings')} />
-        : <ChannelProductsWorkspace key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} onSettings={() => selectTab('settings')} /> : null}
+        ? <LazadaPanel channel={currentChannel} tab="products" canManage={canManage} onUpdated={refresh} onSettings={() => selectTab('settings')} />
+        : <ChannelProductsWorkspace channel={currentChannel} canManage={canManage} onSettings={() => selectTab('settings')} />}</div></PortalVisibilityProvider> : null}
       {!fixture && currentChannel && activeTab === 'inventory' ? <ChannelInventoryOperations key={`${currentChannel.id}:${attempt}`} channel={currentChannel} canManage={canManage} focusListingId={focusListingId} /> : null}
       {!fixture && currentChannel && activeTab === 'orders' ? currentChannel.code === 'tiki'
         ? <div className="grid gap-5"><TikiOrderQueueControls channelId={currentChannel.id} canManage={canManage} /><ChannelOrderIngestion channel={currentChannel} canManage={canManage} /><ChannelOrdersTab channel={currentChannel} canManage={canManage} /></div>

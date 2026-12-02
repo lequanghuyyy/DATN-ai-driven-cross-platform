@@ -102,24 +102,32 @@ export function ChannelPriceManager({ productId, canWrite, channelCodes, onSaved
         const fallbackCurrencyBlocked = row.channel_code !== 'ebay' && row.core_currency !== row.currency;
         const localOnly = row.channel_code === 'lazada' || row.channel_code === 'tiki' && !row.write_enabled;
         const invalidTikiPrice = row.channel_code === 'tiki' && !/^[1-9][0-9]{0,13}$/.test(draft.amount.trim());
-        return <article key={key} className="grid min-w-0 gap-3 rounded-control border border-outline-variant/60 bg-surface-container-low p-4 sm:grid-cols-2 xl:grid-cols-3 lg:items-end">
-          <div className="min-w-0"><code className="break-all font-mono text-body-sm font-bold text-on-surface">{row.sku}</code><p className="mt-1 text-caption text-graphite">{row.channel_name || channelLabel[row.channel_code] || row.channel_code} · Core {row.core_currency}</p></div>
-          <div><span className="text-caption text-graphite">Giá Core</span><strong className="mt-1 block font-mono text-body-sm text-on-surface">{row.core_price_minor ?? '—'} {row.core_currency}</strong></div>
-          <Input label="Giá kênh" inputMode="decimal" value={draft.amount} disabled={!canWrite || isBusy || fallbackCurrencyBlocked} onChange={(event) => setDrafts((current) => ({ ...current, [key]: { ...draft, amount: event.target.value } }))} placeholder="Nhập giá" />
-          <Input label="Currency" value={draft.currency} disabled={!canWrite || isBusy || fallbackCurrencyBlocked || row.channel_code === 'tiki'} onChange={(event) => setDrafts((current) => ({ ...current, [key]: { ...draft, currency: event.target.value.toUpperCase() } }))} maxLength={3} />
-          <Input label="Lý do thay đổi" value={draft.reason} disabled={!canWrite || isBusy || fallbackCurrencyBlocked} onChange={(event) => setDrafts((current) => ({ ...current, [key]: { ...draft, reason: event.target.value } }))} placeholder="Ví dụ: giá campaign" maxLength={500} />
-          <div className="grid gap-2 lg:justify-items-end">
-            <StatusBadge tone={priceTone(row.sync_state)}>{row.sync_state === 'verified' ? 'Đã xác minh' : localOnly ? `Chưa gửi lên ${channelLabel[row.channel_code]}` : row.write_enabled ? priceStateLabel(row) : 'Ghi kênh đang tắt'}</StatusBadge>
-            {row.last_error_code ? <code className="break-all text-caption text-error">{row.last_error_code}</code> : null}
-            {row.channel_code === 'tiki' && row.last_error_code === 'TIKI_PRICE_OUTCOME_UNKNOWN' ? <Button size="sm" variant="secondary" disabled={!canWrite || !row.write_enabled || isBusy} onClick={() => {
-              setBusyKey(key); setError(null);
-              void reconcileChannelPrice(productId,row.channel_id,row.variant_id).then(() => { setMessage('Đã yêu cầu đọc lại giá; không gửi lại lệnh ghi.'); return load(); }).catch(setError).finally(() => setBusyKey(''));
-            }}>Đọc lại kết quả Tiki</Button> : null}
-            <Button size="sm" disabled={!canWrite || (!localOnly && !row.write_enabled) || isBusy || fallbackCurrencyBlocked || invalidTikiPrice || !draft.amount.trim() || !draft.reason.trim()} loading={isBusy} onClick={() => void save(row)}>{localOnly ? 'Lưu giá riêng' : row.channel_code === 'shopify' ? 'Lưu giá kênh' : 'Lưu và đồng bộ'}</Button>
+        return <article key={key} className="grid min-w-0 gap-4 rounded-control border border-outline-variant/60 bg-surface-container-low p-4">
+          <header className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0"><code className="break-all font-mono text-body-sm font-bold text-on-surface">{row.sku}</code><p className="mt-1 text-caption text-graphite">{channelLabel[row.channel_code] || row.channel_code} · Core {row.core_currency}</p>{row.channel_name && row.channel_name !== channelLabel[row.channel_code] ? <p className="mt-1 break-words text-caption text-graphite">Gian hàng: {row.channel_name}</p> : null}</div>
+            <div><span className="text-caption text-graphite">Giá Core</span><strong className="mt-1 block font-mono text-body-sm text-on-surface">{row.core_price_minor ?? '—'} {row.core_currency}</strong></div>
+          </header>
+          <div className="grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <Input label="Giá kênh" inputMode="decimal" value={draft.amount} disabled={!canWrite || isBusy || fallbackCurrencyBlocked} onChange={(event) => setDrafts((current) => ({ ...current, [key]: { ...draft, amount: event.target.value } }))} placeholder="Nhập giá" />
+            <Input label="Currency" value={draft.currency} disabled={!canWrite || isBusy || fallbackCurrencyBlocked || row.channel_code === 'tiki'} onChange={(event) => setDrafts((current) => ({ ...current, [key]: { ...draft, currency: event.target.value.toUpperCase() } }))} maxLength={3} />
+            <div className="sm:col-span-2 lg:col-span-1"><Input label="Lý do thay đổi" value={draft.reason} disabled={!canWrite || isBusy || fallbackCurrencyBlocked} onChange={(event) => setDrafts((current) => ({ ...current, [key]: { ...draft, reason: event.target.value } }))} placeholder="Ví dụ: giá campaign" maxLength={500} /></div>
           </div>
-          {fallbackCurrencyBlocked ? <p className="text-caption text-error lg:col-span-full">Currency của kênh chưa khớp với Core; không thể đồng bộ giá này an toàn.</p> : null}
-          {invalidTikiPrice && draft.amount ? <p className="text-caption text-error lg:col-span-full">Giá Tiki phải là số nguyên VND dương, tối đa 14 chữ số.</p> : null}
-          {row.last_verified_amount ? <p className="text-caption text-graphite lg:col-span-full">Đã xác minh remote: <strong className="font-mono text-on-surface">{row.last_verified_amount} {row.currency}</strong>{row.last_verified_at ? ` · ${formatDate(row.last_verified_at)}` : ''}</p> : null}
+          <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant/60 pt-3">
+            <div className="grid min-w-0 gap-2">
+              <StatusBadge tone={priceTone(row.sync_state)}>{row.sync_state === 'verified' ? 'Đã xác minh' : localOnly ? `Chưa gửi lên ${channelLabel[row.channel_code]}` : row.write_enabled ? priceStateLabel(row) : 'Ghi kênh đang tắt'}</StatusBadge>
+              {row.last_error_code ? <code className="break-all text-caption text-error">{row.last_error_code}</code> : null}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {row.channel_code === 'tiki' && row.last_error_code === 'TIKI_PRICE_OUTCOME_UNKNOWN' ? <Button size="sm" variant="secondary" disabled={!canWrite || !row.write_enabled || isBusy} onClick={() => {
+                setBusyKey(key); setError(null);
+                void reconcileChannelPrice(productId,row.channel_id,row.variant_id).then(() => { setMessage('Đã yêu cầu đọc lại giá; không gửi lại lệnh ghi.'); return load(); }).catch(setError).finally(() => setBusyKey(''));
+              }}>Đọc lại kết quả Tiki</Button> : null}
+              <Button size="sm" disabled={!canWrite || (!localOnly && !row.write_enabled) || isBusy || fallbackCurrencyBlocked || invalidTikiPrice || !draft.amount.trim() || !draft.reason.trim()} loading={isBusy} onClick={() => void save(row)}>{localOnly ? 'Lưu giá riêng' : row.channel_code === 'shopify' ? 'Lưu giá kênh' : 'Lưu và đồng bộ'}</Button>
+            </div>
+          </footer>
+          {fallbackCurrencyBlocked ? <p className="text-caption text-error">Currency của kênh chưa khớp với Core; không thể đồng bộ giá này an toàn.</p> : null}
+          {invalidTikiPrice && draft.amount ? <p className="text-caption text-error">Giá Tiki phải là số nguyên VND dương, tối đa 14 chữ số.</p> : null}
+          {row.last_verified_amount ? <p className="text-caption text-graphite">Đã xác minh remote: <strong className="font-mono text-on-surface">{row.last_verified_amount} {row.currency}</strong>{row.last_verified_at ? ` · ${formatDate(row.last_verified_at)}` : ''}</p> : null}
         </article>;
       })}
     </div>

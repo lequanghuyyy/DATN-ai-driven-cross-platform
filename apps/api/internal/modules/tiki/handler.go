@@ -211,6 +211,8 @@ func (h Handler) fail(w http.ResponseWriter, err error) {
 		status, code, message = 409, "TIKI_SINGLE_SHOP_REQUIRED", "Tiki chỉ hỗ trợ deployment có đúng một cửa hàng Core; chưa có phân quyền tenant trong phiên đăng nhập."
 	case errors.Is(err, ErrNotConnected):
 		status, code, message = 409, "TIKI_NOT_CONNECTED", "Tiki chưa được bật, kết nối đã ngắt hoặc cấu hình ứng dụng đã thay đổi."
+	case errors.Is(err, ErrPermission):
+		status, code, message = 403, "TIKI_PERMISSION_DENIED", "Tiki từ chối truy cập API này. Kiểm tra quyền hoặc khả năng hỗ trợ API với Tiki; lỗi này không ngắt kết nối gian hàng."
 	case errors.Is(err, ErrIdentity):
 		status, code, message = 409, "TIKI_IDENTITY_MISMATCH", "Danh tính gian hàng hoặc SKU Tiki không khớp. Kiểm tra seller ID và quyền ứng dụng."
 	case errors.Is(err, ErrConflict):

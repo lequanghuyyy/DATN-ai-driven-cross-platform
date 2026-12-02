@@ -1,5 +1,58 @@
 # Tiki In-house App — implementation and acceptance ledger
 
+## Guided publication configuration (2026-12-02)
+
+The product and channel workspaces use the same guided Tiki form. Authenticated staff/admin reads from
+`GET /api/v1/channels/{channelId}/tiki/publication-options` reuse the existing single-shop, seller and credential checks.
+The endpoint exposes only allowlisted read-only reference resources: registered models and active pickup warehouses,
+listable leaf categories, category attributes, attribute values and required documents. Remote IDs remain strings.
+
+The form fills a unique exact category/brand match, a single registered supported model, a single eligible warehouse,
+and text attributes already present under the same Core code. Ambiguous results stay unselected. Category/brand changes
+reload requirements; document identity/type comes from Tiki and the seller supplies the actual document URL. Optional
+attributes and technical ID overrides are under disclosures. Requests default to inactive with zero stock; worker validation,
+explicit confirmation, tracking, separate activation and shared allocation remain mandatory.
+
+Core image IDs, MIME types and content digests are frozen with the reviewed product projection. If no channel URL override
+is set, the worker uses up to 12 Core images and issues content-bound HMAC URLs just before sending. The URLs expire after
+48 hours and are served by the narrowly scoped Tiki media route; existing authenticated Core media routes stay private.
+`TIKI_MEDIA_PUBLIC_URL` supplies a reachable public HTTPS gateway; the existing `SHOPIFY_WEBHOOK_PUBLIC_URL` origin is a fallback.
+Preflight checks gateway DNS and public addresses, and the worker still reads and validates image bytes before any create request.
+Required legal documents remain seller inputs. FBT/instock and multi-SKU creation remain blocked.
+
+Category attributes preserve case-sensitive Tiki codes such as `Organization_name` and `Organization_address`, and support
+textarea values. Name/description requirements resolve directly from the current Core projection rather than duplicate form fields.
+All recognized registered delivery models are selectable; FBT displays its local automation limitation. Dropship creation uses
+the registered `dropship` product-request value described in the [creation inventory contract](https://open.tiki.vn/docs/docs/current/guides/tiki-theory/inventory-type/).
+Stock read-back retains its separate inventory-type checks; registering a model does not grant stock-write access.
+
+The reviewed Core projection also freezes catalog attributes and canonical measurements. Required cm/kg attributes use
+Core mm/g values with exact conversion; the channel price projection supplies the `price` attribute even when Tiki labels
+its input type `price`. Name, description and price are not duplicated as editable Tiki fields. Missing descriptions may use
+the existing Core short description; when both are empty the form retains an actionable content requirement.
+Brand/origin use a single suggestion control populated by Tiki, with only verified choices persisted. Product photos come
+from Core without an extra upload/URL form. Enabled create preflight uses the implemented worker checks for both preview
+and local configuration saves rather than reporting obsolete missing-implementation warnings; actual data errors remain.
+
+For local Cloudflare use, run `node scripts/tiki-media-gateway.mjs`, then
+`cloudflared tunnel --no-autoupdate --protocol http2 --url http://127.0.0.1:5187`.
+The loopback gateway only forwards GET requests matching the signed image route, sends no session/authorization headers,
+and returns 404 for other paths and methods. Set `TIKI_MEDIA_PUBLIC_URL` in `.env` to the assigned HTTPS origin, then
+run `docker compose up -d --no-deps api web`. Keep both gateway and tunnel processes running while Tiki downloads images.
+Quick Tunnel hostnames change on restart; update this variable after each restart. Do not point this image tunnel at port 8080.
+
+A resource-level 403 now triggers a seller identity read before any credential invalidation. If the seller read succeeds,
+the endpoint returns `TIKI_PERMISSION_DENIED` and preserves the token/connection. Only a rejected identity/token clears it.
+The optional document lookup instead reports `documents_status=permission_denied` with unknown requirements. The form keeps
+category/attribute inputs available and retries only documents; draft submission and the worker remain blocked until requirements
+are verified. This state never means that no documents are needed. Successful document lookups report `documents_status=verified`.
+Creation/publishing controls remain visible with the concrete reason they are disabled; write flags are not changed by the UI.
+
+Sources: [Create product request](https://open.tiki.vn/docs/docs/current/guides/products/create-new-product-request/),
+[Product API](https://open.tiki.vn/docs/docs/current/api-references/product-api/),
+[Seller API](https://open.tiki.vn/docs/docs/current/api-references/seller-api/).
+These document contracts do not constitute live seller acceptance.
+
 > Latest implementation (2026-12-02): [`tiki-phase-status.md`](../../tiki-phase-status.md) records the guarded single-SKU create/tracking/activation path, verified seller-warehouse scope and stock delivery through common allocation (migration 118), following the price-only worker (migration 117). Write operations remain separately gated and require seller-specific acceptance. Earlier Phase 1/6 entries below are historical evidence, not current rollout instructions.
 
 > Phase 6 configuration/preflight follow-up (2026-11-30): see [`tiki-phase-status.md`](../../tiki-phase-status.md) for shared publications/workflow/wizard integration, local-only shared pricing, migration 116, checks and acceptance blockers. Remote create/tracking recovery, price/active writes and Phase 5 inventory participation remain gated; neither phase is complete end-to-end. Starting HEAD is `036e5d1`; this follow-up is uncommitted. The entries below describe the earlier Phase 1 implementation and rollout; they are not the latest status.

@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import type { TikiPublicationSpec } from '../../../api/tiki';
+import { connectTiki, type TikiPublicationSpec } from '../../../api/tiki';
 import { createProductPublication, listProductPublications, previewProductPublication, type PublicationPreview, type ProductChannelPublication, type PublicationActionInput } from '../../../api/products';
 import { notifyChannelChanged } from '../../../api/channel-changes';
 import { newIdempotencyKey } from '../../products/product.write';
+import { useChannelChanges } from '../../shared/useChannelChanges';
 
 const emptySpec = (): TikiPublicationSpec => ({
   category_id: '', brand_id: '', attributes: {}, certificates: [], image_urls: [],
-  operation_model: '', warehouse_ids: [], option_attributes: [], initial_state: '',
+  operation_model: '', warehouse_ids: [], option_attributes: [], initial_state: 'inactive',
 });
 
 export function useTikiPublication(productId: string, productVersion: number, channelId: string) {
@@ -33,7 +34,7 @@ export function useTikiPublication(productId: string, productVersion: number, ch
     void listProductPublications(productId, controller.signal).then((result) => {
       if (!controller.signal.aborted) {
         const item = result.channels.find((item) => item.channel_id === channelId);
-        setSpec(item?.tiki_spec ?? emptySpec()); setChannel(item);
+        setSpec({ ...(item?.tiki_spec ?? emptySpec()), image_urls: [], initial_state: 'inactive' }); setChannel(item);
         setLoaded(true);
       }
     }).catch((cause: unknown) => {
@@ -60,8 +61,11 @@ export function useTikiPublication(productId: string, productVersion: number, ch
   const change = (next: TikiPublicationSpec) => {
     revision.current++; requestKey.current = '';
     submitKeys.current = {};
-    setSpec(next); setPreview(null); setNotice(''); setError(undefined);
+    setSpec({ ...next, image_urls: [] }); setPreview(null); setNotice(''); setError(undefined);
   };
+  useChannelChanges(channelId, (event) => {
+    if (event.kind === 'price' && (!event.productId || event.productId === productId)) change(spec);
+  });
   const inspect = async (save: boolean) => {
     if (busy || loading || !loaded) return;
     const current = revision.current;
@@ -74,7 +78,7 @@ export function useTikiPublication(productId: string, productVersion: number, ch
       if (save) {
         requestKey.current ||= newIdempotencyKey('tiki-publication-config');
         await createProductPublication(productId, { ...input, configuration_only: true }, requestKey.current);
-        if (current === revision.current) setNotice('Đã lưu cấu hình và preflight vào lịch sử publication chung. Chưa gửi yêu cầu đến Tiki.');
+        if (current === revision.current) setNotice('Đã lưu cấu hình trong OctoFlow. Chưa gửi yêu cầu đến Tiki.');
       }
     } catch (cause) {
       if (current === revision.current) setError(cause);
@@ -101,5 +105,16 @@ export function useTikiPublication(productId: string, productVersion: number, ch
     } catch (cause) { if (current === revision.current) setError(cause); }
     finally { setBusy(false); }
   };
-  return { spec, change, channel, preview, loading, loaded, busy, error, notice, inspect, submit, reload: () => setReload((value) => value + 1) };
+  const reconnect = async () => {
+    if (busy) return;
+    setBusy(true); setError(undefined); setPreview(null);
+    try {
+      await connectTiki();
+      const result = await listProductPublications(productId);
+      setChannel(result.channels.find((item) => item.channel_id === channelId));
+      setNotice('Đã xác minh lại kết nối gian hàng Tiki.');
+    } catch (cause) { setError(cause); }
+    finally { setBusy(false); }
+  };
+  return { spec, change, channel, preview, loading, loaded, busy, error, notice, inspect, submit, reconnect, reload: () => setReload((value) => value + 1) };
 }

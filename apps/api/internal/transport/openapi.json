@@ -122,6 +122,39 @@
         }
       }
     },
+    "/api/v1/integrations/tiki/product-media/{productId}/{mediaId}/{expires}/{signature}": {
+      "get": {
+        "operationId": "readTikiCoreProductMedia", "summary": "Read one frozen Core image using an expiring content-bound capability", "security": [],
+        "parameters": [
+          { "name": "productId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "mediaId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "expires", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "signature", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "Authorized PNG/JPEG image", "content": { "image/png": { "schema": { "type": "string", "format": "binary" } }, "image/jpeg": { "schema": { "type": "string", "format": "binary" } } } }, "404": { "description": "Invalid, expired, missing or changed image capability" } }
+      }
+    },
+    "/api/v1/channels/{channelId}/tiki/publication-options": {
+      "get": {
+        "operationId": "getTikiPublicationOptions",
+        "summary": "Read seller-scoped Tiki reference data for guided publication",
+        "parameters": [
+          { "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "resource", "in": "query", "required": true, "schema": { "type": "string", "enum": ["setup", "categories", "attributes", "values", "documents"] } },
+          { "name": "q", "in": "query", "schema": { "type": "string", "maxLength": 100 } },
+          { "name": "category_id", "in": "query", "schema": { "type": "string", "pattern": "^[1-9][0-9]{0,31}$" } },
+          { "name": "attribute_id", "in": "query", "schema": { "type": "string", "pattern": "^[1-9][0-9]{0,31}$" } },
+          { "name": "brand_id", "in": "query", "schema": { "type": "string", "pattern": "^[1-9][0-9]{0,31}$" } },
+          { "name": "cross_border", "in": "query", "schema": { "type": "boolean" } }
+        ],
+        "responses": {
+          "200": { "description": "Read-only reference data; not a publication permission", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TikiPublicationOptions" } } } },
+          "400": { "description": "Invalid lookup" }, "401": { "description": "Unauthenticated" },
+          "403": { "description": "Staff or administrator required" }, "409": { "description": "Connection or tenant guard refused read" },
+          "502": { "description": "Invalid remote reference data" }, "503": { "description": "Reference data unavailable" }
+        }
+      }
+    },
     "/api/v1/channels/{channelId}/tiki/products": {
       "get": {
         "operationId": "getTikiCatalog",
@@ -12918,6 +12951,31 @@
           "reason": { "type": "string", "maxLength": 500 }
         }
       },
+      "TikiPublicationChoice": {
+        "type": "object", "required": ["id", "name"],
+        "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "code": { "type": "string" } }
+      },
+      "TikiPublicationAttribute": {
+        "type": "object", "required": ["id", "code", "display_name", "is_required", "input_type", "data_type"],
+        "properties": {
+          "id": { "type": "string" }, "code": { "type": "string" }, "display_name": { "type": "string" },
+          "is_required": { "type": "boolean" }, "input_type": { "type": "string" }, "data_type": { "type": "string" }
+        }
+      },
+      "TikiPublicationOptions": {
+        "type": "object", "required": ["brand_required", "has_more"],
+        "properties": {
+          "models": { "type": "array", "items": { "type": "string" } },
+          "warehouses": { "type": "array", "items": { "$ref": "#/components/schemas/TikiPublicationChoice" } },
+          "choices": { "type": "array", "items": { "$ref": "#/components/schemas/TikiPublicationChoice" } },
+          "attributes": { "type": "array", "items": { "$ref": "#/components/schemas/TikiPublicationAttribute" } },
+          "documents": { "type": "array", "items": { "type": "object", "required": ["id", "name", "type"], "properties": {
+            "id": { "type": "string" }, "name": { "type": "string" }, "type": { "type": "string", "enum": ["category", "brand"] }
+          } } },
+          "documents_status": { "type": "string", "enum": ["verified", "permission_denied"], "description": "permission_denied means requirements are unknown; creation must remain blocked." },
+          "category_name": { "type": "string" }, "brand_required": { "type": "boolean" }, "has_more": { "type": "boolean" }
+        }
+      },
       "TikiPublicationSpec": {
         "type": "object",
         "description": "Local Tiki configuration only; never a raw mutation payload or proof of write capability. All identities and money stay exact strings. No stock, price or active override is accepted here.",
@@ -12937,7 +12995,7 @@
           "image_urls": { "type": "array", "maxItems": 12, "items": { "type": "string", "format": "uri", "maxLength": 2048 } },
           "operation_model": { "type": "string", "enum": ["", "dropship", "backorder", "seller_backorder", "cross_border", "instock"] },
           "warehouse_ids": { "type": "array", "maxItems": 20, "items": { "type": "string", "pattern": "^[1-9][0-9]{0,31}$" } },
-          "option_attributes": { "type": "array", "maxItems": 2, "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$" } },
+          "option_attributes": { "type": "array", "maxItems": 2, "items": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$" } },
           "initial_state": { "type": "string", "enum": ["", "inactive"] }
         },
         "additionalProperties": false
@@ -12945,6 +13003,13 @@
       "TikiPublicationProjection": {
         "type": "object", "required": ["name", "description", "currency", "variants"],
         "properties": {
+          "attributes": { "type": "object", "additionalProperties": { "type": "string" } },
+          "short_description": { "type": "string" },
+          "weight_grams": { "type": "integer", "format": "int64" },
+          "length_mm": { "type": "integer", "format": "int64" },
+          "width_mm": { "type": "integer", "format": "int64" },
+          "height_mm": { "type": "integer", "format": "int64" },
+          "media": { "type": "array", "maxItems": 12, "items": { "type": "object", "required": ["id", "sha256", "mime_type"], "properties": { "id": { "type": "string", "format": "uuid" }, "sha256": { "type": "string" }, "mime_type": { "type": "string" } } } },
           "name": { "type": "string" }, "description": { "type": "string" }, "currency": { "type": "string" },
           "variants": { "type": "array", "items": {
             "type": "object", "required": ["sku", "price", "source"], "additionalProperties": false,
@@ -13190,6 +13255,7 @@
         "type": "object",
         "required": ["channel_id", "channel_code", "channel_name", "environment", "connection_state", "publication_state", "mapping_state", "catalog_sync_state", "inventory_sync_state", "product_version", "can_create_draft", "can_publish", "can_unpublish", "can_activate_inventory"],
         "properties": {
+          "tiki_write_enabled": { "type": "boolean" },
         "tiki_delivery": {"type":"object","additionalProperties":false,"required":["request_id","correlation_id","operation","state","track_id","tracking_state","safe_error_code","updated_at"],"properties":{"request_id":{"type":"string"},"correlation_id":{"type":"string"},"operation":{"type":"string"},"state":{"type":"string"},"track_id":{"type":"string"},"tracking_state":{"type":"string"},"safe_error_code":{"type":"string"},"updated_at":{"type":"string"}}},
           "channel_id": { "type": "string", "format": "uuid" },
           "channel_code": { "type": "string" },

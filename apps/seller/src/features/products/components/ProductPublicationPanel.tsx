@@ -20,6 +20,7 @@ import { Modal } from '../../../components/ui/Modal';
 import { newIdempotencyKey } from '../product.write';
 import { ProductInventorySync } from './ProductInventorySync';
 import { useChannelChanges } from '../../shared/useChannelChanges';
+import { TikiPublicationPanel } from '../../channels/components/TikiPublicationPanel';
 import { ProductChannelActionCard, ProductChannelNotice, ProductChannelProgressNotice, ProductChannelStatusGrid } from './ProductChannelUi';
 
 const publicationLabels: Record<string, string> = {
@@ -489,17 +490,14 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
 
               {channel.last_error_code ? <ProductChannelNotice kind="error"><div className="flex flex-wrap items-center justify-between gap-3 text-caption">
                 <div className="grid gap-1">
-                  <strong>{channel.channel_code === 'tiki' ? 'Preflight Tiki còn bị chặn.' : 'Lần gửi gần nhất chưa hoàn tất.'}</strong>
-                  <span>{channel.channel_code === 'tiki' ? 'Xem mã lỗi, tracking và bằng chứng backend; thao tác chỉ khả dụng khi đủ điều kiện.' : publicationFailureMessage(channel.last_error_code)}</span>
-                  <code className="break-all font-mono">Mã lỗi: {channel.last_error_code}</code>
+                  <strong>{channel.channel_code === 'tiki' ? 'Lần kiểm tra gần nhất chưa đạt.' : 'Lần gửi gần nhất chưa hoàn tất.'}</strong>
+                  <span>{channel.channel_code === 'tiki' ? 'Kiểm tra lại sau khi cập nhật thông tin hoặc cấu hình.' : publicationFailureMessage(channel.last_error_code)}</span>
+                  {channel.channel_code === 'tiki' ? <details className="text-caption"><summary className="cursor-pointer">Chi tiết lần kiểm tra</summary><code className="break-all font-mono">{channel.last_error_code}</code></details> : <code className="break-all font-mono">Mã lỗi: {channel.last_error_code}</code>}
                 </div>
                 <Button size="sm" variant="secondary" onClick={() => void toggleHistory(channel)}>Xem lần xử lý</Button>
               </div></ProductChannelNotice> : null}
 
-              {channel.channel_code === 'tiki' ? <ProductChannelNotice kind="info">
-                Publication và đồng bộ tồn là hai kết quả riêng. Tạo inactive, theo dõi duyệt và bật bán Tiki nằm trong tác vụ sản phẩm Tiki; tồn được ghi qua phân bổ đa kênh.
-                <a className="ml-1 font-semibold underline" href={`/channels/${channel.channel_id}?tab=products`}>Mở wizard cấu hình Tiki</a>
-              </ProductChannelNotice> : lazadaReadOnly ? <ProductChannelNotice kind="info">
+              {channel.channel_code === 'tiki' ? <TikiPublicationPanel productId={productId} productVersion={productVersion} channelId={channel.channel_id} canWrite={canWrite && !processing} showPrices={false} /> : lazadaReadOnly ? <ProductChannelNotice kind="info">
                 {channel.mapping_state === 'unmapped'
                   ? 'SKU của sản phẩm này chưa được ghép với SKU Lazada. Đọc catalog và nhập mapping chính xác từ trang Kênh bán → Lazada trước khi phân bổ tồn.'
                   : `Mapping Lazada: ${mappingLabels[channel.mapping_state] ?? 'đang cập nhật'}. Mở mục Lazada trong trang chi tiết để thiết lập và kiểm tra điều kiện đăng sản phẩm.`}

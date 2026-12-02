@@ -45,6 +45,7 @@ type PreflightIssue struct {
 type ChannelPublication struct {
 	TikiDelivery           *tiki.DeliveryStatus  `json:"tiki_delivery,omitempty"`
 	TikiSpec               *tiki.PublicationSpec `json:"tiki_spec,omitempty"`
+	TikiWriteEnabled       *bool                 `json:"tiki_write_enabled,omitempty"`
 	ChannelID              string                `json:"channel_id"`
 	ChannelCode            string                `json:"channel_code"`
 	ChannelName            string                `json:"channel_name"`

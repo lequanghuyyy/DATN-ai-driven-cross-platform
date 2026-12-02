@@ -8,13 +8,15 @@ afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
 it('saves exact Tiki override as local configuration even when remote writes are disabled', async () => {
   api.list.mockResolvedValue({ product_id: 'product', prices: [{
-    channel_id: 'channel', channel_code: 'tiki', channel_name: 'Tiki', variant_id: 'variant', sku: 'CORE-A',
+    channel_id: 'channel', channel_code: 'tiki', channel_name: 'octoflow', variant_id: 'variant', sku: 'CORE-A',
     core_currency: 'VND', currency: 'VND', core_price_minor: 100, desired_amount: '', revision: 0,
     sync_state: 'unconfigured', write_enabled: false,
   }] });
   api.set.mockResolvedValue({ sync_state: 'blocked' });
   render(<ChannelPriceManager productId="product" canWrite channelCodes={['tiki']} />);
   await screen.findByText('Chưa gửi lên Tiki');
+  expect(screen.getByText('Tiki · Core VND')).toBeInTheDocument();
+  expect(screen.getByText('Gian hàng: octoflow')).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Giá kênh'), { target: { value: '90071992547409' } });
   fireEvent.change(screen.getByLabelText('Lý do thay đổi'), { target: { value: 'Giá riêng Tiki' } });
   fireEvent.click(screen.getByRole('button', { name: 'Lưu giá riêng' }));
