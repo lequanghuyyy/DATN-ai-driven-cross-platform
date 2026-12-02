@@ -196,7 +196,7 @@ func (r *Repository) enrichMappings(ctx context.Context, channelID string, mappi
 		byID[mappings[i].ID] = &mappings[i]
 	}
 	rows, err := r.db.Query(ctx, `SELECT l.id::text,COALESCE(l.external_inventory_item_id,''),
-		COALESCE(l.external_location_id,''),COALESCE(l.woocommerce_stock_managed,l.inventory_tracking_enabled),l.external_verified_at,
+		COALESCE((SELECT warehouse_id FROM tiki_listing_metadata WHERE listing_id=l.id),l.external_location_id,''),COALESCE((SELECT scope_generation=tc.generation AND scope_verified_at IS NOT NULL FROM tiki_listing_metadata tm JOIN tiki_connections tc ON tc.channel_id=tm.channel_id WHERE tm.listing_id=l.id),l.woocommerce_stock_managed,l.inventory_tracking_enabled),l.external_verified_at,
 		COALESCE(i.reason,wi.reason,ti.reason,''),l.woocommerce_remote_revision,l.woocommerce_remote_observed_at
 		FROM channel_listings l
 		LEFT JOIN shopify_mapping_issues i ON i.channel_id=l.channel_id AND i.external_variant_id=l.external_variant_id

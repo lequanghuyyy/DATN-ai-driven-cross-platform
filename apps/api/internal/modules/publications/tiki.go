@@ -12,6 +12,7 @@ import (
 
 func (s *Service) WithTikiConfig(cfg config.TikiConfig) *Service {
 	s.tikiEnabled, s.tikiSeller, s.tikiCredentials = cfg.Enabled, cfg.ExpectedSellerID, tiki.CredentialFingerprint(cfg)
+	s.tikiProductWrite = cfg.Enabled && cfg.WriteEnabled && cfg.ProductWriteEnabled
 	return s
 }
 
@@ -79,10 +80,64 @@ func (s *Service) tikiPreflight(ctx context.Context, q queryer, productID string
 		return Preview{}, err
 	}
 	result.TikiProduct = &core
-	for _, issue := range tiki.PublicationIssues(spec, core, string(input.Operation)) {
+	issues := tiki.PublicationIssues(spec, core, string(input.Operation))
+	if s.tikiProductWrite && !input.ConfigurationOnly && input.Operation == OperationDraft {
+		issues = tiki.CreateIssues(spec, core)
+		result.Supported = true
+		var exists bool
+		if err := q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tiki_publication_deliveries WHERE channel_id=$1::uuid AND product_id=$2::uuid AND payload->>'operation'='draft' AND (sent_at IS NOT NULL OR state NOT IN ('failed','superseded'))) OR EXISTS(SELECT 1 FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id WHERE l.channel_id=$1::uuid AND v.product_id=$2::uuid)`, input.ChannelID, productID).Scan(&exists); err != nil {
+			return Preview{}, err
+		}
+		if exists {
+			result.addIssue("TIKI_CREATE_ALREADY_REQUESTED", "Đã có yêu cầu tạo hoặc mapping; xem tracking/lịch sử trước khi tiếp tục.", "operation")
+		}
+	}
+	if s.tikiProductWrite && (input.Operation == OperationPublish || input.Operation == OperationUnpublish) {
+		issues = nil
+		result.Supported = true
+		var eligible bool
+		if err := q.QueryRow(ctx, `SELECT count(*)=1 AND bool_and(l.external_verified_at IS NOT NULL AND l.allocation_state='excluded' AND m.scope_generation=t.generation AND m.scope_verified_at IS NOT NULL AND m.stock_baseline=0 AND m.active IS NOT NULL)
+		 FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id JOIN tiki_listing_metadata m ON m.listing_id=l.id JOIN tiki_connections t ON t.channel_id=l.channel_id
+		 WHERE l.channel_id=$1::uuid AND v.product_id=$2::uuid AND v.is_active`, input.ChannelID, productID).Scan(&eligible); err != nil {
+			return Preview{}, err
+		}
+		if !eligible {
+			result.addIssue("TIKI_ACTIVE_REQUIRES_ZERO_EXCLUDED", "Cần đúng một SKU đã xác minh kho, tồn remote bằng 0 và đang ngoài phân bổ.", "operation")
+		}
+	}
+	for _, issue := range issues {
 		result.addIssue(issue.Code, issue.Message, issue.Field)
 	}
+	result.Ready = result.Supported && len(result.Issues) == 0
 	return result, nil
+}
+
+func (s *Service) enqueueTiki(ctx context.Context, tx pgx.Tx, id, product string, input ActionInput, preview Preview) error {
+	spec := input.TikiSpec
+	if spec == nil && input.Operation == OperationDraft {
+		var raw []byte
+		if err := tx.QueryRow(ctx, `SELECT configuration->'tiki_spec' FROM channel_product_publications WHERE channel_id=$1::uuid AND product_id=$2::uuid`, input.ChannelID, product).Scan(&raw); err != nil {
+			return err
+		}
+		if json.Unmarshal(raw, &spec) != nil {
+			return ErrInvalid
+		}
+	}
+	payload := tiki.DeliveryPayload{Operation: string(input.Operation), Spec: spec, Core: *preview.TikiProduct, ProductVersion: input.ExpectedProductVersion}
+	if input.Operation == OperationPublish || input.Operation == OperationUnpublish {
+		var warehouse string
+		if err := tx.QueryRow(ctx, `SELECT l.external_product_id,m.tiki_sku,m.warehouse_id FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id JOIN tiki_listing_metadata m ON m.listing_id=l.id WHERE l.channel_id=$1::uuid AND v.product_id=$2::uuid`, input.ChannelID, product).Scan(&payload.RemoteProductID, &payload.RemoteSKU, &warehouse); err != nil {
+			return err
+		}
+		payload.Spec = &tiki.PublicationSpec{WarehouseIDs: []string{warehouse}}
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO tiki_publication_deliveries(request_id,channel_id,product_id,generation,credential_fingerprint,payload)
+	 SELECT $1::uuid,channel_id,$2::uuid,generation,credential_fingerprint,$3::jsonb FROM tiki_connections WHERE channel_id=$4::uuid AND status='connected'`, id, product, raw, input.ChannelID)
+	return err
 }
 
 func normalizeTikiPrice(value string) string {

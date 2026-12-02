@@ -1,6 +1,6 @@
 # Tiki In-house App — implementation and acceptance ledger
 
-> Latest follow-up (2026-11-30): [`tiki-phase-status.md`](../../tiki-phase-status.md) records the shared product-detail UI and opt-in price-only worker, migration 117, readback/recovery and executed PostgreSQL/browser tests. Remote create/active and inventory delivery remain incomplete. The Phase 6 and historical entries below are retained as earlier evidence, not current rollout instructions.
+> Latest implementation (2026-12-02): [`tiki-phase-status.md`](../../tiki-phase-status.md) records the guarded single-SKU create/tracking/activation path, verified seller-warehouse scope and stock delivery through common allocation (migration 118), following the price-only worker (migration 117). Write operations remain separately gated and require seller-specific acceptance. Earlier Phase 1/6 entries below are historical evidence, not current rollout instructions.
 
 > Phase 6 configuration/preflight follow-up (2026-11-30): see [`tiki-phase-status.md`](../../tiki-phase-status.md) for shared publications/workflow/wizard integration, local-only shared pricing, migration 116, checks and acceptance blockers. Remote create/tracking recovery, price/active writes and Phase 5 inventory participation remain gated; neither phase is complete end-to-end. Starting HEAD is `036e5d1`; this follow-up is uncommitted. The entries below describe the earlier Phase 1 implementation and rollout; they are not the latest status.
 

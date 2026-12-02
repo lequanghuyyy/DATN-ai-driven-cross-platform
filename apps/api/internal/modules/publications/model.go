@@ -43,6 +43,7 @@ type PreflightIssue struct {
 }
 
 type ChannelPublication struct {
+	TikiDelivery           *tiki.DeliveryStatus  `json:"tiki_delivery,omitempty"`
 	TikiSpec               *tiki.PublicationSpec `json:"tiki_spec,omitempty"`
 	ChannelID              string                `json:"channel_id"`
 	ChannelCode            string                `json:"channel_code"`
@@ -75,6 +76,7 @@ type PublicationCollection struct {
 }
 
 type ActionInput struct {
+	ConfigurationOnly      bool                  `json:"configuration_only,omitempty"`
 	TikiSpec               *tiki.PublicationSpec `json:"tiki_spec,omitempty"`
 	ChannelID              string                `json:"channel_id"`
 	Operation              Operation             `json:"operation"`

@@ -23,6 +23,7 @@ type Service struct {
 	shopifyPublicationEnabled         bool
 	shopifyInventoryActivationEnabled bool
 	tikiEnabled                       bool
+	tikiProductWrite                  bool
 	tikiSeller, tikiCredentials       string
 }
 
@@ -106,13 +107,14 @@ func (s *Service) List(ctx context.Context, productID string) (PublicationCollec
 					WHEN 'failed' THEN 'sync_failed' WHEN 'conflict' THEN 'conflict'
 				WHEN 'blocked' THEN 'blocked' ELSE CASE c.code WHEN 'shopify' THEN CASE WHEN pub.product_version<$2 THEN 'sync_pending' ELSE 'not_synced' END
 					WHEN 'ebay' THEN COALESCE(ep.catalog_sync_state,'not_synced') WHEN 'woocommerce' THEN COALESCE(wp.catalog_sync_state,'not_synced') ELSE 'not_synced' END END),
-			COALESCE(CASE c.code WHEN 'shopify' THEN pub.inventory_sync_state WHEN 'ebay' THEN ep.inventory_sync_state WHEN 'woocommerce' THEN wp.inventory_sync_state END,'not_synced'),
+			COALESCE(CASE c.code WHEN 'tiki' THEN pub.inventory_sync_state WHEN 'shopify' THEN pub.inventory_sync_state WHEN 'ebay' THEN ep.inventory_sync_state WHEN 'woocommerce' THEN wp.inventory_sync_state END,'not_synced'),
 			COALESCE((SELECT array_agg(DISTINCT l.allocation_state::text ORDER BY l.allocation_state::text)
 				FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id
 				WHERE l.channel_id=c.id AND v.product_id=$1::uuid AND l.listed),ARRAY[]::text[]),
 			COALESCE(map.variant_count>0 AND map.tracking_ready_variants=map.variant_count,false),
 			COALESCE((CASE c.code WHEN 'shopify' THEN pub.publication_state='published' AND pub.inventory_sync_state='verified'
-				WHEN 'lazada' THEN lp.state='live' AND lp.mapping_state='mapped' AND lp.expected_sku_count>0
+				WHEN 'tiki' THEN pub.publication_state='published' AND pub.inventory_sync_state='verified'
+ WHEN 'lazada' THEN lp.state='live' AND lp.mapping_state='mapped' AND lp.expected_sku_count>0
 					AND lp.verified_sku_count=lp.expected_sku_count
 				WHEN 'ebay' THEN ep.publication_state='published' AND ep.inventory_sync_state='verified'
 				WHEN 'woocommerce' THEN wp.publication_state='published' AND wp.inventory_sync_state='verified' ELSE false END) AND
@@ -147,7 +149,9 @@ func (s *Service) List(ctx context.Context, productID string) (PublicationCollec
 				AND pub.remote_product_id IS NOT NULL AND pub.catalog_sync_state='verified'
 				AND EXISTS(SELECT 1 FROM shopify_connections sc WHERE sc.channel_id=c.id)), false),
 			CASE WHEN c.code<>'tiki' OR (SELECT count(*) FROM shops)=1
-				THEN COALESCE(pub.configuration,'{}'::jsonb) ELSE '{}'::jsonb END
+				THEN COALESCE(pub.configuration,'{}'::jsonb) || jsonb_build_object('delivery',
+				 (SELECT jsonb_build_object('request_id',d.request_id::text,'correlation_id',r.correlation_id::text,'operation',r.operation,'state',d.state,'track_id',COALESCE(d.track_id,''),'tracking_state',COALESCE(r.response->>'tracking_state',''),'safe_error_code',COALESCE(d.safe_error_code,''),'updated_at',d.updated_at)
+				 FROM tiki_publication_deliveries d JOIN channel_publication_requests r ON r.id=d.request_id WHERE d.channel_id=c.id AND d.product_id=$1::uuid ORDER BY d.created_at DESC LIMIT 1)) ELSE '{}'::jsonb END
 		FROM channels c
 		JOIN shops sh ON sh.id=c.shop_id
 		LEFT JOIN lazada_connections lz ON lz.channel_id=c.id
@@ -165,7 +169,8 @@ func (s *Service) List(ctx context.Context, productID string) (PublicationCollec
 			SELECT count(v.id)::bigint AS variant_count,
 				count(l.id) FILTER (WHERE l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL)::bigint AS mapped_variants,
 				count(l.id) FILTER (WHERE CASE c.code
-					WHEN 'shopify' THEN COALESCE(l.inventory_tracking_enabled AND l.external_inventory_item_id IS NOT NULL AND l.external_location_id IS NOT NULL,false)
+					WHEN 'tiki' THEN COALESCE(EXISTS(SELECT 1 FROM tiki_listing_metadata tm JOIN tiki_connections tc ON tc.channel_id=tm.channel_id WHERE tm.listing_id=l.id AND tm.scope_generation=tc.generation AND tm.scope_verified_at IS NOT NULL AND tm.warehouse_id IS NOT NULL),false)
+ WHEN 'shopify' THEN COALESCE(l.inventory_tracking_enabled AND l.external_inventory_item_id IS NOT NULL AND l.external_location_id IS NOT NULL,false)
 					WHEN 'ebay' THEN l.external_offer_id IS NOT NULL AND l.external_marketplace_id IS NOT NULL AND l.merchant_location_key IS NOT NULL
 					WHEN 'woocommerce' THEN COALESCE(l.woocommerce_stock_managed,false)
 					WHEN 'lazada' THEN COALESCE(l.external_verified_at IS NOT NULL AND l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL AND l.external_sku=v.sku AND l.quantity_basis='ats',false)
@@ -199,11 +204,16 @@ func (s *Service) List(ctx context.Context, productID string) (PublicationCollec
 		if item.ChannelCode == "tiki" {
 			var saved struct {
 				TikiSpec *tiki.PublicationSpec `json:"tiki_spec"`
+				Delivery *tiki.DeliveryStatus  `json:"delivery"`
 			}
 			if err := json.Unmarshal(configuration, &saved); err != nil {
 				return PublicationCollection{}, err
 			}
 			item.TikiSpec = saved.TikiSpec
+			item.TikiDelivery = saved.Delivery
+			item.CanCreateDraft = s.tikiProductWrite && item.ConnectionState == "connected" && item.RemoteProductID == "" && item.PublicationState != "queued" && item.PublicationState != "publishing"
+			item.CanPublish = s.tikiProductWrite && item.ConnectionState == "connected" && item.InventoryTrackingReady && item.PublicationState == "draft"
+			item.CanUnpublish = s.tikiProductWrite && item.ConnectionState == "connected" && item.InventoryTrackingReady && item.PublicationState == "published"
 		}
 		collection.Channels = append(collection.Channels, item)
 	}
@@ -495,7 +505,7 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 	}
 	requiresConfirm := input.Operation == OperationCatalogSync || input.Operation == OperationPublish || input.Operation == OperationUnpublish || input.Operation == OperationInventoryActivate
 	if (requiresConfirm && !input.Confirm) || (!requiresConfirm && input.Confirm) ||
-		((input.Operation == OperationPublish || input.Operation == OperationUnpublish) && !shopifyPublicationGIDPattern.MatchString(input.PublicationID)) ||
+		(input.PublicationID != "" && !shopifyPublicationGIDPattern.MatchString(input.PublicationID)) ||
 		(input.Operation != OperationPublish && input.Operation != OperationUnpublish && input.PublicationID != "") {
 		return RequestResult{}, ErrInvalid
 	}
@@ -537,6 +547,17 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 	if currentVersion != input.ExpectedProductVersion {
 		return RequestResult{}, ErrStaleProductVersion
 	}
+	var connector string
+	if err := tx.QueryRow(ctx, `SELECT code FROM channels WHERE id=$1::uuid`, input.ChannelID).Scan(&connector); err != nil {
+		return RequestResult{}, err
+	}
+	if (input.ConfigurationOnly && (connector != "tiki" || input.Operation != OperationDraft)) || (connector == "tiki" && input.PublicationID != "") ||
+		(connector == "shopify" && (input.Operation == OperationPublish || input.Operation == OperationUnpublish) && !shopifyPublicationGIDPattern.MatchString(input.PublicationID)) {
+		return RequestResult{}, ErrInvalid
+	}
+	if connector == "tiki" && principal.Role != auth.RoleAdmin {
+		return RequestResult{}, ErrActorRequired
+	}
 	if input.Operation == OperationCatalogSync {
 		var activeID string
 		activeErr := tx.QueryRow(ctx, `SELECT id::text FROM channel_publication_requests
@@ -556,7 +577,7 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 		} else if !errors.Is(activeErr, pgx.ErrNoRows) {
 			return RequestResult{}, activeErr
 		}
-	} else if input.Operation != OperationRetry {
+	} else if input.Operation != OperationRetry && !input.ConfigurationOnly {
 		if previous, found, err := findByOperationVersion(ctx, tx, productID, input); err != nil {
 			return RequestResult{}, err
 		} else if found {
@@ -579,9 +600,6 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 		return RequestResult{}, err
 	}
 	// Tiki never reaches a connector queue while its preflight remains unsupported.
-	if preview.TikiProduct != nil && preview.Ready {
-		return RequestResult{}, ErrInvalid
-	}
 	var jobID any
 	requestState := "preflight_failed"
 	publicationState := "preflight_failed"
@@ -596,7 +614,9 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 			return RequestResult{}, err
 		}
 	}
-	if preview.Ready && (input.Operation == OperationDraft || input.Operation == OperationCatalogSync) {
+	if preview.Ready && preview.TikiProduct != nil && !input.ConfigurationOnly {
+		requestState, publicationState, catalogState = "queued", "queued", "sync_pending"
+	} else if preview.Ready && preview.TikiProduct == nil && (input.Operation == OperationDraft || input.Operation == OperationCatalogSync) {
 		var id, state string
 		var attempts int
 		if input.Operation == OperationCatalogSync {
@@ -681,6 +701,11 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 		}
 		if _, err = tx.Exec(ctx, `UPDATE channel_product_publications SET configuration=$3::jsonb
 			WHERE channel_id=$1::uuid AND product_id=$2::uuid`, input.ChannelID, productID, configuration); err != nil {
+			return RequestResult{}, err
+		}
+	}
+	if preview.Ready && preview.TikiProduct != nil && !input.ConfigurationOnly {
+		if err := s.enqueueTiki(ctx, tx, createdID, productID, input, preview); err != nil {
 			return RequestResult{}, err
 		}
 	}
@@ -1116,6 +1141,9 @@ func (s *Service) History(ctx context.Context, productID, channelID string, limi
 
 func actionFingerprint(productID string, input ActionInput) string {
 	text := fmt.Sprintf("%s:%s:%s:%d:%s:%t", productID, input.ChannelID, input.Operation, input.ExpectedProductVersion, input.PublicationID, input.Confirm)
+	if input.ConfigurationOnly {
+		text += ":configuration_only"
+	}
 	if input.TikiSpec != nil {
 		raw, _ := json.Marshal(input.TikiSpec)
 		text += ":" + string(raw)

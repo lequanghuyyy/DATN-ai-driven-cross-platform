@@ -3663,6 +3663,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/channels/{channelId}/tiki/listings/{listingId}/verify-inventory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify one seller warehouse and a zero remote baseline; does not write stock or join allocation. */
+        post: operations["verifyTikiInventoryScope"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -5028,6 +5045,8 @@ export interface components {
             publication_id?: string;
             confirm?: boolean;
             tiki_spec?: components["schemas"]["TikiPublicationSpec"];
+            /** @description Save Tiki configuration locally without scheduling a remote request. */
+            configuration_only?: boolean;
         };
         PublicationRetryRequest: {
             /** Format: uuid */
@@ -5076,6 +5095,16 @@ export interface components {
             can_activate_inventory: boolean;
             /** Format: date-time */
             updated_at?: string;
+            tiki_delivery?: {
+                request_id: string;
+                correlation_id: string;
+                operation: string;
+                state: string;
+                track_id: string;
+                tracking_state: string;
+                safe_error_code: string;
+                updated_at: string;
+            };
         };
         ProductPublicationCollection: {
             /** Format: uuid */
@@ -18893,6 +18922,70 @@ export interface operations {
                 content?: never;
             };
             /** @description Retry queue unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    verifyTikiInventoryScope: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+                listingId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    warehouse_id: string;
+                    /** @enum {boolean} */
+                    confirm: true;
+                };
+            };
+        };
+        responses: {
+            /** @description Verified zero baseline from Tiki */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description ADMIN and CSRF required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Nonzero remote stock, holds or allocation conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Remote verification unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

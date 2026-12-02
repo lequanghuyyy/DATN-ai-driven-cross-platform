@@ -8,6 +8,7 @@ vi.mock('../../channels/components/TikiPublicationPanel', () => ({ TikiPublicati
 vi.mock('./ChannelPriceManager', () => ({ ChannelPriceManager: ({ canWrite }: { canWrite: boolean }) => <div>Shared price · {String(canWrite)}</div> }));
 vi.mock('../../inventory/components/ProductAllocationPanel', () => ({ ProductAllocationPanel: ({ canExecute }: { canExecute: boolean }) => <div>Shared allocation · {String(canExecute)}</div> }));
 vi.mock('./ProductPublicationPanel', () => ({ ProductPublicationPanel: () => <div>Shared publication history</div> }));
+vi.mock('./TikiInventoryScopePanel', () => ({ TikiInventoryScopePanel: () => <div>Verified warehouse controls</div> }));
 afterEach(cleanup);
 
 it('uses common price, allocation and publication controls in the Tiki product workspace', async () => {

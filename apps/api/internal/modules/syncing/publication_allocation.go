@@ -51,7 +51,7 @@ func updateAllocationPublicationState(ctx context.Context, exec allocationPublic
 
 func refreshProductInventorySyncState(ctx context.Context, exec allocationPublicationExec, channelCode, channelID, variantID string) error {
 	table := map[string]string{
-		"shopify": "channel_product_publications", "ebay": "ebay_product_publications", "woocommerce": "woocommerce_product_publications",
+		"shopify": "channel_product_publications", "tiki": "channel_product_publications", "ebay": "ebay_product_publications", "woocommerce": "woocommerce_product_publications",
 	}[channelCode]
 	if table == "" {
 		return ErrValidation

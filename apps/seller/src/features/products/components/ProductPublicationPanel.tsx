@@ -490,14 +490,14 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
               {channel.last_error_code ? <ProductChannelNotice kind="error"><div className="flex flex-wrap items-center justify-between gap-3 text-caption">
                 <div className="grid gap-1">
                   <strong>{channel.channel_code === 'tiki' ? 'Preflight Tiki còn bị chặn.' : 'Lần gửi gần nhất chưa hoàn tất.'}</strong>
-                  <span>{channel.channel_code === 'tiki' ? 'Cấu hình nội bộ chưa cấp quyền tạo request, bật bán hoặc ghi tồn trên Tiki.' : publicationFailureMessage(channel.last_error_code)}</span>
+                  <span>{channel.channel_code === 'tiki' ? 'Xem mã lỗi, tracking và bằng chứng backend; thao tác chỉ khả dụng khi đủ điều kiện.' : publicationFailureMessage(channel.last_error_code)}</span>
                   <code className="break-all font-mono">Mã lỗi: {channel.last_error_code}</code>
                 </div>
                 <Button size="sm" variant="secondary" onClick={() => void toggleHistory(channel)}>Xem lần xử lý</Button>
               </div></ProductChannelNotice> : null}
 
               {channel.channel_code === 'tiki' ? <ProductChannelNotice kind="info">
-                Publication và đồng bộ tồn là hai kết quả riêng. Tiki hiện chỉ hỗ trợ chuẩn bị cấu hình/preflight nội bộ, chưa gửi hoặc bật bán.
+                Publication và đồng bộ tồn là hai kết quả riêng. Tạo inactive, theo dõi duyệt và bật bán Tiki nằm trong tác vụ sản phẩm Tiki; tồn được ghi qua phân bổ đa kênh.
                 <a className="ml-1 font-semibold underline" href={`/channels/${channel.channel_id}?tab=products`}>Mở wizard cấu hình Tiki</a>
               </ProductChannelNotice> : lazadaReadOnly ? <ProductChannelNotice kind="info">
                 {channel.mapping_state === 'unmapped'

@@ -56,8 +56,14 @@ func parseTikiConfig(get func(string) string) (TikiConfig, error) {
 	if c.QueueConsumeEnabled && !c.OrderImportEnabled {
 		return c, fmt.Errorf("TIKI_QUEUE_CONSUME_ENABLED requires TIKI_ORDER_IMPORT_ENABLED and explicit per-queue approval")
 	}
-	if c.ProductWriteEnabled || c.InventoryWriteEnabled || c.OrderWriteEnabled || (c.WriteEnabled && !c.PriceWriteEnabled) {
-		return c, fmt.Errorf("Tiki only supports separately enabled price writes; product/inventory/order writes remain unavailable")
+	if c.WriteEnabled && !c.PriceWriteEnabled && !c.ProductWriteEnabled && !c.InventoryWriteEnabled && !c.OrderWriteEnabled {
+		return c, fmt.Errorf("TIKI_WRITE_ENABLED requires a separately enabled write operation")
+	}
+	if c.OrderWriteEnabled {
+		return c, fmt.Errorf("Tiki order writes remain unavailable")
+	}
+	if c.InventoryWriteEnabled && (!c.OrderImportEnabled || !c.QueueConsumeEnabled) {
+		return c, fmt.Errorf("Tiki inventory writes require order import and queue consumption; each queue and warehouse still require approval")
 	}
 	return c, nil
 }

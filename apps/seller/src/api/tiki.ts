@@ -44,6 +44,8 @@ export const getTikiCatalog = (id: string, page = 1, signal?: AbortSignal) =>
 export const previewTikiMappings = (id: string) => request<TikiMappingReport>(`${channelPath(id)}/mappings/preview`, 'POST');
 export const importTikiMappings = (id: string, fingerprint: string) =>
   request<TikiMappingReport>(`${channelPath(id)}/mappings/import`, 'POST', undefined, { fingerprint });
+export const verifyTikiInventoryScope = (channelId: string, listingId: string, warehouseId: string) =>
+  request<{ status: string; source: 'tiki_live' }>(`${channelPath(channelId)}/listings/${encodeURIComponent(listingId)}/verify-inventory`, 'POST', undefined, { warehouse_id: warehouseId, confirm: true });
 export type TikiOrderIntake = components['schemas']['TikiOrderIntake'];
 export type TikiQueueConfiguration = components['schemas']['TikiQueueConfiguration'];
 export const getTikiOrderIntake = (id: string, page = 1, signal?: AbortSignal) =>

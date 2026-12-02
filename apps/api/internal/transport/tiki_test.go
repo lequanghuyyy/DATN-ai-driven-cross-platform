@@ -65,6 +65,7 @@ func (a tikiAuthFixture) Authenticate(context.Context, string) (auth.Principal, 
 func TestTikiRoutesRequireSessionAdminAndCSRF(t *testing.T) {
 	for _, path := range []string{
 		"/api/v1/integrations/tiki/connect",
+		"/api/v1/channels/11111111-1111-4111-8111-111111111111/tiki/listings/22222222-2222-4222-8222-222222222222/verify-inventory",
 		"/api/v1/channels/11111111-1111-4111-8111-111111111111/tiki/verify",
 		"/api/v1/channels/11111111-1111-4111-8111-111111111111/tiki/disconnect",
 		"/api/v1/channels/11111111-1111-4111-8111-111111111111/tiki/mappings/preview",

@@ -292,6 +292,7 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.Post("/api/v1/webhooks/shopify", deps.Shopify.Webhook.Receive)
 	}
 	if deps.Tiki != nil {
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/tiki/listings/{listingId}/verify-inventory", deps.Tiki.VerifyInventoryScope)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/tiki/status", deps.Tiki.Status)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/tiki/connect", deps.Tiki.Connect)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/tiki/verify", deps.Tiki.Verify)

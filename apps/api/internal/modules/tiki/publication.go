@@ -192,3 +192,24 @@ func PublicationIssues(spec *PublicationSpec, core PublicationProjection, operat
 	}
 	return issues
 }
+
+// CreateIssues covers local eligibility. The queued worker validates live taxonomy,
+// documents, media and warehouse ownership before it may commit a send intent.
+func CreateIssues(spec *PublicationSpec, core PublicationProjection) []PublicationIssue {
+	issues := PublicationIssues(spec, core, "draft")
+	result := []PublicationIssue{}
+	for _, issue := range issues {
+		switch issue.Code {
+		case "TIKI_CREATE_WRITE_DISABLED", "TIKI_CATEGORY_SCHEMA_UNVERIFIED", "TIKI_DOCUMENT_REQUIREMENTS_UNVERIFIED", "TIKI_MEDIA_CONTENT_UNVERIFIED", "TIKI_WAREHOUSE_SCOPE_UNVERIFIED", "TIKI_SAFE_CREATE_UNVERIFIED", "TIKI_CREATE_RECOVERY_UNVERIFIED":
+			continue
+		}
+		result = append(result, issue)
+	}
+	if len(core.Variants) != 1 || spec != nil && len(spec.OptionAttributes) != 0 {
+		result = append(result, PublicationIssue{"TIKI_SINGLE_SKU_REQUIRED", "Luồng hiện tại hỗ trợ một SKU, không có option attributes.", "variants"})
+	}
+	if spec != nil && (len(spec.WarehouseIDs) != 1 || !SupportedSellerModel(spec.OperationModel)) {
+		result = append(result, PublicationIssue{"TIKI_SINGLE_SELLER_WAREHOUSE_REQUIRED", "Cần một kho seller và inventory type backorder, seller_backorder hoặc cross_border đã đăng ký.", "warehouse_ids"})
+	}
+	return result
+}

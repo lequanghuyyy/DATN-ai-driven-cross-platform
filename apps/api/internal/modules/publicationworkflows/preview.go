@@ -299,6 +299,7 @@ func (s *Service) loadPreviewChannels(ctx context.Context, productID string, pro
 		}
 		switch channel.code {
 		case "tiki":
+			add("TIKI_ASYNC_APPROVAL_REQUIRED", "Tạo và theo dõi yêu cầu Tiki trong wizard chung; sau khi duyệt, xác nhận bật bán rồi áp dụng phân bổ đa kênh.")
 			if s.shopify == nil {
 				add("TIKI_PUBLICATION_UNAVAILABLE", "Dịch vụ publication chung chưa được cấu hình.")
 				break

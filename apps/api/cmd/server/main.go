@@ -126,6 +126,8 @@ func run(logger *slog.Logger) error {
 		TikiOrderImport:           cfg.Tiki.Enabled && cfg.Tiki.OrderImportEnabled,
 		TikiCredentialFingerprint: tiki.CredentialFingerprint(cfg.Tiki),
 		TikiPriceWrite:            cfg.Tiki.Enabled && cfg.Tiki.PriceWriteEnabled && cfg.Tiki.WriteEnabled,
+		TikiProductWrite:          cfg.Tiki.Enabled && cfg.Tiki.WriteEnabled && cfg.Tiki.ProductWriteEnabled,
+		TikiInventoryWrite:        cfg.Tiki.Enabled && cfg.Tiki.WriteEnabled && cfg.Tiki.InventoryWriteEnabled,
 	})
 	deps.Channels = channelRepository
 	deps.OrderPollRequests = channelRepository
@@ -290,6 +292,14 @@ func run(logger *slog.Logger) error {
 	deps.Ebay = &ebay.Integration{Config: cfg.Ebay, Repo: ebayRepo, Client: ebayClient, Pool: pool, Inbound: deps.Inbound, Timeout: 20 * time.Second, FrontendOrigin: frontendOrigin}
 	deps.Lazada = &lazada.Handler{Config: cfg.Lazada, Repo: lazada.NewRepository(pool, cfg.Lazada.TokenEncryptionKey), Client: lazada.NewClient(cfg.Lazada), FrontendOrigin: frontendOrigin}
 	deps.Tiki = &tiki.Handler{Config: cfg.Tiki, Repo: tiki.NewRepository(pool, cfg.Tiki), Client: tiki.NewClient(cfg.Tiki)}
+	if cfg.Tiki.Enabled && cfg.Tiki.WriteEnabled && cfg.Tiki.ProductWriteEnabled {
+		worker := &tiki.PublicationWorker{Repo: deps.Tiki.Repo, Client: deps.Tiki.Client}
+		go func() {
+			if err := worker.Run(signals); err != nil && !errors.Is(err, context.Canceled) {
+				logger.Error("Tiki publication worker stopped", "error_code", "TIKI_PUBLICATION_WORKER_STOPPED")
+			}
+		}()
+	}
 	if cfg.Tiki.Enabled && cfg.Tiki.PriceWriteEnabled && cfg.Tiki.WriteEnabled {
 		worker := &tiki.PriceWorker{Repo: deps.Tiki.Repo, Client: deps.Tiki.Client}
 		done := make(chan struct{})
@@ -478,9 +488,9 @@ func run(logger *slog.Logger) error {
 			InventoryWriteEnabled: cfg.Lazada.InventoryWriteEnabled}
 	}
 	if cfg.Tiki.Enabled {
-		tikiInventoryAdapter := tiki.NewInventoryAdapter(deps.Tiki.Repo)
+		tikiInventoryAdapter := tiki.NewInventoryAdapter(deps.Tiki.Repo, deps.Tiki.Client)
 		channelAdapters["tiki"] = syncing.AdapterPair{Environment: "production", Deliverer: tikiInventoryAdapter, Reader: tikiInventoryAdapter,
-			InventoryWriteEnabled: false}
+			InventoryWriteEnabled: cfg.Tiki.Enabled && cfg.Tiki.WriteEnabled && cfg.Tiki.InventoryWriteEnabled}
 	}
 	newAdapterRouter := func(activeSimulator *syncing.Simulator) *syncing.AdapterRouter {
 		if len(channelAdapters) == 0 && activeSimulator == nil {

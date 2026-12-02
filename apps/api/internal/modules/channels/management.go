@@ -39,6 +39,8 @@ type RuntimeFeatures struct {
 	TikiEnabled               bool
 	TikiOrderImport           bool
 	TikiPriceWrite            bool
+	TikiProductWrite          bool
+	TikiInventoryWrite        bool
 	TikiCredentialFingerprint string
 }
 
@@ -348,7 +350,10 @@ func (r *Repository) productActions(channelCode, channelStatus, channelEnvironme
 		actions.MapSKU = connected && evidence["products_read"] == "VERIFIED"
 	case "tiki":
 		actions.MapSKU = r.features.TikiEnabled && connected && evidence["products_read"] == "VERIFIED"
-		actions.Preflight = false
+		actions.Preflight = connected
+		actions.Draft = connected && r.features.TikiProductWrite
+		actions.Publish = connected && r.features.TikiProductWrite
+		actions.Inventory = connected && r.features.TikiInventoryWrite
 	case "lazada":
 		productWrite := featureExecutable(r.features.LazadaProductWrite, connected, evidence["products_write"])
 		actions.Draft = productWrite
@@ -674,6 +679,10 @@ func (r *Repository) Settings(ctx context.Context, channelID string) (ConnectorS
 		local := featureState(true, true, true, settings.ConnectionState, "NOT_VERIFIED")
 		local["can_execute"], local["reason_code"], local["reason_message"] = true, "LOCAL_CONFIGURATION_ONLY", "Local configuration/preflight only; no marketplace mutation."
 		settings.Capabilities["publication_preflight"] = local
+		settings.Capabilities["product_write"] = TikiOperationCapability(r.features.TikiProductWrite, settings.ConnectionState, "GUARDED_PRODUCT_REQUEST")
+		settings.Capabilities["active_write"] = TikiOperationCapability(r.features.TikiProductWrite, settings.ConnectionState, "ZERO_STOCK_EXCLUDED_ONLY")
+		settings.Capabilities["inventory_read"] = TikiOperationCapability(r.features.TikiEnabled, settings.ConnectionState, "PER_LISTING_WAREHOUSE_VERIFICATION_REQUIRED")
+		settings.Capabilities["inventory_write"] = TikiOperationCapability(r.features.TikiInventoryWrite, settings.ConnectionState, "APPROVED_ALLOCATION_AND_FRESH_ORDERS_REQUIRED")
 	case "lazada":
 		var seller, country, state string
 		var capabilities []byte
@@ -867,7 +876,7 @@ func (r *Repository) Activity(ctx context.Context, channelID string, params Acti
         ''::text AS variant_id,''::text AS order_id,COALESCE(r.remote_product_id,r.remote_listing_id,'') AS external_id,
         r.created_at,r.updated_at,r.verified_at,
         CASE WHEN r.state IN ('verified','published','unpublished') THEN r.state ELSE '' END AS verification_state,
-        (r.state IN ('sync_failed','failed','blocked') AND r.operation NOT IN ('publish','retry')) AS retryable,
+        (c.code<>'tiki' AND r.state IN ('sync_failed','failed','blocked') AND r.operation NOT IN ('publish','retry')) AS retryable,
         r.id::text AS detail_ref
       FROM channel_publication_requests r JOIN channels c ON c.id=r.channel_id WHERE r.channel_id=$1::uuid
       UNION ALL

@@ -122,4 +122,42 @@ func TestTikiSharedPublicationPreflightAuditPricingAndWorkflowGate(t *testing.T)
 		variant, channel, product).Scan(&untouched); err != nil || !untouched {
 		t.Fatalf("local publication changed Core/remote identity/queue: %v", err)
 	}
+	// The same shared service now queues only explicitly enabled, locally valid create intents.
+	cfg.WriteEnabled, cfg.ProductWriteEnabled = true, true
+	svc.WithTikiConfig(cfg)
+	spec.OperationModel = "backorder"
+	spec.ImageURLs = []string{"https://media.example.org/product.png"}
+	input.ConfigurationOnly = true
+	local, err := svc.Create(ctx, product, "tiki-local-only-enabled", input)
+	if err != nil || local.State != "preflight_failed" {
+		t.Fatalf("local save dispatched: %+v %v", local, err)
+	}
+	var deliveries int
+	if err = db.Pool.QueryRow(ctx, `SELECT count(*) FROM tiki_publication_deliveries`).Scan(&deliveries); err != nil || deliveries != 0 {
+		t.Fatal("configuration_only enqueued", err)
+	}
+	input.ConfigurationOnly = false
+	ready, err := svc.Preview(ctx, product, input)
+	if err != nil || !ready.Ready {
+		t.Fatalf("guarded create not ready: %+v %v", ready, err)
+	}
+	queued, err := svc.Create(ctx, product, "tiki-create-enabled", input)
+	if err != nil || queued.State != "queued" || queued.ShopifyJobID != "" {
+		t.Fatalf("wrong connector queued: %+v %v", queued, err)
+	}
+	if err = db.Pool.QueryRow(ctx, `SELECT count(*) FROM tiki_publication_deliveries WHERE request_id=$1::uuid AND payload->'core'->'variants'->0->>'price'='90071992547409'`, queued.ID).Scan(&deliveries); err != nil || deliveries != 1 {
+		t.Fatal("missing immutable Tiki intent", err)
+	}
+	replay, err = svc.Create(ctx, product, "tiki-create-enabled", input)
+	if err != nil || replay.ID != queued.ID || !replay.IdempotentReplay {
+		t.Fatal("create replay duplicated", err)
+	}
+	input.ConfigurationOnly = true
+	if _, err = svc.Create(ctx, product, "tiki-local-after-queued", input); err != nil {
+		t.Fatal("local config cannot be saved after queue", err)
+	}
+	staffCtx := auth.WithPrincipal(ctx, auth.Principal{User: auth.User{ID: actor, Role: auth.RoleStaff}})
+	if _, err = svc.Create(staffCtx, product, "tiki-staff-create", input); !errors.Is(err, publications.ErrActorRequired) {
+		t.Fatal("staff queued Tiki", err)
+	}
 }

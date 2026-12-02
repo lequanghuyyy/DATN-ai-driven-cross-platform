@@ -1,5 +1,17 @@
 # Tiki phase status
 
+## Current implementation — guarded create, tracking and shared stock allocation (2026-12-02)
+
+- Current branch: `feat/tiki-product-operations` (renamed from `codex/tiki-product-operations`). Earlier entries below are historical snapshots.
+- Product detail and the existing channel wizard share the Tiki configuration, effective channel price, explicit create confirmation, tracking/correlation and common publication history. Local save uses `configuration_only` and cannot schedule a marketplace mutation.
+- Migration 118 adds durable publication deliveries, per-listing warehouse scope/baseline and inventory write intents. The worker validates current category/attributes/brand/documents, public media, seller model and pickup warehouse before POST v2.1 create. It requests inactive with explicit initial stock 0, polls tracking, then independently verifies request/product/seller/SKU/price/inactive/zero before mapping. A missing POST response is retained as unknown and is not blindly resent.
+- A separate confirmed active-only mutation can open or stop sales only for a verified zero-stock listing outside allocation. Stock uses the existing shared allocation preview/executor, dispatcher, evidence and reconciliation adapters. Commands must match Core version, target and allocation revision (including the exact leased execution step). Increases require recent approved order intake, no backlog/unknown ACKs and an accounted remote decrease. Reserved or ambiguous remote stock is refused. Remote delivery does not modify Core stock.
+- Initial supported write scope: one active Core SKU, one seller pickup warehouse, VND integer price, and registered inventory type `backorder`, `seller_backorder` or `cross_border`. Multi-variant options, multiple warehouses, dropship model translation and Tiki-held instock writes remain blocked. Tiki approval is asynchronous, so the combined automatic publication workflow explicitly directs the user to finish Tiki approval/activation before applying a shared allocation plan.
+- Executed before the user's request to stop retesting: targeted Go unit suites passed; `go test -tags integration ./internal/modules/tiki ./internal/modules/publications -count=1` passed (29.211s / 4.481s), using an isolated PostgreSQL schema and synthetic HTTP. This includes real shared allocation execution, reserved/stale/freshness guards, unknown-write recovery and no Core stock mutation. Focused publication/product component tests passed (5 tests); generated TypeScript types and TypeScript check passed at that point.
+- Added warehouse interaction tests and responsive create/tracking/recovery scenarios at 390/768/1440 px. The final full frontend run and these new browser scenarios were interrupted; no fresh browser result is claimed. Per user instruction, no additional test run is scheduled.
+- Local runtime retains existing write gates off (product, inventory and order; price defaults off). Implemented/supported is not live-verified seller permission. No live product/price/stock mutation was performed. Docker build/deployment result is recorded below after completion.
+
+
 ## Product operations follow-up — price delivery implemented; create/stock incomplete (2026-11-30)
 
 - Branch: `codex/tiki-product-operations`, based on `feat/tiki-open-api-integration`. Commit `185c8e7` preserves the previous Phase 7 workspace work. This follow-up adds product-detail UI and guarded remote price delivery. Remote publication and Tiki stock allocation are **not complete**.

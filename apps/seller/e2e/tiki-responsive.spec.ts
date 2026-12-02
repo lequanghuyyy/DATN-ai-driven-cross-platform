@@ -36,6 +36,58 @@ async function fixtureAPI(page: Page, statusFailure = { enabled: false }) {
 }
 
 for (const width of [390, 768, 1440]) {
+  test(`Tiki create tracking and warehouse recovery at ${width}px with synthetic API`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 });
+    await fixtureAPI(page);
+    let queued = false;
+    let scopeCalls = 0;
+    const listingId = '44444444-4444-4444-8444-444444444444';
+    const spec = { category_id: '9', brand_id: '', attributes: { bulky: '0' }, certificates: [], image_urls: ['https://media.example.org/product.png'], operation_model: 'backorder', warehouse_ids: ['42'], option_attributes: [], initial_state: 'inactive' };
+    await page.route(`**/api/v1/products/${productId}/publications**`, async (route) => {
+      if (route.request().url().endsWith('/preview')) return route.fulfill({ json: { product_id: productId, channel_id: id, product_version: 1, operation: 'draft', ready: true, supported: true, issues: [] } });
+      if (route.request().method() === 'POST') {
+        expect(route.request().postDataJSON()).not.toHaveProperty('quantity');
+        queued = true;
+        return route.fulfill({ status: 202, json: { id: listingId, state: 'queued' } });
+      }
+      await route.fulfill({ json: { product_id: productId, product_version: 1, channels: [{ channel_id: id, channel_code: 'tiki', channel_name: 'Tiki fixture', connection_state: 'connected', product_version: 1, tiki_spec: spec, can_create_draft: !queued,
+        ...(queued ? { tiki_delivery: { request_id: listingId, correlation_id: listingId, operation: 'draft', state: 'tracking', track_id: 'a'.repeat(32), tracking_state: 'awaiting_approve', safe_error_code: '', updated_at: '2026-11-30T12:00:00Z' } } : {}) }] } });
+    });
+    await page.route(`**/api/v1/channels/${id}/products/${productId}/inventory`, (route) => route.fulfill({ json: { items: [{ listing_id: listingId, sku: 'CORE-A', allocation_state: 'excluded', mapping_status: 'verified', reported_quantity: null, reported_at: '' }] } }));
+    await page.route(`**/api/v1/channels/${id}/tiki/listings/${listingId}/verify-inventory`, (route) => {
+      scopeCalls++;
+      return route.fulfill(scopeCalls === 1 ? { status: 409, json: { error: { code: 'TIKI_MAPPING_CONFLICT', message: 'Kho fixture đang có hàng giữ; cần kiểm tra lại.' } } } : { json: { status: 'verified', source: 'tiki_live' } });
+    });
+    await page.goto(`/products/${productId}?tab=operations`);
+    await page.locator('summary').filter({ hasText: 'Giá và hiện diện trên kênh' }).click();
+    await page.locator('summary').filter({ hasText: /^Tiki/ }).click();
+    const panel = page.getByRole('region', { name: 'Quản lý sản phẩm Tiki' });
+    const send = panel.getByRole('button', { name: 'Gửi tạo sản phẩm inactive' });
+    await expect(send).toBeDisabled();
+    await panel.getByRole('button', { name: 'Kiểm tra publication Tiki' }).click();
+    await expect(panel.getByText(/Đủ điều kiện xếp hàng/)).toBeVisible();
+    await expect(send).toBeDisabled();
+    await panel.getByRole('checkbox', { name: /Tôi xác nhận nội dung/ }).check();
+    await send.focus(); await page.keyboard.press('Enter');
+    await expect(panel.getByText('Đang theo dõi duyệt')).toBeVisible();
+    await panel.getByRole('button', { name: 'Làm mới tracking Tiki' }).click();
+    await expect(panel.getByText('Đang theo dõi duyệt')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await panel.screenshot({ path: testInfo.outputPath(`tiki-tracking-${width}.png`) });
+    await panel.getByRole('tab', { name: 'Phân bổ tồn đa kênh' }).click();
+    const scope = panel.getByRole('region', { name: 'Xác minh phạm vi tồn Tiki' });
+    await scope.getByLabel('Warehouse ID cho CORE-A').fill('42');
+    await scope.getByRole('checkbox').check();
+    const verify = scope.getByRole('button', { name: 'Đọc và xác minh kho CORE-A' });
+    await verify.click();
+    await expect(scope.getByText('Kho fixture đang có hàng giữ; cần kiểm tra lại.')).toBeVisible();
+    await expect(scope.getByText(/Quan sát remote: Chưa xác minh/)).toBeVisible();
+    await verify.click();
+    await expect(scope.getByText(/Đã đọc Tiki và xác minh kho/)).toBeVisible();
+    expect(scopeCalls).toBe(2);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  });
+
   test(`Tiki product operations at ${width}px with synthetic API`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
     await fixtureAPI(page);

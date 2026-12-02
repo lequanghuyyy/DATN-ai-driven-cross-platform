@@ -19,8 +19,9 @@ const apiOrigin = "https://api.tiki.vn"
 const maxResponseBody = 4 << 20
 
 type Client struct {
-	cfg  config.TikiConfig
-	http *http.Client
+	cfg       config.TikiConfig
+	http      *http.Client
+	mediaHTTP *http.Client
 }
 
 func NewClient(cfg config.TikiConfig) *Client {

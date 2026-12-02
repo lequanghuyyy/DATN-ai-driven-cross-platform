@@ -14,14 +14,17 @@ export function TikiPublicationPanel({ productId, productVersion, channelId, can
   const state = useTikiPublication(productId, productVersion, channelId);
   const { spec, change } = state;
   const [attribute, setAttribute] = useState({ code: '', value: '' });
+  const [confirmed, setConfirmed] = useState(false);
+  useEffect(() => setConfirmed(false), [spec, productVersion, channelId]);
   useEffect(() => { if (state.loaded) onConfigurationChange(channelId, spec); }, [channelId, spec, state.loaded, onConfigurationChange]);
   if (state.loading) return <LoadingState label="Đang tải cấu hình publication Tiki…" />;
   if (!state.loaded) return <ErrorState error={state.error} retry={state.reload} />;
   const disabled = !canWrite || state.busy;
   return <section className="grid min-w-0 gap-4" aria-label="Cấu hình publication Tiki">
     <p className="rounded-control border border-outline-variant bg-surface-container-low p-3 text-sm text-on-surface">
-      Chỉ chuẩn bị và lưu cấu hình tại OctoFlow. Chưa gửi Product Request, bật bán hoặc ghi tồn Tiki.
+      Lưu cấu hình riêng hoặc gửi yêu cầu tạo inactive, tồn ban đầu bằng 0. Tiki duyệt xong mới xác minh SKU và cho phép bật bán.
       Tên, mô tả và SKU kế thừa Core; giá lấy từ override theo kênh hoặc giá Core.
+      Luồng hiện tại hỗ trợ một SKU và một kho seller; tồn bán được quản lý qua phân bổ đa kênh.
     </p>
     {state.error ? <ErrorState error={state.error} retry={state.reload} /> : null}
     <fieldset disabled={disabled} className="grid min-w-0 gap-3 sm:grid-cols-2">
@@ -79,9 +82,26 @@ export function TikiPublicationPanel({ productId, productVersion, channelId, can
       <Button variant="secondary" disabled={state.busy || !canWrite} onClick={() => void state.inspect(false)}>Kiểm tra publication Tiki</Button>
       <Button disabled={disabled} loading={state.busy} onClick={() => void state.inspect(true)}>Lưu cấu hình tại OctoFlow</Button>
     </div>
+    {state.channel?.can_create_draft || state.channel?.can_publish || state.channel?.can_unpublish ? <div className="grid gap-3 rounded-control border border-outline-variant p-3">
+      <label className="flex items-start gap-2 text-sm text-on-surface"><input type="checkbox" checked={confirmed} disabled={disabled} onChange={(event) => setConfirmed(event.target.checked)} className="mt-1" /><span>Tôi xác nhận nội dung, quyền sử dụng ảnh/chứng từ và thao tác gửi đến Tiki.</span></label>
+      <div className="flex flex-wrap gap-2">
+        {state.channel.can_create_draft ? <Button disabled={disabled || !confirmed || !state.preview?.ready} loading={state.busy} onClick={() => void state.submit()}>Gửi tạo sản phẩm inactive</Button> : null}
+        {state.channel.can_publish ? <Button disabled={disabled || !confirmed} loading={state.busy} onClick={() => void state.submit('publish')}>Bật bán Tiki với tồn 0</Button> : null}
+        {state.channel.can_unpublish ? <Button variant="secondary" disabled={disabled || !confirmed} loading={state.busy} onClick={() => void state.submit('unpublish')}>Ngừng bán Tiki khi đã rút phân bổ</Button> : null}
+      </div>
+    </div> : null}
+    {state.channel?.tiki_delivery ? <section aria-label="Tracking sản phẩm Tiki" className="grid min-w-0 gap-2 rounded-control border border-outline-variant bg-surface-container-low p-3 text-sm text-on-surface">
+      <h5 className="font-semibold">Theo dõi yêu cầu Tiki</h5>
+      <p role="status">{({ queued: 'Đang chờ kiểm tra và gửi', sending: 'Đang gửi', tracking: 'Đang theo dõi duyệt', verified: 'Đã đọc lại và xác minh', failed: 'Thất bại', unknown: 'Chưa rõ kết quả — chặn gửi lại', superseded: 'Thông tin đã thay đổi — cần kiểm tra lại' } as Record<string, string>)[state.channel.tiki_delivery.state] ?? state.channel.tiki_delivery.state}</p>
+      {state.channel.tiki_delivery.track_id ? <p className="break-all">Track ID: <code>{state.channel.tiki_delivery.track_id}</code> · {state.channel.tiki_delivery.tracking_state}</p> : null}
+      <p className="break-all">Correlation: <code>{state.channel.tiki_delivery.correlation_id}</code></p>
+      {state.channel.tiki_delivery.safe_error_code ? <p role="alert" className="break-words">{state.channel.tiki_delivery.safe_error_code}</p> : null}
+      <p>Cập nhật: {new Date(state.channel.tiki_delivery.updated_at).toLocaleString('vi-VN')}. Chi tiết nằm trong lịch sử publication chung.</p>
+      <Button className="justify-self-start" variant="secondary" disabled={state.busy} onClick={state.reload}>Làm mới tracking Tiki</Button>
+    </section> : null}
     {state.notice ? <p role="status" className="text-sm text-on-surface">{state.notice}</p> : null}
     {state.preview ? <div className="grid gap-3">
-      <p className="text-sm font-semibold text-badge-blocked-text">Chưa đủ điều kiện gửi Tiki — không có job remote được tạo.</p>
+      <p className="text-sm font-semibold text-on-surface">{state.preview.ready ? 'Đủ điều kiện xếp hàng. Worker sẽ xác minh taxonomy, chứng từ, ảnh và kho trực tiếp trước khi gửi.' : 'Chưa đủ điều kiện gửi Tiki — không có job remote được tạo.'}</p>
       <ul className="grid gap-2 text-sm text-on-surface">{state.preview.issues.map((issue) => <li key={`${issue.code}:${issue.field}`} className="break-words"><strong>{issue.code}</strong> · {issue.message}</li>)}</ul>
       {state.preview.tiki_product ? <ul className="grid gap-1 text-sm text-graphite" aria-label="Giá Tiki hiệu lực">{state.preview.tiki_product.variants.map((variant) => <li key={variant.sku}><code>{variant.sku}</code> · {variant.price || 'Chưa có giá'} {state.preview?.tiki_product?.currency} · {variant.source === 'channel_override' ? 'Giá riêng theo kênh' : 'Giá Core'}</li>)}</ul> : null}
     </div> : null}

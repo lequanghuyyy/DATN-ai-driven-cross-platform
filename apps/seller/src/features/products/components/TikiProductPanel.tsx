@@ -9,6 +9,7 @@ import { useChannelChanges } from '../../shared/useChannelChanges';
 import type { ProductApiDetail } from '../product.detail.api';
 import { ChannelPriceManager } from './ChannelPriceManager';
 import { ProductPublicationPanel } from './ProductPublicationPanel';
+import { TikiInventoryScopePanel } from './TikiInventoryScopePanel';
 
 type Tab = 'publication' | 'price' | 'allocation' | 'history';
 const tabs: readonly TabItem<Tab>[] = [
@@ -49,7 +50,7 @@ export function TikiProductPanel({ product, canWrite, channelId, onRefreshProduc
       <div role="tabpanel" id={`tiki-product-${channel.channel_id}-panel-${tab}`} aria-labelledby={`tiki-product-${channel.channel_id}-tab-${tab}`} className="min-w-0">
         {tab === 'publication' ? <TikiPublicationPanel productId={product.id} productVersion={product.productVersion} channelId={channel.channel_id} canWrite={canWrite} onConfigurationChange={configurationChanged} showPrices={false} /> : null}
         {tab === 'price' ? <ChannelPriceManager productId={product.id} canWrite={canWrite} channelCodes={['tiki']} /> : null}
-        {tab === 'allocation' ? <ProductAllocationPanel product={product} canExecute={canWrite} onRefreshProduct={onRefreshProduct} /> : null}
+        {tab === 'allocation' ? <div className="grid min-w-0 gap-4"><TikiInventoryScopePanel productId={product.id} channelId={channel.channel_id} canWrite={canWrite} onVerified={() => { setRevision((value) => value + 1); onRefreshProduct?.(); }} /><ProductAllocationPanel key={revision} product={product} canExecute={canWrite} onRefreshProduct={onRefreshProduct} /></div> : null}
         {tab === 'history' ? <ProductPublicationPanel productId={product.id} productVersion={product.productVersion} canWrite={canWrite} channelFilter={channel.channel_id} /> : null}
       </div>
     </div>)}

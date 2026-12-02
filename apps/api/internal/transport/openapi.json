@@ -14,6 +14,7 @@
     }
   ],
   "paths": {
+    "/api/v1/channels/{channelId}/tiki/listings/{listingId}/verify-inventory": {"post":{"operationId":"verifyTikiInventoryScope","tags":["Tiki"],"summary":"Verify one seller warehouse and a zero remote baseline; does not write stock or join allocation.","security":[{"cookieAuth":[]}],"parameters":[{"name":"channelId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"listingId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["warehouse_id","confirm"],"properties":{"warehouse_id":{"type":"string","pattern":"^[1-9][0-9]{0,31}$"},"confirm":{"type":"boolean","enum":[true]}}}}}},"responses":{"200":{"description":"Verified zero baseline from Tiki"},"400":{"description":"Invalid request"},"401":{"description":"Authentication required"},"403":{"description":"ADMIN and CSRF required"},"409":{"description":"Nonzero remote stock, holds or allocation conflict"},"503":{"description":"Remote verification unavailable"}}}},
     "/api/v1/channels/{channelId}/tiki/orders": {
       "get": {
         "operationId": "getTikiOrderIntake",
@@ -13151,6 +13152,7 @@
         "type": "object",
         "required": ["channel_id", "operation", "expected_product_version"],
         "properties": {
+        "configuration_only": {"type":"boolean","description":"Save Tiki configuration locally without scheduling a remote request."},
           "channel_id": { "type": "string", "format": "uuid" },
           "operation": { "type": "string", "enum": ["draft", "publish", "unpublish", "catalog_sync", "price_sync", "inventory_sync", "inventory_activate"] },
           "expected_product_version": { "type": "integer", "format": "int64", "minimum": 1 },
@@ -13188,6 +13190,7 @@
         "type": "object",
         "required": ["channel_id", "channel_code", "channel_name", "environment", "connection_state", "publication_state", "mapping_state", "catalog_sync_state", "inventory_sync_state", "product_version", "can_create_draft", "can_publish", "can_unpublish", "can_activate_inventory"],
         "properties": {
+        "tiki_delivery": {"type":"object","additionalProperties":false,"required":["request_id","correlation_id","operation","state","track_id","tracking_state","safe_error_code","updated_at"],"properties":{"request_id":{"type":"string"},"correlation_id":{"type":"string"},"operation":{"type":"string"},"state":{"type":"string"},"track_id":{"type":"string"},"tracking_state":{"type":"string"},"safe_error_code":{"type":"string"},"updated_at":{"type":"string"}}},
           "channel_id": { "type": "string", "format": "uuid" },
           "channel_code": { "type": "string" },
           "tiki_spec": { "$ref": "#/components/schemas/TikiPublicationSpec" },

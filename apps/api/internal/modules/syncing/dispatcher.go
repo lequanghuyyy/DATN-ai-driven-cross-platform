@@ -898,6 +898,9 @@ func (d *Dispatcher) recordPush(ctx context.Context, listingID string, event dbg
 }
 
 func recordListingPush(ctx context.Context, pool *pgxpool.Pool, listingID string, version int64, req PushRequest, result PushResult) error {
+	if req.ChannelCode == "tiki" && (!result.Accepted || result.VerificationStatus != "VERIFIED" || result.Reported != req.Quantity || !result.RemoteBeforeKnown || !result.RemoteAfterKnown || result.VerifiedAt.IsZero()) {
+		return errors.New("Tiki listing push requires matching independent warehouse readback")
+	}
 	if req.ChannelCode == "shopify" && (!result.Accepted || result.VerificationStatus != "VERIFIED" || result.Reported != req.Quantity) {
 		return errors.New("Shopify listing push cannot be recorded without matching independent read-back")
 	}
@@ -936,7 +939,7 @@ func recordListingPush(ctx context.Context, pool *pgxpool.Pool, listingID string
 	if err != nil {
 		return err
 	}
-	if req.ChannelCode == "shopify" || req.ChannelCode == "ebay" || req.ChannelCode == "woocommerce" || req.ChannelCode == "lazada" {
+	if req.ChannelCode == "shopify" || req.ChannelCode == "ebay" || req.ChannelCode == "woocommerce" || req.ChannelCode == "lazada" || req.ChannelCode == "tiki" {
 		beforeJSON, err := json.Marshal(nonNilQuantityMap(result.RemoteStatesBefore))
 		if err != nil {
 			return err
@@ -964,7 +967,7 @@ func recordListingPush(ctx context.Context, pool *pgxpool.Pool, listingID string
 			return err
 		}
 	}
-	if req.ChannelCode == "shopify" || req.ChannelCode == "ebay" || req.ChannelCode == "woocommerce" {
+	if req.ChannelCode == "shopify" || req.ChannelCode == "ebay" || req.ChannelCode == "woocommerce" || req.ChannelCode == "tiki" {
 		if err := refreshProductInventorySyncState(ctx, tx, req.ChannelCode, req.ChannelID, req.VariantID); err != nil {
 			return err
 		}

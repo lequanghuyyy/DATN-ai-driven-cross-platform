@@ -17,3 +17,13 @@ func TikiPriceCapability(enabled bool, connection string) map[string]any {
 	}
 	return cap
 }
+
+func TikiOperationCapability(enabled bool, connection, reason string) map[string]any {
+	cap := featureState(true, true, enabled, connection, "NOT_VERIFIED")
+	cap["can_execute"] = enabled && connection == StatusConnected
+	if enabled && connection == StatusConnected {
+		cap["reason_code"] = reason
+		cap["reason_message"] = "Supported with per-operation validation; no seller write permission is inferred from catalog access."
+	}
+	return cap
+}

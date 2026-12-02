@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { TikiPublicationSpec } from '../../../api/tiki';
-import { createProductPublication, listProductPublications, previewProductPublication, type PublicationPreview } from '../../../api/products';
+import { createProductPublication, listProductPublications, previewProductPublication, type PublicationPreview, type ProductChannelPublication, type PublicationActionInput } from '../../../api/products';
+import { notifyChannelChanged } from '../../../api/channel-changes';
 import { newIdempotencyKey } from '../../products/product.write';
 
 const emptySpec = (): TikiPublicationSpec => ({
@@ -16,19 +17,23 @@ export function useTikiPublication(productId: string, productVersion: number, ch
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const [notice, setNotice] = useState('');
+  const [channel, setChannel] = useState<ProductChannelPublication>();
   const revision = useRef(0);
   const requestKey = useRef('');
+  const submitKeys = useRef<Record<string, string>>({});
   const [reload, setReload] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
     revision.current++;
     requestKey.current = '';
+    submitKeys.current = {};
     setLoading(true); setLoaded(false); setError(undefined); setPreview(null); setNotice('');
     setSpec(emptySpec());
     void listProductPublications(productId, controller.signal).then((result) => {
       if (!controller.signal.aborted) {
-        setSpec(result.channels.find((item) => item.channel_id === channelId)?.tiki_spec ?? emptySpec());
+        const item = result.channels.find((item) => item.channel_id === channelId);
+        setSpec(item?.tiki_spec ?? emptySpec()); setChannel(item);
         setLoaded(true);
       }
     }).catch((cause: unknown) => {
@@ -37,8 +42,24 @@ export function useTikiPublication(productId: string, productVersion: number, ch
     return () => { controller.abort(); revision.current++; };
   }, [productId, productVersion, channelId, reload]);
 
+  const deliveryState = channel?.tiki_delivery?.state;
+  useEffect(() => {
+    if (!deliveryState || !['queued', 'sending', 'tracking'].includes(deliveryState)) return;
+    const controller = new AbortController();
+    const timer = window.setInterval(() => {
+      void listProductPublications(productId, controller.signal).then((result) => {
+        if (controller.signal.aborted) return;
+        const item = result.channels.find((value) => value.channel_id === channelId);
+        setChannel(item);
+        if (item?.tiki_delivery?.state !== deliveryState) notifyChannelChanged({ channelId, productId, kind: 'catalog' });
+      }).catch((cause: unknown) => { if (!controller.signal.aborted) setError(cause); });
+    }, 6000);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, [productId, channelId, deliveryState]);
+
   const change = (next: TikiPublicationSpec) => {
     revision.current++; requestKey.current = '';
+    submitKeys.current = {};
     setSpec(next); setPreview(null); setNotice(''); setError(undefined);
   };
   const inspect = async (save: boolean) => {
@@ -52,12 +73,33 @@ export function useTikiPublication(productId: string, productVersion: number, ch
       setPreview(result);
       if (save) {
         requestKey.current ||= newIdempotencyKey('tiki-publication-config');
-        await createProductPublication(productId, input, requestKey.current);
+        await createProductPublication(productId, { ...input, configuration_only: true }, requestKey.current);
         if (current === revision.current) setNotice('Đã lưu cấu hình và preflight vào lịch sử publication chung. Chưa gửi yêu cầu đến Tiki.');
       }
     } catch (cause) {
       if (current === revision.current) setError(cause);
     } finally { setBusy(false); }
   };
-  return { spec, change, preview, loading, loaded, busy, error, notice, inspect, reload: () => setReload((value) => value + 1) };
+  const submit = async (operation: PublicationActionInput['operation'] = 'draft') => {
+    if (busy || loading || !loaded) return;
+    const current = revision.current;
+    setBusy(true); setError(undefined); setNotice('');
+    const input: PublicationActionInput = { channel_id: channelId, expected_product_version: productVersion, operation,
+      ...(operation === 'draft' ? { tiki_spec: spec } : { confirm: true }) };
+    try {
+      const checked = await previewProductPublication(productId, input);
+      if (current !== revision.current) return;
+      setPreview(checked);
+      if (!checked.ready) return;
+      submitKeys.current[operation] ||= newIdempotencyKey(`tiki-${operation}`);
+      const result = await createProductPublication(productId, input, submitKeys.current[operation]);
+      if (current !== revision.current) return;
+      setNotice(result.state === 'queued' ? 'Đã xếp hàng. Theo dõi kết quả từ Tiki bên dưới; chưa xác nhận thành công.' : `Backend trả về: ${result.state}. Xem lịch sử để biết lý do.`);
+      const collection = await listProductPublications(productId);
+      if (current === revision.current) setChannel(collection.channels.find((item) => item.channel_id === channelId));
+      notifyChannelChanged({ channelId, productId, kind: 'catalog' });
+    } catch (cause) { if (current === revision.current) setError(cause); }
+    finally { setBusy(false); }
+  };
+  return { spec, change, channel, preview, loading, loaded, busy, error, notice, inspect, submit, reload: () => setReload((value) => value + 1) };
 }
