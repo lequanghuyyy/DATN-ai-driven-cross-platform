@@ -219,6 +219,10 @@ func (h Handler) fail(w http.ResponseWriter, err error) {
 		status, code, message = 409, "TIKI_MAPPING_CONFLICT", "Preview đã hết hạn hoặc catalog, Core, mapping hay kết nối đã thay đổi. Cần xem trước lại trước khi xác nhận."
 	case errors.Is(err, ErrInvalid):
 		status, code, message = 502, "TIKI_INVALID_RESPONSE", "Dữ liệu Tiki chưa đầy đủ hoặc không đúng cấu trúc đã xác minh; thao tác đã bị chặn."
+	case errors.Is(err, ErrBrandNotVerified):
+		status, code, message = 409, "TIKI_BRAND_NOT_VERIFIED", "Chưa tìm thấy thương hiệu khớp chính xác với đầy đủ trạng thái và yêu cầu chứng từ trên Tiki. Kiểm tra lại thương hiệu của sản phẩm."
+	case errors.Is(err, ErrIndividualCategory):
+		status, code, message = 409, "TIKI_CATEGORY_INDIVIDUAL_NOT_ALLOWED", "Danh mục này chưa mở cho tài khoản nhà bán cá nhân. Hãy chọn danh mục khác phù hợp."
 	case errors.As(err, &apiErr):
 		status, code, message = 502, apiErr.Error(), "Tiki từ chối yêu cầu. Kiểm tra phương thức Basic của In-house App và kết nối ứng dụng trong Seller Center."
 		if apiErr.Retryable {

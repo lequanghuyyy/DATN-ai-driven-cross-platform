@@ -64,6 +64,10 @@ func TestProductPresenceAndMalformedFields(t *testing.T) {
 	}{
 		{`{}`, "missing", true}, {`{"active":null}`, "null", true}, {`{"active":0}`, "value", true},
 		{`{"active":2}`, "value", true}, {`{"active":false}`, "", false},
+		{`{"active":"0"}`, "value", true}, {`{"active":"1"}`, "value", true},
+		{`{"active":"2"}`, "", false}, {`{"active":"false"}`, "", false},
+		{`{"active":""}`, "", false}, {`{"active":"01"}`, "", false},
+		{`{"active":0.0}`, "", false},
 		{`{"price":1e3}`, "", false}, {`{"price":-1}`, "", false},
 		{`{"price":"NaN"}`, "", false}, {`{"inventory":[]}`, "", false},
 		{`{"images":[null]}`, "", false},

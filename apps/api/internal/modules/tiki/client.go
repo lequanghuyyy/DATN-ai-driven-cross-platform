@@ -71,6 +71,10 @@ func (c *Client) get(ctx context.Context, path, token string, query url.Values, 
 }
 
 func (c *Client) request(ctx context.Context, method, path, token string, body []byte, result any) error {
+	return c.requestWithResponse(ctx, method, path, token, body, result, nil)
+}
+
+func (c *Client) requestWithResponse(ctx context.Context, method, path, token string, body []byte, result any, info *createResponseInfo) error {
 	if c == nil || !c.cfg.Enabled || c.http == nil {
 		return ErrNotConnected
 	}
@@ -99,8 +103,17 @@ func (c *Client) request(ctx context.Context, method, path, token string, body [
 			}
 			return errors.New("TIKI_TRANSPORT_FAILED")
 		}
+		if info != nil {
+			info.HTTPStatus = response.StatusCode
+			if value := response.Header.Get("X-Request-ID"); responseIDPattern.MatchString(value) {
+				info.RequestID = value
+			}
+		}
 		raw, readErr := io.ReadAll(io.LimitReader(response.Body, maxResponseBody+1))
 		response.Body.Close()
+		if info != nil && response.StatusCode >= 400 {
+			info.ErrorCode = createResponseErrorCode(response.StatusCode, raw)
+		}
 		if readErr != nil || len(raw) > maxResponseBody {
 			return ErrInvalid
 		}

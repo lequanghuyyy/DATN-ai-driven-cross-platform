@@ -50,6 +50,7 @@ func (s *Service) tikiPreflight(ctx context.Context, q queryer, productID string
 			return Preview{}, ErrInvalid
 		}
 	}
+	spec = tiki.WithOctoflowDefaults(spec)
 	if !tiki.ValidPublicationSpec(spec) {
 		return Preview{}, ErrInvalid
 	}
@@ -110,7 +111,7 @@ func (s *Service) tikiPreflight(ctx context.Context, q queryer, productID string
 	}
 	result.TikiProduct = &core
 	issues := tiki.PublicationIssues(spec, core, string(input.Operation))
-	if spec != nil && len(spec.ImageURLs) == 0 && len(core.Media) > 0 {
+	if input.Operation == OperationDraft && spec != nil && len(spec.ImageURLs) == 0 && len(core.Media) > 0 {
 		if err := tiki.CheckCoreMediaGateway(ctx, s.tikiMediaPublicURL); err != nil {
 			result.addIssue("TIKI_CORE_MEDIA_GATEWAY_UNREACHABLE", "Ảnh sản phẩm đã có trong OctoFlow, nhưng cổng HTTPS phục vụ ảnh chưa được cấu hình hoặc không truy cập được. Cần cập nhật địa chỉ máy chủ; không cần tải lại ảnh.", "image_urls")
 		}
@@ -118,8 +119,21 @@ func (s *Service) tikiPreflight(ctx context.Context, q queryer, productID string
 	if s.tikiProductWrite && input.Operation == OperationDraft {
 		issues = tiki.CreateIssues(spec, core)
 		result.Supported = true
+		retryID := ""
+		if input.RetryRequestID != "" {
+			eligible, err := tikiRetryEligible(ctx, q, productID, input.ChannelID, input.RetryRequestID)
+			if err != nil {
+				return Preview{}, err
+			}
+			if eligible {
+				retryID = input.RetryRequestID
+				result.RetryRequestID = retryID
+			} else {
+				result.addIssue("TIKI_RETRY_NOT_AVAILABLE", "Lần gửi đã thay đổi hoặc đang được theo dõi. Tải lại trạng thái trước khi tiếp tục.", "operation")
+			}
+		}
 		var exists bool
-		if err := q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tiki_publication_deliveries WHERE channel_id=$1::uuid AND product_id=$2::uuid AND payload->>'operation'='draft' AND (sent_at IS NOT NULL OR state NOT IN ('failed','superseded'))) OR EXISTS(SELECT 1 FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id WHERE l.channel_id=$1::uuid AND v.product_id=$2::uuid)`, input.ChannelID, productID).Scan(&exists); err != nil {
+		if err := q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tiki_publication_deliveries WHERE channel_id=$1::uuid AND product_id=$2::uuid AND payload->>'operation'='draft' AND superseded_by_request_id IS NULL AND request_id IS DISTINCT FROM NULLIF($3,'')::uuid AND (sent_at IS NOT NULL OR state NOT IN ('failed','superseded')) AND NOT (state='failed' AND COALESCE(payload->>'create_outcome','')='rejected')) OR EXISTS(SELECT 1 FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id WHERE l.channel_id=$1::uuid AND v.product_id=$2::uuid)`, input.ChannelID, productID, retryID).Scan(&exists); err != nil {
 			return Preview{}, err
 		}
 		if exists {
@@ -157,7 +171,7 @@ func (s *Service) enqueueTiki(ctx context.Context, tx pgx.Tx, id, product string
 			return ErrInvalid
 		}
 	}
-	payload := tiki.DeliveryPayload{Operation: string(input.Operation), Spec: spec, Core: *preview.TikiProduct, ProductVersion: input.ExpectedProductVersion}
+	payload := tiki.DeliveryPayload{Operation: string(input.Operation), Spec: tiki.WithOctoflowDefaults(spec), Core: *preview.TikiProduct, ProductVersion: input.ExpectedProductVersion, RetryOfRequestID: input.RetryRequestID}
 	if input.Operation == OperationPublish || input.Operation == OperationUnpublish {
 		var warehouse string
 		if err := tx.QueryRow(ctx, `SELECT l.external_product_id,m.tiki_sku,m.warehouse_id FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id JOIN tiki_listing_metadata m ON m.listing_id=l.id WHERE l.channel_id=$1::uuid AND v.product_id=$2::uuid`, input.ChannelID, product).Scan(&payload.RemoteProductID, &payload.RemoteSKU, &warehouse); err != nil {

@@ -3,10 +3,32 @@ package tiki
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 )
+
+func TestProductReadAcceptsLiveStringActiveWithoutWeakeningIdentity(t *testing.T) {
+	for _, active := range []string{`0`, `1`, `"0"`, `"1"`} {
+		t.Run(active, func(t *testing.T) {
+			c := fixtureClient(func(req *http.Request) (*http.Response, error) {
+				if req.Method != http.MethodGet || req.URL.Path != "/integration/v2.1/products/123" || req.URL.Query().Get("includes") != "seller,inventory,images" {
+					t.Fatalf("unexpected product read: %s", req.URL)
+				}
+				return response(200, `{"id":123,"sku":"TK-123","original_sku":"CORE-A","name":"Khăn Pill","price":1000000,"active":`+active+`,"seller":{"id":5678},"inventory":{"inventory_type":"backorder","warehouse_stocks":[{"warehouse_id":42,"quantity_available":0,"quantity_reserved":0,"quantity_sellable":0}]}}`), nil
+			})
+			p, err := c.product(context.Background(), "fixture", "123", "5678")
+			if err != nil || p.ProductID != "123" || p.Active == nil || fmt.Sprint(*p.Active) != strings.Trim(active, `"`) || p.Observation.Fields["active"].Value == nil || *p.Observation.Fields["active"].Value != fmt.Sprint(*p.Active) {
+				t.Fatalf("valid live product rejected or active misread: %+v %v", p, err)
+			}
+			if _, err := c.product(context.Background(), "fixture", "123", "9999"); !errors.Is(err, ErrIdentity) {
+				t.Fatalf("seller identity mismatch accepted: %v", err)
+			}
+		})
+	}
+}
 
 func TestCatalogInventoryShapeIsValidatedWithoutInventingATS(t *testing.T) {
 	for _, raw := range []string{

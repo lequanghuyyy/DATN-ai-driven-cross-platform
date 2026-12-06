@@ -83,17 +83,25 @@ func (r *Repository) prepareCoreImages(ctx context.Context, tx pgx.Tx, product s
 	spec.ImageURLs = []string{}
 	for _, media := range payload.Core.Media {
 		var digest, mime string
-		if err := tx.QueryRow(ctx, `SELECT sha256,mime_type FROM product_media WHERE product_id=$1::uuid AND id=$2::uuid`, product, media.ID).Scan(&digest, &mime); err != nil {
+		var body []byte
+		if err := tx.QueryRow(ctx, `SELECT sha256,mime_type,image_data FROM product_media WHERE product_id=$1::uuid AND id=$2::uuid`, product, media.ID).Scan(&digest, &mime, &body); err != nil {
 			return payload, err
 		}
 		if digest != media.SHA256 || mime != media.MimeType {
 			return payload, fmt.Errorf("TIKI_CORE_MEDIA_CHANGED")
+		}
+		// Keep Core images intact; only send images meeting Tiki's current dimensions.
+		if len(body) > 8<<20 || !validPublicationImage(body, 500) || (mime != "image/png" && mime != "image/jpeg") {
+			continue
 		}
 		u, err := signedCoreImageURL(r.cfg, product, media, time.Now().UTC().Add(coreMediaTTL))
 		if err != nil {
 			return payload, err
 		}
 		spec.ImageURLs = append(spec.ImageURLs, u)
+	}
+	if len(spec.ImageURLs) == 0 {
+		return payload, fmt.Errorf("TIKI_MEDIA_IMAGE_INVALID")
 	}
 	payload.Spec = &spec
 	return payload, nil

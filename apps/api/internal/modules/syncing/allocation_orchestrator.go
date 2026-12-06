@@ -646,7 +646,8 @@ func (o *AllocationOrchestrator) preparePlan(ctx context.Context, verifyLease fu
 		}
 		if item.reported.Valid {
 			if snapshot.Quantity != item.reported.Int64 {
-				if snapshot.Quantity < item.reported.Int64 && snapshot.Quantity == item.proposed {
+				// Recorded sales can precede a new allocation with a different replenishment target.
+				if snapshot.Quantity < item.reported.Int64 {
 					accounted, accountErr := o.coreSaleDecreaseMatches(ctx, plan, item, item.reported.Int64-snapshot.Quantity)
 					if accountErr != nil {
 						return accountErr

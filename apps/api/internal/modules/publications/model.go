@@ -77,6 +77,7 @@ type PublicationCollection struct {
 }
 
 type ActionInput struct {
+	RetryRequestID         string                `json:"retry_request_id,omitempty"`
 	ConfigurationOnly      bool                  `json:"configuration_only,omitempty"`
 	TikiSpec               *tiki.PublicationSpec `json:"tiki_spec,omitempty"`
 	ChannelID              string                `json:"channel_id"`
@@ -87,6 +88,7 @@ type ActionInput struct {
 }
 
 type Preview struct {
+	RetryRequestID string                      `json:"retry_request_id,omitempty"`
 	TikiProduct    *tiki.PublicationProjection `json:"tiki_product,omitempty"`
 	ProductID      string                      `json:"product_id"`
 	ChannelID      string                      `json:"channel_id"`
@@ -123,6 +125,7 @@ type RetryInput struct {
 }
 
 type HistoryRequest struct {
+	TrackingReason string           `json:"tracking_reason,omitempty"`
 	ID             string           `json:"id"`
 	Operation      Operation        `json:"operation"`
 	ProductVersion int64            `json:"product_version"`

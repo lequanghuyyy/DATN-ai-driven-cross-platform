@@ -50,6 +50,7 @@ func TestTikiCreateTrackPublishAndSharedAllocation(t *testing.T) {
 	reserved := int64(0)
 	posts, stockWrites, activeWrites := 0, 0, 0
 	tracking := "awaiting_approve"
+	requestInfo := `{"request_id":"77","state":"approved","kind":"create_product","products":[{"product_id":123,"sku":"TK-123","original_sku":"CORE-A"}]}`
 	loseStockResponse := false
 	client := fixtureClient(func(req *http.Request) (*http.Response, error) {
 		switch req.URL.Path {
@@ -64,7 +65,7 @@ func TestTikiCreateTrackPublishAndSharedAllocation(t *testing.T) {
 		case "/integration/v2/categories/9/attributes":
 			return response(200, `{"data":[{"id":7,"code":"bulky","is_required":true,"input_type":"boolean","data_type":"int"}]}`), nil
 		case "/integration/v2/requests/requiredDocs":
-			return response(200, `{"category":[],"brand":[]}`), nil
+			return response(403, ``), nil
 		case "/integration/v2/products/findBy":
 			return response(200, `{"data":[],"paging":{"total":0,"per_page":20,"current_page":1,"last_page":0}}`), nil
 		case "/integration/v2.1/requests":
@@ -83,10 +84,10 @@ func TestTikiCreateTrackPublishAndSharedAllocation(t *testing.T) {
 			return response(200, `{"track_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","state":"queuing"}`), nil
 		case "/integration/v2/tracking/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa":
 			return response(200, `{"track_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","request_id":"77","state":"`+tracking+`"}`), nil
-		case "/integration/v2/requests/findBy":
-			return response(200, `{"data":[{"product_id":123,"request_id":"77","sku":"TK-123","original_sku":"CORE-A","state":"approved","kind":"create_product"}]}`), nil
+		case "/integration/v2/requests/77":
+			return response(200, requestInfo), nil
 		case "/integration/v2.1/products/123":
-			return response(200, fmt.Sprintf(`{"id":123,"sku":"TK-123","original_sku":"CORE-A","seller":{"id":5678},"price":100,"active":%d,"inventory":{"inventory_type":"backorder","warehouse_stocks":[{"warehouse_id":42,"quantity_available":%d,"quantity_reserved":%d,"quantity_sellable":%d}]}}`, active, quantity, reserved, quantity-reserved)), nil
+			return response(200, fmt.Sprintf(`{"id":123,"sku":"TK-123","original_sku":"CORE-A","seller":{"id":5678},"price":100,"active":"%d","inventory":{"inventory_type":"backorder","warehouse_stocks":[{"warehouse_id":42,"quantity_available":%d,"quantity_reserved":%d,"quantity_sellable":%d}]}}`, active, quantity, reserved, quantity-reserved)), nil
 		case "/integration/v2.1/products/updateSku":
 			var body map[string]json.RawMessage
 			if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
@@ -185,9 +186,41 @@ func TestTikiCreateTrackPublishAndSharedAllocation(t *testing.T) {
 		t.Fatal("mapped before approval", err)
 	}
 	tracking = "approved"
+	validRequestInfo := requestInfo
+	for _, invalid := range []string{
+		`{"request_id":"78","state":"approved","kind":"create_product","products":[{"product_id":123,"sku":"TK-123","original_sku":"CORE-A"}]}`,
+		`{"request_id":"77","state":"md_awaiting_approve","kind":"create_product","products":[{"product_id":123,"sku":"TK-123","original_sku":"CORE-A"}]}`,
+		`{"request_id":"77","state":"approved","kind":"update_product","products":[{"product_id":123,"sku":"TK-123","original_sku":"CORE-A"}]}`,
+		`{"request_id":"77","state":"approved","kind":"create_product","products":[]}`,
+		`{"request_id":"77","state":"approved","kind":"create_product","products":[{"product_id":123,"sku":"TK-123","original_sku":"CORE-A"},{"product_id":124,"sku":"TK-124","original_sku":"CORE-B"}]}`,
+		`{"request_id":"77","state":"approved","kind":"create_product","products":[{"product_id":123,"sku":"TK-123","original_sku":"OTHER-SKU"}]}`,
+	} {
+		requestInfo = invalid
+		step()
+		if err = db.Pool.QueryRow(ctx, `SELECT state FROM tiki_publication_deliveries WHERE request_id=$1::uuid`, createID).Scan(&state); err != nil || state != "unknown" || posts != 1 {
+			t.Fatalf("invalid request identity accepted or resent: %s %d %v", state, posts, err)
+		}
+		if err = db.Pool.QueryRow(ctx, `SELECT count(*) FROM channel_listings`).Scan(&count); err != nil || count != 0 {
+			t.Fatal("mapped invalid request identity", err)
+		}
+	}
+	requestInfo = validRequestInfo
 	step()
 	if err = db.Pool.QueryRow(ctx, `SELECT state FROM tiki_publication_deliveries WHERE request_id=$1::uuid`, createID).Scan(&state); err != nil || state != "verified" {
 		t.Fatalf("approval did not verify %s %v", state, err)
+	}
+	var mapped bool
+	if err = db.Pool.QueryRow(ctx, `SELECT p.mapping_state='mapped' AND p.catalog_sync_state='verified' AND p.publication_state='draft'
+ AND p.remote_product_id='123' AND p.last_error_code IS NULL AND r.state='verified' AND d.state='verified'
+ AND EXISTS(SELECT 1 FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id JOIN tiki_listing_metadata m ON m.listing_id=l.id
+ WHERE l.channel_id=p.channel_id AND v.product_id=p.product_id AND l.external_product_id='123' AND l.external_verified_at IS NOT NULL AND m.tiki_sku='TK-123' AND m.warehouse_id='42')
+ FROM channel_product_publications p JOIN channel_publication_requests r ON r.id=$1::uuid JOIN tiki_publication_deliveries d ON d.request_id=r.id
+ WHERE p.channel_id=r.channel_id AND p.product_id=r.product_id`, createID).Scan(&mapped); err != nil || !mapped || posts != 1 {
+		t.Fatalf("approved string-active product did not update mapping/catalog status or was resent: mapped=%v posts=%d err=%v", mapped, posts, err)
+	}
+	var documentsUnknown bool
+	if err = db.Pool.QueryRow(ctx, `SELECT d.payload->>'documents_status'='permission_denied' AND r.response->>'documents_status'='permission_denied' FROM tiki_publication_deliveries d JOIN channel_publication_requests r ON r.id=d.request_id WHERE d.request_id=$1::uuid`, createID).Scan(&documentsUnknown); err != nil || !documentsUnknown {
+		t.Fatal("document lookup denial was lost or falsely marked verified", err)
 	}
 	payload.Operation = "publish"
 	payload.RemoteProductID = "123"

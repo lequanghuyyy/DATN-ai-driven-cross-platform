@@ -137,10 +137,10 @@
     "/api/v1/channels/{channelId}/tiki/publication-options": {
       "get": {
         "operationId": "getTikiPublicationOptions",
-        "summary": "Read seller-scoped Tiki reference data for guided publication",
+        "summary": "Read Tiki reference data for individual seller publication; categories require no_license_seller_enabled",
         "parameters": [
           { "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
-          { "name": "resource", "in": "query", "required": true, "schema": { "type": "string", "enum": ["setup", "categories", "attributes", "values", "documents"] } },
+          { "name": "resource", "in": "query", "required": true, "schema": { "type": "string", "enum": ["setup", "categories", "attributes", "values", "documents", "brand"] } },
           { "name": "q", "in": "query", "schema": { "type": "string", "maxLength": 100 } },
           { "name": "category_id", "in": "query", "schema": { "type": "string", "pattern": "^[1-9][0-9]{0,31}$" } },
           { "name": "attribute_id", "in": "query", "schema": { "type": "string", "pattern": "^[1-9][0-9]{0,31}$" } },
@@ -150,7 +150,7 @@
         "responses": {
           "200": { "description": "Read-only reference data; not a publication permission", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TikiPublicationOptions" } } } },
           "400": { "description": "Invalid lookup" }, "401": { "description": "Unauthenticated" },
-          "403": { "description": "Staff or administrator required" }, "409": { "description": "Connection or tenant guard refused read" },
+          "403": { "description": "Staff or administrator required" }, "409": { "description": "Connection, tenant or individual seller category guard refused read" },
           "502": { "description": "Invalid remote reference data" }, "503": { "description": "Reference data unavailable" }
         }
       }
@@ -12965,6 +12965,7 @@
       "TikiPublicationOptions": {
         "type": "object", "required": ["brand_required", "has_more"],
         "properties": {
+          "brand": { "type": "object", "additionalProperties": false, "required": ["name", "is_active", "is_document_required"], "properties": { "name": { "type": "string" }, "is_active": { "type": "boolean" }, "is_document_required": { "type": "boolean" } } },
           "models": { "type": "array", "items": { "type": "string" } },
           "warehouses": { "type": "array", "items": { "$ref": "#/components/schemas/TikiPublicationChoice" } },
           "choices": { "type": "array", "items": { "$ref": "#/components/schemas/TikiPublicationChoice" } },
@@ -12972,7 +12973,7 @@
           "documents": { "type": "array", "items": { "type": "object", "required": ["id", "name", "type"], "properties": {
             "id": { "type": "string" }, "name": { "type": "string" }, "type": { "type": "string", "enum": ["category", "brand"] }
           } } },
-          "documents_status": { "type": "string", "enum": ["verified", "permission_denied"], "description": "permission_denied means requirements are unknown; creation must remain blocked." },
+          "documents_status": { "type": "string", "enum": ["verified", "permission_denied"], "description": "permission_denied means requirements remain unknown. An inactive zero-stock draft may be submitted for Tiki review after seller verification; this does not verify or waive document requirements." },
           "category_name": { "type": "string" }, "brand_required": { "type": "boolean" }, "has_more": { "type": "boolean" }
         }
       },
@@ -13218,6 +13219,7 @@
         "required": ["channel_id", "operation", "expected_product_version"],
         "properties": {
         "configuration_only": {"type":"boolean","description":"Save Tiki configuration locally without scheduling a remote request."},
+          "retry_request_id": {"type":"string","format":"uuid","description":"Previous failed or untracked Tiki create to retry after a fresh check. Create requires confirm=true; the previous send and outcome stay in audit history."},
           "channel_id": { "type": "string", "format": "uuid" },
           "operation": { "type": "string", "enum": ["draft", "publish", "unpublish", "catalog_sync", "price_sync", "inventory_sync", "inventory_activate"] },
           "expected_product_version": { "type": "integer", "format": "int64", "minimum": 1 },
@@ -13240,6 +13242,7 @@
         "type": "object",
         "required": ["product_id", "channel_id", "operation", "product_version", "supported", "ready", "issues"],
         "properties": {
+          "retry_request_id": { "type": "string", "format": "uuid", "description": "Tiki create attempt discovered by this fresh check. Submit this ID with confirm=true to retry using current product content; checking alone never sends to Tiki." },
           "product_id": { "type": "string", "format": "uuid" },
           "channel_id": { "type": "string", "format": "uuid" },
           "operation": { "type": "string" },
@@ -13256,7 +13259,7 @@
         "required": ["channel_id", "channel_code", "channel_name", "environment", "connection_state", "publication_state", "mapping_state", "catalog_sync_state", "inventory_sync_state", "product_version", "can_create_draft", "can_publish", "can_unpublish", "can_activate_inventory"],
         "properties": {
           "tiki_write_enabled": { "type": "boolean" },
-        "tiki_delivery": {"type":"object","additionalProperties":false,"required":["request_id","correlation_id","operation","state","track_id","tracking_state","safe_error_code","updated_at"],"properties":{"request_id":{"type":"string"},"correlation_id":{"type":"string"},"operation":{"type":"string"},"state":{"type":"string"},"track_id":{"type":"string"},"tracking_state":{"type":"string"},"safe_error_code":{"type":"string"},"updated_at":{"type":"string"}}},
+        "tiki_delivery": {"type":"object","additionalProperties":false,"required":["request_id","correlation_id","operation","state","track_id","tracking_state","safe_error_code","updated_at"],"properties":{"request_id":{"type":"string"},"correlation_id":{"type":"string"},"operation":{"type":"string"},"state":{"type":"string"},"track_id":{"type":"string"},"tracking_state":{"type":"string"},"tracking_reason":{"type":"string","maxLength":2000},"safe_error_code":{"type":"string"},"updated_at":{"type":"string"},"http_status":{"type":"integer","minimum":0,"maximum":599},"response_request_id":{"type":"string","maxLength":128}}},
           "channel_id": { "type": "string", "format": "uuid" },
           "channel_code": { "type": "string" },
           "tiki_spec": { "$ref": "#/components/schemas/TikiPublicationSpec" },
@@ -13341,6 +13344,7 @@
           "state": { "type": "string" },
           "attempt_count": { "type": "integer", "minimum": 0 },
           "last_error_code": { "type": "string" },
+          "tracking_reason": { "type": "string", "maxLength": 2000 },
           "correlation_id": { "type": "string", "format": "uuid" },
           "actor_user_id": { "type": "string", "format": "uuid" },
           "issues": { "type": "array", "items": { "$ref": "#/components/schemas/PublicationPreflightIssue" } },

@@ -37,7 +37,7 @@ async function request<T>(path: string, method = 'GET', signal?: AbortSignal, bo
   return data;
 }
 const channelPath = (id: string) => `/api/v1/channels/${encodeURIComponent(id)}/tiki`;
-export function getTikiPublicationOptions(id: string, query: { resource: 'setup' | 'categories' | 'attributes' | 'values' | 'documents'; q?: string; category_id?: string; brand_id?: string; attribute_id?: string; cross_border?: string }, signal?: AbortSignal) {
+export function getTikiPublicationOptions(id: string, query: { resource: 'setup' | 'categories' | 'attributes' | 'values' | 'documents' | 'brand'; q?: string; category_id?: string; brand_id?: string; attribute_id?: string; cross_border?: string }, signal?: AbortSignal) {
   return request<TikiPublicationOptions>(`${channelPath(id)}/publication-options?${new URLSearchParams(query)}`, 'GET', signal);
 }
 export const getTikiStatus = (signal?: AbortSignal, channelId?: string) =>

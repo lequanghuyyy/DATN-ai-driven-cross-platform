@@ -159,7 +159,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read seller-scoped Tiki reference data for guided publication */
+        /** Read Tiki reference data for individual seller publication; categories require no_license_seller_enabled */
         get: operations["getTikiPublicationOptions"];
         put?: never;
         post?: never;
@@ -4811,6 +4811,11 @@ export interface components {
             data_type: string;
         };
         TikiPublicationOptions: {
+            brand?: {
+                name: string;
+                is_active: boolean;
+                is_document_required: boolean;
+            };
             models?: string[];
             warehouses?: components["schemas"]["TikiPublicationChoice"][];
             choices?: components["schemas"]["TikiPublicationChoice"][];
@@ -4822,7 +4827,7 @@ export interface components {
                 type: "category" | "brand";
             }[];
             /**
-             * @description permission_denied means requirements are unknown; creation must remain blocked.
+             * @description permission_denied means requirements remain unknown. An inactive zero-stock draft may be submitted for Tiki review after seller verification; this does not verify or waive document requirements.
              * @enum {string}
              */
             documents_status?: "verified" | "permission_denied";
@@ -5123,6 +5128,11 @@ export interface components {
         PublicationActionRequest: {
             /** @description Save Tiki configuration locally without scheduling a remote request. */
             configuration_only?: boolean;
+            /**
+             * Format: uuid
+             * @description Previous failed or untracked Tiki create to retry after a fresh check. Create requires confirm=true; the previous send and outcome stay in audit history.
+             */
+            retry_request_id?: string;
             /** Format: uuid */
             channel_id: string;
             /** @enum {string} */
@@ -5140,6 +5150,11 @@ export interface components {
             confirm: true;
         };
         PublicationPreview: {
+            /**
+             * Format: uuid
+             * @description Tiki create attempt discovered by this fresh check. Submit this ID with confirm=true to retry using current product content; checking alone never sends to Tiki.
+             */
+            retry_request_id?: string;
             /** Format: uuid */
             product_id: string;
             /** Format: uuid */
@@ -5161,8 +5176,11 @@ export interface components {
                 state: string;
                 track_id: string;
                 tracking_state: string;
+                tracking_reason?: string;
                 safe_error_code: string;
                 updated_at: string;
+                http_status?: number;
+                response_request_id?: string;
             };
             /** Format: uuid */
             channel_id: string;
@@ -5242,6 +5260,7 @@ export interface components {
             state: string;
             attempt_count: number;
             last_error_code?: string;
+            tracking_reason?: string;
             /** Format: uuid */
             correlation_id: string;
             /** Format: uuid */
@@ -8627,7 +8646,7 @@ export interface operations {
     getTikiPublicationOptions: {
         parameters: {
             query: {
-                resource: "setup" | "categories" | "attributes" | "values" | "documents";
+                resource: "setup" | "categories" | "attributes" | "values" | "documents" | "brand";
                 q?: string;
                 category_id?: string;
                 attribute_id?: string;
@@ -8672,7 +8691,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Connection or tenant guard refused read */
+            /** @description Connection, tenant or individual seller category guard refused read */
             409: {
                 headers: {
                     [name: string]: unknown;

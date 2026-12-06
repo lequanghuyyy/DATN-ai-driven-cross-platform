@@ -53,6 +53,8 @@ func TestQueueDurabilityQuarantineRecoveryAndSharedOutbox(t *testing.T) {
 	ackFails := true
 	channel := ""
 	var postCalls, ackCalls int
+	backfillStatus := 200
+	backfillResponse := `{"data":[{"code":"950030154"}],"paging":{"total":1,"current_page":1,"last_page":1,"per_page":20}}`
 	client := fixtureClient(func(req *http.Request) (*http.Response, error) {
 		if req.Method == http.MethodPost {
 			postCalls++
@@ -98,7 +100,7 @@ func TestQueueDurabilityQuarantineRecoveryAndSharedOutbox(t *testing.T) {
 			if req.URL.Query().Get("updated_from_date") != "" || req.URL.Query().Get("created_from_date") == "" {
 				t.Fatal("used deprecated updated-date polling")
 			}
-			return response(200, `{"data":[{"code":"950030154"}],"paging":{"total":1,"current_page":1,"last_page":1,"per_page":20}}`), nil
+			return response(backfillStatus, backfillResponse), nil
 		default:
 			t.Fatalf("unapproved remote endpoint: %s", req.URL.Path)
 			return nil, ErrInvalid
@@ -222,6 +224,37 @@ func TestQueueDurabilityQuarantineRecoveryAndSharedOutbox(t *testing.T) {
 	if err = db.Pool.QueryRow(ctx, `SELECT state FROM tiki_order_backfills`).Scan(&state); err != nil || state != "completed" {
 		t.Fatal("backfill checkpoint not durable")
 	}
+	t.Run("empty_backfill_verifies_order_read_access", func(t *testing.T) {
+		original := backfillResponse
+		defer func() { backfillStatus, backfillResponse = 200, original }()
+		for i, tc := range []struct {
+			status   int
+			body     string
+			verified bool
+		}{
+			{200, `{"data":[],"paging":{"total":0,"current_page":1,"last_page":0,"per_page":20}}`, true},
+			{200, `{"data":[],"paging":{"total":1,"current_page":1,"last_page":1,"per_page":20}}`, false},
+			{403, `{}`, false},
+		} {
+			backfillStatus, backfillResponse = tc.status, tc.body
+			if _, err := db.Pool.Exec(ctx, `UPDATE tiki_order_queues SET orders_read_verified_at=NULL WHERE channel_id=$1::uuid`, channel); err != nil {
+				t.Fatal(err)
+			}
+			var id string
+			if err := db.Pool.QueryRow(ctx, `INSERT INTO tiki_order_backfills(channel_id,request_key,generation,created_from,created_to,requested_by)
+ VALUES($1::uuid,$2,$3,'2020-08-10T00:00:00Z','2020-08-16T00:00:00Z',$4::uuid) RETURNING id::text`, channel, fmt.Sprintf("empty-scan-%d", i), q.Generation, actor).Scan(&id); err != nil {
+				t.Fatal(err)
+			}
+			err := worker.backfillPage(ctx, q, token)
+			var verified bool
+			if readErr := db.Pool.QueryRow(ctx, `SELECT orders_read_verified_at IS NOT NULL FROM tiki_order_queues WHERE channel_id=$1::uuid`, channel).Scan(&verified); readErr != nil || verified != tc.verified || (err == nil) != tc.verified {
+				t.Fatalf("empty scan incorrectly verified access: verified=%v expected=%v err=%v read=%v", verified, tc.verified, err, readErr)
+			}
+			if _, err := db.Pool.Exec(ctx, `UPDATE tiki_order_backfills SET state='needs_review' WHERE id=$1::uuid AND state='queued'`, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
 	// Only an authoritative full pre-fulfillment cancellation can restore Core stock.
 	cancellation := acceptedDetail(t, "canceled")
 	canonical, reason := intakeOrder(cancellation, NormalizationContext{ShopID: q.Shop, ChannelID: q.Channel, SellerID: q.Seller,

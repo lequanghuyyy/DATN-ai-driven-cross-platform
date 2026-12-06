@@ -10,29 +10,37 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 var trackIDPattern = regexp.MustCompile(`^[a-fA-F0-9]{32}$`)
 
 type DeliveryStatus struct {
-	RequestID     string `json:"request_id"`
-	CorrelationID string `json:"correlation_id"`
-	Operation     string `json:"operation"`
-	State         string `json:"state"`
-	TrackID       string `json:"track_id"`
-	TrackingState string `json:"tracking_state"`
-	ErrorCode     string `json:"safe_error_code"`
-	UpdatedAt     string `json:"updated_at"`
+	HTTPStatus        int    `json:"http_status,omitempty"`
+	ResponseRequestID string `json:"response_request_id,omitempty"`
+	RequestID         string `json:"request_id"`
+	CorrelationID     string `json:"correlation_id"`
+	Operation         string `json:"operation"`
+	State             string `json:"state"`
+	TrackID           string `json:"track_id"`
+	TrackingState     string `json:"tracking_state"`
+	TrackingReason    string `json:"tracking_reason,omitempty"`
+	ErrorCode         string `json:"safe_error_code"`
+	UpdatedAt         string `json:"updated_at"`
 }
 
 // DeliveryPayload freezes the reviewed Core projection, not arbitrary remote JSON.
 type DeliveryPayload struct {
-	Operation       string                `json:"operation"`
-	Spec            *PublicationSpec      `json:"spec"`
-	Core            PublicationProjection `json:"core"`
-	ProductVersion  int64                 `json:"product_version"`
-	RemoteProductID string                `json:"remote_product_id,omitempty"`
-	RemoteSKU       string                `json:"remote_sku,omitempty"`
+	RetryOfRequestID string                `json:"retry_of_request_id,omitempty"`
+	CreateResponse   *createResponseInfo   `json:"create_response,omitempty"`
+	CreateOutcome    string                `json:"create_outcome,omitempty"`
+	DocumentsStatus  string                `json:"documents_status,omitempty"`
+	Operation        string                `json:"operation"`
+	Spec             *PublicationSpec      `json:"spec"`
+	Core             PublicationProjection `json:"core"`
+	ProductVersion   int64                 `json:"product_version"`
+	RemoteProductID  string                `json:"remote_product_id,omitempty"`
+	RemoteSKU        string                `json:"remote_sku,omitempty"`
 }
 
 func SupportedSellerModel(model string) bool {
@@ -59,7 +67,7 @@ func (c *Client) verifyWarehouse(ctx context.Context, token, warehouse string) e
 	return fmt.Errorf("TIKI_WAREHOUSE_NOT_APPROVED")
 }
 
-func (c *Client) validateCreate(ctx context.Context, token string, p DeliveryPayload) ([]byte, error) {
+func (c *Client) validateCreate(ctx context.Context, token string, p *DeliveryPayload) ([]byte, error) {
 	spec := p.Spec
 	if spec == nil || !ValidPublicationSpec(spec) || len(p.Core.Variants) != 1 || len(spec.WarehouseIDs) != 1 || len(spec.OptionAttributes) != 0 ||
 		!supportedCreateModel(spec.OperationModel) || spec.InitialState != "inactive" || len(spec.ImageURLs) == 0 || p.Core.Currency != "VND" {
@@ -97,6 +105,9 @@ func (c *Client) validateCreate(ctx context.Context, token string, p DeliveryPay
 	if err != nil {
 		return nil, err
 	}
+	if err := c.verifyCreateBrand(ctx, token, spec); err != nil {
+		return nil, err
+	}
 	query := url.Values{"category_id": {spec.CategoryID}}
 	if spec.BrandID != "" {
 		query.Set("brand_id", spec.BrandID)
@@ -105,9 +116,11 @@ func (c *Client) validateCreate(ctx context.Context, token string, p DeliveryPay
 	if err != nil {
 		return nil, err
 	}
-	if docs.DocumentsStatus != "verified" {
+	if docs.DocumentsStatus != "verified" && !(docs.DocumentsStatus == "permission_denied" && p.Operation == "draft") {
 		return nil, ErrPermission
 	}
+	// A denied reference lookup may go to Tiki review; it never becomes verified document evidence.
+	p.DocumentsStatus = docs.DocumentsStatus
 	if docs.BrandRequired && spec.BrandID == "" {
 		return nil, fmt.Errorf("TIKI_BRAND_ATTRIBUTE_REQUIRED")
 	}
@@ -141,6 +154,11 @@ func (c *Client) validateCreate(ctx context.Context, token string, p DeliveryPay
 	if len(found) != 0 {
 		return nil, fmt.Errorf("TIKI_SELLER_SKU_ALREADY_EXISTS")
 	}
+	if p.RetryOfRequestID != "" {
+		if err := c.verifyCreateRetry(ctx, token, v.SKU); err != nil {
+			return nil, err
+		}
+	}
 	// v2.1 accepts the complete warehouse_stocks set. Initial availability is explicitly zero.
 	return json.Marshal(map[string]any{
 		"category_id": json.Number(spec.CategoryID), "name": p.Core.Name, "description": p.Core.Description, "market_price": json.Number(v.Price),
@@ -156,6 +174,7 @@ func (c *Client) validatedAttributes(ctx context.Context, token string, spec *Pu
 		Data []struct {
 			ID       RemoteID `json:"id"`
 			Code     string   `json:"code"`
+			Name     string   `json:"display_name"`
 			Required bool     `json:"is_required"`
 			Input    string   `json:"input_type"`
 			Type     string   `json:"data_type"`
@@ -170,10 +189,16 @@ func (c *Client) validatedAttributes(ctx context.Context, token string, spec *Pu
 	result := map[string]any{}
 	for _, attr := range schema.Data {
 		value, provided := spec.Attributes[attr.Code]
+		if noExpiryAttribute(attr.Name, attr.Input) {
+			value, provided = "0", true
+		}
 		if resolved, owned := core.attributeValue(attr.Code); owned {
 			value, provided = resolved, true
 		}
 		if attr.Required && strings.TrimSpace(value) == "" {
+			if attr.Code == "brand" {
+				return nil, fmt.Errorf("TIKI_BRAND_ATTRIBUTE_REQUIRED")
+			}
 			return nil, fmt.Errorf("TIKI_REQUIRED_ATTRIBUTE_MISSING")
 		}
 		if !provided || value == "" {
@@ -194,19 +219,28 @@ func (c *Client) validatedAttributes(ctx context.Context, token string, spec *Pu
 					} `json:"data"`
 					Paging Paging `json:"paging"`
 				}
-				if err := c.get(ctx, "/integration/v2/attributes/"+string(attr.ID)+"/values", token, url.Values{"q": {entry}, "limit": {"20"}, "page": {"1"}}, &choices); err != nil {
+				if err := c.get(ctx, "/integration/v2/attributes/"+string(attr.ID)+"/values", token, url.Values{"q": {entry}, "limit": {"100"}, "page": {"1"}}, &choices); err != nil {
 					return nil, err
 				}
+				if choices.Data == nil || len(choices.Data) > 100 {
+					return nil, ErrInvalid
+				}
 				matched := false
+				nameMatched := false
 				for _, choice := range choices.Data {
 					if choice.Code == attr.Code && choice.Value == entry {
-						matched = true
+						nameMatched = true
 						if attr.Code == "brand" && spec.BrandID != "" && string(choice.ID) != spec.BrandID {
-							return nil, ErrIdentity
+							continue
 						}
+						matched = true
+						break
 					}
 				}
 				if !matched {
+					if attr.Code == "brand" && nameMatched && spec.BrandID != "" {
+						return nil, ErrIdentity
+					}
 					return nil, fmt.Errorf("TIKI_ATTRIBUTE_VALUE_UNVERIFIED")
 				}
 			}
@@ -247,9 +281,33 @@ func (c *Client) validatedAttributes(ctx context.Context, token string, spec *Pu
 }
 
 type productTracking struct {
-	TrackID   string   `json:"track_id"`
-	RequestID RemoteID `json:"request_id,omitempty"`
-	State     string   `json:"state"`
+	TrackID   string          `json:"track_id"`
+	RequestID RemoteID        `json:"request_id,omitempty"`
+	State     string          `json:"state"`
+	Reason    json.RawMessage `json:"reason,omitempty"`
+}
+
+// Retain a bounded reason field, never the full remote response or rendered HTML.
+func trackingReasonText(raw json.RawMessage) string {
+	var reason string
+	if json.Unmarshal(raw, &reason) != nil {
+		var reasons []string
+		if json.Unmarshal(raw, &reasons) != nil {
+			return ""
+		}
+		reason = strings.Join(reasons, "\n")
+	}
+	reason = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+			return ' '
+		}
+		return r
+	}, reason))
+	runes := []rune(reason)
+	if len(runes) > 2000 {
+		reason = string(runes[:1999]) + "…"
+	}
+	return reason
 }
 
 func (c *Client) trackProduct(ctx context.Context, token, track string) (productTracking, error) {

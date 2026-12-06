@@ -68,9 +68,17 @@ func (c *Client) validateMedia(ctx context.Context, raw string, document bool) e
 	if document && bytes.HasPrefix(body, []byte("%PDF-")) {
 		return nil
 	}
-	dimensions, _, err := image.DecodeConfig(bytes.NewReader(body))
-	if err != nil || dimensions.Width < 300 || dimensions.Height < 300 || dimensions.Width > 10000 || dimensions.Height > 10000 {
+	minSide := 300
+	if !document {
+		minSide = 500
+	}
+	if !validPublicationImage(body, minSide) {
 		return fmt.Errorf("TIKI_MEDIA_IMAGE_INVALID")
 	}
 	return nil
+}
+
+func validPublicationImage(body []byte, minSide int) bool {
+	dimensions, _, err := image.DecodeConfig(bytes.NewReader(body))
+	return err == nil && dimensions.Width >= minSide && dimensions.Height >= minSide && dimensions.Width <= 10000 && dimensions.Height <= 10000
 }

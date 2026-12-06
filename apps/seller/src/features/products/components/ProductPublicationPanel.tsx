@@ -21,6 +21,7 @@ import { newIdempotencyKey } from '../product.write';
 import { ProductInventorySync } from './ProductInventorySync';
 import { useChannelChanges } from '../../shared/useChannelChanges';
 import { TikiPublicationPanel } from '../../channels/components/TikiPublicationPanel';
+import { tikiPublicationFailureMessage } from '../../channels/components/tiki-publication.messages';
 import { ProductChannelActionCard, ProductChannelNotice, ProductChannelProgressNotice, ProductChannelStatusGrid } from './ProductChannelUi';
 
 const publicationLabels: Record<string, string> = {
@@ -43,7 +44,8 @@ const actionGroups: { title: string; description: string; actions: { value: Publ
     { value: 'publish', label: 'Đăng bán' }, { value: 'unpublish', label: 'Ngừng bán' },
   ] },
 ];
-const operationLabels: Record<PublicationActionInput['operation'], string> = {
+const operationLabels: Record<PublicationActionInput['operation'] | 'retry', string> = {
+  retry: 'Gửi lại bản nháp',
   draft: 'Tạo bản nháp', publish: 'Đăng bán', unpublish: 'Ngừng bán', catalog_sync: 'Đồng bộ danh mục',
   price_sync: 'Đồng bộ giá', inventory_sync: 'Đồng bộ tồn kho', inventory_activate: 'Bật theo dõi tồn kho',
 };
@@ -55,6 +57,7 @@ function defaultOperation(channel: ProductChannelPublication, draftOnly: boolean
 }
 const connectionLabels: Record<string, string> = { connected: 'Đã kết nối', disconnected: 'Chưa kết nối', error: 'Cần xử lý', syncing: 'Đang kết nối', reauthorization_required: 'Cần kết nối lại' };
 const requestStateLabels: Record<string, string> = {
+  superseded: 'Đã có lần gửi mới',
   queued: 'Đã tiếp nhận', publishing: 'Đang xử lý', published: 'Đang bán', unpublished: 'Đã ngừng bán',
   verified: 'Đã xác minh', completed: 'Hoàn tất', sync_pending: 'Đang đồng bộ', sync_failed: 'Đồng bộ thất bại',
   preflight_failed: 'Cần bổ sung thông tin', blocked: 'Bị chặn', conflict: 'Có xung đột', failed: 'Thất bại',
@@ -95,8 +98,9 @@ const publicationFailureMessages: Record<string, string> = {
   SHOPIFY_INVENTORY_ACTIVATION_DISABLED: 'Máy chủ chưa bật chức năng chuẩn bị tồn Shopify khi đăng bán.',
 };
 
-function publicationFailureMessage(code: string): string {
-  return publicationFailureMessages[code] ?? 'Shopify chưa xác nhận lần gửi này. Xem mã lỗi và lịch sử để xác định nguyên nhân.';
+function publicationFailureMessage(code: string, channelName: string): string {
+  if (code.startsWith('TIKI_')) return tikiPublicationFailureMessage(code);
+  return publicationFailureMessages[code] ?? `${channelName} chưa xác nhận lần gửi này. Xem mã lỗi và lịch sử để xác định nguyên nhân.`;
 }
 
 function publicationIssueMessage(issue: { code: string; message: string }): string {
@@ -488,11 +492,11 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
 
               {showWorkingIndicator ? <ProductChannelProgressNotice channelName={channel.channel_name} refreshing={isBusy} onRefresh={() => void refreshProgress(channel)} detail={channel.publication_state === 'queued' ? 'Yêu cầu đang chờ worker tiếp nhận.' : channel.publication_state === 'sync_pending' ? 'Lần gửi chưa hoàn tất; hệ thống đang tự thử lại.' : channel.publication_state === 'verification_pending' ? 'Đang đọc lại kết quả từ Shopify.' : 'Shopify đang tạo hoặc cập nhật sản phẩm.'} /> : null}
 
-              {channel.last_error_code ? <ProductChannelNotice kind="error"><div className="flex flex-wrap items-center justify-between gap-3 text-caption">
+              {channel.last_error_code && channel.channel_code !== 'tiki' ? <ProductChannelNotice kind="error"><div className="flex flex-wrap items-center justify-between gap-3 text-caption">
                 <div className="grid gap-1">
-                  <strong>{channel.channel_code === 'tiki' ? 'Lần kiểm tra gần nhất chưa đạt.' : 'Lần gửi gần nhất chưa hoàn tất.'}</strong>
-                  <span>{channel.channel_code === 'tiki' ? 'Kiểm tra lại sau khi cập nhật thông tin hoặc cấu hình.' : publicationFailureMessage(channel.last_error_code)}</span>
-                  {channel.channel_code === 'tiki' ? <details className="text-caption"><summary className="cursor-pointer">Chi tiết lần kiểm tra</summary><code className="break-all font-mono">{channel.last_error_code}</code></details> : <code className="break-all font-mono">Mã lỗi: {channel.last_error_code}</code>}
+                  <strong>Lần gửi gần nhất chưa hoàn tất.</strong>
+                  <span>{publicationFailureMessage(channel.last_error_code, channel.channel_name)}</span>
+                  <code className="break-all font-mono">Mã lỗi: {channel.last_error_code}</code>
                 </div>
                 <Button size="sm" variant="secondary" onClick={() => void toggleHistory(channel)}>Xem lần xử lý</Button>
               </div></ProductChannelNotice> : null}
@@ -570,13 +574,14 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <strong className="font-body text-body-sm text-on-surface">{operationLabels[request.operation as PublicationActionInput['operation']] ?? 'Thao tác sản phẩm'}</strong>
-                      <StatusBadge tone={tone(request.state)}>{requestStateLabels[request.state] ?? 'Đang cập nhật'}</StatusBadge>
+                      <StatusBadge tone={tone(request.state)}>{channel.channel_code === 'tiki' && request.last_error_code === 'TIKI_REQUEST_REJECTED' ? 'Tiki từ chối' : requestStateLabels[request.state] ?? 'Đang cập nhật'}</StatusBadge>
                     </div>
-                    <p className="mt-1 text-caption text-graphite">{formattedTime(request.created_at)} · {request.attempt_count} lần thử</p>
+                    <p className="mt-1 text-caption text-graphite">{formattedTime(request.created_at)} · {request.attempt_count} {channel.channel_code === 'tiki' ? 'lượt xử lý' : 'lần thử'}</p>
+                    {channel.channel_code === 'tiki' && request.tracking_reason ? <p className="mt-1 whitespace-pre-wrap break-words text-caption leading-5 text-error">Lý do từ Tiki: {request.tracking_reason}</p> : null}
                     {request.issues.map((issue, index) => <p key={`${issue.code}-${index}`} className="mt-1 text-caption leading-5 text-error">{publicationIssueMessage(issue)}</p>)}
-                    {request.last_error_code ? <p className="mt-1 text-caption leading-5 text-error">{publicationFailureMessage(request.last_error_code)} <code className="break-all font-mono">Mã lỗi: {request.last_error_code}</code></p> : null}
+                    {request.last_error_code ? <p className="mt-1 text-caption leading-5 text-error">{publicationFailureMessage(request.last_error_code, channel.channel_name)} <code className="break-all font-mono">Mã lỗi: {request.last_error_code}</code></p> : null}
                   </div>
-                  {canWrite && request.operation === 'draft' && ['sync_failed', 'blocked'].includes(request.state) ? <Button size="sm" variant="secondary" disabled={isBusy} onClick={() => setConfirmation({ kind: 'retry', channel, requestId: request.id })}>Thử lại</Button> : null}
+                  {canWrite && channel.channel_code === 'shopify' && request.operation === 'draft' && ['sync_failed', 'blocked'].includes(request.state) ? <Button size="sm" variant="secondary" disabled={isBusy} onClick={() => setConfirmation({ kind: 'retry', channel, requestId: request.id })}>Thử lại</Button> : null}
                 </article>)}
               </section> : null}
             </article>

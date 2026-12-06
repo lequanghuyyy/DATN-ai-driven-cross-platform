@@ -354,5 +354,11 @@ func (w *OrderWorker) backfillPage(ctx context.Context, q orderQueue, token stri
 	if err != nil {
 		return err
 	}
+	if state == "completed" && p.Total == 0 {
+		// A validated empty scan proves order read access before the seller has a first order.
+		if _, err = tx.Exec(ctx, `UPDATE tiki_order_queues SET orders_read_verified_at=clock_timestamp() WHERE channel_id=$1::uuid AND generation=$2`, q.Channel, q.Generation); err != nil {
+			return err
+		}
+	}
 	return tx.Commit(ctx)
 }

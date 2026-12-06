@@ -1,15 +1,19 @@
 package tiki
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/png"
+	"io"
 	"net"
 	"net/http"
 	"testing"
 )
 
-func TestDropshipCreateStillRequiresVerifiedDocuments(t *testing.T) {
+func TestDocumentReviewExceptionDoesNotApplyOutsideDraftCreation(t *testing.T) {
 	c := fixtureClient(func(req *http.Request) (*http.Response, error) {
 		if req.Method != http.MethodGet {
 			t.Fatal("unverified documents must never reach a remote mutation")
@@ -18,7 +22,7 @@ func TestDropshipCreateStillRequiresVerifiedDocuments(t *testing.T) {
 		case "/integration/v2/sellers/me":
 			return response(200, `{"id":5678,"name":"Seller","active":1,"operation_models":["dropship","instock"]}`), nil
 		case "/integration/v2/sellers/me/warehouses":
-			return response(200, `{"data":[{"id":42,"status":1,"type":1}],"paging":{"current_page":1,"last_page":1}}`), nil
+			return response(200, `{"data":[{"id":42,"status":1,"type":1}],"paging":{"total":1,"per_page":20,"current_page":1,"last_page":1}}`), nil
 		case "/integration/v2/categories/8343":
 			return response(200, `{"id":8343,"is_primary":true,"is_product_listing_enabled":true}`), nil
 		case "/integration/v2/categories/8343/attributes":
@@ -31,9 +35,77 @@ func TestDropshipCreateStillRequiresVerifiedDocuments(t *testing.T) {
 		}
 	})
 	spec := &PublicationSpec{CategoryID: "8343", Attributes: map[string]string{"Organization_name": "Seller"}, Certificates: []Certificate{}, ImageURLs: []string{"https://media.example.org/image.png"}, OperationModel: "dropship", WarehouseIDs: []string{"42"}, OptionAttributes: []string{}, InitialState: "inactive"}
-	_, err := c.validateCreate(context.Background(), "fixture", DeliveryPayload{Spec: spec, Core: PublicationProjection{Currency: "VND", Variants: []PublicationVariant{{SKU: "CORE-A", Price: "100000"}}}})
+	_, err := c.validateCreate(context.Background(), "fixture", &DeliveryPayload{Spec: spec, Core: PublicationProjection{Currency: "VND", Variants: []PublicationVariant{{SKU: "CORE-A", Price: "100000"}}}})
 	if !errors.Is(err, ErrPermission) || SupportedSellerModel("dropship") || supportedCreateModel("instock") {
 		t.Fatalf("create model and stock/read permissions confused: %v", err)
+	}
+}
+
+func TestDraftDocumentReviewKeepsOtherValidationAndRecordsUnknownRequirements(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		status  int
+		body    string
+		allowed bool
+	}{
+		{"reference_permission_denied", 403, ``, true},
+		{"missing_known_document", 200, `{"category":[{"id":8,"name":"Required document"}],"brand_is_required":false}`, false},
+		{"invalid_token", 401, `{}`, false},
+		{"server_failure", 500, `{}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := fixtureClient(func(req *http.Request) (*http.Response, error) {
+				if req.Method != http.MethodGet {
+					t.Fatal("validation performed a mutation")
+				}
+				switch req.URL.Path {
+				case "/integration/v2/sellers/me":
+					return response(200, `{"id":5678,"name":"Seller","active":1,"operation_models":["dropship"]}`), nil
+				case "/integration/v2/sellers/me/warehouses":
+					return response(200, `{"data":[{"id":42,"status":1,"type":1}],"paging":{"total":1,"per_page":20,"current_page":1,"last_page":1}}`), nil
+				case "/integration/v2/categories/9":
+					return response(200, `{"id":9,"is_primary":true,"is_product_listing_enabled":true}`), nil
+				case "/integration/v2/categories/9/attributes":
+					return response(200, `{"data":[{"id":1,"code":"expiry_flag","display_name":"Sản phẩm của bạn có Hạn sử dụng không?","is_required":true,"input_type":"boolean"}]}`), nil
+				case "/integration/v2/requests/requiredDocs":
+					return response(tc.status, tc.body), nil
+				case "/integration/v2/products/findBy":
+					return response(404, `{"errors":["product not found"]}`), nil
+				default:
+					t.Fatalf("unexpected API path %s", req.URL.Path)
+					return nil, nil
+				}
+			})
+			var imageBody bytes.Buffer
+			if err := png.Encode(&imageBody, image.NewRGBA(image.Rect(0, 0, 500, 500))); err != nil {
+				t.Fatal(err)
+			}
+			c.mediaHTTP = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(imageBody.Bytes()))}, nil
+			})}
+			payload := DeliveryPayload{Operation: "draft", Spec: &PublicationSpec{CategoryID: "9", Attributes: map[string]string{"expiry_flag": "1"}, Certificates: []Certificate{}, ImageURLs: []string{"https://media.example.org/image.png"}, OperationModel: "dropship", WarehouseIDs: []string{"42"}, OptionAttributes: []string{}, InitialState: "inactive"}, Core: PublicationProjection{Name: "Core", Description: "Content", Currency: "VND", Variants: []PublicationVariant{{SKU: "CORE-A", Price: "100000"}}}}
+			body, err := c.validateCreate(context.Background(), "fixture", &payload)
+			if (err == nil) != tc.allowed {
+				t.Fatalf("allowed=%v, error=%v", tc.allowed, err)
+			}
+			if !tc.allowed {
+				return
+			}
+			var sent struct {
+				Attributes map[string]any `json:"attributes"`
+				Meta       struct {
+					Auto bool `json:"is_auto_turn_on"`
+				} `json:"meta_data"`
+				Variants []struct {
+					Stocks []struct {
+						Quantity int `json:"qtyAvailable"`
+					} `json:"warehouse_stocks"`
+				} `json:"variants"`
+			}
+			if json.Unmarshal(body, &sent) != nil || payload.DocumentsStatus != "permission_denied" || sent.Attributes["expiry_flag"] != float64(0) || sent.Meta.Auto || len(sent.Variants) != 1 || len(sent.Variants[0].Stocks) != 1 || sent.Variants[0].Stocks[0].Quantity != 0 {
+				t.Fatalf("unsafe or misleading draft: %s", body)
+			}
+		})
 	}
 }
 

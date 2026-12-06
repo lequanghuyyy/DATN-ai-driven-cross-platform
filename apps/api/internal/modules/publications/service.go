@@ -151,7 +151,7 @@ func (s *Service) List(ctx context.Context, productID string) (PublicationCollec
 				AND EXISTS(SELECT 1 FROM shopify_connections sc WHERE sc.channel_id=c.id)), false),
 			CASE WHEN c.code<>'tiki' OR (SELECT count(*) FROM shops)=1
 				THEN COALESCE(pub.configuration,'{}'::jsonb) || jsonb_build_object('delivery',
-				 (SELECT jsonb_build_object('request_id',d.request_id::text,'correlation_id',r.correlation_id::text,'operation',r.operation,'state',d.state,'track_id',COALESCE(d.track_id,''),'tracking_state',COALESCE(r.response->>'tracking_state',''),'safe_error_code',COALESCE(d.safe_error_code,''),'updated_at',d.updated_at)
+				 (SELECT jsonb_build_object('request_id',d.request_id::text,'correlation_id',r.correlation_id::text,'operation',r.operation,'state',d.state,'track_id',COALESCE(d.track_id,''),'tracking_state',COALESCE(r.response->>'tracking_state',''),'tracking_reason',COALESCE(r.response->>'tracking_reason',''),'safe_error_code',COALESCE(d.safe_error_code,''),'updated_at',d.updated_at,'http_status',COALESCE((d.payload->'create_response'->>'http_status')::integer,0),'response_request_id',COALESCE(d.payload->'create_response'->>'response_request_id',''))
 				 FROM tiki_publication_deliveries d JOIN channel_publication_requests r ON r.id=d.request_id WHERE d.channel_id=c.id AND d.product_id=$1::uuid ORDER BY d.created_at DESC LIMIT 1)) ELSE '{}'::jsonb END
 		FROM channels c
 		JOIN shops sh ON sh.id=c.shop_id
@@ -213,7 +213,9 @@ func (s *Service) List(ctx context.Context, productID string) (PublicationCollec
 			item.TikiSpec = saved.TikiSpec
 			item.TikiWriteEnabled = &s.tikiProductWrite
 			item.TikiDelivery = saved.Delivery
-			item.CanCreateDraft = s.tikiProductWrite && item.ConnectionState == "connected" && item.RemoteProductID == "" && item.PublicationState != "queued" && item.PublicationState != "publishing"
+			delivery := item.TikiDelivery
+			createAvailable := delivery == nil || delivery.State == "failed" || delivery.State == "superseded" || delivery.State == "unknown" && delivery.TrackID == ""
+			item.CanCreateDraft = s.tikiProductWrite && item.ConnectionState == "connected" && item.RemoteProductID == "" && createAvailable
 			item.CanPublish = s.tikiProductWrite && item.ConnectionState == "connected" && item.InventoryTrackingReady && item.PublicationState == "draft"
 			item.CanUnpublish = s.tikiProductWrite && item.ConnectionState == "connected" && item.InventoryTrackingReady && item.PublicationState == "published"
 		}
@@ -231,11 +233,22 @@ func (s *Service) Preview(ctx context.Context, productID string, input ActionInp
 	if !validUUID(productID) || !validUUID(input.ChannelID) || !validOperation(input.Operation) || input.ExpectedProductVersion <= 0 {
 		return Preview{}, ErrInvalid
 	}
+	// A fresh check discovers a retry; only an explicitly confirmed Create may enqueue it.
+	if input.Operation == OperationDraft && !input.ConfigurationOnly && input.RetryRequestID == "" {
+		previous, err := latestTikiCreateRetry(ctx, s.pool, productID, input.ChannelID)
+		if err != nil {
+			return Preview{}, err
+		}
+		input.RetryRequestID = previous
+	}
 	result, err := s.preflight(ctx, s.pool, productID, input)
 	return result, err
 }
 
 func (s *Service) preflight(ctx context.Context, q queryer, productID string, input ActionInput) (Preview, error) {
+	if input.RetryRequestID != "" && (!validUUID(input.RetryRequestID) || input.Operation != OperationDraft || input.ConfigurationOnly) {
+		return Preview{}, ErrInvalid
+	}
 	result := Preview{ProductID: productID, ChannelID: input.ChannelID, Operation: input.Operation,
 		ProductVersion: input.ExpectedProductVersion, Issues: make([]PreflightIssue, 0)}
 	var channelCode, channelName, environment, channelStatus, shopCurrency string
@@ -270,6 +283,9 @@ func (s *Service) preflight(ctx context.Context, q queryer, productID string, in
 	}
 	result.ProductVersion = actualVersion
 	if input.TikiSpec != nil && (channelCode != "tiki" || (input.Operation != OperationDraft && input.Operation != OperationCatalogSync)) {
+		return Preview{}, ErrInvalid
+	}
+	if input.RetryRequestID != "" && channelCode != "tiki" {
 		return Preview{}, ErrInvalid
 	}
 	if channelCode == "tiki" {
@@ -505,7 +521,10 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 		input.ExpectedProductVersion <= 0 || !requestKeyPattern.MatchString(requestKey) {
 		return RequestResult{}, ErrInvalid
 	}
-	requiresConfirm := input.Operation == OperationCatalogSync || input.Operation == OperationPublish || input.Operation == OperationUnpublish || input.Operation == OperationInventoryActivate
+	if input.RetryRequestID != "" && (!validUUID(input.RetryRequestID) || input.Operation != OperationDraft || input.ConfigurationOnly) {
+		return RequestResult{}, ErrInvalid
+	}
+	requiresConfirm := input.Operation == OperationCatalogSync || input.Operation == OperationPublish || input.Operation == OperationUnpublish || input.Operation == OperationInventoryActivate || input.RetryRequestID != ""
 	if (requiresConfirm && !input.Confirm) || (!requiresConfirm && input.Confirm) ||
 		(input.PublicationID != "" && !shopifyPublicationGIDPattern.MatchString(input.PublicationID)) ||
 		(input.Operation != OperationPublish && input.Operation != OperationUnpublish && input.PublicationID != "") {
@@ -560,6 +579,9 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 	if connector == "tiki" && principal.Role != auth.RoleAdmin {
 		return RequestResult{}, ErrActorRequired
 	}
+	if input.RetryRequestID != "" && connector != "tiki" {
+		return RequestResult{}, ErrInvalid
+	}
 	if input.Operation == OperationCatalogSync {
 		var activeID string
 		activeErr := tx.QueryRow(ctx, `SELECT id::text FROM channel_publication_requests
@@ -579,7 +601,7 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 		} else if !errors.Is(activeErr, pgx.ErrNoRows) {
 			return RequestResult{}, activeErr
 		}
-	} else if input.Operation != OperationRetry && !input.ConfigurationOnly {
+	} else if input.Operation != OperationRetry && !input.ConfigurationOnly && input.RetryRequestID == "" {
 		if previous, found, err := findByOperationVersion(ctx, tx, productID, input); err != nil {
 			return RequestResult{}, err
 		} else if found {
@@ -595,6 +617,15 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 				return RequestResult{}, err
 			}
 			return result, nil
+		}
+	}
+	if input.RetryRequestID != "" {
+		eligible, err := tikiRetryEligible(ctx, tx, productID, input.ChannelID, input.RetryRequestID)
+		if err != nil {
+			return RequestResult{}, err
+		}
+		if !eligible {
+			return RequestResult{}, ErrNotRetryable
 		}
 	}
 	preview, err := s.preflight(ctx, tx, productID, input)
@@ -655,6 +686,10 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 	if err != nil {
 		return RequestResult{}, err
 	}
+	storedOperation := input.Operation
+	if input.RetryRequestID != "" {
+		storedOperation = OperationRetry
+	}
 	var createdID, correlationID string
 	err = tx.QueryRow(ctx, `INSERT INTO channel_publication_requests(
 		channel_id,product_id,product_version,operation,state,attempt_count,last_error_code,
@@ -666,7 +701,7 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 			CASE WHEN $5::varchar(24)='verified' THEN clock_timestamp() ELSE NULL END,NULLIF($13,''),
 			CASE WHEN $14::boolean THEN clock_timestamp() ELSE NULL END)
 		RETURNING id::text,correlation_id::text`, input.ChannelID, productID, currentVersion,
-		string(input.Operation), requestState, attemptCount, lastError, jobID, principal.User.ID,
+		string(storedOperation), requestState, attemptCount, lastError, jobID, principal.User.ID,
 		requestKey, fingerprint, issuesJSON, input.PublicationID, input.Confirm).Scan(&createdID, &correlationID)
 	if err != nil {
 		return RequestResult{}, err
@@ -689,7 +724,9 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 				OR (EXCLUDED.publication_state='preflight_failed' AND EXISTS(SELECT 1 FROM channels c WHERE c.id=$1::uuid AND c.code='tiki'))
 				THEN channel_product_publications.publication_state ELSE EXCLUDED.publication_state END,
 			mapping_state=CASE WHEN EXCLUDED.mapping_state='unmapped' THEN channel_product_publications.mapping_state ELSE EXCLUDED.mapping_state END,
-			catalog_sync_state=CASE WHEN EXCLUDED.catalog_sync_state='not_synced' THEN channel_product_publications.catalog_sync_state ELSE EXCLUDED.catalog_sync_state END,
+			catalog_sync_state=CASE WHEN EXCLUDED.catalog_sync_state='not_synced'
+				OR ($8 IN ('publish','unpublish') AND EXISTS(SELECT 1 FROM channels c WHERE c.id=$1::uuid AND c.code='tiki'))
+				THEN channel_product_publications.catalog_sync_state ELSE EXCLUDED.catalog_sync_state END,
 			product_version=EXCLUDED.product_version,
 			remote_product_id=COALESCE(EXCLUDED.remote_product_id,channel_product_publications.remote_product_id),
 			last_error_code=EXCLUDED.last_error_code,updated_at=clock_timestamp()`, input.ChannelID,
@@ -697,7 +734,7 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 		return RequestResult{}, err
 	}
 	if input.TikiSpec != nil {
-		configuration, err := json.Marshal(map[string]any{"tiki_spec": input.TikiSpec})
+		configuration, err := json.Marshal(map[string]any{"tiki_spec": tiki.WithOctoflowDefaults(input.TikiSpec)})
 		if err != nil {
 			return RequestResult{}, err
 		}
@@ -707,6 +744,11 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 		}
 	}
 	if preview.Ready && preview.TikiProduct != nil && !input.ConfigurationOnly {
+		if input.RetryRequestID != "" {
+			if err := supersedeTikiCreate(ctx, tx, productID, input.ChannelID, input.RetryRequestID, createdID, principal.User.ID); err != nil {
+				return RequestResult{}, err
+			}
+		}
 		if err := s.enqueueTiki(ctx, tx, createdID, productID, input, preview); err != nil {
 			return RequestResult{}, err
 		}
@@ -738,13 +780,16 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 			safe_error_code,correlation_id,actor_user_id,finished_at)
 			VALUES($1::uuid,$2::uuid,$3::uuid,$4,$5,0,$6,NULLIF($7,''),$8::uuid,$9::uuid,
 				CASE WHEN $6::varchar(24) IN ('preflight_failed','verified','published','unpublished','blocked','sync_failed','conflict') THEN clock_timestamp() ELSE NULL END)`,
-			createdID, input.ChannelID, productID, currentVersion, input.Operation, requestState,
+			createdID, input.ChannelID, productID, currentVersion, storedOperation, requestState,
 			lastError, correlationID, principal.User.ID); err != nil {
 			return RequestResult{}, err
 		}
 	}
 	evidence := map[string]any{"supported": preview.Supported, "ready": preview.Ready, "issues": preview.Issues,
 		"channel_code": "", "operation": input.Operation, "product_version": currentVersion}
+	if input.RetryRequestID != "" {
+		evidence["retry_request_id"], evidence["confirmed"] = input.RetryRequestID, input.Confirm
+	}
 	if input.TikiSpec != nil {
 		evidence["tiki_spec"] = input.TikiSpec
 		evidence["tiki_product"] = preview.TikiProduct
@@ -1063,7 +1108,7 @@ func (s *Service) History(ctx context.Context, productID, channelID string, limi
 		Requests: make([]HistoryRequest, 0), Attempts: make([]Attempt, 0), Evidence: make([]Evidence, 0)}
 	rows, err := s.pool.Query(ctx, `SELECT id::text,operation,product_version,state,attempt_count,
 		COALESCE(last_error_code,''),correlation_id::text,COALESCE(actor_user_id::text,''),preflight_errors,
-		created_at,updated_at,verified_at FROM channel_publication_requests
+		created_at,updated_at,verified_at,COALESCE(response->>'tracking_reason','') FROM channel_publication_requests
 		WHERE product_id=$1::uuid AND channel_id=$2::uuid ORDER BY created_at DESC,id DESC LIMIT $3`, productID, channelID, limit)
 	if err != nil {
 		return History{}, err
@@ -1075,7 +1120,7 @@ func (s *Service) History(ctx context.Context, productID, channelID string, limi
 		var created, updated time.Time
 		var verified pgtype.Timestamptz
 		if err := rows.Scan(&item.ID, &op, &item.ProductVersion, &item.State, &item.AttemptCount,
-			&item.LastErrorCode, &item.CorrelationID, &item.ActorUserID, &issues, &created, &updated, &verified); err != nil {
+			&item.LastErrorCode, &item.CorrelationID, &item.ActorUserID, &issues, &created, &updated, &verified, &item.TrackingReason); err != nil {
 			rows.Close()
 			return History{}, err
 		}
@@ -1145,6 +1190,9 @@ func actionFingerprint(productID string, input ActionInput) string {
 	text := fmt.Sprintf("%s:%s:%s:%d:%s:%t", productID, input.ChannelID, input.Operation, input.ExpectedProductVersion, input.PublicationID, input.Confirm)
 	if input.ConfigurationOnly {
 		text += ":configuration_only"
+	}
+	if input.RetryRequestID != "" {
+		text += ":retry:" + input.RetryRequestID
 	}
 	if input.TikiSpec != nil {
 		raw, _ := json.Marshal(input.TikiSpec)

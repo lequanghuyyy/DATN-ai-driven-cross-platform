@@ -13,6 +13,8 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/httpjson"
 )
 
+var ErrIndividualCategory = errors.New("TIKI_CATEGORY_INDIVIDUAL_NOT_ALLOWED")
+
 type PublicationChoice struct {
 	ID   RemoteID `json:"id"`
 	Name string   `json:"name"`
@@ -35,6 +37,7 @@ type PublicationDocument struct {
 }
 
 type PublicationOptions struct {
+	Brand           *PublicationBrand      `json:"brand,omitempty"`
 	Models          []string               `json:"models,omitempty"`
 	Warehouses      []PublicationChoice    `json:"warehouses,omitempty"`
 	Choices         []PublicationChoice    `json:"choices,omitempty"`
@@ -57,6 +60,8 @@ func (h Handler) PublicationOptions(w http.ResponseWriter, req *http.Request) {
 	valid := len([]rune(q.Get("q"))) <= 100 && q.Get("q") == strings.TrimSpace(q.Get("q"))
 	switch resource {
 	case "setup", "categories":
+	case "brand":
+		valid = valid && q.Get("q") != ""
 	case "attributes", "documents":
 		valid = valid && numericID.MatchString(q.Get("category_id"))
 	case "values":
@@ -147,10 +152,11 @@ func (c *Client) publicationOptions(ctx context.Context, token, resource string,
 	case "categories":
 		var response struct {
 			Data []struct {
-				ID      RemoteID `json:"id"`
-				Name    string   `json:"name"`
-				Primary bool     `json:"is_primary"`
-				Enabled bool     `json:"is_product_listing_enabled"`
+				ID                RemoteID `json:"id"`
+				Name              string   `json:"name"`
+				Primary           bool     `json:"is_primary"`
+				Enabled           bool     `json:"is_product_listing_enabled"`
+				IndividualAllowed bool     `json:"no_license_seller_enabled"`
 			} `json:"data"`
 		}
 		query := url.Values{"isPrimary": {"true"}}
@@ -167,7 +173,7 @@ func (c *Client) publicationOptions(ctx context.Context, token, resource string,
 			return result, ErrInvalid
 		}
 		for _, category := range response.Data {
-			if !category.Primary || !category.Enabled {
+			if !category.Primary || !category.Enabled || !category.IndividualAllowed {
 				continue
 			}
 			if category.ID == "" || category.Name == "" || len(category.Name) > 500 {
@@ -181,10 +187,11 @@ func (c *Client) publicationOptions(ctx context.Context, token, resource string,
 		}
 	case "attributes":
 		var category struct {
-			ID      RemoteID `json:"id"`
-			Name    string   `json:"name"`
-			Primary bool     `json:"is_primary"`
-			Enabled bool     `json:"is_product_listing_enabled"`
+			ID                RemoteID `json:"id"`
+			Name              string   `json:"name"`
+			Primary           bool     `json:"is_primary"`
+			Enabled           bool     `json:"is_product_listing_enabled"`
+			IndividualAllowed bool     `json:"no_license_seller_enabled"`
 		}
 		path := "/integration/v2/categories/" + q.Get("category_id")
 		if err := c.get(ctx, path, token, nil, &category); err != nil {
@@ -192,6 +199,9 @@ func (c *Client) publicationOptions(ctx context.Context, token, resource string,
 		}
 		if string(category.ID) != q.Get("category_id") || !category.Primary || !category.Enabled || category.Name == "" || len(category.Name) > 500 {
 			return result, ErrInvalid
+		}
+		if !category.IndividualAllowed {
+			return result, ErrIndividualCategory
 		}
 		var response struct {
 			Data []PublicationAttribute `json:"data"`
@@ -209,6 +219,12 @@ func (c *Client) publicationOptions(ctx context.Context, token, resource string,
 		}
 		result.Attributes = response.Data
 		result.CategoryName = category.Name
+	case "brand":
+		brand, err := c.publicationBrand(ctx, token, q.Get("q"))
+		if err != nil {
+			return result, err
+		}
+		result.Brand = brand
 	case "values":
 		var response struct {
 			Data []struct {
@@ -218,10 +234,10 @@ func (c *Client) publicationOptions(ctx context.Context, token, resource string,
 			} `json:"data"`
 			Paging *Paging `json:"paging"`
 		}
-		if err := c.get(ctx, "/integration/v2/attributes/"+q.Get("attribute_id")+"/values", token, url.Values{"q": {q.Get("q")}, "page": {"1"}, "limit": {"20"}}, &response); err != nil {
+		if err := c.get(ctx, "/integration/v2/attributes/"+q.Get("attribute_id")+"/values", token, url.Values{"q": {q.Get("q")}, "page": {"1"}, "limit": {"100"}}, &response); err != nil {
 			return result, err
 		}
-		if response.Data == nil || len(response.Data) > 20 {
+		if response.Data == nil || len(response.Data) > 100 {
 			return result, ErrInvalid
 		}
 		for _, choice := range response.Data {
@@ -230,12 +246,12 @@ func (c *Client) publicationOptions(ctx context.Context, token, resource string,
 			}
 			result.Choices = append(result.Choices, PublicationChoice{ID: choice.ID, Name: choice.Value, Code: choice.Code})
 		}
-		result.HasMore = len(response.Data) == 20 || response.Paging != nil && response.Paging.LastPage > 1
+		result.HasMore = len(response.Data) == 100 || response.Paging != nil && response.Paging.LastPage > 1
 	case "documents":
 		var response struct {
 			Category []PublicationDocument `json:"category"`
 			Brand    []PublicationDocument `json:"brand"`
-			Required bool                  `json:"brand_is_required"`
+			Required *bool                 `json:"brand_is_required"`
 		}
 		query := url.Values{"category_id": {q.Get("category_id")}}
 		if q.Get("brand_id") != "" {
@@ -249,7 +265,7 @@ func (c *Client) publicationOptions(ctx context.Context, token, resource string,
 			}
 			return result, accessErr
 		}
-		if response.Category == nil || q.Get("brand_id") != "" && response.Brand == nil || len(response.Category)+len(response.Brand) > 20 {
+		if response.Required == nil || response.Category == nil || q.Get("brand_id") != "" && *response.Required && response.Brand == nil || len(response.Category)+len(response.Brand) > 20 {
 			return result, ErrInvalid
 		}
 		for typ, documents := range map[string][]PublicationDocument{"category": response.Category, "brand": response.Brand} {
@@ -261,7 +277,7 @@ func (c *Client) publicationOptions(ctx context.Context, token, resource string,
 				result.Documents = append(result.Documents, document)
 			}
 		}
-		result.BrandRequired = response.Required
+		result.BrandRequired = *response.Required
 		result.DocumentsStatus = "verified"
 	default:
 		return result, ErrInvalid

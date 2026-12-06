@@ -1,0 +1,56 @@
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { ProductPublicationPanel } from './ProductPublicationPanel';
+import { notifyChannelChanged } from '../../../api/channel-changes';
+
+const api = vi.hoisted(() => ({ list: vi.fn(), history: vi.fn() }));
+vi.mock('../../../api/products', () => ({
+  listProductPublications: api.list, getProductPublicationHistory: api.history,
+  createProductPublication: vi.fn(), previewProductPublication: vi.fn(), retryProductPublication: vi.fn(),
+}));
+vi.mock('../../channels/components/TikiPublicationPanel', () => ({ TikiPublicationPanel: () => <div>Thiết lập Tiki</div> }));
+afterEach(() => { cleanup(); vi.resetAllMocks(); });
+
+it('refreshes the Tiki mapping and catalog cards after approval readback completes', async () => {
+  const pending = { product_id: 'product', product_version: 9, channels: [{
+    channel_id: 'channel', channel_code: 'tiki', channel_name: 'octoflow', environment: 'production', connection_state: 'connected',
+    publication_state: 'publishing', mapping_state: 'unmapped', catalog_sync_state: 'syncing', inventory_sync_state: 'not_synced', allocation_states: [],
+  }] };
+  api.list.mockResolvedValueOnce(pending).mockResolvedValue({ ...pending, channels: [{ ...pending.channels[0],
+    publication_state: 'draft', mapping_state: 'mapped', catalog_sync_state: 'verified', remote_product_id: '279885769',
+  }] });
+  render(<ProductPublicationPanel productId="product" productVersion={9} canWrite channelCodeFilter="tiki" />);
+  await screen.findByText('Chưa ghép ID');
+  expect(screen.getByText('Đang gửi')).toBeInTheDocument();
+  act(() => notifyChannelChanged({ channelId: 'channel', productId: 'product', kind: 'catalog' }));
+  await screen.findByText('Đã ghép ID');
+  await waitFor(() => expect(screen.getByText('Đã đọc lại')).toBeInTheDocument());
+  expect(screen.queryByText('Chưa ghép ID')).not.toBeInTheDocument();
+  expect(screen.queryByText('Đang gửi')).not.toBeInTheDocument();
+});
+
+it('labels Tiki retry history and failures as Tiki without showing the Shopify retry action', async () => {
+  api.list.mockResolvedValue({ product_id: 'product', product_version: 9, channels: [{
+    channel_id: 'channel', channel_code: 'tiki', channel_name: 'octoflow', environment: 'production', connection_state: 'connected',
+    publication_state: 'preflight_failed', mapping_state: 'unmapped', catalog_sync_state: 'blocked', inventory_sync_state: 'not_synced',
+    allocation_states: [], last_error_code: 'TIKI_CREATE_BRAND_REJECTED', can_create_draft: true,
+  }] });
+  api.history.mockResolvedValue({ requests: [
+    { id: 'retry', operation: 'retry', state: 'preflight_failed', attempt_count: 1, last_error_code: 'TIKI_CREATE_BRAND_REJECTED', issues: [], created_at: '2026-12-06T03:30:00Z' },
+    { id: 'draft', operation: 'draft', state: 'blocked', attempt_count: 1, last_error_code: 'TIKI_UNRECOGNIZED_ERROR', issues: [], created_at: '2026-12-06T03:29:00Z' },
+    { id: 'attribute', operation: 'draft', state: 'preflight_failed', attempt_count: 1, last_error_code: 'TIKI_REQUIRED_ATTRIBUTE_MISSING', issues: [], created_at: '2026-12-06T04:03:00Z' },
+    { id: 'rejected', operation: 'draft', state: 'sync_failed', attempt_count: 2, last_error_code: 'TIKI_REQUEST_REJECTED', tracking_reason: 'Nhà bán chưa đủ quyền danh mục. Cần nâng cấp tài khoản.', issues: [], created_at: '2026-12-06T04:16:00Z' },
+  ] });
+  render(<ProductPublicationPanel productId="product" productVersion={9} canWrite channelCodeFilter="tiki" />);
+  await screen.findByText('Thiết lập Tiki');
+  fireEvent.click(screen.getByRole('button', { name: 'Xem lịch sử' }));
+  await screen.findByText('Gửi lại bản nháp');
+  expect(screen.getByText(/Tiki từ chối thông tin thương hiệu/)).toBeInTheDocument();
+  expect(screen.getByText(/Tiki chưa xác nhận lần gửi này/)).toBeInTheDocument();
+  expect(screen.queryByText(/Shopify chưa xác nhận/)).not.toBeInTheDocument();
+  expect(screen.getByText(/Thiếu thuộc tính bắt buộc của danh mục Tiki/)).toBeInTheDocument();
+  expect(screen.getByText(/Lý do từ Tiki: Nhà bán chưa đủ quyền danh mục/)).toBeInTheDocument();
+  expect(screen.getByText('Tiki từ chối')).toBeInTheDocument();
+  expect(screen.getByText(/2 lượt xử lý/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Thử lại' })).not.toBeInTheDocument();
+});

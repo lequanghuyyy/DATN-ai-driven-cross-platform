@@ -3,6 +3,7 @@ package tiki
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/url"
 	"strconv"
 	"time"
@@ -29,12 +30,25 @@ func (p *Product) UnmarshalJSON(raw []byte) error {
 		return ErrInvalid
 	}
 	type product Product
-	var value product
+	var value struct {
+		product
+		Active json.RawMessage `json:"active"`
+	}
 	m, err := object(raw)
 	if err != nil || json.Unmarshal(raw, &value) != nil {
 		return ErrInvalid
 	}
-	*p = Product(value)
+	if len(value.Active) > 0 && json.Unmarshal(value.Active, &value.product.Active) != nil {
+		// Live v2.1 responses also send active as "0"/"1"; keep the observation numeric.
+		var flag string
+		if json.Unmarshal(value.Active, &flag) != nil || flag != "0" && flag != "1" {
+			return ErrInvalid
+		}
+		active, _ := strconv.Atoi(flag)
+		value.product.Active = &active
+		m["active"] = json.RawMessage(flag)
+	}
+	*p = Product(value.product)
 	p.fields = m
 	return nil
 }
@@ -250,6 +264,10 @@ func (c *Client) product(ctx context.Context, token, id, seller string) (Product
 func (c *Client) findSKU(ctx context.Context, token, sku string) ([]Product, error) {
 	var result CatalogPage
 	if err := c.get(ctx, "/integration/v2/products/findBy", token, url.Values{"original_sku": {sku}}, &result); err != nil {
+		var apiErr *APIError
+		if errors.As(err, &apiErr) && apiErr.Status == 404 {
+			return []Product{}, nil
+		}
 		return nil, err
 	}
 	if result.Data == nil || len(result.Data) > 50 || result.Paging.Total != len(result.Data) ||
