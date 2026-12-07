@@ -10,6 +10,14 @@ import (
 
 // Reconcile known pending creates before an explicitly confirmed retry; never automatically replay a POST.
 func (c *Client) verifyCreateRetry(ctx context.Context, token, sku string) error {
+	return c.verifyCreateRetrySKUs(ctx, token, []string{sku})
+}
+
+func (c *Client) verifyCreateRetrySKUs(ctx context.Context, token string, skus []string) error {
+	wanted := map[string]bool{}
+	for _, sku := range skus {
+		wanted[sku] = true
+	}
 	var tracks []struct {
 		State     string    `json:"state"`
 		RequestID *RemoteID `json:"request_id"`
@@ -53,7 +61,7 @@ func (c *Client) verifyCreateRetry(ctx context.Context, token, sku string) error
 				return fmt.Errorf("TIKI_CREATE_RECONCILIATION_PENDING")
 			}
 			for _, product := range request.Products {
-				if product.SKU == sku {
+				if wanted[product.SKU] {
 					return fmt.Errorf("TIKI_SELLER_SKU_ALREADY_REQUESTED")
 				}
 			}

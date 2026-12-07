@@ -23,6 +23,12 @@ Ghi tiến trình đơn hỗ trợ **Pack** và **ReadyToShip** cho đơn seller
 
 ## OAuth và cấu hình
 
+Sau khi xác minh đủ mapping SKU, connector đọc lại `/product/item/get` để xác nhận trạng thái.
+`Active` chuyển sang `live` ngay cả khi API QC bị giới hạn hoặc bằng chứng QC cũ còn pending;
+ID sản phẩm và từng cặp SellerSku/SkuId vẫn phải khớp. Trạng thái từ chối/khóa được ưu tiên.
+Giao diện gộp xác nhận vào **Trạng thái trên Lazada**, chỉ báo chờ duyệt khi API trả `Pending QC`.
+Polling QC vẫn hỗ trợ lý do từ chối và trạng thái đang xử lý, không chặn một sản phẩm đã xác minh Active.
+
 1. Tạo Seller In-house APP tên **OctoFlow Inventory Sync** trong Lazada Developer Console. Thêm đúng seller VN vào whitelist và xin các quyền Products/Orders cần thiết. Kiểm tra trạng thái app trước khi ủy quyền.
 2. Đăng ký chính xác HTTPS callback `https://<api-public-host>/api/v1/integrations/lazada/oauth/callback` trong console; đặt cùng URL vào `LAZADA_CALLBACK_URL`. Không nhận redirect tùy ý từ trình duyệt.
 3. Cấu hình biến môi trường ở server, chạy toàn bộ migrations đến `00104`, sau đó bật `LAZADA_ENABLED=true`. Đăng nhập OctoFlow bằng tài khoản admin, vào **Kênh bán → Lazada → Kết nối gian hàng**.
@@ -79,7 +85,19 @@ Lazada phân biệt stock bán được, withheld, occupied, FBL và nhiều kho
 
 ## Callback và Cloudflare Tunnel
 
+Verify trong Push Mechanism chỉ kiểm tra endpoint nhận thông báo, không gia hạn token seller.
+Khi Product API trả `IllegalAccessToken`/`InvalidAccessToken`, OctoFlow đánh dấu đúng gian hàng
+cần ủy quyền lại và bỏ nó khỏi lựa chọn gian hàng đang kết nối. Danh mục/thương hiệu hiển thị
+yêu cầu kết nối lại, còn gian hàng có kết nối hợp lệ vẫn dùng được bình thường.
+
 Trong môi trường phát triển, có thể đưa API ra HTTPS bằng Cloudflare Tunnel: cấu hình hostname công khai trỏ tới cổng API trên máy chủ, rồi đăng ký URL OAuth callback trên hostname đó. Đặt `LAZADA_CALLBACK_URL` trùng tuyệt đối với console và cấu hình `WEB_ORIGINS` về origin HTTPS của frontend. Đăng ký riêng đường dẫn `/api/v1/webhooks/lazada` trong Push Mechanism, xác minh và bật Order Status Change. Dùng hostname cố định và chỉ mở các path cần thiết qua tunnel.
+
+Gateway cục bộ: chạy `node scripts/channel-callback-gateway.mjs`, rồi trỏ tunnel tới
+`http://127.0.0.1:5188`. Gateway chỉ chuyển các path callback/media được cho phép, loại cookie
+và thông tin đăng nhập OctoFlow; riêng POST `/api/v1/webhooks/lazada` giữ `Authorization`
+dạng chữ ký HMAC 64 ký tự hex để API kiểm tra với App Secret. Không bỏ header này hoặc đổi
+body JSON trước khi chuyển tiếp. Kiểm tra webhook bằng thông báo có chữ ký và HTTP 200;
+HTTP 401 của một yêu cầu không có chữ ký chỉ chứng minh endpoint truy cập được.
 
 ## Kiểm chứng thực tế
 

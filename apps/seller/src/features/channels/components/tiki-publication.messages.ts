@@ -1,5 +1,14 @@
 export function tikiPublicationFailureMessage(code: string) {
   const messages: Record<string, string> = {
+    TIKI_VARIANT_COUNT_UNSUPPORTED: 'Mỗi yêu cầu Tiki hỗ trợ từ 1 đến 50 SKU đang hoạt động.',
+    TIKI_VARIANT_SKU_INVALID: 'Các biến thể cần SKU riêng, không trùng và không để trống.',
+    TIKI_VARIANT_OPTIONS_REQUIRED: 'Bổ sung màu hoặc kích cỡ cho từng SKU trong Thông tin sản phẩm.',
+    TIKI_OPTION_ATTRIBUTE_UNSUPPORTED: 'Phân loại Tiki hỗ trợ màu và kích cỡ đang lưu của SKU.',
+    TIKI_VARIANT_OPTION_VALUE_REQUIRED: 'Mỗi SKU cần đủ giá trị màu/kích cỡ dùng để phân loại.',
+    TIKI_VARIANT_OPTIONS_DUPLICATE: 'Các SKU cần có tổ hợp màu và kích cỡ khác nhau.',
+    TIKI_CATEGORY_OPTIONS_UNSUPPORTED: 'Danh mục Tiki chưa có phân loại màu/kích cỡ phù hợp. Hãy chọn danh mục khác.',
+    TIKI_SELLER_SKU_ALREADY_EXISTS: 'Ít nhất một SKU đã tồn tại trên Tiki. Kiểm tra mapping trước khi tạo sản phẩm.',
+    TIKI_MEDIA_IMAGE_INVALID: 'Không thể chuẩn bị hoặc tự resize ảnh cho Tiki. Hãy thêm ảnh JPG/PNG hợp lệ khác.',
     TIKI_REQUEST_REJECTED: 'Tiki đã từ chối yêu cầu sau khi tiếp nhận. Xem lý do từ Tiki để xử lý trước khi gửi lại.',
     TIKI_REQUEST_DELETED: 'Yêu cầu đã bị xóa trên Tiki. Kiểm tra lịch sử trước khi gửi lại.',
     TIKI_BRAND_DOCUMENT_REQUIRED: 'Thương hiệu đã chọn yêu cầu chứng từ. Hãy bổ sung chứng từ thương hiệu trước khi gửi lại Tiki.',

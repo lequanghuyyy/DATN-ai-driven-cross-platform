@@ -39,6 +39,8 @@ type PublicationVariant struct {
 	SKU    string `json:"sku"`
 	Price  string `json:"price"`
 	Source string `json:"source"`
+	Color  string `json:"color,omitempty"`
+	Size   string `json:"size,omitempty"`
 }
 
 type PublicationProjection struct {
@@ -69,8 +71,18 @@ func (p PublicationProjection) attributeValue(code string) (string, bool) {
 	case "description":
 		return p.Description, true
 	case "price":
-		if len(p.Variants) == 1 {
-			return p.Variants[0].Price, true
+		var lowest int64
+		for _, variant := range p.Variants {
+			amount, err := strconv.ParseInt(variant.Price, 10, 64)
+			if err != nil || !wholeVNDPrice.MatchString(variant.Price) {
+				return "", true
+			}
+			if lowest == 0 || amount < lowest {
+				lowest = amount
+			}
+		}
+		if lowest > 0 {
+			return strconv.FormatInt(lowest, 10), true
 		}
 		return "", true
 	case "product_height":
@@ -259,13 +271,13 @@ func CreateIssues(spec *PublicationSpec, core PublicationProjection) []Publicati
 	result := []PublicationIssue{}
 	for _, issue := range issues {
 		switch issue.Code {
-		case "TIKI_CREATE_WRITE_DISABLED", "TIKI_CATEGORY_SCHEMA_UNVERIFIED", "TIKI_DOCUMENT_REQUIREMENTS_UNVERIFIED", "TIKI_MEDIA_CONTENT_UNVERIFIED", "TIKI_WAREHOUSE_SCOPE_UNVERIFIED", "TIKI_SAFE_CREATE_UNVERIFIED", "TIKI_CREATE_RECOVERY_UNVERIFIED":
+		case "TIKI_CREATE_WRITE_DISABLED", "TIKI_CATEGORY_SCHEMA_UNVERIFIED", "TIKI_DOCUMENT_REQUIREMENTS_UNVERIFIED", "TIKI_MEDIA_CONTENT_UNVERIFIED", "TIKI_WAREHOUSE_SCOPE_UNVERIFIED", "TIKI_SAFE_CREATE_UNVERIFIED", "TIKI_CREATE_RECOVERY_UNVERIFIED", "TIKI_OPTION_ATTRIBUTES_REQUIRED":
 			continue
 		}
 		result = append(result, issue)
 	}
-	if len(core.Variants) != 1 || spec != nil && len(spec.OptionAttributes) != 0 {
-		result = append(result, PublicationIssue{"TIKI_SINGLE_SKU_REQUIRED", "Luồng hiện tại hỗ trợ một SKU, không có option attributes.", "variants"})
+	if _, issue := publicationVariantOptions(spec, core.Variants); issue != nil {
+		result = append(result, *issue)
 	}
 	if spec != nil && (len(spec.WarehouseIDs) != 1 || !supportedCreateModel(spec.OperationModel)) {
 		result = append(result, PublicationIssue{"TIKI_SINGLE_SELLER_WAREHOUSE_REQUIRED", "Cần một kho seller và mô hình dropship, backorder, seller_backorder hoặc cross_border đã đăng ký.", "warehouse_ids"})

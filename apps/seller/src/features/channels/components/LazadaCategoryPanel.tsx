@@ -3,6 +3,8 @@ import { getLazadaCategories, getLazadaCategoryAttributes, type LazadaCategory, 
 import { Button } from '../../../components/ui/Button';
 import { Card } from '../../../components/ui/Card';
 import { Input } from '../../../components/ui/Input';
+import { ApiRequestError } from '../../../core/api-error';
+import { lazadaErrorText } from './lazada-publish.messages';
 
 type Leaf = { id: number; path: string };
 
@@ -83,8 +85,8 @@ export function LazadaCategoryPanel({ channelId, productName, coreCategory, sele
     setTreeError('');
     void getLazadaCategories(channelId, controller.signal).then((result) => {
       if (!controller.signal.aborted) setTree(Array.isArray(result.data) ? result.data : []);
-    }).catch(() => {
-      if (!controller.signal.aborted) setTreeError('Không đọc được cây ngành hàng Lazada VN. Kiểm tra kết nối và quyền Product API.');
+    }).catch((cause: unknown) => {
+      if (!controller.signal.aborted) setTreeError(cause instanceof ApiRequestError && ['LAZADA_REAUTHORIZATION_REQUIRED', 'LAZADA_TOKEN_UNAVAILABLE'].includes(cause.code) ? lazadaErrorText(cause.code) : 'Không đọc được cây ngành hàng Lazada VN. Kiểm tra kết nối và quyền Product API.');
     }).finally(() => {
       if (!controller.signal.aborted) setTreeLoading(false);
     });

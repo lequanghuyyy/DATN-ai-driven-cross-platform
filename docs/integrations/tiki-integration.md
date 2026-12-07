@@ -2,6 +2,18 @@
 
 ## Guided publication configuration (2026-12-02)
 
+Update (2026-12-07): creation supports 1–50 active Core SKUs in one request and one seller warehouse.
+For multiple SKUs, differing Core color/size values become up to two Tiki options; the worker resolves their
+labels from the selected category's live `optionLabels`. Missing values or duplicate combinations block creation.
+Each variant keeps its effective channel/Core price and its own market price, initially inactive with zero stock.
+Approval requires the exact complete SKU set and independent identity/price/warehouse read-back before all mappings
+commit together. Activation/deactivation also checks every SKU; uncertain partial writes are reconciled without replay.
+The form keeps OEM (`111461`) hidden and selected by default; no brand search or optional certificate form is shown.
+Small Core JPG/PNG images are automatically enlarged to a 500 px shortest side, preserving aspect ratio and format,
+only when served through the signed Tiki image capability. Valid larger images pass through byte-for-byte, and Core
+media is never overwritten. Preflight and the capability route share the same format/dimension limits; corrupt or
+extreme-aspect images which cannot fit both 500 px minimum and 10,000 px maximum remain blocked.
+
 The product and channel workspaces use the same guided Tiki form. Authenticated staff/admin reads from
 `GET /api/v1/channels/{channelId}/tiki/publication-options` reuse the existing single-shop, seller and credential checks.
 The endpoint exposes only allowlisted read-only reference resources: registered models and active pickup warehouses,
@@ -18,7 +30,7 @@ is set, the worker uses up to 12 Core images and issues content-bound HMAC URLs 
 48 hours and are served by the narrowly scoped Tiki media route; existing authenticated Core media routes stay private.
 `TIKI_MEDIA_PUBLIC_URL` supplies a reachable public HTTPS gateway; the existing `SHOPIFY_WEBHOOK_PUBLIC_URL` origin is a fallback.
 Preflight checks gateway DNS and public addresses, and the worker still reads and validates image bytes before any create request.
-Required legal documents remain seller inputs. FBT/instock and multi-SKU creation remain blocked.
+Required legal documents remain seller inputs. FBT/instock creation remains blocked.
 
 Category attributes preserve case-sensitive Tiki codes such as `Organization_name` and `Organization_address`, and support
 textarea values. Name/description requirements resolve directly from the current Core projection rather than duplicate form fields.

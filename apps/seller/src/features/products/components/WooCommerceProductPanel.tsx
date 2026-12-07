@@ -148,7 +148,8 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
   // verifies the ownership marker before restoring that same WooCommerce record.
   const canRestoreStatusConflict = Boolean(state?.remote_product_id && state.mapping_state === 'mapped' &&
     state.publication_state === 'conflict' && state.last_error_code === 'PRODUCT_STATUS_CONFLICT');
-  const currentOperation = selectedOperation ?? (mapped ? state?.catalog_sync_state !== 'verified' || state?.publication_state === 'published' ? 'sync' : 'publish' : 'create_draft');
+  const canRepairPublished = state?.publication_state === 'published' && state.last_error_code === 'PUBLISHED_PRODUCT_REQUIRES_REVIEW';
+  const currentOperation = selectedOperation ?? (canRepairPublished ? 'sync' : mapped ? state?.catalog_sync_state !== 'verified' || state?.publication_state === 'published' ? 'sync' : 'publish' : 'create_draft');
   const issuesFor = (operation: UiOperation): string[] => {
     const issues: string[] = [];
     if (!canWrite) issues.push('Bạn không có quyền quản lý sản phẩm trên kênh này.');
@@ -162,7 +163,7 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
     else if (!state.product_write_enabled) issues.push('Tài khoản hiện chưa cho phép OctoFlow tạo sản phẩm trên WooCommerce.');
     if (inProgress) issues.push('Một yêu cầu đang xử lý. Chờ WooCommerce xác minh kết quả trước khi gửi tiếp.');
     if (operation === 'create_draft' && ((hasExistingListing && !canRestoreStatusConflict) || state?.publication_state === 'published')) issues.push('Sản phẩm đã có trên WooCommerce. Hãy đối soát liên kết trước để tránh tạo trùng hoặc ngừng bán ngoài ý muốn.');
-    if (operation === 'sync' && !mapped) issues.push('Hãy tạo và xác minh bản nháp trước khi cập nhật thông tin và giá.');
+    if (operation === 'sync' && !mapped && !canRepairPublished) issues.push('Hãy tạo và xác minh bản nháp trước khi cập nhật thông tin và giá.');
     if (operation === 'publish') {
       if (!mapped || state?.catalog_sync_state !== 'verified') issues.push('Hãy xác minh bản nháp, mã sản phẩm và thông tin giá trước khi đăng bán.');
       if (product.status !== 'active') issues.push('Sản phẩm Core cần ở trạng thái đang hoạt động trước khi đăng bán.');
@@ -206,7 +207,7 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
         const queued = await queueWooCommerceProductAction(product.id, {
           operation,
           expected_product_version: product.productVersion,
-          ...(operation !== 'sync' ? { confirm: true } : {}),
+          ...(operation !== 'sync' || canRepairPublished ? { confirm: true } : {}),
         }, newIdempotencyKey(`woo-product-${operation}`));
         setNotice(action === 'publish' ? 'Đã tiếp nhận yêu cầu đăng bán. OctoFlow đang bật và xác minh quản lý tồn kho; trạng thái tự cập nhật.' :
           action === 'create_draft' ? 'Đã gửi yêu cầu tạo bản nháp. Trạng thái tự cập nhật; không cần gửi lại.' :
@@ -326,7 +327,7 @@ export function wooJobError(code: string, priceReady = false): string {
   if (code === 'CORE_PRICE_INVALID') return 'Giá hiệu lực của SKU phải là số nguyên dương. Kiểm tra giá Core hoặc giá riêng WooCommerce.';
   if (code === 'CURRENCY_MISMATCH') return 'Giá riêng WooCommerce cần dùng cùng tiền VND với sản phẩm và cửa hàng.';
   if (code === 'PRODUCT_READBACK_MISMATCH') return 'Thông tin đọc lại từ WooCommerce chưa khớp. Hãy kiểm tra lại bản nháp để xác minh liên kết.';
-  if (code === 'PUBLISHED_PRODUCT_REQUIRES_REVIEW') return 'WooCommerce đã có sản phẩm đang bán cùng mã định danh nhưng OctoFlow chưa xác minh được liên kết listing. Kiểm tra sản phẩm trên cửa hàng và ghép SKU trước khi tạo bản nháp; hệ thống không tự ngừng bán.';
+  if (code === 'PUBLISHED_PRODUCT_REQUIRES_REVIEW') return 'WooCommerce đã có sản phẩm đang bán nhưng thiếu liên kết SKU. Chọn “Cập nhật thông tin và giá”, kiểm tra rồi xác nhận để khôi phục SKU trên đúng sản phẩm hiện có. SKU mới có tồn ban đầu bằng 0.';
   if (code === 'PRODUCT_OWNERSHIP_CONFLICT') return 'Sản phẩm cùng mã định danh trên WooCommerce không thuộc liên kết OctoFlow hiện tại. Kiểm tra ID sản phẩm và SKU trước khi gửi lại.';
   if (code === 'PRODUCT_MAPPING_TARGET_MISSING') return 'Sản phẩm WooCommerce đã liên kết trước đó không còn ở ID đã lưu. Kiểm tra sản phẩm trên cửa hàng trước khi gửi lại để tránh tạo trùng.';
   if (code === 'PUBLISHED_LISTING_MAPPING_INCOMPLETE') return 'Sản phẩm đang bán nhưng một số SKU chưa có listing đã xác minh. Đối soát từng SKU trước khi ngừng bán hoặc đồng bộ.';

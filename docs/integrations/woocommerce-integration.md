@@ -1,5 +1,11 @@
 # WooCommerce connector in OctoFlow
 
+Confirmed catalog sync can repair missing SKU mappings on an already published product.
+The worker must still match the Core ownership marker and exact remote product; it preserves
+publication status, creates missing variations with managed stock zero and no backorders,
+and commits mappings only after complete read-back. An unconfirmed sync remains blocked
+when a published product has incomplete mappings; draft creation retains its separate guard.
+
 WOO-04 completes recovery polling, bounded retry, reconciliation and Seller channel UI on top of WOO-03. WooCommerce is one self-hosted `website` channel (`code=woocommerce`, `environment=development`) per OctoFlow shop. The connector reuses channel listings, inventory allocation, transactional outbox, order service, ledger and existing channel pages.
 
 ## Product import and SKU mapping

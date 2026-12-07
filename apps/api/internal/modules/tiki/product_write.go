@@ -31,16 +31,23 @@ type DeliveryStatus struct {
 
 // DeliveryPayload freezes the reviewed Core projection, not arbitrary remote JSON.
 type DeliveryPayload struct {
-	RetryOfRequestID string                `json:"retry_of_request_id,omitempty"`
-	CreateResponse   *createResponseInfo   `json:"create_response,omitempty"`
-	CreateOutcome    string                `json:"create_outcome,omitempty"`
-	DocumentsStatus  string                `json:"documents_status,omitempty"`
-	Operation        string                `json:"operation"`
-	Spec             *PublicationSpec      `json:"spec"`
-	Core             PublicationProjection `json:"core"`
-	ProductVersion   int64                 `json:"product_version"`
-	RemoteProductID  string                `json:"remote_product_id,omitempty"`
-	RemoteSKU        string                `json:"remote_sku,omitempty"`
+	RetryOfRequestID string                     `json:"retry_of_request_id,omitempty"`
+	CreateResponse   *createResponseInfo        `json:"create_response,omitempty"`
+	CreateOutcome    string                     `json:"create_outcome,omitempty"`
+	DocumentsStatus  string                     `json:"documents_status,omitempty"`
+	Operation        string                     `json:"operation"`
+	Spec             *PublicationSpec           `json:"spec"`
+	Core             PublicationProjection      `json:"core"`
+	ProductVersion   int64                      `json:"product_version"`
+	RemoteProductID  string                     `json:"remote_product_id,omitempty"`
+	RemoteSKU        string                     `json:"remote_sku,omitempty"`
+	RemoteVariants   []PublicationRemoteVariant `json:"remote_variants,omitempty"`
+}
+
+type PublicationRemoteVariant struct {
+	ProductID   string `json:"product_id"`
+	SKU         string `json:"sku"`
+	OriginalSKU string `json:"original_sku"`
 }
 
 func SupportedSellerModel(model string) bool {
@@ -69,13 +76,18 @@ func (c *Client) verifyWarehouse(ctx context.Context, token, warehouse string) e
 
 func (c *Client) validateCreate(ctx context.Context, token string, p *DeliveryPayload) ([]byte, error) {
 	spec := p.Spec
-	if spec == nil || !ValidPublicationSpec(spec) || len(p.Core.Variants) != 1 || len(spec.WarehouseIDs) != 1 || len(spec.OptionAttributes) != 0 ||
+	if spec == nil || !ValidPublicationSpec(spec) || len(spec.WarehouseIDs) != 1 ||
 		!supportedCreateModel(spec.OperationModel) || spec.InitialState != "inactive" || len(spec.ImageURLs) == 0 || p.Core.Currency != "VND" {
 		return nil, ErrInvalid
 	}
-	v := p.Core.Variants[0]
-	if !wholeVNDPrice.MatchString(v.Price) || strings.TrimSpace(v.SKU) == "" || len(v.SKU) > 255 {
-		return nil, ErrInvalid
+	options, issue := publicationVariantOptions(spec, p.Core.Variants)
+	if issue != nil {
+		return nil, fmt.Errorf("%s", issue.Code)
+	}
+	for _, variant := range p.Core.Variants {
+		if !wholeVNDPrice.MatchString(variant.Price) {
+			return nil, ErrInvalid
+		}
 	}
 	var seller Seller
 	if err := c.get(ctx, "/integration/v2/sellers/me", token, nil, &seller); err != nil {
@@ -100,6 +112,10 @@ func (c *Client) validateCreate(ctx context.Context, token string, p *DeliveryPa
 	}
 	if string(category.ID) != spec.CategoryID || !category.Primary || !category.Enabled {
 		return nil, fmt.Errorf("TIKI_CATEGORY_NOT_LISTABLE")
+	}
+	labels, err := c.variantOptionLabels(ctx, token, spec.CategoryID, options)
+	if err != nil {
+		return nil, err
 	}
 	attrs, err := c.validatedAttributes(ctx, token, spec, p.Core)
 	if err != nil {
@@ -147,24 +163,35 @@ func (c *Client) validateCreate(ctx context.Context, token string, p *DeliveryPa
 		}
 		certificates = append(certificates, item)
 	}
-	found, err := c.findSKU(ctx, token, v.SKU)
-	if err != nil {
-		return nil, err
-	}
-	if len(found) != 0 {
-		return nil, fmt.Errorf("TIKI_SELLER_SKU_ALREADY_EXISTS")
+	variants := make([]map[string]any, 0, len(p.Core.Variants))
+	skus := make([]string, 0, len(p.Core.Variants))
+	for _, variant := range p.Core.Variants {
+		found, err := c.findSKU(ctx, token, variant.SKU)
+		if err != nil {
+			return nil, err
+		}
+		if len(found) != 0 {
+			return nil, fmt.Errorf("TIKI_SELLER_SKU_ALREADY_EXISTS")
+		}
+		skus = append(skus, variant.SKU)
+		item := map[string]any{"sku": variant.SKU, "price": json.Number(variant.Price), "market_price": json.Number(variant.Price), "inventory_type": spec.OperationModel, "seller_warehouse": spec.WarehouseIDs[0],
+			"warehouse_stocks": []any{map[string]any{"warehouseId": json.Number(spec.WarehouseIDs[0]), "qtyAvailable": 0}}}
+		for index, option := range options {
+			item["option"+strconv.Itoa(index+1)] = variantOptionValue(variant, option)
+		}
+		variants = append(variants, item)
 	}
 	if p.RetryOfRequestID != "" {
-		if err := c.verifyCreateRetry(ctx, token, v.SKU); err != nil {
+		if err := c.verifyCreateRetrySKUs(ctx, token, skus); err != nil {
 			return nil, err
 		}
 	}
 	// v2.1 accepts the complete warehouse_stocks set. Initial availability is explicitly zero.
+	price, _ := p.Core.attributeValue("price")
 	return json.Marshal(map[string]any{
-		"category_id": json.Number(spec.CategoryID), "name": p.Core.Name, "description": p.Core.Description, "market_price": json.Number(v.Price),
-		"attributes": attrs, "image": spec.ImageURLs[0], "images": spec.ImageURLs, "option_attributes": []string{},
-		"variants": []any{map[string]any{"sku": v.SKU, "price": json.Number(v.Price), "inventory_type": spec.OperationModel, "seller_warehouse": spec.WarehouseIDs[0],
-			"warehouse_stocks": []any{map[string]any{"warehouseId": json.Number(spec.WarehouseIDs[0]), "qtyAvailable": 0}}}},
+		"category_id": json.Number(spec.CategoryID), "name": p.Core.Name, "description": p.Core.Description, "market_price": json.Number(price),
+		"attributes": attrs, "image": spec.ImageURLs[0], "images": spec.ImageURLs, "option_attributes": labels,
+		"variants":          variants,
 		"certificate_files": certificates, "meta_data": map[string]bool{"is_auto_turn_on": false},
 	})
 }

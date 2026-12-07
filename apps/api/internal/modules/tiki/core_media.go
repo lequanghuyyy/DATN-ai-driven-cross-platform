@@ -20,6 +20,11 @@ import (
 
 const coreMediaTTL = 48 * time.Hour
 
+func UsableCoreImage(mime string, body []byte) bool {
+	_, _, err := coreImageSize(mime, body)
+	return err == nil
+}
+
 func CheckCoreMediaGateway(ctx context.Context, raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || u == nil {
@@ -90,8 +95,8 @@ func (r *Repository) prepareCoreImages(ctx context.Context, tx pgx.Tx, product s
 		if digest != media.SHA256 || mime != media.MimeType {
 			return payload, fmt.Errorf("TIKI_CORE_MEDIA_CHANGED")
 		}
-		// Keep Core images intact; only send images meeting Tiki's current dimensions.
-		if len(body) > 8<<20 || !validPublicationImage(body, 500) || (mime != "image/png" && mime != "image/jpeg") {
+		// The capability route resizes small images before Tiki or worker validation downloads them.
+		if !UsableCoreImage(mime, body) {
 			continue
 		}
 		u, err := signedCoreImageURL(r.cfg, product, media, time.Now().UTC().Add(coreMediaTTL))
@@ -138,6 +143,11 @@ func (h Handler) CoreProductMedia(w http.ResponseWriter, req *http.Request) {
 	}
 	var data []byte
 	if err = h.Repo.pool.QueryRow(ctx, `SELECT image_data FROM product_media WHERE product_id=$1::uuid AND id=$2::uuid AND sha256=$3`, product, media, digest).Scan(&data); err != nil || len(data) == 0 || len(data) > 5<<20 {
+		notFound()
+		return
+	}
+	data, err = resizeCoreImage(mime, data)
+	if err != nil {
 		notFound()
 		return
 	}

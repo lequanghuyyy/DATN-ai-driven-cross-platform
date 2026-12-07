@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 import type { TikiPublicationSpec } from '../../../api/tiki';
 import { Button } from '../../../components/ui/Button';
-import { Input } from '../../../components/ui/Input';
 import { ErrorState, LoadingState } from '../../../components/common/ScreenState';
 import { ChannelPriceManager } from '../../products/components/ChannelPriceManager';
 import { useTikiPublication } from './useTikiPublication';
@@ -29,29 +28,9 @@ export function TikiPublicationPanel({ productId, productVersion, channelId, can
       : state.channel?.tiki_write_enabled === false ? 'Máy chủ chưa bật chức năng gửi sản phẩm Tiki. Bạn vẫn có thể chuẩn bị và lưu cấu hình.'
         : !state.preview?.ready && !state.channel?.can_create_draft && !state.channel?.can_publish && !state.channel?.can_unpublish ? 'Chưa đủ điều kiện gửi hoặc đang có yêu cầu cần theo dõi. Kiểm tra điều kiện và lịch sử bên dưới.' : '';
   return <section className="grid min-w-0 gap-4" aria-label="Cấu hình publication Tiki">
-    <p className="rounded-control border border-outline-variant bg-surface-container-low p-3 text-sm text-on-surface">
-      Sản phẩm được tạo ở trạng thái chưa bán, tồn ban đầu bằng 0. Sau khi Tiki duyệt, xác minh kho rồi bật bán và phân bổ tồn.
-      Luồng hiện tại hỗ trợ một SKU và một kho lấy hàng.
-    </p>
     {state.error ? <ErrorState error={state.error} retry={state.reload} /> : null}
     {!connected ? <div role="status" className="grid gap-2 rounded-control border border-outline-variant p-3 text-sm text-on-surface"><p>Kết nối Tiki cần được xác minh lại để tải danh mục và điều kiện đăng bán.</p><Button className="justify-self-start" variant="secondary" disabled={disabled} onClick={() => void state.reconnect()}>Kết nối lại Tiki</Button></div> : null}
     <TikiPublicationFields productId={productId} channelId={channelId} spec={spec} onChange={change} disabled={disabled} connected={connected} onDocumentsReadyChange={setDocumentsReady} />
-    <fieldset disabled={disabled} className="grid min-w-0 gap-3">
-      <details className="rounded-control border border-outline-variant p-3">
-        <summary className="cursor-pointer font-semibold text-on-surface">Chứng từ bổ sung</summary>
-        <div className="mt-3 grid gap-2">
-        {spec.certificates.map((certificate, index) => <div key={index} className="grid gap-2 sm:grid-cols-2">
-          <Input label={`Document ID ${index + 1}`} value={certificate.document_id ?? ''} onChange={(e) => change({ ...spec, certificates: spec.certificates.map((value, i) => i === index ? { ...value, document_id: e.target.value } : value) })} />
-          <label className="grid gap-1 text-sm text-on-surface">Loại chứng từ {index + 1}
-            <select value={certificate.type} className="min-h-11 rounded-control border border-outline-variant bg-surface px-3" onChange={(e) => change({ ...spec, certificates: spec.certificates.map((value, i) => i === index ? { ...value, type: e.target.value as 'brand' | 'category' } : value) })}><option value="category">Category</option><option value="brand">Brand</option></select>
-          </label>
-          <Input label={`URL chứng từ ${index + 1}`} value={certificate.url} onChange={(e) => change({ ...spec, certificates: spec.certificates.map((value, i) => i === index ? { ...value, url: e.target.value } : value) })} />
-          <Button variant="ghost" onClick={() => change({ ...spec, certificates: spec.certificates.filter((_, i) => i !== index) })}>Xóa chứng từ {index + 1}</Button>
-        </div>)}
-        <Button className="justify-self-start" variant="secondary" disabled={spec.certificates.length >= 20} onClick={() => change({ ...spec, certificates: [...spec.certificates, { type: 'category', url: '' }] })}>Thêm chứng từ</Button>
-        </div>
-      </details>
-    </fieldset>
     {showPrices ? <ChannelPriceManager productId={productId} canWrite={canWrite} channelCodes={['tiki']} onSaved={() => change(spec)} /> : null}
     <div className="flex flex-wrap gap-2">
       <Button variant="secondary" disabled={state.busy || !canWrite} onClick={() => void state.inspect(false)}>Kiểm tra điều kiện</Button>
@@ -65,7 +44,6 @@ export function TikiPublicationPanel({ productId, productVersion, channelId, can
         <Button disabled={disabled || !connected || !state.channel?.can_publish || !confirmed} loading={state.busy} onClick={() => void state.submit('publish')}>Đăng bán Tiki</Button>
         {state.channel?.can_unpublish ? <Button variant="secondary" disabled={disabled || !confirmed} loading={state.busy} onClick={() => void state.submit('unpublish')}>Ngừng bán Tiki khi đã rút phân bổ</Button> : null}
       </div>
-      {!state.channel?.can_publish ? <p className="text-caption text-graphite">Đăng bán khả dụng sau khi Tiki duyệt sản phẩm và kho/tồn ban đầu được xác minh.</p> : null}
     </div>
     {state.channel?.tiki_delivery ? <section aria-label="Tracking sản phẩm Tiki" className="grid min-w-0 gap-2 rounded-control border border-outline-variant bg-surface-container-low p-3 text-sm text-on-surface">
       <h5 className="font-semibold">Theo dõi yêu cầu Tiki</h5>
@@ -86,7 +64,7 @@ export function TikiPublicationPanel({ productId, productVersion, channelId, can
         <ul className="grid gap-2 text-sm text-on-surface">{state.preview.issues.map((issue) => <li key={`${issue.code}:${issue.field}`} className="break-words">{issue.message}</li>)}</ul>
         <details className="text-caption text-graphite"><summary className="cursor-pointer">Chi tiết kiểm tra</summary><ul className="mt-2 grid gap-1">{state.preview.issues.map((issue) => <li key={`${issue.code}:${issue.field}`} className="break-words">{issue.code}</li>)}</ul></details>
       </> : null}
-      {state.preview.tiki_product ? <ul className="grid gap-1 text-sm text-graphite" aria-label="Giá Tiki hiệu lực">{state.preview.tiki_product.variants.map((variant) => <li key={variant.sku}><code>{variant.sku}</code> · {variant.price || 'Chưa có giá'} {state.preview?.tiki_product?.currency} · {variant.source === 'channel_override' ? 'Giá riêng theo kênh' : 'Giá Core'}</li>)}</ul> : null}
+      {state.preview.tiki_product ? <ul className="grid gap-1 text-sm text-graphite" aria-label="Giá Tiki hiệu lực">{state.preview.tiki_product.variants.map((variant) => <li key={variant.sku}><code>{variant.sku}</code>{variant.color ? ` · Màu: ${variant.color}` : ''}{variant.size ? ` · Kích cỡ: ${variant.size}` : ''} · {variant.price || 'Chưa có giá'} {state.preview?.tiki_product?.currency} · {variant.source === 'channel_override' ? 'Giá riêng theo kênh' : 'Giá Core'}</li>)}</ul> : null}
     </div> : null}
   </section>;
 }

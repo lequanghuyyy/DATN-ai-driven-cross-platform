@@ -82,7 +82,7 @@ func (r *Repository) StatusForChannel(ctx context.Context, channelID string) (*C
 		FROM lazada_connections l JOIN channels ch ON ch.id=l.channel_id
 		LEFT JOIN lazada_order_poll_checkpoints p ON p.channel_id=l.channel_id
 		WHERE ch.code='lazada' AND ($1='' OR l.channel_id::text=$1)
-		ORDER BY l.connected_at DESC NULLS LAST LIMIT 1`, channelID).Scan(&c.ChannelID, &c.SellerID, &c.Country, &c.Status, &c.AccessExpiresAt, &c.RefreshExpiresAt, &c.LastVerifiedAt, &c.LastErrorCode, &c.LastOrderPollAt, &c.OrderPollError, &capabilities)
+		ORDER BY (l.status='connected' AND ch.status='connected') DESC,l.connected_at DESC NULLS LAST LIMIT 1`, channelID).Scan(&c.ChannelID, &c.SellerID, &c.Country, &c.Status, &c.AccessExpiresAt, &c.RefreshExpiresAt, &c.LastVerifiedAt, &c.LastErrorCode, &c.LastOrderPollAt, &c.OrderPollError, &capabilities)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

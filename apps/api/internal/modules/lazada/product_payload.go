@@ -600,11 +600,19 @@ type remoteProductDetail struct {
 	ItemID          remoteID           `json:"item_id"`
 	Status          string             `json:"status"`
 	SubStatus       string             `json:"sub_status"`
+	SubStatusAlt    string             `json:"subStatus"`
 	PrimaryCategory remoteID           `json:"primary_category"`
 	SKUs            []remoteProductSKU `json:"skus"`
 }
 
 func (product remoteProductDetail) itemID() string { return strings.TrimSpace(string(product.ItemID)) }
+
+func (product remoteProductDetail) subStatus() string {
+	if strings.TrimSpace(product.SubStatus) != "" {
+		return product.SubStatus
+	}
+	return product.SubStatusAlt
+}
 
 type remoteProductPage struct {
 	Data *struct {

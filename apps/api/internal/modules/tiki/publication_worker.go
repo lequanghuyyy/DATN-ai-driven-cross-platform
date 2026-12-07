@@ -109,30 +109,45 @@ func (w *PublicationWorker) Step(ctx context.Context) (bool, error) {
 			final, code = "superseded", "TIKI_PRODUCT_VERSION_CHANGED"
 			return nil
 		}
-		if len(payload.Core.Variants) != 1 {
+		if len(payload.Core.Variants) == 0 || len(payload.Core.Variants) > maxPublicationVariants || payload.Spec == nil || len(payload.Spec.WarehouseIDs) != 1 {
 			return ErrInvalid
 		}
 		if payload.Operation != "draft" {
-			remote = payload.RemoteProductID
-			before, err := w.Client.product(ctx, token, remote, w.Repo.cfg.ExpectedSellerID)
+			if payload.Operation != "publish" && payload.Operation != "unpublish" {
+				return ErrInvalid
+			}
+			identities := payload.RemoteVariants
+			if len(identities) == 0 && len(payload.Core.Variants) == 1 {
+				identities = []PublicationRemoteVariant{{ProductID: payload.RemoteProductID, SKU: payload.RemoteSKU, OriginalSKU: payload.Core.Variants[0].SKU}}
+			}
+			ordered, err := publicationRemoteVariants(payload.Core.Variants, identities)
 			if err != nil {
 				return err
 			}
-			if before.OriginalSKU != payload.Core.Variants[0].SKU || before.SKU != payload.RemoteSKU {
-				return ErrIdentity
-			}
-			quantity, _, err := sellerStock(before, payload.Spec.WarehouseIDs[0])
-			if err != nil || quantity != 0 {
-				return ErrConflict
-			}
-			var eligible bool
-			if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM channel_listings l JOIN tiki_listing_metadata m ON m.listing_id=l.id
+			before := make([]Product, 0, len(ordered))
+			for _, identity := range ordered {
+				p, err := w.Client.product(ctx, token, identity.ProductID, w.Repo.cfg.ExpectedSellerID)
+				if err != nil {
+					return err
+				}
+				if p.OriginalSKU != identity.OriginalSKU || p.SKU != identity.SKU {
+					return ErrIdentity
+				}
+				quantity, _, err := sellerStock(p, payload.Spec.WarehouseIDs[0])
+				if err != nil || quantity != 0 {
+					return ErrConflict
+				}
+				var eligible bool
+				if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM channel_listings l JOIN tiki_listing_metadata m ON m.listing_id=l.id
     JOIN product_variants v ON v.id=l.variant_id WHERE l.channel_id=$1::uuid AND v.product_id=$2::uuid AND v.sku=$3
     AND l.external_product_id=$4 AND l.external_verified_at IS NOT NULL AND l.allocation_state='excluded'
     AND m.scope_generation=$5 AND m.scope_verified_at IS NOT NULL AND m.warehouse_id=$6 AND m.tiki_sku=$7
-    AND NOT EXISTS(SELECT 1 FROM tiki_inventory_write_intents i WHERE i.listing_id=l.id AND i.state IN ('sending','unknown')))`, channel, product, before.OriginalSKU, remote, generation, payload.Spec.WarehouseIDs[0], before.SKU).Scan(&eligible); err != nil || !eligible {
-				return ErrConflict
+					AND NOT EXISTS(SELECT 1 FROM tiki_inventory_write_intents i WHERE i.listing_id=l.id AND i.state IN ('sending','unknown')))`, channel, product, p.OriginalSKU, identity.ProductID, generation, payload.Spec.WarehouseIDs[0], p.SKU).Scan(&eligible); err != nil || !eligible {
+					return ErrConflict
+				}
+				before = append(before, p)
 			}
+			remote = ordered[0].ProductID
 			if state == "queued" {
 				if _, err = conn.Exec(ctx, `UPDATE tiki_publication_deliveries SET state='sending',sent_at=clock_timestamp(),updated_at=clock_timestamp() WHERE request_id=$1::uuid`, id); err != nil {
 					return err
@@ -143,26 +158,30 @@ func (w *PublicationWorker) Step(ctx context.Context) (bool, error) {
 			if payload.Operation == "unpublish" {
 				active = 0
 			}
-			after, err := w.Client.setActive(ctx, token, before, active, state != "queued")
-			if err != nil {
-				final, code = "unknown", "TIKI_ACTIVE_OUTCOME_UNKNOWN"
-				return nil
+			for _, p := range before {
+				after, err := w.Client.setActive(ctx, token, p, active, state != "queued")
+				if err != nil {
+					final, code = "unknown", "TIKI_ACTIVE_OUTCOME_UNKNOWN"
+					return nil
+				}
+				quantity, _, err := sellerStock(after, payload.Spec.WarehouseIDs[0])
+				if err != nil || quantity != 0 {
+					final, code = "unknown", "TIKI_ACTIVE_STOCK_CHANGED"
+					return nil
+				}
 			}
-			quantity, _, err = sellerStock(after, payload.Spec.WarehouseIDs[0])
-			if err != nil || quantity != 0 {
-				final, code = "unknown", "TIKI_ACTIVE_STOCK_CHANGED"
-				return nil
-			}
-			_, err = tx.Exec(ctx, `UPDATE channel_listings l SET listed=$3::boolean,reported_quantity=CASE WHEN $3::boolean THEN 0 ELSE NULL END,reported_at=clock_timestamp(),
+			for _, identity := range ordered {
+				_, err = tx.Exec(ctx, `UPDATE channel_listings l SET listed=$3::boolean,reported_quantity=CASE WHEN $3::boolean THEN 0 ELSE NULL END,reported_at=clock_timestamp(),
  pushed_quantity=CASE WHEN $3::boolean THEN pushed_quantity ELSE NULL END,pushed_on_hand=CASE WHEN $3::boolean THEN pushed_on_hand ELSE NULL END,
  reported_on_hand=CASE WHEN $3::boolean THEN reported_on_hand ELSE NULL END,target_quantity=CASE WHEN $3::boolean THEN target_quantity ELSE NULL END,updated_at=clock_timestamp()
-    FROM product_variants v WHERE l.variant_id=v.id AND l.channel_id=$1::uuid AND v.product_id=$2::uuid;
-   `, channel, product, active == 1)
-			if err != nil {
-				return err
-			}
-			if _, err = tx.Exec(ctx, `UPDATE tiki_listing_metadata SET active=$3,observed_at=clock_timestamp() WHERE channel_id=$1::uuid AND remote_product_id=$2`, channel, remote, active); err != nil {
-				return err
+    FROM product_variants v WHERE l.variant_id=v.id AND l.channel_id=$1::uuid AND v.product_id=$2::uuid AND l.external_product_id=$4;
+   `, channel, product, active == 1, identity.ProductID)
+				if err != nil {
+					return err
+				}
+				if _, err = tx.Exec(ctx, `UPDATE tiki_listing_metadata SET active=$3,observed_at=clock_timestamp() WHERE channel_id=$1::uuid AND remote_product_id=$2`, channel, identity.ProductID, active); err != nil {
+					return err
+				}
 			}
 			final, code = "verified", ""
 			return nil
@@ -242,32 +261,44 @@ func (w *PublicationWorker) Step(ctx context.Context) (bool, error) {
 				final, code = "tracking", "TIKI_IDENTITY_READ_PENDING"
 				return nil
 			}
-			if request.RequestID != tracked.RequestID || request.State != "approved" || request.Kind != "create_product" || len(request.Products) != 1 {
+			if request.RequestID != tracked.RequestID || request.State != "approved" || request.Kind != "create_product" {
 				return ErrConflict
 			}
-			created := request.Products[0]
-			if created.ProductID == "" || created.SKU == "" || created.OriginalSKU != payload.Core.Variants[0].SKU {
-				return ErrConflict
+			identities := make([]PublicationRemoteVariant, 0, len(request.Products))
+			for _, created := range request.Products {
+				identities = append(identities, PublicationRemoteVariant{ProductID: string(created.ProductID), SKU: created.SKU, OriginalSKU: created.OriginalSKU})
 			}
-			p, err := w.Client.product(ctx, token, string(created.ProductID), w.Repo.cfg.ExpectedSellerID)
+			ordered, err := publicationRemoteVariants(payload.Core.Variants, identities)
 			if err != nil {
-				final, code = "tracking", "TIKI_IDENTITY_READ_PENDING"
-				return nil
-			}
-			remote = string(p.ProductID)
-			if p.OriginalSKU != payload.Core.Variants[0].SKU || p.SKU != created.SKU || p.Active == nil || *p.Active != 0 {
-				return ErrConflict
-			}
-			quantity, _, err := sellerStock(p, payload.Spec.WarehouseIDs[0])
-			if err != nil || quantity != 0 {
-				return ErrConflict
-			}
-			if canonicalPrice(p.Price.String()) != payload.Core.Variants[0].Price {
-				return ErrConflict
-			}
-			if err = w.Repo.attachCreatedProduct(ctx, tx, channel, product, p, payload.Spec.WarehouseIDs[0], generation); err != nil {
 				return err
 			}
+			verified := make([]Product, 0, len(ordered))
+			for index, identity := range ordered {
+				p, err := w.Client.product(ctx, token, identity.ProductID, w.Repo.cfg.ExpectedSellerID)
+				if err != nil {
+					final, code = "tracking", "TIKI_IDENTITY_READ_PENDING"
+					return nil
+				}
+				if p.OriginalSKU != identity.OriginalSKU || p.SKU != identity.SKU || p.Active == nil || *p.Active != 0 {
+					return ErrConflict
+				}
+				quantity, _, err := sellerStock(p, payload.Spec.WarehouseIDs[0])
+				if err != nil || quantity != 0 || canonicalPrice(p.Price.String()) != payload.Core.Variants[index].Price {
+					return ErrConflict
+				}
+				verified = append(verified, p)
+			}
+			for _, p := range verified {
+				if err = w.Repo.attachCreatedProduct(ctx, tx, channel, product, p, payload.Spec.WarehouseIDs[0], generation); err != nil {
+					return err
+				}
+			}
+			payload.RemoteVariants = ordered
+			metadata, _ := json.Marshal(map[string]any{"remote_variants": ordered})
+			if _, err = tx.Exec(ctx, `UPDATE tiki_publication_deliveries SET payload=payload||$2::jsonb WHERE request_id=$1::uuid`, id, metadata); err != nil {
+				return err
+			}
+			remote = ordered[0].ProductID
 			final, code = "verified", ""
 			return nil
 		default:
@@ -309,10 +340,13 @@ func (r *Repository) attachCreatedProduct(ctx context.Context, tx pgx.Tx, channe
 	if json.Unmarshal(p.Inventory, &inv) != nil {
 		return ErrInvalid
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO tiki_listing_metadata(listing_id,channel_id,remote_product_id,tiki_sku,seller_sku,active,inventory_type,remote_inventory,warehouse_id,scope_generation,scope_verified_at,stock_baseline,stock_baseline_at)
+	tag, err := tx.Exec(ctx, `INSERT INTO tiki_listing_metadata(listing_id,channel_id,remote_product_id,tiki_sku,seller_sku,active,inventory_type,remote_inventory,warehouse_id,scope_generation,scope_verified_at,stock_baseline,stock_baseline_at)
  VALUES($1::uuid,$2::uuid,$3,$4,$5,0,$6,$7,$8,$9,clock_timestamp(),0,clock_timestamp()) ON CONFLICT(listing_id) DO UPDATE SET
  active=0,remote_inventory=excluded.remote_inventory,warehouse_id=excluded.warehouse_id,scope_generation=excluded.scope_generation,scope_verified_at=clock_timestamp(),stock_baseline=0,stock_baseline_at=clock_timestamp(),observed_at=clock_timestamp()
  WHERE tiki_listing_metadata.remote_product_id=excluded.remote_product_id AND tiki_listing_metadata.tiki_sku=excluded.tiki_sku`, listing, channel, string(p.ProductID), p.SKU, p.OriginalSKU, inv.InventoryType, p.Inventory, warehouse, generation)
+	if err == nil && tag.RowsAffected() != 1 {
+		return ErrConflict
+	}
 	return err
 }
 
@@ -354,11 +388,11 @@ func (w *PublicationWorker) finishPublication(ctx context.Context, id, final, co
 		return err
 	}
 	var documentsStatus, createOutcome string
-	var createResponse json.RawMessage
-	if err = tx.QueryRow(finish, `SELECT COALESCE(payload->>'documents_status',''),COALESCE(payload->>'create_outcome',''),COALESCE(payload->'create_response','{}'::jsonb) FROM tiki_publication_deliveries WHERE request_id=$1::uuid`, id).Scan(&documentsStatus, &createOutcome, &createResponse); err != nil {
+	var createResponse, remoteVariants json.RawMessage
+	if err = tx.QueryRow(finish, `SELECT COALESCE(payload->>'documents_status',''),COALESCE(payload->>'create_outcome',''),COALESCE(payload->'create_response','{}'::jsonb),COALESCE(payload->'remote_variants','[]'::jsonb) FROM tiki_publication_deliveries WHERE request_id=$1::uuid`, id).Scan(&documentsStatus, &createOutcome, &createResponse, &remoteVariants); err != nil {
 		return err
 	}
-	evidence, _ := json.Marshal(map[string]any{"source": "tiki_live", "track_id": track, "tracking_state": trackingState, "tracking_reason": trackingReason, "delivery_state": final, "remote_product_id": remote, "safe_error_code": code, "documents_status": documentsStatus, "create_outcome": createOutcome, "create_response": createResponse})
+	evidence, _ := json.Marshal(map[string]any{"source": "tiki_live", "track_id": track, "tracking_state": trackingState, "tracking_reason": trackingReason, "delivery_state": final, "remote_product_id": remote, "remote_variants": remoteVariants, "safe_error_code": code, "documents_status": documentsStatus, "create_outcome": createOutcome, "create_response": createResponse})
 	if _, err = tx.Exec(finish, `UPDATE channel_publication_requests SET state=$2::varchar(24),last_error_code=NULLIF($3,''),remote_product_id=COALESCE(NULLIF($4,''),remote_product_id),response=$5::jsonb,attempt_count=attempt_count+1,updated_at=clock_timestamp(),
  finished_at=CASE WHEN $2::varchar(24)='sync_pending' THEN NULL ELSE clock_timestamp() END,verified_at=CASE WHEN $2::varchar(24)='verified' THEN clock_timestamp() ELSE NULL END WHERE id=$1::uuid`, id, requestState, code, remote, evidence); err != nil {
 		return err

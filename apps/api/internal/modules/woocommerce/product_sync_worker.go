@@ -502,6 +502,15 @@ func (w *WooProductSyncWorker) syncRemoteProduct(ctx context.Context, job wooPro
 	if err != nil {
 		return wooProductSyncResult{}, err
 	}
+	if !found && job.Operation == string(WooProductSync) {
+		var published bool
+		if err := w.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM woocommerce_product_publications WHERE channel_id=$1::uuid AND product_id=$2::uuid AND publication_state='published')`, job.ChannelID, job.ProductID).Scan(&published); err != nil {
+			return wooProductSyncResult{}, err
+		}
+		if published {
+			return wooProductSyncResult{}, &ClientError{Code: "PUBLISHED_PRODUCT_REQUIRES_REVIEW"}
+		}
+	}
 	productType := "simple"
 	if len(product.Variants) > 1 {
 		productType = "variable"

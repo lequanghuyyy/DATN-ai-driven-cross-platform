@@ -69,7 +69,8 @@ func (s *Service) tikiPreflight(ctx context.Context, q queryer, productID string
 	rows, err := q.Query(ctx, `SELECT v.sku,
 		CASE WHEN cp.override_amount IS NOT NULL AND cp.currency<>p.currency THEN ''
 			ELSE COALESCE(cp.override_amount::text,v.price_minor::text,'') END,
-		CASE WHEN cp.override_amount IS NOT NULL THEN 'channel_override' ELSE 'core' END
+		CASE WHEN cp.override_amount IS NOT NULL THEN 'channel_override' ELSE 'core' END,
+		COALESCE(v.color,''),COALESCE(v.size,'')
 		FROM product_variants v JOIN products p ON p.id=v.product_id
 		LEFT JOIN channel_variant_prices cp ON cp.channel_id=$2::uuid AND cp.variant_id=v.id
 		WHERE v.product_id=$1::uuid AND v.is_active ORDER BY v.sku,v.id`, productID, input.ChannelID)
@@ -79,7 +80,7 @@ func (s *Service) tikiPreflight(ctx context.Context, q queryer, productID string
 	defer rows.Close()
 	for rows.Next() {
 		var variant tiki.PublicationVariant
-		if err := rows.Scan(&variant.SKU, &variant.Price, &variant.Source); err != nil {
+		if err := rows.Scan(&variant.SKU, &variant.Price, &variant.Source, &variant.Color, &variant.Size); err != nil {
 			return Preview{}, err
 		}
 		// PostgreSQL numeric scale is not a fractional price when all decimal places are zero.
@@ -90,19 +91,24 @@ func (s *Service) tikiPreflight(ctx context.Context, q queryer, productID string
 		return Preview{}, err
 	}
 	rows.Close()
-	mediaRows, err := q.Query(ctx, `SELECT m.id::text,m.sha256,m.mime_type FROM product_media m
+	mediaRows, err := q.Query(ctx, `SELECT m.id::text,m.sha256,m.mime_type,m.image_data FROM product_media m
 		WHERE m.product_id=$1::uuid AND (m.variant_id IS NULL OR m.variant_id IN (SELECT id FROM product_variants WHERE product_id=$1::uuid AND is_active))
 		ORDER BY m.is_primary DESC,m.position,m.id LIMIT 12`, productID)
 	if err != nil {
 		return Preview{}, err
 	}
+	usableImages := 0
 	for mediaRows.Next() {
 		var image tiki.PublicationMedia
-		if err := mediaRows.Scan(&image.ID, &image.SHA256, &image.MimeType); err != nil {
+		var data []byte
+		if err := mediaRows.Scan(&image.ID, &image.SHA256, &image.MimeType, &data); err != nil {
 			mediaRows.Close()
 			return Preview{}, err
 		}
 		core.Media = append(core.Media, image)
+		if tiki.UsableCoreImage(image.MimeType, data) {
+			usableImages++
+		}
 	}
 	mediaErr := mediaRows.Err()
 	mediaRows.Close()
@@ -118,6 +124,9 @@ func (s *Service) tikiPreflight(ctx context.Context, q queryer, productID string
 	}
 	if s.tikiProductWrite && input.Operation == OperationDraft {
 		issues = tiki.CreateIssues(spec, core)
+		if spec != nil && len(spec.ImageURLs) == 0 && len(core.Media) > 0 && usableImages == 0 {
+			result.addIssue("TIKI_MEDIA_IMAGE_INVALID", "Không thể chuẩn bị hoặc tự resize ảnh cho Tiki. Thêm ảnh JPG/PNG hợp lệ khác trong Thông tin sản phẩm.", "image_urls")
+		}
 		result.Supported = true
 		retryID := ""
 		if input.RetryRequestID != "" {
@@ -144,13 +153,13 @@ func (s *Service) tikiPreflight(ctx context.Context, q queryer, productID string
 		issues = nil
 		result.Supported = true
 		var eligible bool
-		if err := q.QueryRow(ctx, `SELECT count(*)=1 AND bool_and(l.external_verified_at IS NOT NULL AND l.allocation_state='excluded' AND m.scope_generation=t.generation AND m.scope_verified_at IS NOT NULL AND m.stock_baseline=0 AND m.active IS NOT NULL)
+		if err := q.QueryRow(ctx, `SELECT count(*)=$3 AND count(*)>0 AND bool_and(l.external_verified_at IS NOT NULL AND l.allocation_state='excluded' AND m.scope_generation=t.generation AND m.scope_verified_at IS NOT NULL AND m.stock_baseline=0 AND m.active IS NOT NULL)
 		 FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id JOIN tiki_listing_metadata m ON m.listing_id=l.id JOIN tiki_connections t ON t.channel_id=l.channel_id
-		 WHERE l.channel_id=$1::uuid AND v.product_id=$2::uuid AND v.is_active`, input.ChannelID, productID).Scan(&eligible); err != nil {
+		 WHERE l.channel_id=$1::uuid AND v.product_id=$2::uuid AND v.is_active`, input.ChannelID, productID, len(core.Variants)).Scan(&eligible); err != nil {
 			return Preview{}, err
 		}
 		if !eligible {
-			result.addIssue("TIKI_ACTIVE_REQUIRES_ZERO_EXCLUDED", "Cần đúng một SKU đã xác minh kho, tồn remote bằng 0 và đang ngoài phân bổ.", "operation")
+			result.addIssue("TIKI_ACTIVE_REQUIRES_ZERO_EXCLUDED", "Tất cả SKU cần được xác minh kho, tồn remote bằng 0 và đang ngoài phân bổ.", "operation")
 		}
 	}
 	for _, issue := range issues {
@@ -173,10 +182,32 @@ func (s *Service) enqueueTiki(ctx context.Context, tx pgx.Tx, id, product string
 	}
 	payload := tiki.DeliveryPayload{Operation: string(input.Operation), Spec: tiki.WithOctoflowDefaults(spec), Core: *preview.TikiProduct, ProductVersion: input.ExpectedProductVersion, RetryOfRequestID: input.RetryRequestID}
 	if input.Operation == OperationPublish || input.Operation == OperationUnpublish {
-		var warehouse string
-		if err := tx.QueryRow(ctx, `SELECT l.external_product_id,m.tiki_sku,m.warehouse_id FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id JOIN tiki_listing_metadata m ON m.listing_id=l.id WHERE l.channel_id=$1::uuid AND v.product_id=$2::uuid`, input.ChannelID, product).Scan(&payload.RemoteProductID, &payload.RemoteSKU, &warehouse); err != nil {
+		rows, err := tx.Query(ctx, `SELECT v.sku,l.external_product_id,m.tiki_sku,m.warehouse_id FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id JOIN tiki_listing_metadata m ON m.listing_id=l.id WHERE l.channel_id=$1::uuid AND v.product_id=$2::uuid AND v.is_active ORDER BY v.sku,v.id`, input.ChannelID, product)
+		if err != nil {
 			return err
 		}
+		defer rows.Close()
+		warehouse := ""
+		for rows.Next() {
+			var remote tiki.PublicationRemoteVariant
+			var scope string
+			if err := rows.Scan(&remote.OriginalSKU, &remote.ProductID, &remote.SKU, &scope); err != nil {
+				return err
+			}
+			if warehouse != "" && warehouse != scope {
+				return ErrInvalid
+			}
+			warehouse = scope
+			payload.RemoteVariants = append(payload.RemoteVariants, remote)
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		rows.Close()
+		if len(payload.RemoteVariants) == 0 || len(payload.RemoteVariants) != len(payload.Core.Variants) {
+			return ErrInvalid
+		}
+		payload.RemoteProductID, payload.RemoteSKU = payload.RemoteVariants[0].ProductID, payload.RemoteVariants[0].SKU
 		payload.Spec = &tiki.PublicationSpec{WarehouseIDs: []string{warehouse}}
 	}
 	raw, err := json.Marshal(payload)

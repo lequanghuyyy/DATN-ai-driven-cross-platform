@@ -40,9 +40,9 @@ function timeline(publication: LazadaPublication): Array<{ label: string; detail
   const itemKnown = Boolean(publication.remote_item_id);
   const created = itemKnown || stateReached(publication.state, 'create_submitted');
   const skuVerified = publication.expected_sku_count > 0 && publication.verified_sku_count >= publication.expected_sku_count && publication.mapping_state === 'mapped';
-  const approved = ['qc_approved', 'live', 'inactive'].includes(publication.state) || ['approved', 'live'].includes(publication.qc_status ?? '');
   const rejected = publication.state === 'qc_rejected' || publication.qc_status === 'rejected';
   const live = publication.state === 'live' || publication.state === 'inactive';
+  const pendingQC = ['pending qc', 'pending_qc'].includes((publication.remote_product_status ?? '').trim().toLocaleLowerCase('en'));
   const failedCreate = ['failed', 'blocked', 'needs_reconciliation'].includes(publication.state) && !itemKnown;
   return [
     {
@@ -66,14 +66,9 @@ function timeline(publication: LazadaPublication): Array<{ label: string; detail
       state: skuVerified ? 'done' : publication.state === 'mapping_verification_pending' || created ? 'current' : 'pending',
     },
     {
-      label: 'Chờ Lazada duyệt',
-      detail: rejected ? 'Lazada đã từ chối một hoặc nhiều SKU.' : approved ? 'Lazada đã duyệt sản phẩm.' : publication.state === 'qc_pending' ? 'Sản phẩm đang trong hàng đợi kiểm duyệt của Lazada.' : 'Chưa tới bước kiểm duyệt.',
-      state: rejected ? 'error' : approved ? 'done' : publication.state === 'qc_pending' ? 'current' : 'pending',
-    },
-    {
-      label: 'Trạng thái bán hàng thực tế',
-      detail: live ? (publication.state === 'live' ? 'Lazada xác nhận sản phẩm đang bán.' : 'Lazada xác nhận sản phẩm đã ngừng bán.') : 'Chỉ hiển thị “Đang bán” khi Lazada đã duyệt và đọc lại trạng thái thực tế.',
-      state: live ? 'done' : approved ? 'current' : 'pending',
+      label: 'Trạng thái trên Lazada',
+      detail: rejected ? 'Lazada đã từ chối hoặc khóa sản phẩm.' : live ? (publication.state === 'live' ? 'Lazada xác nhận sản phẩm đang bán.' : 'Lazada xác nhận sản phẩm đã ngừng bán.') : pendingQC ? 'Chờ Lazada duyệt: Lazada trả trạng thái Pending QC.' : skuVerified ? 'Đang đọc lại trạng thái sản phẩm từ Lazada.' : 'Chờ xác minh đủ SKU trước khi xác nhận trạng thái.',
+      state: rejected ? 'error' : live ? 'done' : skuVerified ? 'current' : 'pending',
     },
   ];
 }
@@ -284,7 +279,7 @@ export function LazadaPublicationPanel({
       </ProductChannelNotice> : null}
 
       {publication.state === 'live' ? <ProductChannelNotice kind="success">
-        Lazada đã xác nhận sản phẩm đang bán. Đây là trạng thái cuối sau khi mapping SKU và QC được đọc lại.
+        Lazada đã xác nhận sản phẩm đang bán và OctoFlow đã xác minh đủ SKU.
       </ProductChannelNotice> : null}
 
       {!compact && publication.state !== 'not_exported' ? <div className="grid gap-2" aria-label="Tiến trình đăng Lazada">

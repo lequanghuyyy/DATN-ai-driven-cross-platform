@@ -105,12 +105,14 @@ func (s *InventoryResyncService) ProductInventory(ctx context.Context, channelID
 		COALESCE(l.external_sku,''),COALESCE(l.external_product_id,''),COALESCE(l.external_variant_id,''),
 		COALESCE(l.external_inventory_item_id,''),COALESCE((SELECT warehouse_id FROM tiki_listing_metadata WHERE listing_id=l.id),l.external_location_id,''),COALESCE(l.listed,false),COALESCE(l.allocation_state,'excluded'),
 		CASE c.code WHEN 'tiki' THEN EXISTS(SELECT 1 FROM tiki_listing_metadata tm JOIN tiki_connections tc ON tc.channel_id=tm.channel_id WHERE tm.listing_id=l.id AND tm.scope_generation=tc.generation AND tm.scope_verified_at IS NOT NULL AND tm.warehouse_id IS NOT NULL) WHEN 'lazada' THEN COALESCE(l.external_verified_at IS NOT NULL AND l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL AND l.external_sku=v.sku AND l.quantity_basis='ats',false)
+			WHEN 'woocommerce' THEN COALESCE(l.woocommerce_stock_managed,false)
 			ELSE COALESCE(l.inventory_tracking_enabled,false) END,COALESCE(l.quantity_basis,''),
 		l.external_verified_at,l.target_at,l.reported_at,e.verified_at,e.created_at,
 		COALESCE(l.listed AND l.allocation_state='participating' AND
 			((c.code='lazada' AND l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL AND l.external_sku=v.sku) OR
+			 (c.code='woocommerce' AND l.woocommerce_stock_managed AND NULLIF(l.external_product_id,'') IS NOT NULL AND NULLIF(l.external_variant_id,'') IS NOT NULL AND l.external_sku=v.sku) OR
 			 (c.code='tiki' AND EXISTS(SELECT 1 FROM tiki_listing_metadata tm JOIN tiki_connections tc ON tc.channel_id=tm.channel_id WHERE tm.listing_id=l.id AND tm.scope_generation=tc.generation AND tm.scope_verified_at IS NOT NULL AND tm.warehouse_id IS NOT NULL)) OR
- (c.code NOT IN ('lazada','tiki') AND l.inventory_tracking_enabled AND l.external_inventory_item_id IS NOT NULL AND l.external_location_id IS NOT NULL))
+ (c.code NOT IN ('lazada','tiki','woocommerce') AND l.inventory_tracking_enabled AND l.external_inventory_item_id IS NOT NULL AND l.external_location_id IS NOT NULL))
 			AND l.external_verified_at IS NOT NULL
 			AND l.quantity_basis='ats' AND v.is_active AND p.status='active' AND c.status='connected' AND b.version>0
 			AND l.target_version=b.version AND l.target_allocation_revision=COALESCE(s.current_revision,0)
@@ -224,7 +226,7 @@ func (s *InventoryResyncService) ProductInventory(ctx context.Context, channelID
 			item.PreviewIssue = "CHANNEL_UNAVAILABLE"
 		case !item.InventoryTracked:
 			item.PreviewIssue = "TRACKING_NOT_READY"
-		case item.ExternalLocationID == "":
+		case item.ChannelCode != "woocommerce" && item.ExternalLocationID == "":
 			item.PreviewIssue = "LOCATION_MISSING"
 		case item.QuantityBasis != "ats":
 			item.PreviewIssue = "QUANTITY_BASIS_INVALID"

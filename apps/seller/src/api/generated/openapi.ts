@@ -4884,6 +4884,8 @@ export interface components {
                 price: string;
                 /** @enum {string} */
                 source: "core" | "channel_override";
+                color?: string;
+                size?: string;
             }[];
         };
         PublicationWorkflowChannelSelection: {

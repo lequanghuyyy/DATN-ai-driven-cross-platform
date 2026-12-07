@@ -226,27 +226,10 @@ func (c *Client) publicationOptions(ctx context.Context, token, resource string,
 		}
 		result.Brand = brand
 	case "values":
-		var response struct {
-			Data []struct {
-				ID    RemoteID `json:"id"`
-				Value string   `json:"value"`
-				Code  string   `json:"attribute_code"`
-			} `json:"data"`
-			Paging *Paging `json:"paging"`
+		if q.Get("attribute_id") == "603" {
+			return c.publicationBrandChoices(ctx, token, q.Get("q"))
 		}
-		if err := c.get(ctx, "/integration/v2/attributes/"+q.Get("attribute_id")+"/values", token, url.Values{"q": {q.Get("q")}, "page": {"1"}, "limit": {"100"}}, &response); err != nil {
-			return result, err
-		}
-		if response.Data == nil || len(response.Data) > 100 {
-			return result, ErrInvalid
-		}
-		for _, choice := range response.Data {
-			if choice.ID == "" || choice.Value == "" || len(choice.Value) > 2048 {
-				return result, ErrInvalid
-			}
-			result.Choices = append(result.Choices, PublicationChoice{ID: choice.ID, Name: choice.Value, Code: choice.Code})
-		}
-		result.HasMore = len(response.Data) == 100 || response.Paging != nil && response.Paging.LastPage > 1
+		return c.publicationAttributeValues(ctx, token, q.Get("attribute_id"), q.Get("q"))
 	case "documents":
 		var response struct {
 			Category []PublicationDocument `json:"category"`
@@ -282,5 +265,31 @@ func (c *Client) publicationOptions(ctx context.Context, token, resource string,
 	default:
 		return result, ErrInvalid
 	}
+	return result, nil
+}
+
+func (c *Client) publicationAttributeValues(ctx context.Context, token, attributeID, query string) (PublicationOptions, error) {
+	var result PublicationOptions
+	var response struct {
+		Data []struct {
+			ID    RemoteID `json:"id"`
+			Value string   `json:"value"`
+			Code  string   `json:"attribute_code"`
+		} `json:"data"`
+		Paging *Paging `json:"paging"`
+	}
+	if err := c.get(ctx, "/integration/v2/attributes/"+attributeID+"/values", token, url.Values{"q": {query}, "page": {"1"}, "limit": {"100"}}, &response); err != nil {
+		return result, err
+	}
+	if response.Data == nil || len(response.Data) > 100 {
+		return result, ErrInvalid
+	}
+	for _, choice := range response.Data {
+		if choice.ID == "" || choice.Value == "" || len(choice.Value) > 2048 {
+			return result, ErrInvalid
+		}
+		result.Choices = append(result.Choices, PublicationChoice{ID: choice.ID, Name: choice.Value, Code: choice.Code})
+	}
+	result.HasMore = len(response.Data) == 100 || response.Paging != nil && response.Paging.LastPage > 1
 	return result, nil
 }
