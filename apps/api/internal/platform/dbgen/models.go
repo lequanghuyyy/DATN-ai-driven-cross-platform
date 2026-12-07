@@ -243,6 +243,7 @@ type ChannelOrderPollRequest struct {
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 	StartedAt      pgtype.Timestamptz `json:"started_at"`
 	FinishedAt     pgtype.Timestamptz `json:"finished_at"`
+	Scheduled      bool               `json:"scheduled"`
 }
 
 type ChannelProductPublication struct {

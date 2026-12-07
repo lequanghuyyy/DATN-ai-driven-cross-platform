@@ -15,16 +15,17 @@ import (
 )
 
 type OrderWorker struct {
-	Repo    *Repository
-	Client  *Client
-	Inbound orders.TransactionalInboundCommands
+	Interval time.Duration
+	Repo     *Repository
+	Client   *Client
+	Inbound  orders.TransactionalInboundCommands
 }
 
 func (w *OrderWorker) Run(ctx context.Context) error {
 	if w == nil || w.Repo == nil || !w.Repo.cfg.OrderImportEnabled || w.Inbound == nil {
 		return ErrNotConnected
 	}
-	return w.Repo.runOrderScheduler(ctx)
+	return w.Repo.runOrderScheduler(ctx, w.Interval)
 }
 
 type orderReceipt struct {

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
 )
 
 type QueueConfiguration struct {
@@ -414,9 +415,9 @@ func (r *Repository) consumeBatch(ctx context.Context, q orderQueue, token strin
 }
 
 // Uses the existing durable channel order-poll scheduler, actor audit and active-job uniqueness.
-func (r *Repository) scheduleOrders(ctx context.Context) error {
-	_, err := r.pool.Exec(ctx, `INSERT INTO channel_order_poll_requests(channel_id,connector,requested_by,idempotency_key)
-		SELECT q.channel_id,'tiki',q.approved_by,'tiki.'||q.generation::text||'.'||floor(extract(epoch FROM clock_timestamp())/60)::text
+func (r *Repository) scheduleOrders(ctx context.Context, interval time.Duration) error {
+	_, err := r.pool.Exec(ctx, `INSERT INTO channel_order_poll_requests(channel_id,connector,requested_by,scheduled,idempotency_key)
+		SELECT q.channel_id,'tiki',q.approved_by,true,'tiki.'||q.generation::text||'.'||floor(extract(epoch FROM statement_timestamp())/$2::double precision)::text
 		FROM tiki_order_queues q JOIN tiki_connections t ON t.channel_id=q.channel_id JOIN channels c ON c.id=q.channel_id
 		WHERE q.enabled AND q.generation=t.generation AND q.credential_fingerprint=t.credential_fingerprint
 		AND t.status='connected' AND c.status='connected'
@@ -424,15 +425,18 @@ func (r *Repository) scheduleOrders(ctx context.Context) error {
 			AND (r.state IN ('pending','running') OR r.state='quarantined' AND r.attempts<8))
 			OR EXISTS(SELECT 1 FROM tiki_order_backfills b WHERE b.channel_id=q.channel_id AND b.state='queued' AND b.generation=q.generation))
 		AND NOT EXISTS(SELECT 1 FROM channel_order_poll_requests p WHERE p.channel_id=q.channel_id AND p.status IN ('queued','running'))
-		ON CONFLICT DO NOTHING`, r.cfg.QueueConsumeEnabled)
+		ON CONFLICT DO NOTHING`, r.cfg.QueueConsumeEnabled, interval.Seconds())
 	return err
 }
 
-func (r *Repository) runOrderScheduler(ctx context.Context) error {
-	ticker := time.NewTicker(time.Minute)
+func (r *Repository) runOrderScheduler(ctx context.Context, interval time.Duration) error {
+	if interval <= 0 {
+		interval = config.DefaultOrderPollInterval
+	}
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
-		if err := r.scheduleOrders(ctx); err != nil && ctx.Err() == nil {
+		if err := r.scheduleOrders(ctx, interval); err != nil && ctx.Err() == nil {
 			slog.Warn("Tiki order scheduler deferred", "error_code", "TIKI_ORDER_SCHEDULER_UNAVAILABLE")
 		}
 		select {

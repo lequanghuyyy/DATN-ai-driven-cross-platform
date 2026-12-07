@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/channels"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
@@ -116,6 +117,30 @@ func TestQueueDurabilityQuarantineRecoveryAndSharedOutbox(t *testing.T) {
 	if err = repo.ConfigureOrders(ctx, channel, actor, client, QueueConfiguration{QueueCode: queue, Enabled: true, ConsumeEvents: true}); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("manual poll after scheduled scan", func(t *testing.T) {
+		if err := repo.scheduleOrders(ctx, 10*time.Second); err != nil {
+			t.Fatal(err)
+		}
+		polls := channels.NewRepository(db.Pool).WithRuntimeFeatures(channels.RuntimeFeatures{TikiEnabled: true, TikiOrderImport: true})
+		if _, err := polls.RequestOrderPoll(ctx, channel, "manual-1", actor); !errors.Is(err, channels.ErrPollConflict) {
+			t.Fatalf("expected active scan to block manual poll, got %v", err)
+		}
+		finishPoll := func() {
+			t.Helper()
+			result, err := db.Pool.Exec(ctx, `UPDATE channel_order_poll_requests SET status='completed',finished_at=clock_timestamp() WHERE channel_id=$1::uuid AND status='queued'`, channel)
+			if err != nil || result.RowsAffected() != 1 {
+				t.Fatalf("expected one queued poll, got %v, %v", result, err)
+			}
+		}
+		finishPoll()
+		if _, err := polls.RequestOrderPoll(ctx, channel, "manual-1", actor); err != nil {
+			t.Fatal(err)
+		}
+		finishPoll()
+		if _, err := polls.RequestOrderPoll(ctx, channel, "manual-2", actor); !errors.Is(err, channels.ErrPollConflict) {
+			t.Fatalf("expected manual poll cooldown, got %v", err)
+		}
+	})
 	scope, token, err := repo.mappingToken(ctx, channel, client)
 	if err != nil {
 		t.Fatal(err)

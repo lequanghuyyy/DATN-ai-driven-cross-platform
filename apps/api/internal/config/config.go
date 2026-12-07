@@ -14,6 +14,8 @@ import (
 	"time"
 )
 
+const DefaultOrderPollInterval = 10 * time.Second
+
 type Config struct {
 	Env           string
 	HTTPAddr      string
@@ -41,6 +43,7 @@ type Config struct {
 	// discovery when this is disabled; explicit allocation plans remain available.
 	InventorySyncMode      string
 	PollInterval           time.Duration
+	OrderPollInterval      time.Duration
 	AllocationWeights      map[string]int64
 	ReconciliationEnabled  bool
 	ReconciliationInterval time.Duration
@@ -208,6 +211,10 @@ func From(get func(string) string) (Config, error) {
 		return c, fmt.Errorf("INVENTORY_SYNC_MODE must be eda, polling or disabled")
 	}
 	// Automatic Core allocation discovery uses durable outbox and membership-revision signals.
+	c.OrderPollInterval, err = time.ParseDuration(value("ORDER_POLL_INTERVAL", DefaultOrderPollInterval.String()))
+	if err != nil || c.OrderPollInterval < time.Second {
+		return c, fmt.Errorf("ORDER_POLL_INTERVAL must be at least 1s")
+	}
 	c.PollInterval, err = time.ParseDuration(value("POLL_INTERVAL", "5s"))
 	if err != nil || c.PollInterval < 0 || c.PollInterval > 10*time.Minute {
 		return c, fmt.Errorf("POLL_INTERVAL must be >=0 and <=10m")

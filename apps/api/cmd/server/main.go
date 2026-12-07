@@ -215,7 +215,7 @@ func run(logger *slog.Logger) error {
 	shopifyAdapter := shopify.NewAdapter(cfg.Shopify, pool)
 	shopifyWebhookWorker := &shopify.WebhookWorker{Pool: pool, Inbound: deps.Inbound, Client: shopifyAdapter.Client(), Interval: time.Second, Batch: 20}
 	shopifyOrderPoller := &shopify.ShopifyOrderPoller{Pool: pool, Client: shopifyAdapter.Client(), Inbound: deps.Inbound,
-		Interval: 20 * time.Second, Logger: logger}
+		Interval: cfg.OrderPollInterval, Logger: logger}
 	shopifyProductSyncWorker := &shopify.ShopifyProductSyncWorker{Pool: pool, Adapter: shopifyAdapter,
 		Interval: 5 * time.Second, Batch: 20, Logger: logger}
 	shopifyLifecycleWorker := &shopify.ShopifyLifecycleWorker{Pool: pool, Adapter: shopifyAdapter,
@@ -311,7 +311,7 @@ func run(logger *slog.Logger) error {
 		// still uses the same lifecycle and transactional outbox, never a stock shortcut.
 		tikiInbound := orders.NewInboundService(pool).WithTikiOrderImport(true, tiki.CredentialFingerprint(cfg.Tiki)).
 			WithEvents(func(q *dbgen.Queries) outbox.Recorder { return outbox.NewSQLRecorder(q) })
-		tikiOrders := &tiki.OrderWorker{Repo: deps.Tiki.Repo, Client: deps.Tiki.Client, Inbound: tikiInbound}
+		tikiOrders := &tiki.OrderWorker{Repo: deps.Tiki.Repo, Client: deps.Tiki.Client, Inbound: tikiInbound, Interval: cfg.OrderPollInterval}
 		deps.Tiki.Orders = tikiOrders
 		if deps.OrderPollers == nil {
 			deps.OrderPollers = make(map[string]channels.OrderPoller)
@@ -333,7 +333,7 @@ func run(logger *slog.Logger) error {
 			// connector worker still needs the shared transactional inbound service.
 			lazadaInbound = orders.NewInboundService(pool)
 		}
-		lazadaPoller := &lazada.OrderPoller{Pool: pool, Repo: deps.Lazada.Repo, Client: deps.Lazada.Client, Inbound: lazadaInbound, Interval: 15 * time.Minute}
+		lazadaPoller := &lazada.OrderPoller{Pool: pool, Repo: deps.Lazada.Repo, Client: deps.Lazada.Client, Inbound: lazadaInbound, Interval: cfg.OrderPollInterval}
 		deps.Lazada.OrderPoller = lazadaPoller
 		if deps.OrderPollers == nil {
 			deps.OrderPollers = make(map[string]channels.OrderPoller)
@@ -401,7 +401,7 @@ func run(logger *slog.Logger) error {
 	var wooOrderWorker *woocommerce.OrderWorker
 	if cfg.WooCommerce.Enabled && cfg.WooCommerce.OrderImportEnabled && deps.Inbound != nil {
 		wooOrderWorker = &woocommerce.OrderWorker{Config: cfg.WooCommerce, Pool: pool, Client: woocommerceClient,
-			Inbound: deps.Inbound, Interval: 2 * time.Minute, Batch: 20, Logger: logger}
+			Inbound: deps.Inbound, Interval: cfg.OrderPollInterval, Batch: 20, Logger: logger}
 		if deps.OrderPollers == nil {
 			deps.OrderPollers = make(map[string]channels.OrderPoller)
 		}
@@ -416,7 +416,7 @@ func run(logger *slog.Logger) error {
 		}()
 		defer func() { cancelOrder(); <-workerDone }()
 	}
-	ebayOrderPoller := &ebay.OrderPoller{Repo: ebayRepo, Client: ebayClient, Inbound: deps.Inbound, Pool: pool, Interval: 2 * time.Minute, Logger: logger}
+	ebayOrderPoller := &ebay.OrderPoller{Repo: ebayRepo, Client: ebayClient, Inbound: deps.Inbound, Pool: pool, Interval: cfg.OrderPollInterval, Logger: logger}
 	if cfg.Ebay.Enabled && deps.Inbound != nil {
 		if deps.OrderPollers == nil {
 			deps.OrderPollers = make(map[string]channels.OrderPoller)

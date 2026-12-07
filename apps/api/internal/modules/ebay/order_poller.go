@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
 )
 
@@ -41,7 +42,7 @@ func (p *OrderPoller) Run(ctx context.Context) error {
 	}
 	interval := p.Interval
 	if interval <= 0 {
-		interval = 2 * time.Minute
+		interval = config.DefaultOrderPollInterval
 	}
 	if _, err := p.Step(ctx); err != nil && !errors.Is(err, context.Canceled) {
 		p.logError(err)
