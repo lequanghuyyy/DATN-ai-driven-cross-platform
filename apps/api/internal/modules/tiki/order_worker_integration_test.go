@@ -54,6 +54,7 @@ func TestQueueDurabilityQuarantineRecoveryAndSharedOutbox(t *testing.T) {
 	channel := ""
 	var postCalls, ackCalls int
 	backfillStatus := 200
+	orderDetail := []byte(strings.ReplaceAll(string(acceptedDetail(t, "queueing")), "seller_confirmed", "waiting"))
 	backfillResponse := `{"data":[{"code":"950030154"}],"paging":{"total":1,"current_page":1,"last_page":1,"per_page":20}}`
 	client := fixtureClient(func(req *http.Request) (*http.Response, error) {
 		if req.Method == http.MethodPost {
@@ -95,7 +96,7 @@ func TestQueueDurabilityQuarantineRecoveryAndSharedOutbox(t *testing.T) {
 			}
 			return response(200, `{"status":"ok"}`), nil
 		case "/integration/v2/orders/950030154":
-			return response(200, string(acceptedDetail(t, "queueing"))), nil
+			return response(200, string(orderDetail)), nil
 		case "/integration/v2/orders":
 			if req.URL.Query().Get("updated_from_date") != "" || req.URL.Query().Get("created_from_date") == "" {
 				t.Fatal("used deprecated updated-date polling")
@@ -182,6 +183,10 @@ func TestQueueDurabilityQuarantineRecoveryAndSharedOutbox(t *testing.T) {
 	if err = db.Pool.QueryRow(ctx, `SELECT count(*) FROM orders`).Scan(&count); err != nil || count != 1 {
 		t.Fatal("order identity not unique")
 	}
+	var orderStatus string
+	if err = db.Pool.QueryRow(ctx, `SELECT status FROM orders`).Scan(&orderStatus); err != nil || orderStatus != "placed" {
+		t.Fatal("waiting seller confirmation was incorrectly promoted to confirmed")
+	}
 	if _, err = db.Pool.Exec(ctx, `UPDATE tiki_order_receipts SET state='pending',attempts=0,next_attempt_at=clock_timestamp() WHERE id=$1::uuid`, receipt.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -199,6 +204,24 @@ func TestQueueDurabilityQuarantineRecoveryAndSharedOutbox(t *testing.T) {
 	}
 	if err = worker.finishReceipt(ctx, q, receipt, nil, orders.CanonicalOrderEvent{}, "STALE_WORKER"); !errors.Is(err, ErrConflict) {
 		t.Fatal("stale lease owner wrote a result")
+	}
+	// A later seller confirmation progresses the existing order without selling stock twice.
+	orderDetail = acceptedDetail(t, "queueing")
+	if _, err = db.Pool.Exec(ctx, `UPDATE tiki_order_receipts SET state='pending',attempts=0,next_attempt_at=clock_timestamp() WHERE id=$1::uuid`, receipt.ID); err != nil {
+		t.Fatal(err)
+	}
+	confirmed, err := worker.claimReceipt(ctx, channel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = worker.processReceipt(ctx, q, token, confirmed); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Pool.QueryRow(ctx, `SELECT status FROM orders`).Scan(&orderStatus); err != nil || orderStatus != "confirmed" {
+		t.Fatal("seller confirmation did not progress the imported order")
+	}
+	if err = db.Pool.QueryRow(ctx, `SELECT on_hand FROM inventory_balances WHERE variant_id=$1::uuid`, variant).Scan(&after); err != nil || after != onHand {
+		t.Fatal("seller confirmation sold stock twice")
 	}
 	var public OrderIntakeState
 	public, err = repo.OrderIntake(ctx, channel, 1)

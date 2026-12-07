@@ -104,7 +104,8 @@ func intakeOrder(raw []byte, scope NormalizationContext, generation int64) (orde
 		if len(item.Withdrawals) > 0 || status != "canceled" && item.Confirmation.Status == "seller_canceled" {
 			return event, "PARTIAL_CANCELLATION_OR_WITHDRAWAL"
 		}
-		if status != "canceled" && item.Confirmation.Status != "seller_confirmed" && item.Confirmation.Status != "ready_to_pick" {
+		waitingForSeller := item.Confirmation.Status == "waiting" && (status == "queueing" || status == "cho_in")
+		if status != "canceled" && item.Confirmation.Status != "seller_confirmed" && item.Confirmation.Status != "ready_to_pick" && !waitingForSeller {
 			return event, "SELLER_CONFIRMATION_REQUIRED"
 		}
 	}
@@ -145,6 +146,38 @@ func intakeOrder(raw []byte, scope NormalizationContext, generation int64) (orde
 		return event, "INVALID_CANONICAL_ORDER"
 	}
 	return event, ""
+}
+
+func orderLifecycleTarget(raw []byte, status string) string {
+	switch status {
+	case "queueing", "cho_in":
+		// Tiki accepts the order before the seller confirms availability.
+		var detail struct {
+			Items []struct {
+				Confirmation struct {
+					Status string `json:"status"`
+				} `json:"confirmation"`
+			} `json:"items"`
+		}
+		if json.Unmarshal(raw, &detail) != nil || len(detail.Items) == 0 {
+			return ""
+		}
+		for _, item := range detail.Items {
+			if item.Confirmation.Status != "seller_confirmed" && item.Confirmation.Status != "ready_to_pick" {
+				return ""
+			}
+		}
+		return "confirmed"
+	case "picking", "dang_lay_hang":
+		return "confirmed"
+	case "packaging", "dang_dong_goi", "finished_packing", "dong_goi_xong", "ready_to_ship", "len_ke":
+		return "packed"
+	case "shipping", "dang_van_chuyen", "handover_to_partner", "ban_giao_doi_tac":
+		return "shipped"
+	case "successful_delivery", "delivered", "giao_hang_thanh_cong":
+		return "delivered"
+	}
+	return ""
 }
 
 type orderAdapter struct{}

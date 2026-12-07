@@ -210,17 +210,7 @@ func (w *OrderWorker) finishReceipt(ctx context.Context, q orderQueue, r orderRe
 		raw, _ := json.Marshal(event)
 		result, err = w.Inbound.ReceiveTx(ctx, business, orderAdapter{}, raw)
 		if err == nil && result.Status == orders.InboundProcessed && event.EventType != orders.InboundCancelled {
-			target := ""
-			switch event.ExternalStatus {
-			case "queueing", "cho_in", "picking", "dang_lay_hang":
-				target = "confirmed"
-			case "packaging", "dang_dong_goi", "finished_packing", "dong_goi_xong", "ready_to_ship", "len_ke":
-				target = "packed"
-			case "shipping", "dang_van_chuyen", "handover_to_partner", "ban_giao_doi_tac":
-				target = "shipped"
-			case "successful_delivery", "delivered", "giao_hang_thanh_cong":
-				target = "delivered"
-			}
+			target := orderLifecycleTarget(detail, event.ExternalStatus)
 			if target != "" {
 				event.EventType, event.LifecycleTarget = orders.InboundUpdated, target
 				event.EventID += ".progress"

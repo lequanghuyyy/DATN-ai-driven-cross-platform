@@ -1,5 +1,14 @@
 # Tiki In-house App — implementation and acceptance ledger
 
+## Order intake correction (2026-12-07)
+
+Orders in `queueing` / `cho_in` with item confirmation `waiting` are accepted into Core as `placed`.
+Tiki has already accepted these buyer orders; seller availability confirmation remains a separate action.
+Only a fresh detail with every item `seller_confirmed` / `ready_to_pick` can promote a queueing order to
+`confirmed`. Missing/unknown confirmations and waiting confirmations on later fulfillment states remain
+quarantined. Shared SKU mapping, stock lifecycle, idempotency and transactional outbox checks still apply.
+See [Tiki order status](https://open.tiki.vn/docs/docs/current/guides/tiki-theory-v2/order-status-v2/).
+
 ## Guided publication configuration (2026-12-02)
 
 Update (2026-12-07): creation supports 1–50 active Core SKUs in one request and one seller warehouse.

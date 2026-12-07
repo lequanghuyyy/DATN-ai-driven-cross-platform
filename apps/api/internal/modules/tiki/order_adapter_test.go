@@ -60,6 +60,49 @@ func TestIntakeUsesLatestAcceptedDetailAndStableCanonicalIdentity(t *testing.T) 
 	}
 }
 
+func TestIntakeAcceptsQueueingOrdersAwaitingSellerConfirmation(t *testing.T) {
+	for _, status := range []string{"queueing", "cho_in"} {
+		t.Run(status, func(t *testing.T) {
+			raw := []byte(strings.ReplaceAll(string(acceptedDetail(t, status)), "seller_confirmed", "waiting"))
+			event, reason := intakeOrder(raw, normalizationScope(), 1)
+			if reason != "" || event.EventType != "created" || event.ExternalStatus != status || event.LifecycleTarget != "" {
+				t.Fatalf("accepted Tiki order awaiting seller confirmation was not imported as placed: reason=%q type=%q status=%q target=%q", reason, event.EventType, event.ExternalStatus, event.LifecycleTarget)
+			}
+		})
+	}
+}
+
+func TestOrderLifecycleTargetKeepsUnconfirmedQueueingOrdersPlaced(t *testing.T) {
+	for _, tc := range []struct {
+		name, raw, status, target string
+	}{
+		{"waiting", `{"items":[{"confirmation":{"status":"waiting"}}]}`, "queueing", ""},
+		{"waiting_vn", `{"items":[{"confirmation":{"status":"waiting"}}]}`, "cho_in", ""},
+		{"confirmed", `{"items":[{"confirmation":{"status":"seller_confirmed"}}]}`, "queueing", "confirmed"},
+		{"ready_to_pick", `{"items":[{"confirmation":{"status":"ready_to_pick"}}]}`, "queueing", "confirmed"},
+		{"mixed", `{"items":[{"confirmation":{"status":"seller_confirmed"}},{"confirmation":{"status":"waiting"}}]}`, "queueing", ""},
+		{"missing", `{"items":[{}]}`, "queueing", ""},
+		{"empty", `{"items":[]}`, "queueing", ""},
+		{"invalid", `{`, "queueing", ""},
+		{"packed", `{}`, "packaging", "packed"},
+		{"shipped", `{}`, "shipping", "shipped"},
+		{"delivered", `{}`, "delivered", "delivered"},
+		{"cancelled", `{}`, "canceled", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if target := orderLifecycleTarget([]byte(tc.raw), tc.status); target != tc.target {
+				t.Fatalf("target=%q, want %q", target, tc.target)
+			}
+		})
+	}
+	for _, status := range []string{"picking", "packaging", "shipping", "delivered"} {
+		raw := []byte(strings.ReplaceAll(string(acceptedDetail(t, status)), "seller_confirmed", "waiting"))
+		if _, reason := intakeOrder(raw, normalizationScope(), 1); reason != "SELLER_CONFIRMATION_REQUIRED" {
+			t.Fatalf("advanced order %q bypassed seller confirmation: %q", status, reason)
+		}
+	}
+}
+
 func TestIntakeQuarantinesUnsafeOrdersWithoutInferringStockReturns(t *testing.T) {
 	base := string(acceptedDetail(t, "queueing"))
 	for _, tc := range []struct{ old, new, reason string }{
@@ -67,7 +110,7 @@ func TestIntakeQuarantinesUnsafeOrdersWithoutInferringStockReturns(t *testing.T)
 		{`"status":"queueing"`, `"status":"FUTURE"`, "UNKNOWN_ORDER_STATUS"},
 		{`"is_rma":false`, `"is_rma":true`, "RMA_OR_SPLIT_REQUIRES_REVIEW"},
 		{`"inventory_type":"backorder"`, `"inventory_type":"instock"`, "NON_CORE_WAREHOUSE_STOCK"},
-		{`"seller_confirmed"`, `"waiting"`, "SELLER_CONFIRMATION_REQUIRED"},
+		{`"seller_confirmed"`, `"FUTURE"`, "SELLER_CONFIRMATION_REQUIRED"},
 		{`"seller_confirmed"`, `"seller_canceled"`, "PARTIAL_CANCELLATION_OR_WITHDRAWAL"},
 		{`"fulfillment_type":"cross_border"`, `"fulfillment_type":"instant_delivery"`, "UNSUPPORTED_FULFILLMENT"},
 	} {
