@@ -19,6 +19,7 @@ async function fixtureAPI(page: Page, statusFailure = { enabled: false }) {
       data = resource === 'setup' ? { models: ['backorder'], warehouses: [{ id: '42', name: 'Kho fixture' }] }
         : resource === 'categories' ? { choices: [{ id: '9988', name: 'Danh mục fixture' }], has_more: false }
         : resource === 'attributes' ? { category_name: 'Danh mục fixture', attributes: [] }
+        : resource === 'brand' ? { brand: { name: 'OEM', is_active: true, is_document_required: false } }
         : { documents: [], documents_status: 'verified', brand_required: false, has_more: false };
     }
     else if (path.endsWith('/prices')) data = { product_id: productId, prices: ['tiki', 'lazada'].map((code) => ({ channel_id: code === 'tiki' ? id : 'lazada-fixture', channel_code: code, channel_name: code === 'tiki' ? 'octoflow' : 'Lazada VN', variant_id: variantId, sku: 'CORE-A', core_currency: 'VND', currency: 'VND', core_price_minor: 790000, desired_amount: '', revision: 0, sync_state: 'unconfigured', write_enabled: false })) };
