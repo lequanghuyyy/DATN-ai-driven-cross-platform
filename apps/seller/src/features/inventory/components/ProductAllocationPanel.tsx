@@ -704,8 +704,6 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
           <option value="dedicated">Dành quota riêng cho POS (Dedicated)</option>
         </Select>
         <Input label="Quota POS mong muốn" type="number" inputMode="numeric" min="0" step="1" value={desiredPOSQuota} disabled={!canExecute || desiredPOSMode === 'shared' || !posState || posLoading || locked || busy !== null} onChange={(event) => { setDesiredPOSQuota(event.target.value); invalidatePreview(); }} />
-        <p className="font-body text-caption leading-5 text-graphite sm:col-span-2">Quota mong muốn chưa có hiệu lực. POS chỉ được bán theo quota đang có hiệu lực và số POS remaining do Backend trả về.</p>
-        {desiredPOSMode === 'shared' ? <p className="font-body text-caption leading-5 text-graphite sm:col-span-2">Shared dùng Core ATS chung với các kênh; chế độ này không bảo vệ POS khỏi việc tồn đã được công bố online.</p> : null}
         {desiredPOSMode === 'dedicated' && !quotaInputValid ? <p role="alert" className="font-body text-caption text-error sm:col-span-2">Nhập quota là số nguyên không âm trong giới hạn an toàn.</p> : null}
         {desiredPOSMode === 'dedicated' && desiredQuotaNumber !== null && desiredQuotaNumber > posRemaining ? <p className="rounded-control bg-amber-50 px-3 py-2 font-body text-body-sm leading-5 text-amber-950 sm:col-span-2">OctoFlow cần giảm và xác minh tồn trên các kênh online trước khi số lượng mới được phép bán tại quầy.</p> : null}
         {posLoading ? <p role="status" className="font-body text-caption text-graphite sm:col-span-2">Đang đọc quota POS và revision mới nhất…</p> : null}
@@ -732,7 +730,7 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
 
     <Card className="grid gap-4 p-5">
       <div ref={adjustmentRef} className="grid scroll-mt-4 gap-3 rounded-control border border-outline-variant bg-surface-container-low p-4">
-        <div><h3 className="font-display text-lg font-bold text-on-surface">Điều chỉnh tồn theo kênh</h3><p className="font-body text-caption text-graphite">Chọn thao tác và số lượng. Tồn thực tế trong kho không thay đổi.</p></div>
+        <h3 className="font-display text-lg font-bold text-on-surface">Điều chỉnh tồn theo kênh</h3>
         <Select label="Thao tác" value={adjustmentType} disabled={locked || busy !== null} onChange={(event) => { setAdjustmentType(event.target.value as typeof adjustmentType); setSourceListing(''); setDestinationListing(''); invalidatePreview(); }}>
           <option value="">Phân bổ theo chính sách</option><option value="transfer">Chuyển giữa các kênh</option><option value="add">Cấp thêm cho kênh</option><option value="withdraw">Thu hồi từ kênh</option>
         </Select>

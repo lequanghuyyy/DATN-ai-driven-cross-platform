@@ -18,7 +18,7 @@ export function ChannelPriceManager({ productId, canWrite, channelCodes, onSaved
   const [drafts, setDrafts] = useState<Record<string, { amount: string; currency: string; reason: string }>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
-  const [busyKey, setBusyKey] = useState('');
+  const [busy, setBusy] = useState<{ key: string; action: 'save' | 'reconcile' } | null>(null);
   const [message, setMessage] = useState('');
   const requestKeys = useRef<Record<string, { fingerprint: string; key: string }>>({});
   const load = useCallback(async (signal?: AbortSignal) => {
@@ -58,8 +58,8 @@ export function ChannelPriceManager({ productId, canWrite, channelCodes, onSaved
   const save = async (row: ChannelVariantPrice) => {
     const key = priceKey(row);
     const draft = drafts[key];
-    if (!draft) return;
-    setBusyKey(key); setError(null); setMessage('');
+    if (!draft || busy) return;
+    setBusy({ key, action: 'save' }); setError(null); setMessage('');
     try {
       const fingerprint = JSON.stringify([productId, row.revision, draft]);
       if (requestKeys.current[key]?.fingerprint !== fingerprint) requestKeys.current[key] = { fingerprint, key: newIdempotencyKey(`channel-price-${row.variant_id}`) };
@@ -79,7 +79,7 @@ export function ChannelPriceManager({ productId, canWrite, channelCodes, onSaved
     } catch (reason) {
       setError(reason);
     } finally {
-      setBusyKey('');
+      setBusy(null);
     }
   };
   const visibleRows = channelCodes ? rows.filter((row) => channelCodes.includes(row.channel_code)) : rows;
@@ -98,10 +98,11 @@ export function ChannelPriceManager({ productId, canWrite, channelCodes, onSaved
       {visibleRows.map((row) => {
         const key = priceKey(row);
         const draft = drafts[key] ?? { amount: '', currency: row.currency, reason: '' };
-        const isBusy = busyKey === key;
+        const isBusy = busy?.key === key;
         const fallbackCurrencyBlocked = row.channel_code !== 'ebay' && row.core_currency !== row.currency;
         const localOnly = row.channel_code === 'lazada' || row.channel_code === 'tiki' && !row.write_enabled;
         const invalidTikiPrice = row.channel_code === 'tiki' && !/^[1-9][0-9]{0,13}$/.test(draft.amount.trim());
+        const outcomeUnknown = row.channel_code === 'tiki' && row.last_error_code === 'TIKI_PRICE_OUTCOME_UNKNOWN';
         return <article key={key} className="grid min-w-0 gap-4 rounded-control border border-outline-variant/60 bg-surface-container-low p-4">
           <header className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0"><code className="break-all font-mono text-body-sm font-bold text-on-surface">{row.sku}</code><p className="mt-1 text-caption text-graphite">{channelLabel[row.channel_code] || row.channel_code} · Core {row.core_currency}</p>{row.channel_name && row.channel_name !== channelLabel[row.channel_code] ? <p className="mt-1 break-words text-caption text-graphite">Gian hàng: {row.channel_name}</p> : null}</div>
@@ -118,11 +119,12 @@ export function ChannelPriceManager({ productId, canWrite, channelCodes, onSaved
               {row.last_error_code ? <code className="break-all text-caption text-error">{row.last_error_code}</code> : null}
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {row.channel_code === 'tiki' && row.last_error_code === 'TIKI_PRICE_OUTCOME_UNKNOWN' ? <Button size="sm" variant="secondary" disabled={!canWrite || !row.write_enabled || isBusy} onClick={() => {
-                setBusyKey(key); setError(null);
-                void reconcileChannelPrice(productId,row.channel_id,row.variant_id).then(() => { setMessage('Đã yêu cầu đọc lại giá; không gửi lại lệnh ghi.'); return load(); }).catch(setError).finally(() => setBusyKey(''));
+              {outcomeUnknown ? <Button size="sm" variant="secondary" disabled={!canWrite || !row.write_enabled || busy !== null} loading={isBusy && busy?.action === 'reconcile'} loadingLabel="Đang đọc lại…" onClick={() => {
+                if (busy) return;
+                setBusy({ key, action: 'reconcile' }); setError(null); setMessage('');
+                void reconcileChannelPrice(productId,row.channel_id,row.variant_id).then(() => { setMessage('Đã yêu cầu đọc lại giá; không gửi lại lệnh ghi.'); return load(); }).catch(setError).finally(() => setBusy(null));
               }}>Đọc lại kết quả Tiki</Button> : null}
-              <Button size="sm" disabled={!canWrite || (!localOnly && !row.write_enabled) || isBusy || fallbackCurrencyBlocked || invalidTikiPrice || !draft.amount.trim() || !draft.reason.trim()} loading={isBusy} onClick={() => void save(row)}>{localOnly ? 'Lưu giá riêng' : row.channel_code === 'shopify' ? 'Lưu giá kênh' : 'Lưu và đồng bộ'}</Button>
+              <Button size="sm" disabled={!canWrite || (!localOnly && !row.write_enabled) || busy !== null || outcomeUnknown || fallbackCurrencyBlocked || invalidTikiPrice || !draft.amount.trim() || !draft.reason.trim()} loading={isBusy && busy?.action === 'save'} loadingLabel="Đang lưu giá…" title={outcomeUnknown ? 'Đọc lại kết quả Tiki trước khi lưu giá mới.' : undefined} onClick={() => void save(row)}>Lưu giá riêng</Button>
             </div>
           </footer>
           {fallbackCurrencyBlocked ? <p className="text-caption text-error">Currency của kênh chưa khớp với Core; không thể đồng bộ giá này an toàn.</p> : null}

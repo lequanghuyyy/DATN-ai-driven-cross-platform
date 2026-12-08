@@ -21,7 +21,6 @@ export function InventoryAllocationBanner() {
           ))}
         </div>
       </div>
-      <div className="border-t border-pure-white/10 px-5 py-3 font-body text-caption text-pure-white/60 sm:px-6">Số lượng có thể bán được đăng lên Shopee, TikTok Shop, Lazada, website và quầy bán hàng.</div>
     </section>
   );
 }

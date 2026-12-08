@@ -26,11 +26,6 @@ export interface OrderApiLedgerProps {
   onOpen: (id: string) => void;
 }
 
-/** This list shows only facts returned by GET /api/v1/orders. */
-function missingItemsLabel(order: OrderApiRow): string {
-  return order.itemCount > 0 ? `${order.itemCount} dòng · chưa tải chi tiết` : 'Chưa có dòng hàng';
-}
-
 function StatusCell({ order }: { order: OrderApiRow }) {
   const status = apiStatusPresentation[order.status];
   return <StatusBadge tone={status.tone}>{status.label}</StatusBadge>;
@@ -62,14 +57,13 @@ export function OrderApiLedger(props: OrderApiLedgerProps) {
       </header>
 
       <div className="hidden max-w-full overflow-x-auto xl:block">
-        <table className="w-full min-w-[1080px] border-collapse text-left">
+        <table className="w-full min-w-[960px] border-collapse text-left">
           <caption className="sr-only">Danh sách đơn hàng</caption>
           <thead>
             <tr className="h-11 bg-surface-container-low font-body text-caption font-semibold uppercase tracking-wider text-graphite">
               <th className="w-12 px-4"><Checkbox label={<span className="sr-only">Chọn tất cả đơn đang hiển thị</span>} checked={allSelected} onChange={onToggleAll} /></th>
               <th className="px-3">Đơn / kênh</th>
               <th className="px-3">Khách hàng</th>
-              <th className="px-3">Dòng hàng</th>
               <th className="px-3">Tổng / thanh toán</th>
               <th className="px-3">Trạng thái</th>
               <th className="px-3">Giao hàng</th>
@@ -94,9 +88,6 @@ export function OrderApiLedger(props: OrderApiLedgerProps) {
                       <strong className="block break-words text-on-surface">{order.customerName || 'Không có tên khách'}</strong>
                       {order.cancelledReason ? <span className="mt-1 block break-words text-caption text-graphite">Lý do hủy: {order.cancelledReason}</span> : null}
                     </td>
-                    <td className="max-w-56 px-3 py-3">
-                      {order.items[0] ? <><strong className="block break-words text-on-surface" title={order.items[0].name}>{order.items[0].name}</strong><span className="block text-caption text-graphite">SL {order.items[0].quantity}</span><code className="break-all font-mono text-[10px] text-graphite">{order.items[0].sku}</code></> : <span className="block text-caption text-graphite">{missingItemsLabel(order)}</span>}
-                    </td>
                     <td className="px-3 py-3"><strong className="block whitespace-nowrap tabular-nums text-on-surface">{order.totalFormatted}</strong><span className="mt-1 block text-caption text-graphite">{paymentLabel(order.paymentStatus)}</span></td>
                     <td className="px-3 py-3"><StatusCell order={order} /></td>
                     <td className="px-3 py-3"><FulfillmentCell order={order} /><time className="mt-1 block whitespace-nowrap text-[10px] text-graphite">{formatOrderTime(order.updatedAt)}</time></td>
@@ -108,7 +99,7 @@ export function OrderApiLedger(props: OrderApiLedgerProps) {
                     </td>
                   </tr>
                   <tr className={expanded ? 'bg-surface-container-low/40' : 'hidden'}>
-                    <td colSpan={8} className="p-3">
+                    <td colSpan={7} className="p-3">
                       <div id={previewId} hidden={!expanded}>
                         {expanded ? <OrderApiInlinePreview key={order.id} order={order} revision={previewRevision} onOpenDetail={() => onOpen(order.id)} /> : null}
                       </div>
@@ -133,9 +124,6 @@ export function OrderApiLedger(props: OrderApiLedgerProps) {
                 <StatusCell order={order} />
               </div>
               <div className="flex min-w-0 items-center justify-between gap-3"><span className="min-w-0 break-words font-body text-caption text-graphite">{order.customerName || 'Không có tên khách'}</span><strong className="shrink-0 font-display text-lg tabular-nums text-on-surface">{order.totalFormatted}</strong></div>
-              <div className="grid min-w-0 gap-1 font-body text-caption">
-                {order.items[0] ? <><span className="break-words text-graphite">{order.items[0].name} · SL {order.items[0].quantity}</span><code className="break-all font-mono text-graphite">{order.items[0].sku}</code></> : <span className="text-graphite">{missingItemsLabel(order)}</span>}
-              </div>
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant/50 pt-3">
                 <FulfillmentCell order={order} />
                 <div className="flex flex-wrap gap-2">

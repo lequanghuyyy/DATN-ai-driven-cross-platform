@@ -207,7 +207,7 @@ export function OrdersPage({ mode }: { mode: DemoMode }) {
 
   return <section className="mx-auto flex w-full max-w-[1280px] flex-col gap-7 py-8">
     <OrdersHeader onExport={() => void runExport()} onBulk={() => { setBulkNotice(null); setBulkOpen(true); }} bulkEnabled={isApi && selectedIds.size>0} exporting={exporting} exportEnabled={isApi && !loading && !exporting && (page.totalCount ?? 0) > 0} />
-    {page.source === 'pending' ? null : isApi ? <OrderApiMetricsGrid metrics={apiMetrics} totalRows={page.totalCount ?? totalRows} /> : <OrderMetricsGrid />}
+    {page.source === 'pending' ? null : isApi ? <OrderApiMetricsGrid metrics={apiMetrics} /> : <OrderMetricsGrid />}
     {page.source !== 'pending' ? <OrderStatusTabs
       value={status}
       onChange={setStatus}

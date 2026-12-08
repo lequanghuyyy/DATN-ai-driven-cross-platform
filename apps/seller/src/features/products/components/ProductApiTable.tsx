@@ -25,9 +25,7 @@ export interface ProductApiTableProps {
   onToggleAll: () => void;
   onOpen: (id: string) => void;
   hasMore: boolean;
-  loadingMore: boolean;
-  loadMoreError: unknown;
-  onLoadMore: () => void;
+  pagination: React.ReactNode;
   viewMode: ProductViewMode;
 }
 
@@ -45,7 +43,7 @@ export interface ProductApiTableProps {
  * the prototype dossier, which is correct for now because it shows velocity, movement history
  * and procurement — none of which the backend has.
  */
-export function ProductApiTable({ rows, totalRows, selectedIds, onToggle, onToggleAll, onOpen, hasMore, loadingMore, loadMoreError, onLoadMore, viewMode }: ProductApiTableProps) {
+export function ProductApiTable({ rows, totalRows, selectedIds, onToggle, onToggleAll, onOpen, hasMore, pagination, viewMode }: ProductApiTableProps) {
   const allVisibleSelected = rows.length > 0 && rows.every((row) => selectedIds.has(row.id));
 
   const totals = (label: string, value: React.ReactNode, className?: string) => (
@@ -56,7 +54,7 @@ export function ProductApiTable({ rows, totalRows, selectedIds, onToggle, onTogg
   );
 
   const header = (
-    <div className="min-w-0"><h2 className="whitespace-nowrap font-display text-lg font-bold text-on-surface">Danh sách sản phẩm</h2><p className="mt-1 font-body text-caption text-graphite">{rows.length} / {totalRows} sản phẩm · tổng tồn kho của tất cả biến thể</p></div>
+    <div className="min-w-0"><h2 className="whitespace-nowrap font-display text-lg font-bold text-on-surface">Danh sách sản phẩm</h2><p className="mt-1 font-body text-caption text-graphite">{rows.length} / {totalRows}{hasMore ? '+' : ''} sản phẩm đã tải · tổng tồn kho của tất cả biến thể</p></div>
   );
 
   return (
@@ -99,9 +97,7 @@ export function ProductApiTable({ rows, totalRows, selectedIds, onToggle, onTogg
         })}
       </div>
       <footer className="flex flex-col justify-between gap-3 border-t border-outline-variant/50 bg-surface-container-low/50 px-5 py-4 sm:flex-row sm:items-center">
-        <p className="font-body text-caption text-graphite">Đang hiển thị {rows.length} sản phẩm.</p>
-        {loadMoreError ? <p role="alert" className="font-body text-caption text-error">Không tải thêm được. Các dòng ở trên vẫn đúng.</p> : null}
-        {hasMore ? <Button variant="secondary" size="sm" onClick={onLoadMore} loading={loadingMore} loadingLabel="Đang tải…">Tải thêm</Button> : <p className="font-body text-caption text-graphite">Đã hiển thị hết.</p>}
+        {pagination}
       </footer>
     </Card>
   );

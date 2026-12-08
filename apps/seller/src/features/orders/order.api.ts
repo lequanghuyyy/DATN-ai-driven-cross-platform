@@ -95,8 +95,7 @@ export interface OrderApiRow {
   placedAt: string;
   updatedAt: string;
   cancelledReason: string;
-  /** Empty on a LIST response, which is a summary by construction. Distinguishing "no lines"
-   *  from "lines not requested" is what the ledger's missing-lines label exists for. */
+  /** Empty on a LIST response, which is a summary by construction. */
   items: OrderApiItem[];
   externalSnapshot?: ApiOrder['external_snapshot'];
   externalLines: ApiOrder['external_lines'];

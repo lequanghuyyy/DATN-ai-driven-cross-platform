@@ -28,16 +28,9 @@ type demoChannel struct {
 	status      string
 }
 
-// demoChannels mixes simulated and sandbox rows on purpose.
-//
-// The sandbox one is not a placeholder for a future integration: it is the row that proves
-// the dispatcher REFUSES it. A channel marked sandbox with no verified credential is exactly
-// the case where a careless adapter would report a delivery it never made, so it is part of
-// the demo rather than something to fill in later.
 var demoChannels = []demoChannel{
 	{"30000000-0000-4000-8000-000000000001", "shop-a", "Simulator A", "marketplace", "simulated", "connected"},
 	{"30000000-0000-4000-8000-000000000002", "shop-b", "Simulator B", "marketplace", "simulated", "connected"},
-	{"30000000-0000-4000-8000-000000000003", "web", "Seller Web Storefront", "website", "sandbox", "disconnected"},
 }
 
 var demoListings = []struct {

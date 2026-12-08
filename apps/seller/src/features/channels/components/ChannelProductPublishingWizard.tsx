@@ -732,7 +732,7 @@ function shopifyIssueText(code: string) {
     SHOPIFY_CONNECTION_NOT_VERIFIED: 'Chưa xác minh được cửa hàng Shopify.',
     SHOPIFY_PRODUCT_WRITE_SCOPE_MISSING: 'Tài khoản chưa cho phép OctoFlow tạo sản phẩm trên Shopify.',
     SHOPIFY_PUBLICATION_SCOPE_MISSING: 'Shopify chưa cấp quyền write_publications để thay đổi nơi sản phẩm hiển thị. Cập nhật quyền app rồi xác minh lại kết nối.',
-    PRODUCT_NOT_PUBLISHABLE: 'Hãy chuyển sản phẩm sang Đang bán trong mục Vòng đời và tác vụ danh mục.',
+    PRODUCT_NOT_PUBLISHABLE: 'Hãy chuyển sản phẩm sang Đang bán trong tab Vòng đời & danh mục.',
     CURRENCY_MISMATCH: 'Đơn vị tiền tệ sản phẩm chưa khớp với cửa hàng Shopify.',
     PRODUCT_VARIANTS_REQUIRED: 'Thêm ít nhất một mẫu mã có thể bán trước khi tạo bản nháp.',
     PRODUCT_VARIANTS_INCOMPLETE: 'Một số mẫu mã còn thiếu SKU hoặc giá.',
