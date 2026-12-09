@@ -24,6 +24,7 @@ type InventoryResyncService struct {
 	pool              *pgxpool.Pool
 	capability        InventoryWriteCapability
 	previewCapability InventoryWriteCapability
+	previewReader     StockReader
 	policy            *QuotaPolicy
 }
 
@@ -103,13 +104,16 @@ func (s *InventoryResyncService) ProductInventory(ctx context.Context, channelID
 		COALESCE((SELECT i.issues FROM allocation_plan_items i WHERE i.plan_id=allocation_plan.id AND i.listing_id=l.id),'[]'::jsonb),
 		COALESCE(c.code,''),COALESCE(c.name,''),COALESCE(sh.name,''),COALESCE(c.status,''),
 		COALESCE(l.external_sku,''),COALESCE(l.external_product_id,''),COALESCE(l.external_variant_id,''),
-		COALESCE(l.external_inventory_item_id,''),COALESCE(l.external_location_id,''),COALESCE(l.listed,false),COALESCE(l.allocation_state,'excluded'),
-		CASE c.code WHEN 'lazada' THEN COALESCE(l.external_verified_at IS NOT NULL AND l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL AND l.external_sku=v.sku AND l.quantity_basis='ats',false)
+		COALESCE(l.external_inventory_item_id,''),COALESCE((SELECT warehouse_id FROM tiki_listing_metadata WHERE listing_id=l.id),l.external_location_id,''),COALESCE(l.listed,false),COALESCE(l.allocation_state,'excluded'),
+		CASE c.code WHEN 'tiki' THEN EXISTS(SELECT 1 FROM tiki_listing_metadata tm JOIN tiki_connections tc ON tc.channel_id=tm.channel_id WHERE tm.listing_id=l.id AND tm.scope_generation=tc.generation AND tm.scope_verified_at IS NOT NULL AND tm.warehouse_id IS NOT NULL) WHEN 'lazada' THEN COALESCE(l.external_verified_at IS NOT NULL AND l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL AND l.external_sku=v.sku AND l.quantity_basis='ats',false)
+			WHEN 'woocommerce' THEN COALESCE(l.woocommerce_stock_managed,false)
 			ELSE COALESCE(l.inventory_tracking_enabled,false) END,COALESCE(l.quantity_basis,''),
 		l.external_verified_at,l.target_at,l.reported_at,e.verified_at,e.created_at,
 		COALESCE(l.listed AND l.allocation_state='participating' AND
 			((c.code='lazada' AND l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL AND l.external_sku=v.sku) OR
-			 (c.code<>'lazada' AND l.inventory_tracking_enabled AND l.external_inventory_item_id IS NOT NULL AND l.external_location_id IS NOT NULL))
+			 (c.code='woocommerce' AND l.woocommerce_stock_managed AND NULLIF(l.external_product_id,'') IS NOT NULL AND NULLIF(l.external_variant_id,'') IS NOT NULL AND l.external_sku=v.sku) OR
+			 (c.code='tiki' AND EXISTS(SELECT 1 FROM tiki_listing_metadata tm JOIN tiki_connections tc ON tc.channel_id=tm.channel_id WHERE tm.listing_id=l.id AND tm.scope_generation=tc.generation AND tm.scope_verified_at IS NOT NULL AND tm.warehouse_id IS NOT NULL)) OR
+ (c.code NOT IN ('lazada','tiki','woocommerce') AND l.inventory_tracking_enabled AND l.external_inventory_item_id IS NOT NULL AND l.external_location_id IS NOT NULL))
 			AND l.external_verified_at IS NOT NULL
 			AND l.quantity_basis='ats' AND v.is_active AND p.status='active' AND c.status='connected' AND b.version>0
 			AND l.target_version=b.version AND l.target_allocation_revision=COALESCE(s.current_revision,0)
@@ -117,7 +121,8 @@ func (s *InventoryResyncService) ProductInventory(ctx context.Context, channelID
 			AND b.reserved<=b.on_hand AND b.safety_buffer<=b.on_hand-b.reserved
 			AND NOT EXISTS (SELECT 1 FROM shopify_mapping_issues i WHERE i.channel_id=l.channel_id AND i.external_variant_id=l.external_variant_id
 				UNION ALL SELECT 1 FROM woocommerce_mapping_issues i WHERE i.channel_id=l.channel_id AND i.external_variant_id=l.external_variant_id
-				UNION ALL SELECT 1 FROM ebay_mapping_issues i WHERE i.channel_id=l.channel_id AND i.inventory_item_sku=l.external_sku AND i.marketplace_id=l.external_marketplace_id),false),
+				UNION ALL SELECT 1 FROM tiki_mapping_issues i WHERE i.channel_id=l.channel_id AND i.remote_product_id=l.external_product_id AND i.resolved_at IS NULL
+ UNION ALL SELECT 1 FROM ebay_mapping_issues i WHERE i.channel_id=l.channel_id AND i.inventory_item_sku=l.external_sku AND i.marketplace_id=l.external_marketplace_id),false),
 		COALESCE(mapping_issue.reason,'')
 		FROM product_variants v JOIN products p ON p.id=v.product_id LEFT JOIN inventory_balances b ON b.variant_id=v.id
 		LEFT JOIN channel_listings l ON l.variant_id=v.id AND l.channel_id=$1::uuid
@@ -136,7 +141,8 @@ func (s *InventoryResyncService) ProductInventory(ctx context.Context, channelID
 				UNION ALL
 				SELECT reason,2 AS priority FROM woocommerce_mapping_issues WHERE channel_id=$1::uuid AND external_variant_id=l.external_variant_id
 				UNION ALL
-				SELECT reason,3 AS priority FROM ebay_mapping_issues WHERE channel_id=$1::uuid
+				SELECT reason,4 AS priority FROM tiki_mapping_issues WHERE channel_id=$1::uuid AND remote_product_id=l.external_product_id AND resolved_at IS NULL
+ UNION ALL SELECT reason,3 AS priority FROM ebay_mapping_issues WHERE channel_id=$1::uuid
 					AND inventory_item_sku=l.external_sku AND marketplace_id=l.external_marketplace_id
 			) issue ORDER BY issue.priority LIMIT 1
 		) mapping_issue ON true
@@ -221,7 +227,7 @@ func (s *InventoryResyncService) ProductInventory(ctx context.Context, channelID
 			item.PreviewIssue = "CHANNEL_UNAVAILABLE"
 		case !item.InventoryTracked:
 			item.PreviewIssue = "TRACKING_NOT_READY"
-		case item.ExternalLocationID == "":
+		case item.ChannelCode != "woocommerce" && item.ExternalLocationID == "":
 			item.PreviewIssue = "LOCATION_MISSING"
 		case item.QuantityBasis != "ats":
 			item.PreviewIssue = "QUANTITY_BASIS_INVALID"
@@ -262,6 +268,11 @@ func (s *InventoryResyncService) WithAllocation(policy *QuotaPolicy) *InventoryR
 // enabling the separate event-based manual resync route outside EDA mode.
 func (s *InventoryResyncService) WithAllocationCapability(capability InventoryWriteCapability) *InventoryResyncService {
 	s.previewCapability = capability
+	return s
+}
+
+func (s *InventoryResyncService) WithAllocationReader(reader StockReader) *InventoryResyncService {
+	s.previewReader = reader
 	return s
 }
 
@@ -335,7 +346,8 @@ func (s *InventoryResyncService) RequestInventoryResync(ctx context.Context, cha
 		l.target_allocation_revision,COALESCE(s.current_revision,0),COALESCE(s.core_version,0),
 		EXISTS(SELECT 1 FROM shopify_mapping_issues i WHERE i.channel_id=l.channel_id AND i.external_variant_id=l.external_variant_id
 			UNION ALL SELECT 1 FROM woocommerce_mapping_issues i WHERE i.channel_id=l.channel_id AND i.external_variant_id=l.external_variant_id
-			UNION ALL SELECT 1 FROM ebay_mapping_issues i WHERE i.channel_id=l.channel_id AND i.inventory_item_sku=l.external_sku AND i.marketplace_id=l.external_marketplace_id)
+			UNION ALL SELECT 1 FROM tiki_mapping_issues i WHERE i.channel_id=l.channel_id AND i.remote_product_id=l.external_product_id AND i.resolved_at IS NULL
+ UNION ALL SELECT 1 FROM ebay_mapping_issues i WHERE i.channel_id=l.channel_id AND i.inventory_item_sku=l.external_sku AND i.marketplace_id=l.external_marketplace_id)
 		FROM channel_listings l JOIN channels c ON c.id=l.channel_id
 		JOIN product_variants v ON v.id=l.variant_id
 		JOIN inventory_balances b ON b.variant_id=v.id

@@ -11,6 +11,7 @@ import (
 	"regexp"
 
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/ebay"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/tiki"
 )
 
 var (
@@ -31,6 +32,7 @@ var (
 )
 
 type ChannelSelection struct {
+	TikiSpec      *tiki.PublicationSpec `json:"tiki_spec,omitempty"`
 	ChannelID     string                `json:"channel_id"`
 	PublicationID string                `json:"publication_id,omitempty"`
 	EbaySpec      *ebay.EbayProductSpec `json:"ebay_spec,omitempty"`
@@ -73,20 +75,22 @@ type VariantPreview struct {
 }
 
 type ChannelPreview struct {
-	ChannelID             string                `json:"channel_id"`
-	ChannelCode           string                `json:"channel_code"`
-	ChannelName           string                `json:"channel_name"`
-	Environment           string                `json:"environment"`
-	ChannelStatus         string                `json:"channel_status"`
-	ConnectionVerified    bool                  `json:"connection_verified"`
-	InventoryWriteEnabled bool                  `json:"inventory_write_enabled"`
-	PublicationID         string                `json:"publication_id,omitempty"`
-	EbaySpec              *ebay.EbayProductSpec `json:"ebay_spec,omitempty"`
-	AlreadyListed         bool                  `json:"already_listed"`
-	MappingState          string                `json:"mapping_state"`
-	PublicationState      string                `json:"publication_state"`
-	Ready                 bool                  `json:"ready"`
-	Issues                []Blocker             `json:"issues"`
+	TikiSpec              *tiki.PublicationSpec       `json:"tiki_spec,omitempty"`
+	TikiProduct           *tiki.PublicationProjection `json:"tiki_product,omitempty"`
+	ChannelID             string                      `json:"channel_id"`
+	ChannelCode           string                      `json:"channel_code"`
+	ChannelName           string                      `json:"channel_name"`
+	Environment           string                      `json:"environment"`
+	ChannelStatus         string                      `json:"channel_status"`
+	ConnectionVerified    bool                        `json:"connection_verified"`
+	InventoryWriteEnabled bool                        `json:"inventory_write_enabled"`
+	PublicationID         string                      `json:"publication_id,omitempty"`
+	EbaySpec              *ebay.EbayProductSpec       `json:"ebay_spec,omitempty"`
+	AlreadyListed         bool                        `json:"already_listed"`
+	MappingState          string                      `json:"mapping_state"`
+	PublicationState      string                      `json:"publication_state"`
+	Ready                 bool                        `json:"ready"`
+	Issues                []Blocker                   `json:"issues"`
 }
 
 type AllocationItem struct {

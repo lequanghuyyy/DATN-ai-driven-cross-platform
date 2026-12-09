@@ -34,7 +34,6 @@ export function ProductCard({
   canManageAllocation?: boolean;
 }) {
   const posMode = product.posMode ?? 'shared';
-  const coreAts = product.coreAts ?? product.ats;
   const posTransitionState = product.posTransitionState ?? 'stable';
   const outOfStock = product.ats <= 0;
   const missingPrice = product.priceValue === null;
@@ -61,21 +60,6 @@ export function ProductCard({
           </span>
         </div>
         <p className="font-display text-xl font-bold text-on-surface">{product.priceDisplay}</p>
-        <p className="font-body text-caption text-graphite">{posMode === 'dedicated' ? 'POS riêng · quota còn hiệu lực' : posMode === 'shared' ? 'Dùng chung tồn · POS chưa được bảo vệ bằng quota riêng' : 'Chưa đọc được chế độ POS từ máy chủ.'}</p>
-        <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-control bg-outline-variant/50 sm:grid-cols-5" aria-label={`Tồn kho ${product.sku}`}>
-          {[
-            ['Tồn vật lý', product.onHand],
-            ['Đang giữ', product.reserved],
-            ['Safety buffer', product.buffer],
-            ['Core ATS', coreAts],
-            [posMode === 'dedicated' ? 'POS được phép bán' : 'Có thể bán · dùng chung', product.ats],
-          ].map(([label, value]) => (
-            <div className="bg-surface-container-low p-2 text-center" key={label}>
-              <dt className="font-body text-[10px] font-bold uppercase tracking-[0.08em] text-graphite">{label}</dt>
-              <dd className={cn('mt-1 font-mono text-sm font-bold', String(label).startsWith('POS được phép') || String(label).startsWith('Có thể bán') ? (product.status === 'instock' ? 'text-badge-progress-text' : product.status === 'low' ? 'text-badge-blocked-text' : 'text-error') : 'text-on-surface')}>{value}</dd>
-            </div>
-          ))}
-        </dl>
         {posTransitionState === 'pending' ? <p role="status" className="rounded-control bg-amber-50 px-3 py-2 font-body text-caption text-amber-950">SKU đang chuyển quota. POS tạm thời chưa thể bán cho đến khi các kênh được xác minh.</p> : null}
         {product.status === 'unavailable' ? <p role="alert" className="rounded-control bg-amber-50 px-3 py-2 font-body text-caption text-amber-950">Không đọc được trạng thái POS quota từ máy chủ. Sản phẩm đang bị khóa bán tại quầy; hãy tải lại danh mục.</p> : null}
         {product.status === 'pos-empty' ? <div className="grid gap-2 rounded-control bg-amber-50 px-3 py-2 font-body text-caption text-amber-950">

@@ -266,6 +266,9 @@ func (s *Service) queueConnector(ctx context.Context, workflow workflowRow, chan
 		return "", "", err
 	}
 	switch channel.code {
+	case "tiki":
+		// A forged/resumed workflow cannot bypass the same closed mutation boundary.
+		return "", "", ErrBlocked
 	case "shopify":
 		if s.shopify == nil {
 			return "", "", ErrUnavailable

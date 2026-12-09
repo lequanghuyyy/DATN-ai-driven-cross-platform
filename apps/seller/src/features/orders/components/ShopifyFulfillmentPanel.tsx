@@ -159,10 +159,11 @@ export function ShopifyFulfillmentPanel({ orderId, coreStatus, onUpdated }: { or
   const shopifyURL = shopDomain.endsWith('.myshopify.com') && numericOrderID && /^\d+$/.test(numericOrderID)
     ? `https://${shopDomain}/admin/orders/${numericOrderID}` : undefined;
 
-  return <Card className="grid gap-4 p-4 sm:p-5" aria-label="Shopify fulfillment">
-    <header>
-      <h2 className="font-display text-lg font-bold text-on-surface">Shopify fulfillment</h2>
-      <p className="mt-1 text-xs leading-5 text-graphite">Theo dõi riêng trạng thái xử lý OctoFlow và fulfillment Shopify. Fulfillment không xác nhận thanh toán hoặc đã giao tới khách.</p>
+  return <Card className="grid min-w-0 gap-4 border border-outline-variant/60 p-4 shadow-none sm:p-5" aria-label="Shopify fulfillment">
+    <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <div className="min-w-0 flex-1"><h3 className="font-display text-base font-bold text-on-surface">Đồng bộ với Shopify</h3>
+      <p className="mt-1 text-xs leading-5 text-graphite">Theo dõi việc xử lý và giao hàng trên Shopify. Thanh toán được theo dõi riêng ở phần bên dưới.</p></div>
+      <Button size="sm" variant="secondary" disabled={loading || submitting || progressSubmitting} onClick={() => setRefresh(value => value + 1)}>Làm mới trạng thái</Button>
     </header>
     {loading ? <LoadingState label="Đang đọc Shopify fulfillment…" /> : null}
     {!loading && error && !view ? <ErrorState error={error} retry={() => setRefresh((value) => value + 1)} /> : null}

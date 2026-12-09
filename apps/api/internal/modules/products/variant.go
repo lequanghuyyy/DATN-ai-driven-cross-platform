@@ -360,7 +360,7 @@ func (w *Service) UpdateVariant(ctx context.Context, productID, variantID, key s
 func toLockedVariant(row dbgen.GetVariantForUpdateRow) Variant {
 	variant := Variant{
 		ID: row.ID, SKU: row.SKU, Color: row.Color, ColorDescription: row.ColorDescription,
-		Size: row.Size, VariantIsActive: row.VariantIsActive, IsActive: row.IsActive,
+		Size: row.Size, Package: row.PackageMetadata, VariantIsActive: row.VariantIsActive, IsActive: row.IsActive,
 		OnHand: row.OnHand, Reserved: row.Reserved, SafetyBuffer: row.SafetyBuffer,
 		AvailableToSell: row.AvailableToSell,
 	}

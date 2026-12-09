@@ -14,11 +14,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
 )
 
 const (
-	shopifyOrderPollInterval = 20 * time.Second
 	shopifyOrderPollOverlap  = 10 * time.Minute
 	shopifyOrderPollLookback = 30 * 24 * time.Hour
 	shopifyOrderPollPageSize = 5
@@ -53,7 +53,7 @@ func (p *ShopifyOrderPoller) Run(ctx context.Context) error {
 	defer p.running.Store(false)
 	interval := p.Interval
 	if interval <= 0 {
-		interval = shopifyOrderPollInterval
+		interval = config.DefaultOrderPollInterval
 	}
 	if _, err := p.Step(ctx); err != nil && !errors.Is(err, context.Canceled) {
 		p.logError(err)

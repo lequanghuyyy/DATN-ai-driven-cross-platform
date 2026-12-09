@@ -4,6 +4,7 @@ import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import type { ProductApiVariant } from '../product.detail.api';
 import { newIdempotencyKey } from '../product.write';
+import { ProductColorSelect } from './ProductColorSelect';
 
 const SKU_PATTERN = /^[A-Z0-9][A-Z0-9._-]{0,63}$/;
 const COLOR_PATTERN = /^[A-Z0-9][A-Z0-9._-]{0,63}$/;
@@ -119,7 +120,7 @@ export function VariantEditor({ productId, productVersion, currency, variant, ca
       </header>
       <div className="grid gap-3 sm:grid-cols-2">
         <Input label="SKU" value={sku} maxLength={64} onChange={(event) => { setSku(event.target.value); setError(null); }} disabled={busy || !canWrite} />
-        <Input label="Màu" value={color} maxLength={64} onChange={(event) => { setColor(event.target.value); setError(null); }} disabled={busy || !canWrite} />
+        <ProductColorSelect label="Màu sắc" value={color} onChange={(event) => { setColor(event.target.value); setError(null); }} disabled={busy || !canWrite} />
         <Input label="Kích cỡ" value={size} maxLength={32} onChange={(event) => { setSize(event.target.value); setError(null); }} disabled={busy || !canWrite} />
         <Input label={`Giá bán (${currency})`} type="number" min={0} step={1} inputMode="numeric" value={price} hint="Để trống để bỏ giá; số 0 là giá hợp lệ." onChange={(event) => { setPrice(event.target.value); setError(null); }} disabled={busy || !canWrite} />
         {renaming ? <Input label="Lý do đổi SKU" value={reason} maxLength={500} onChange={(event) => setReason(event.target.value)} disabled={busy || !canWrite} /> : null}

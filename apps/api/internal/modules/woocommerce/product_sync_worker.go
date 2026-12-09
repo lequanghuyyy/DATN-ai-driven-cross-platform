@@ -63,6 +63,7 @@ type wooCoreVariant struct {
 type wooCoreMedia struct {
 	ID        string
 	VariantID string
+	ColorCode string
 	Position  int
 	Primary   bool
 	MimeType  string
@@ -428,13 +429,13 @@ func (w *WooProductSyncWorker) loadProduct(ctx context.Context, channelID, produ
 	}
 	rows.Close()
 	product.Media = make([]wooCoreMedia, 0)
-	mediaRows, err := tx.Query(ctx, `SELECT id::text,COALESCE(variant_id::text,''),position,is_primary,mime_type FROM product_media WHERE product_id=$1::uuid ORDER BY position,id`, productID)
+	mediaRows, err := tx.Query(ctx, `SELECT id::text,COALESCE(variant_id::text,''),COALESCE(color_code,''),position,is_primary,mime_type FROM product_media WHERE product_id=$1::uuid ORDER BY position,id`, productID)
 	if err != nil {
 		return wooCoreProduct{}, err
 	}
 	for mediaRows.Next() {
 		var item wooCoreMedia
-		if err := mediaRows.Scan(&item.ID, &item.VariantID, &item.Position, &item.Primary, &item.MimeType); err != nil {
+		if err := mediaRows.Scan(&item.ID, &item.VariantID, &item.ColorCode, &item.Position, &item.Primary, &item.MimeType); err != nil {
 			mediaRows.Close()
 			return wooCoreProduct{}, err
 		}
@@ -501,6 +502,15 @@ func (w *WooProductSyncWorker) syncRemoteProduct(ctx context.Context, job wooPro
 	parent, found, err := w.findOwnedProduct(ctx, job, product)
 	if err != nil {
 		return wooProductSyncResult{}, err
+	}
+	if !found && job.Operation == string(WooProductSync) {
+		var published bool
+		if err := w.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM woocommerce_product_publications WHERE channel_id=$1::uuid AND product_id=$2::uuid AND publication_state='published')`, job.ChannelID, job.ProductID).Scan(&published); err != nil {
+			return wooProductSyncResult{}, err
+		}
+		if published {
+			return wooProductSyncResult{}, &ClientError{Code: "PUBLISHED_PRODUCT_REQUIRES_REVIEW"}
+		}
 	}
 	productType := "simple"
 	if len(product.Variants) > 1 {
@@ -589,15 +599,36 @@ func (w *WooProductSyncWorker) syncRemoteProduct(ctx context.Context, job wooPro
 	for index, variant := range product.Variants {
 		remote, exists := byCoreID[variant.ID]
 		payload := wooVariationPayload(variant, variantAttrs[index])
+		var selected *wooCoreMedia
+		selectedRank := 0
 		for _, media := range product.Media {
-			if media.VariantID == variant.ID && media.Primary {
-				for _, img := range parent.Images {
-					if img.Alt == wooMediaMarker+media.ID && img.ID > 0 {
-						payload["image"] = map[string]any{"id": img.ID}
-						break
-					}
+			rank := 0
+			switch {
+			case media.VariantID == variant.ID:
+				rank = 30
+			case media.ColorCode != "" && media.ColorCode == variant.Color:
+				rank = 20
+			case media.VariantID == "" && media.ColorCode == "":
+				rank = 10
+			}
+			if rank == 0 {
+				continue
+			}
+			if media.Primary {
+				rank++
+			}
+			if selected == nil || rank > selectedRank || rank == selectedRank && media.Position < selected.Position {
+				candidate := media
+				selected = &candidate
+				selectedRank = rank
+			}
+		}
+		if selected != nil {
+			for _, img := range parent.Images {
+				if img.Alt == wooMediaMarker+selected.ID && img.ID > 0 {
+					payload["image"] = map[string]any{"id": img.ID}
+					break
 				}
-				break
 			}
 		}
 		if exists {

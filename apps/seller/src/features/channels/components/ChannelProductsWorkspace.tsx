@@ -10,6 +10,8 @@ import { listProducts } from '../../../api/products';
 import { ChannelProductPublishingWizard } from './ChannelProductPublishingWizard';
 import { ChannelProductImage } from './ChannelProductImage';
 import { ChannelProductPrice } from './ChannelProductPrice';
+import { useChannelChanges } from '../../shared/useChannelChanges';
+import { useRealtimeRefresh } from '../../realtime/RealtimeProvider';
 
 type Filter = ChannelProductState;
 const filters: Array<{ id: Filter; label: string }> = [
@@ -23,7 +25,7 @@ const filters: Array<{ id: Filter; label: string }> = [
 ];
 const statStates: Array<Exclude<Filter, 'all'>> = ['active', 'not_published', 'draft', 'syncing', 'needs_attention', 'stopped'];
 
-export function ChannelProductsWorkspace({ channel, canManage, canPublish, publishBlockedReason, onSettings }: { channel: Channel; canManage: boolean; canPublish?: boolean; publishBlockedReason?: string; onSettings?: () => void }) {
+export function ChannelProductsWorkspace({ channel, canManage, canPublish, canConfigure = false, publishBlockedReason, onSettings, refreshRevision = 0 }: { channel: Channel; canManage: boolean; canPublish?: boolean; canConfigure?: boolean; publishBlockedReason?: string; onSettings?: () => void; refreshRevision?: number }) {
   const mayPublish = canPublish ?? canManage;
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
@@ -40,6 +42,12 @@ export function ChannelProductsWorkspace({ channel, canManage, canPublish, publi
   const [wizardOpen, setWizardOpen] = useState(false);
   const [managedProduct, setManagedProduct] = useState<ChannelProduct | null>(null);
   const [wizardSession, setWizardSession] = useState(0);
+  useChannelChanges(channel.id, (change) => {
+    if (change.kind === 'connection' || change.kind === 'mapping' || change.kind === 'catalog' || change.kind === 'price') {
+      setRefreshToken((value) => value + 1);
+    }
+  });
+  useRealtimeRefresh(['products', 'channels', 'sync'], () => setRefreshToken((value) => value + 1), { pollWhileDegradedMs: 15000 });
 
   const loadPage = useCallback(async (signal?: AbortSignal, append = false, quiet = false) => {
     if (append) setLoadingMore(true); else if (!quiet) setLoading(true);
@@ -70,7 +78,7 @@ export function ChannelProductsWorkspace({ channel, canManage, canPublish, publi
     void loadPage(controller.signal);
     const timer = channel.code === 'woocommerce' ? window.setInterval(() => { void loadPage(controller.signal, false, true); }, 15000) : undefined;
     return () => { controller.abort(); if (timer) window.clearInterval(timer); };
-  }, [channel.code, loadPage, refreshToken]);
+  }, [channel.code, loadPage, refreshToken, refreshRevision]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -79,11 +87,11 @@ export function ChannelProductsWorkspace({ channel, canManage, canPublish, publi
       return [state, page.total_count] as const;
     })).then((entries) => {
       if (!controller.signal.aborted) setCounts(Object.fromEntries(entries));
-    }).catch(() => {}); };
+    }).catch(() => { if (!controller.signal.aborted) setCounts({}); }); };
     readCounts();
     const timer = channel.code === 'woocommerce' ? window.setInterval(readCounts, 15000) : undefined;
     return () => { controller.abort(); if (timer) window.clearInterval(timer); };
-  }, [channel.code, channel.id, refreshToken]);
+  }, [channel.code, channel.id, refreshToken, refreshRevision]);
 
   useEffect(() => {
     setCoreHasProducts(null);
@@ -116,6 +124,7 @@ export function ChannelProductsWorkspace({ channel, canManage, canPublish, publi
       <div className="flex flex-wrap items-center gap-2"><StatusBadge tone={channel.status === 'connected' ? 'success' : channel.status === 'error' ? 'danger' : 'warning'}>{connectionLabel(channel.status)}</StatusBadge><StatusBadge tone="neutral">{environmentLabel(channel.environment)}</StatusBadge></div>
       <div className="flex w-full flex-wrap gap-2 sm:w-auto"><Button disabled={!mayPublish || channel.status !== 'connected'} onClick={openAdd} leadingIcon={<span className="material-symbols-outlined text-base" aria-hidden="true">add</span>}>Thêm sản phẩm từ OctoFlow</Button>{channel.code !== 'woocommerce' ? <Button variant="secondary" onClick={() => setRefreshToken((value) => value + 1)} loading={loading} leadingIcon={<span className="material-symbols-outlined text-base" aria-hidden="true">refresh</span>}>Làm mới trạng thái</Button> : null}</div>
       {!mayPublish && publishBlockedReason ? <p role="status" className="w-full rounded-control border border-outline-variant bg-warm-alabaster p-3 text-sm leading-5 text-graphite">{publishBlockedReason}</p> : null}
+      {canManage && canConfigure ? <Button variant="secondary" onClick={openAdd}>Chuẩn bị cấu hình publication (không gửi kênh)</Button> : null}
       {channel.status !== 'connected' && onSettings ? <Button variant="secondary" onClick={onSettings}>Đi đến cài đặt kết nối</Button> : null}
       {channel.last_sync ? <p className="w-full text-xs text-graphite">Cập nhật gần nhất: {formatTime(channel.last_sync)}</p> : null}
     </header>
@@ -153,7 +162,7 @@ export function ChannelProductsWorkspace({ channel, canManage, canPublish, publi
       <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-outline-variant/60 px-5 py-3 text-xs text-graphite"><span>Đang hiển thị {products.length} / {total.toLocaleString('vi-VN')} sản phẩm</span>{cursor ? <Button size="sm" variant="ghost" loading={loadingMore} onClick={() => void loadPage(undefined, true)}>Xem thêm</Button> : null}</footer>
     </Card> : null}
 
-    <ChannelProductPublishingWizard key={`${managedProduct?.product_id ?? 'new'}:${wizardSession}`} channel={channel} open={wizardOpen} canWrite={mayPublish} initialProduct={managedProduct} onClose={closeWizard} onCompleted={refreshAfterPublish} />
+    <ChannelProductPublishingWizard key={`${managedProduct?.product_id ?? 'new'}:${wizardSession}`} channel={channel} open={wizardOpen} canWrite={mayPublish || (canManage && canConfigure)} initialProduct={managedProduct} onClose={closeWizard} onCompleted={refreshAfterPublish} />
   </div>;
 }
 
@@ -176,7 +185,7 @@ function productActionLabel(product: ChannelProduct) {
   return product.listing_count ? 'Quản lý sản phẩm' : 'Đăng sản phẩm';
 }
 function listingOriginLabel(origin: string) {
-  return origin === 'octoflow' ? 'OctoFlow tạo' : origin === 'imported' ? 'Listing Lazada có sẵn' : '';
+  return origin === 'octoflow' ? 'OctoFlow tạo' : origin === 'imported' ? 'Listing có sẵn trên kênh' : '';
 }
 function mappingLabel(state: string) { return ({ mapped: 'Đã xác minh', verified: 'Đã xác minh', unmapped: 'Chưa ghép', conflict: 'Cần kiểm tra', verification_pending: 'Đang xác minh' } as Record<string, string>)[state] ?? 'Đang cập nhật'; }
 function syncLabel(state: string) { return ({ verified: 'Đã xác minh', not_synced: 'Chưa gửi', sync_pending: 'Đang chờ', syncing: 'Đang cập nhật', sync_failed: 'Cần xử lý', conflict: 'Xung đột', blocked: 'Bị chặn', drifted: 'Lệch dữ liệu', verification_pending: 'Chờ đọc lại' } as Record<string, string>)[state] ?? 'Đang cập nhật'; }

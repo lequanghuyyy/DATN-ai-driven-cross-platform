@@ -416,7 +416,9 @@ func (r *Repository) ProductPublication(ctx context.Context, channelID, productI
 			sku.ShopSKU = remote.ShopSKU
 			sku.RemoteStatus = remote.RemoteStatus
 			sku.RemotePrice = remote.RemotePrice
-			sku.RemoteQCStatus = remote.RemoteQCStatus
+			if sku.RemoteQCStatus == "" {
+				sku.RemoteQCStatus = remote.RemoteQCStatus
+			}
 		}
 		sku.MappingVerified = view.RemoteItemID != "" && sku.RemoteSKUID != ""
 		expectedPrice := sku.LazadaPrice

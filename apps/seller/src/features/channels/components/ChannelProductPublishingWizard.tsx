@@ -26,11 +26,14 @@ import { listShopifyPublications, type ShopifyPublicationOption } from '../../..
 import type { EbayProductSpec } from '../../../api/ebay';
 import { createPublicationWorkflow, getPublicationWorkflow, listPublicationWorkflows, previewPublicationWorkflow, retryPublicationWorkflowChannel, type PublicationWorkflowChannelSelection, type PublicationWorkflowDetail, type PublicationWorkflowPreview } from '../../../api/publication-workflows';
 import { newIdempotencyKey } from '../../products/product.write';
+import type { TikiPublicationSpec } from '../../../api/tiki';
+import { TikiPublicationPanel } from './TikiPublicationPanel';
+import { TikiProductPanel } from '../../products/components/TikiProductPanel';
 
 type Step = 1 | 2 | 3 | 4 | 5;
 type JobReceipt = { id: string; state: string };
 type ConnectorSubmit = () => Promise<void>;
-type WorkflowConfig = { publication_id?: string; ebay_spec?: EbayProductSpec; ready: boolean; reason?: string };
+type WorkflowConfig = { publication_id?: string; ebay_spec?: EbayProductSpec; tiki_spec?: TikiPublicationSpec; ready: boolean; reason?: string };
 
 const stepLabels = ['Chọn sản phẩm', 'Kiểm tra', 'Thiết lập bán hàng', 'Xác nhận'];
 const filters: Array<{ id: ChannelProductState; label: string }> = [
@@ -50,7 +53,7 @@ export function ChannelProductPublishingWizard({
   onCompleted: () => void;
 }) {
   const [step, setStep] = useState<Step>(initialProduct ? 2 : 1);
-  const [workflowMode, setWorkflowMode] = useState(channel.code !== 'lazada');
+  const [workflowMode, setWorkflowMode] = useState(!['lazada', 'tiki'].includes(channel.code));
   const [availableChannels, setAvailableChannels] = useState<Channel[]>([]);
   const [selectedChannelIDs, setSelectedChannelIDs] = useState<string[]>([channel.id]);
   const [selectedVariantIDs, setSelectedVariantIDs] = useState<string[]>([]);
@@ -113,7 +116,7 @@ export function ChannelProductPublishingWizard({
 
   useEffect(() => {
     if (!open) return;
-    setWorkflowMode(channel.code !== 'lazada');
+    setWorkflowMode(!['lazada', 'tiki'].includes(channel.code));
     setSelectedChannelIDs([channel.id]);
     setSelectedVariantIDs([]);
     setWorkflowConfigs({});
@@ -122,7 +125,7 @@ export function ChannelProductPublishingWizard({
     setWorkflowError('');
     const controller = new AbortController();
     void listChannels({ limit: 100 }, controller.signal).then((result) => {
-      if (!controller.signal.aborted) setAvailableChannels(result.items.filter((item) => ['shopify', 'ebay', 'woocommerce'].includes(item.code)));
+      if (!controller.signal.aborted) setAvailableChannels(result.items.filter((item) => ['shopify', 'ebay', 'woocommerce', 'tiki'].includes(item.code)));
     }).catch(() => { if (!controller.signal.aborted) setAvailableChannels([channel]); });
     return () => controller.abort();
   }, [channel, open]);
@@ -224,7 +227,7 @@ export function ChannelProductPublishingWizard({
   const channelOptions = useMemo(() => {
     const values = new Map(availableChannels.map((item) => [item.id, item]));
     values.set(channel.id, channel);
-    return [...values.values()].filter((item) => ['shopify', 'ebay', 'woocommerce'].includes(item.code))
+    return [...values.values()].filter((item) => ['shopify', 'ebay', 'woocommerce', 'tiki'].includes(item.code))
       .sort((a, b) => a.code.localeCompare(b.code));
   }, [availableChannels, channel]);
   const chosenChannels = useMemo(() => selectedChannelIDs.map((id) => channelOptions.find((item) => item.id === id)).filter((item): item is Channel => Boolean(item)), [channelOptions, selectedChannelIDs]);
@@ -332,6 +335,10 @@ export function ChannelProductPublishingWizard({
     if (!channelId) return;
     setWorkflowConfigs((current) => ({ ...current, [channelId]: { ...current[channelId], ebay_spec: spec, ready, reason } }));
   }, []);
+  const receiveTikiWorkflowConfig = useCallback((channelId: string, spec: TikiPublicationSpec) => {
+    setWorkflowPreview(null);
+    setWorkflowConfigs((current) => ({ ...current, [channelId]: { tiki_spec: spec, ready: true } }));
+  }, []);
   const receiveWooWorkflowReadiness = useCallback((ready: boolean, reason?: string) => {
     const woo = chosenChannels.find((item) => item.code === 'woocommerce');
     if (!woo) return;
@@ -344,6 +351,7 @@ export function ChannelProductPublishingWizard({
       channel_id: item.id,
       ...(item.code === 'shopify' && config?.publication_id ? { publication_id: config.publication_id } : {}),
       ...(item.code === 'ebay' && config?.ebay_spec ? { ebay_spec: config.ebay_spec } : {}),
+      ...(item.code === 'tiki' && config?.tiki_spec ? { tiki_spec: config.tiki_spec } : {}),
     };
   });
 
@@ -448,7 +456,7 @@ export function ChannelProductPublishingWizard({
       {selected && !receipt && !workflow && step >= 2 ? <>
         {step === 2 ? <section className="grid gap-4" aria-label="Kiểm tra thông tin sản phẩm">
           <div><p className="font-body text-caption font-semibold uppercase tracking-[0.13em] text-octo-ember">BƯỚC 2</p><h3 className="mt-1 font-display text-xl font-bold text-on-surface">{workflowMode ? 'Chọn SKU và kênh đăng bán' : 'Kiểm tra sản phẩm trước khi đăng'}</h3><p className="mt-1 text-sm leading-5 text-graphite">{workflowMode ? 'Chọn tối đa ba kênh. OctoFlow sẽ kiểm tra riêng quyền, kết nối và điều kiện của từng kênh.' : `${channel.name} sẽ nhận thông tin từ sản phẩm gốc trong OctoFlow. Kiểm tra giá, mẫu mã và ảnh trước khi tiếp tục.`}</p></div>
-          {channel.code !== 'lazada' ? <label className="flex items-start gap-3 rounded-lg border border-outline-variant bg-pure-white p-3 text-sm leading-5"><input type="checkbox" checked={workflowMode} onChange={(event) => { setWorkflowMode(event.target.checked); setWorkflowPreview(null); setWorkflowConfigs({}); setSelectedChannelIDs(event.target.checked ? [channel.id] : [channel.id]); }} className="mt-1 size-4 accent-octo-ember" /><span><strong className="block text-on-surface">Điều phối đăng và phân bổ tồn theo một quy trình</strong><span className="text-graphite">Tắt lựa chọn này để tiếp tục luồng đăng một kênh hiện có.</span></span></label> : null}
+          {!['lazada', 'tiki'].includes(channel.code) ? <label className="flex items-start gap-3 rounded-lg border border-outline-variant bg-pure-white p-3 text-sm leading-5"><input type="checkbox" checked={workflowMode} onChange={(event) => { setWorkflowMode(event.target.checked); setWorkflowPreview(null); setWorkflowConfigs({}); setSelectedChannelIDs(event.target.checked ? [channel.id] : [channel.id]); }} className="mt-1 size-4 accent-octo-ember" /><span><strong className="block text-on-surface">Điều phối đăng và phân bổ tồn theo một quy trình</strong><span className="text-graphite">Tắt lựa chọn này để tiếp tục luồng đăng một kênh hiện có.</span></span></label> : null}
           {loadingDetail ? <LoadingState label="Đang đọc sản phẩm và ảnh từ OctoFlow…" /> : null}
           {detailError ? <ErrorState error={detailError} retry={() => setSelected({ ...selected })} /> : null}
           {detail ? <>
@@ -507,6 +515,7 @@ export function ChannelProductPublishingWizard({
             </div> : null}
             {item.code === 'ebay' ? <EbayProductPanel product={detail} canWrite={canWrite} initialChannelId={item.id} wizardMode onWorkflowConfigurationChange={receiveEbayWorkflowConfig} /> : null}
             {item.code === 'woocommerce' ? <WooCommerceProductPanel product={detail} canWrite={canWrite} wizardMode onDraftReadinessChange={receiveWooWorkflowReadiness} /> : null}
+            {item.code === 'tiki' ? <TikiPublicationPanel productId={detail.id} productVersion={detail.productVersion} channelId={item.id} canWrite={canWrite} onConfigurationChange={receiveTikiWorkflowConfig} /> : null}
             {workflowConfigs[item.id]?.reason ? <p role="status" className="text-sm text-badge-blocked-text">{workflowConfigs[item.id]?.reason}</p> : null}
           </Card>)}
           {workflowError ? <p role="alert" className="rounded-lg border border-badge-error-text/20 bg-badge-error-bg p-3 text-sm text-badge-error-text">{workflowError}</p> : null}
@@ -531,7 +540,8 @@ export function ChannelProductPublishingWizard({
             onQueued={(result) => recordQueued({ id: result.job.id, state: result.job.state })}
             onSaved={() => onCompleted()}
           /> : null}
-          {!['shopify', 'ebay', 'woocommerce', 'lazada'].includes(channel.code) ? <p className="rounded-lg border border-sandstone bg-warm-alabaster p-4 text-sm leading-5 text-graphite">Kênh này chưa có luồng tạo bản nháp đã xác minh.</p> : null}
+          {!['shopify', 'ebay', 'woocommerce', 'lazada', 'tiki'].includes(channel.code) ? <p className="rounded-lg border border-sandstone bg-warm-alabaster p-4 text-sm leading-5 text-graphite">Kênh này chưa có luồng tạo bản nháp đã xác minh.</p> : null}
+          {channel.code === 'tiki' ? <TikiProductPanel product={detail} channelId={channel.id} canWrite={canWrite} /> : null}
           {channel.code !== 'shopify' && channel.code !== 'lazada' && !draftReady && draftBlocker ? <p role="status" className="text-sm leading-5 text-badge-blocked-text">{draftBlocker}</p> : null}
           {channel.code === 'lazada' && !lazadaReady && lazadaBlocker ? <p role="status" className="text-sm leading-5 text-badge-blocked-text">{lazadaBlocker}</p> : null}
           {channel.code === 'lazada' ? <WizardFooter onBack={() => setStep(2)} onNext={() => setStep(4)} nextLabel={manageMode ? 'Tiếp tục cập nhật Lazada' : 'Tiếp tục xác nhận'} nextDisabled={!stepThreeReady || !canWrite || !submitRef.current} /> : !manageMode ? <WizardFooter onBack={() => setStep(2)} onNext={() => setStep(4)} nextLabel="Tiếp tục xác nhận" nextDisabled={!stepThreeReady || !canWrite || !submitRef.current} /> : null}
@@ -722,7 +732,7 @@ function shopifyIssueText(code: string) {
     SHOPIFY_CONNECTION_NOT_VERIFIED: 'Chưa xác minh được cửa hàng Shopify.',
     SHOPIFY_PRODUCT_WRITE_SCOPE_MISSING: 'Tài khoản chưa cho phép OctoFlow tạo sản phẩm trên Shopify.',
     SHOPIFY_PUBLICATION_SCOPE_MISSING: 'Shopify chưa cấp quyền write_publications để thay đổi nơi sản phẩm hiển thị. Cập nhật quyền app rồi xác minh lại kết nối.',
-    PRODUCT_NOT_PUBLISHABLE: 'Hãy chuyển sản phẩm sang Đang bán trong mục Vòng đời và tác vụ danh mục.',
+    PRODUCT_NOT_PUBLISHABLE: 'Hãy chuyển sản phẩm sang Đang bán trong tab Vòng đời & danh mục.',
     CURRENCY_MISMATCH: 'Đơn vị tiền tệ sản phẩm chưa khớp với cửa hàng Shopify.',
     PRODUCT_VARIANTS_REQUIRED: 'Thêm ít nhất một mẫu mã có thể bán trước khi tạo bản nháp.',
     PRODUCT_VARIANTS_INCOMPLETE: 'Một số mẫu mã còn thiếu SKU hoặc giá.',

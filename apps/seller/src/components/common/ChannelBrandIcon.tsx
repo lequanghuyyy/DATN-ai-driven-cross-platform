@@ -1,6 +1,7 @@
 export function ChannelBrandIcon({ code, simulated = false }: { code: string; simulated?: boolean }) {
   const normalized = code.toLocaleLowerCase('en');
   if (simulated) return <span className="material-symbols-outlined text-[24px]" aria-hidden="true">science</span>;
+  if (normalized === 'tiki') return <img src="/brands/tiki.png" alt="Tiki" width={32} height={32} className="size-8 shrink-0 rounded-control object-contain" />;
   if (normalized.includes('shopify')) return <svg viewBox="0 0 40 40" className="size-8" role="img" aria-label="Shopify">
     <path d="M10 12.5 12.5 8h15l2.5 4.5 2 22H8l2-22Z" fill="#95BF47" />
     <path d="M14.2 13c0-4 2.2-7 5.8-7s5.8 3 5.8 7" fill="none" stroke="#5E8E3E" strokeWidth="2.2" strokeLinecap="round" />

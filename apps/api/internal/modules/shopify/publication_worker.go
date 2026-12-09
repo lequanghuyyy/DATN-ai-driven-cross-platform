@@ -120,6 +120,7 @@ func (w *ShopifyLifecycleWorker) claim(ctx context.Context) (shopifyLifecycleJob
 		COALESCE(selected_publication_id,''),correlation_id::text,attempt_count
 		FROM channel_publication_requests
 		WHERE operation IN ('publish','unpublish','inventory_activate') AND confirmed_at IS NOT NULL
+		AND EXISTS(SELECT 1 FROM channels c WHERE c.id=channel_publication_requests.channel_id AND c.code='shopify')
 		AND ((state IN ('queued','sync_pending') AND COALESCE(next_attempt_at,clock_timestamp())<=clock_timestamp())
 			OR (state='publishing' AND lease_until<clock_timestamp()))
 		AND ((operation='publish' AND $1::boolean) OR (operation='unpublish' AND $1::boolean) OR

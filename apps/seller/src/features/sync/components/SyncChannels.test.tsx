@@ -27,7 +27,7 @@ describe('SyncChannels', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Không tải đủ trạng thái kênh');
     expect(screen.queryByText('Chưa có cửa hàng kết nối.')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Thử tải lại' }));
-    expect(await screen.findAllByText('Chưa có cửa hàng kết nối.')).toHaveLength(3);
+    expect(await screen.findAllByText('Chưa có cửa hàng kết nối.')).toHaveLength(4);
   });
   it('labels demo data without inventing connection statuses', () => {
     render(<SyncChannels mode="demo" canManage={false} />);

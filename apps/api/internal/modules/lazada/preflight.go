@@ -479,7 +479,9 @@ func connectionIssueCode(err error) string {
 	var apiErr *APIError
 	if errors.As(err, &apiErr) {
 		switch apiErr.Code {
-		case "Forbidden", "InsufficientPermissions", "IllegalAccessToken", "InvalidAccessToken":
+		case "IllegalAccessToken", "InvalidAccessToken":
+			return "LAZADA_REAUTHORIZATION_REQUIRED"
+		case "Forbidden", "InsufficientPermissions":
 			return "LAZADA_PRODUCT_API_FORBIDDEN"
 		case "ApiCallLimit", "901", "1000":
 			return "LAZADA_PRODUCT_API_THROTTLED"

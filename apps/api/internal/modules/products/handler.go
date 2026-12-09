@@ -48,6 +48,10 @@ type MediaWriter interface {
 	Reorder(context.Context, string, string, ProductMediaOrderRequest) (ProductMediaCollection, error)
 }
 
+type colorMediaWriter interface {
+	UploadColor(context.Context, string, string, int64, string, string, string, []byte) (ProductMediaCollection, error)
+}
+
 type Handler struct {
 	Reader  Reader
 	Writer  Writer
@@ -130,8 +134,9 @@ func (h Handler) UploadMedia(w http.ResponseWriter, r *http.Request) {
 	keys := r.Header.Values("Idempotency-Key")
 	versionHeader := r.Header.Values("X-Expected-Product-Version")
 	variantHeaders := r.Header.Values("X-Product-Variant-ID")
+	colorHeaders := r.Header.Values("X-Product-Color")
 	reasonHeaders := r.Header.Values("X-Change-Reason")
-	if len(keys) != 1 || !keyPattern.MatchString(keys[0]) || len(versionHeader) != 1 || (len(variantHeaders) > 1) || (len(reasonHeaders) > 1) {
+	if len(keys) != 1 || !keyPattern.MatchString(keys[0]) || len(versionHeader) != 1 || len(variantHeaders) > 1 || len(colorHeaders) > 1 || (len(variantHeaders) > 0 && len(colorHeaders) > 0) || (len(reasonHeaders) > 1) {
 		httpjson.WriteError(w, 400, "VALIDATION_ERROR", "Supply Idempotency-Key and X-Expected-Product-Version; variant and reason headers may appear once")
 		return
 	}
@@ -168,7 +173,17 @@ func (h Handler) UploadMedia(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := h.context(r)
 	defer cancel()
-	result, err := h.Media.Upload(ctx, chi.URLParam(r, "productId"), keys[0], expectedVersion, variantID, reason, mediaType, data)
+	var result ProductMediaCollection
+	if len(colorHeaders) == 1 {
+		writer, ok := h.Media.(colorMediaWriter)
+		if !ok {
+			httpjson.WriteError(w, 503, "PRODUCTS_UNAVAILABLE", "Color images are unavailable")
+			return
+		}
+		result, err = writer.UploadColor(ctx, chi.URLParam(r, "productId"), keys[0], expectedVersion, colorHeaders[0], reason, mediaType, data)
+	} else {
+		result, err = h.Media.Upload(ctx, chi.URLParam(r, "productId"), keys[0], expectedVersion, variantID, reason, mediaType, data)
+	}
 	if err != nil {
 		writeMediaError(w, err)
 		return
@@ -222,7 +237,7 @@ func (h Handler) ReorderMedia(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input ProductMediaOrderRequest
-	allowed := map[string]bool{"expected_product_version": true, "variant_id": true, "media_ids": true, "primary_media_id": true, "reason": true}
+	allowed := map[string]bool{"expected_product_version": true, "variant_id": true, "color_code": true, "media_ids": true, "primary_media_id": true, "reason": true}
 	if !httpjson.Object(w, r, &input, allowed, func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }) {
 		return
 	}
@@ -509,7 +524,7 @@ func (h Handler) AddVariant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input CreateVariantRequest
-	allowed := map[string]bool{"sku": true, "color": true, "size": true, "price_minor": true, "barcode": true}
+	allowed := map[string]bool{"sku": true, "color": true, "color_description": true, "size": true, "price_minor": true, "barcode": true, "package": true, "awaiting_image": true}
 	if !httpjson.Object(w, r, &input, allowed, func(status int, code, message string) {
 		httpjson.WriteError(w, status, code, message)
 	}) {

@@ -9,6 +9,7 @@ import { ShopifyFulfillmentPanel } from './ShopifyFulfillmentPanel';
 import { EbayFulfillmentPanel } from './EbayFulfillmentPanel';
 import { LazadaFulfillmentPanel } from './LazadaFulfillmentPanel';
 import { WooCommerceOrderLifecyclePanel } from './WooCommerceOrderLifecyclePanel';
+import { OrderProgressSteps } from './OrderProgressSteps';
 import { formatOrderTime } from '../order.utils';
 import {
   channelName,
@@ -54,7 +55,7 @@ function stepIndex(status: ApiOrderStatus): number {
 }
 
 function getNextActionMeta(order: OrderApiRow) {
-	if (order.channelCode === 'lazada') return null;
+	if (order.channelCode === 'lazada' || order.channelCode === 'tiki') return null;
   const isPos = order.channelCode === 'pos';
   switch (order.status) {
     case 'placed':
@@ -105,6 +106,7 @@ export function OrderOverviewTab({
   const isDelivered = order.status === 'delivered';
   const nextAction = getNextActionMeta(order);
   const isPos = order.channelCode === 'pos';
+  const isLazada = order.channelCode === 'lazada';
 
   const guard = order.cancellationGuard;
   const canCancel = guard
@@ -128,52 +130,19 @@ export function OrderOverviewTab({
                 Tiến trình đơn hàng
               </span>
               <h2 className="mt-0.5 font-display text-base font-bold text-on-surface">
-                {isCancelled ? 'Đơn hàng đã hủy' : isDelivered ? 'Đơn hàng đã hoàn tất giao' : 'Đang xử lý theo quy trình'}
+                {isCancelled ? 'Đơn hàng đã hủy' : isDelivered ? 'Đơn hàng đã giao thành công' : 'Theo dõi và xử lý đơn hàng'}
               </h2>
             </div>
             <StatusBadge tone={isCancelled ? 'danger' : isDelivered ? 'success' : 'neutral'}>
-              {isCancelled ? 'Đã hủy đơn' : isDelivered ? 'Hoàn tất' : `Bước ${currentStep + 1}/5`}
+              {isCancelled ? 'Đã hủy đơn' : isDelivered ? 'Hoàn tất' : isLazada ? 'Theo trạng thái Lazada' : `Bước ${currentStep + 1}/5`}
             </StatusBadge>
           </div>
 
           {/* Stepper for Active Orders */}
-          {!isCancelled ? (
-            <nav aria-label="Các bước quy trình" className="pt-2 pb-1">
-              <ol className="grid grid-cols-5 gap-2 text-center font-body text-caption">
-                {LIFECYCLE_STEPS.map((step, idx) => {
-                  const isPast = currentStep > idx;
-                  const isCurrent = currentStep === idx;
-                  return (
-                    <li key={step.status} className="flex flex-col items-center">
-                      <div
-                        className={`grid size-9 place-items-center rounded-full border text-sm transition-colors ${
-                          isCurrent
-                            ? 'border-channel-accent bg-channel-accent text-pure-white font-bold ring-4 ring-channel-accent/20'
-                            : isPast
-                            ? 'border-carbon bg-carbon text-pure-white'
-                            : 'border-outline-variant bg-surface-container text-graphite'
-                        }`}
-                      >
-                        <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                          {isPast ? 'check' : step.icon}
-                        </span>
-                      </div>
-                      <span
-                        className={`mt-2 block text-[11px] leading-tight font-medium ${
-                          isCurrent
-                            ? 'font-bold text-on-surface'
-                            : isPast
-                            ? 'text-on-surface'
-                            : 'text-graphite/70'
-                        }`}
-                      >
-                        {step.label}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ol>
-            </nav>
+          {!isCancelled ? isLazada ? (
+            <p className="font-body text-caption leading-relaxed text-graphite">{isDelivered ? 'Lazada đã xác nhận giao hàng thành công. Đơn đã hoàn tất trong OctoFlow.' : 'Theo dõi từng bước và xử lý đơn bên dưới. Tiến trình được cập nhật theo trạng thái Lazada.'}</p>
+          ) : (
+            <OrderProgressSteps steps={LIFECYCLE_STEPS} currentStep={currentStep} />
           ) : (
             <div className="flex items-start gap-3 rounded-control border border-danger/40 bg-danger/10 p-3.5 text-on-surface">
               <span className="material-symbols-outlined text-[20px] text-danger" aria-hidden="true">
@@ -197,7 +166,7 @@ export function OrderOverviewTab({
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <span className="font-body text-caption font-bold uppercase tracking-wider text-channel-accent">
-                    Hành động kế tiếp cần thực hiện
+                    Bước tiếp theo
                   </span>
                   <h3 className="mt-0.5 font-display text-base font-bold text-on-surface">
                     {nextAction.label}
@@ -218,6 +187,17 @@ export function OrderOverviewTab({
                 </Button>
               </div>
             </div>
+          ) : null}
+
+          {isLazada && order.channelId && order.externalId && !isCancelled && !isDelivered ? (
+            <LazadaFulfillmentPanel key={`${order.channelId}:${order.externalId}`} channelId={order.channelId} externalOrderId={order.externalId} paymentRecorded={order.paymentStatus === 'paid'} onUpdated={onOrderUpdated} />
+          ) : null}
+
+          {order.channelCode === 'shopify' ? (
+            <ShopifyFulfillmentPanel orderId={order.id} coreStatus={order.status} onUpdated={onOrderUpdated} />
+          ) : null}
+          {order.channelCode === 'woocommerce' ? (
+            <WooCommerceOrderLifecyclePanel orderId={order.id} coreStatus={order.status} />
           ) : null}
 
           {/* Cancellation Option Link */}
@@ -384,12 +364,6 @@ export function OrderOverviewTab({
         <OrderUnifiedShippingSection order={order} />
 
         {/* Marketplace Remote Fulfillment Action Controls */}
-        {order.channelCode === 'shopify' ? (
-          <ShopifyFulfillmentPanel orderId={order.id} coreStatus={order.status} onUpdated={onOrderUpdated} />
-        ) : null}
-
-        {order.channelCode === 'woocommerce' ? <WooCommerceOrderLifecyclePanel orderId={order.id} coreStatus={order.status} /> : null}
-
         {order.channelCode === 'ebay' && order.channelId && order.externalId ? (
           <EbayFulfillmentPanel
             channelId={order.channelId}
@@ -397,10 +371,6 @@ export function OrderOverviewTab({
             externalLines={order.externalLines ?? []}
             coreStatus={order.status}
           />
-        ) : null}
-
-        {order.channelCode === 'lazada' && order.channelId && order.externalId ? (
-          <LazadaFulfillmentPanel channelId={order.channelId} externalOrderId={order.externalId} onUpdated={onOrderUpdated} />
         ) : null}
 
         {/* 4. Thông tin kênh bán & Mã đối soát */}

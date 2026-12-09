@@ -168,6 +168,9 @@ func (h Handler) Verify(w http.ResponseWriter, req *http.Request) {
 		Data json.RawMessage `json:"data"`
 	}
 	if err = h.Client.Get(ctx, "/products/get", token, url.Values{"filter": {"all"}, "limit": {"1"}, "offset": {"0"}}, &result); err != nil {
+		if h.rejectInvalidAccess(ctx, w, id, token, err) {
+			return
+		}
 		h.fail(w, http.StatusBadGateway, "PRODUCTS_READ_FAILED")
 		return
 	}
@@ -243,6 +246,9 @@ func (h Handler) Catalog(w http.ResponseWriter, req *http.Request) {
 		Data json.RawMessage `json:"data"`
 	}
 	if err = h.Client.Get(ctx, "/products/get", token, url.Values{"filter": {"all"}, "limit": {strconv.Itoa(limit)}, "offset": {strconv.Itoa(offset)}}, &result); err != nil {
+		if h.rejectInvalidAccess(ctx, w, id, token, err) {
+			return
+		}
 		var apiErr *APIError
 		if errors.As(err, &apiErr) && apiErr.Retryable {
 			h.fail(w, http.StatusServiceUnavailable, "CATALOG_RETRYABLE")

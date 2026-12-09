@@ -22,7 +22,7 @@ type publishRequest struct {
 }
 
 // ProductPublication reports the durable remote state. A queued job is not a published
-// listing: callers must keep showing progress until mapping and QC are verified.
+// listing: callers must keep showing progress until SKU mapping and remote status are verified.
 func (h Handler) ProductPublication(w http.ResponseWriter, req *http.Request) {
 	if h.Repo == nil {
 		h.fail(w, http.StatusServiceUnavailable, "PUBLICATION_UNAVAILABLE")

@@ -52,7 +52,7 @@ export function OrderDetailHeader({
   busy = false,
 }: OrderDetailHeaderProps) {
   const isPos = order.channelCode === 'pos';
-  const nextActionMeta = order.channelCode === 'lazada' ? null : getNextActionTarget(order.status);
+  const nextActionMeta = ['lazada', 'tiki'].includes(order.channelCode) ? null : getNextActionTarget(order.status);
   const nextActionLabel = nextActionMeta
     ? isPos && nextActionMeta.target === 'shipped'
       ? 'Bàn giao tại quầy'
@@ -91,7 +91,7 @@ export function OrderDetailHeader({
     : order.status === 'placed' || order.status === 'confirmed' || order.status === 'packed';
 
   return (
-    <header className="relative grid gap-5 rounded-lg border border-metric-ink bg-channel-paper p-5 shadow-metric sm:p-7">
+    <header className="relative grid min-w-0 gap-5 rounded-lg border border-metric-ink bg-channel-paper p-5 shadow-metric sm:p-7">
       <span
         aria-hidden="true"
         className="absolute inset-y-0 left-0 w-1 rounded-l-lg bg-channel-accent"
@@ -126,13 +126,13 @@ export function OrderDetailHeader({
       </div>
 
       {/* Main Order Identity & Action Toolbar */}
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <div>
+      <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div className="min-w-0 lg:flex-1">
           <span className="font-body text-caption font-bold uppercase tracking-[0.14em] text-channel-accent">
             Chi tiết đơn hàng
           </span>
           <div className="mt-1 flex flex-wrap items-center gap-3">
-            <h1 className="break-all font-display text-[clamp(1.75rem,3.5vw,2.75rem)] font-bold leading-tight tracking-tight text-on-surface">
+            <h1 className="min-w-0 max-w-full font-display font-bold leading-tight tracking-tight text-on-surface" style={{ overflowWrap: 'anywhere', fontSize: 'clamp(1.5rem, 3.5vw, 2.75rem)' }}>
               {order.reference}
             </h1>
             <CopyButton text={order.reference} label="Sao chép mã đơn hàng" className="size-8" />

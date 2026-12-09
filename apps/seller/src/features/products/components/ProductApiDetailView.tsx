@@ -114,6 +114,7 @@ function VariantRow({ variant, currency, onEdit }: { variant: ProductApiVariant;
       </td>
       <td className="px-3 py-3 text-on-surface-variant">
         {variantLabel(variant)}
+        {Number(variant.package?.weight_kg)>0 ? <span className="mt-1 block text-caption text-graphite">{Math.round(Number(variant.package?.weight_kg)*1000).toLocaleString('vi-VN')} g</span> : null}
         {variant.colorDescription ? <span className="mt-1 block text-caption text-graphite">{variant.colorDescription}</span> : null}
       </td>
       <td className="px-3 py-3 tabular-nums text-on-surface-variant">{priceLabel(variant, currency)}</td>
@@ -136,7 +137,7 @@ function VariantCard({ variant, currency, onEdit }: { variant: ProductApiVariant
   return <article className="grid gap-3 rounded-card bg-surface-container-low p-4">
     <div className="flex items-center justify-between gap-2"><code className="font-mono text-body-sm font-semibold">{variant.sku}</code><button type="button" aria-label={`Sao chép ${variant.sku}`} onClick={() => void copy()} className="underline">Sao chép</button></div>
     <span className="sr-only" aria-live="polite">{message}</span>
-    <p className="font-body text-caption text-graphite">{variantLabel(variant)} · {priceLabel(variant, currency)}</p>
+    <p className="font-body text-caption text-graphite">{variantLabel(variant)} · {priceLabel(variant, currency)}{Number(variant.package?.weight_kg)>0 ? ` · ${Math.round(Number(variant.package?.weight_kg)*1000).toLocaleString('vi-VN')} g` : ''}</p>
     <dl className="grid grid-cols-4 gap-2 text-center"><div><dt className="text-[10px]">OH</dt><dd>{variant.onHand}</dd></div><div><dt className="text-[10px]">RES</dt><dd>{variant.reserved}</dd></div><div><dt className="text-[10px]">BUF</dt><dd>{variant.safetyBuffer}</dd></div><div><dt className="text-[10px]">ATS</dt><dd>{variant.availableToSell}</dd></div></dl>
     <div className="flex flex-wrap gap-4"><button type="button" className="font-body text-caption font-semibold underline" onClick={() => navigate(href({ name: 'inventory-detail', id: variant.sku }))}>Xem tồn</button><button type="button" className="font-body text-caption font-semibold text-primary underline" onClick={onEdit}>Sửa SKU</button></div>
   </article>;

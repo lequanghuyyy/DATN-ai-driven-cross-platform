@@ -30,6 +30,7 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/shopify"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/tiki"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/woocommerce"
 )
 
@@ -113,6 +114,7 @@ type Dependencies struct {
 	Ebay                *ebay.Integration
 	WooCommerce         *woocommerce.Handler
 	Lazada              *lazada.Handler
+	Tiki                *tiki.Handler
 	OrderLoad           *orderload.Service
 	AI                  *ai.Service
 	LLM                 *ai.LLMService
@@ -227,6 +229,7 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/products/{productId}/prices", handler.List)
 		if deps.ProductWrites != nil {
 			r.With(security.Authenticate, adminOnly, security.CSRF).Put("/api/v1/products/{productId}/prices/{channelId}/{variantId}", handler.Set)
+			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products/{productId}/prices/{channelId}/{variantId}/reconcile", handler.Reconcile)
 		}
 	}
 	if deps.ProductMedia != nil {
@@ -287,6 +290,23 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/orders/reconcile", deps.Shopify.ReconcileOrders)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/webhook-receipts/{receiptId}/reprocess", deps.Shopify.RequeueWebhook)
 		r.Post("/api/v1/webhooks/shopify", deps.Shopify.Webhook.Receive)
+	}
+	if deps.Tiki != nil {
+		r.Get("/api/v1/integrations/tiki/product-media/{productId}/{mediaId}/{expires}/{signature}", deps.Tiki.CoreProductMedia)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/tiki/publication-options", deps.Tiki.PublicationOptions)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/tiki/listings/{listingId}/verify-inventory", deps.Tiki.VerifyInventoryScope)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/tiki/status", deps.Tiki.Status)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/tiki/connect", deps.Tiki.Connect)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/tiki/verify", deps.Tiki.Verify)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/tiki/disconnect", deps.Tiki.Disconnect)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/tiki/products", deps.Tiki.Catalog)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/tiki/products/{productId}", deps.Tiki.Product)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/tiki/mappings/preview", deps.Tiki.PreviewMappings)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/tiki/mappings/import", deps.Tiki.ImportMappings)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/tiki/orders", deps.Tiki.OrderStatus)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/tiki/orders/configure", deps.Tiki.ConfigureOrders)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/tiki/orders/receipts/{receiptId}/retry", deps.Tiki.RetryOrderReceipt)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/tiki/orders/backfill", deps.Tiki.BackfillOrders)
 	}
 	if deps.Lazada != nil {
 		r.Post("/api/v1/webhooks/lazada", deps.Lazada.ReceivePush)
@@ -658,7 +678,7 @@ func cors(webOrigins, webViewOrigins []string) func(http.Handler) http.Handler {
 				// whose method is not in this list, so omitting it made those routes
 				// unreachable from the Seller App even though the routes themselves worked.
 				w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PATCH, OPTIONS")
-				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-CSRF-Token, X-Request-ID, Idempotency-Key")
+				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-CSRF-Token, X-Request-ID, Idempotency-Key, X-Expected-Product-Version, X-Product-Variant-ID, X-Product-Color, X-Change-Reason")
 				w.Header().Set("Access-Control-Max-Age", "600")
 				w.WriteHeader(http.StatusNoContent)
 				return

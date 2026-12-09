@@ -85,6 +85,7 @@ export type ChannelMappingIssue = {
   sku?: string;
   product_title?: string;
   reason: string;
+  recovery?: string;
   last_seen_at: string;
 };
 

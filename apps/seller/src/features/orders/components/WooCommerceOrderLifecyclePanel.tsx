@@ -102,14 +102,14 @@ export function WooCommerceOrderLifecyclePanel({ orderId, coreStatus }: { orderI
     }
   };
 
-  return <Card className="grid gap-3 border border-outline-variant/60 p-4 shadow-none" aria-label="Đồng bộ vòng đời WooCommerce">
-    <header className="flex items-center justify-between gap-3">
-      <div>
-        <h2 className="font-display text-base font-bold text-on-surface">Trạng thái WooCommerce</h2>
-        <p className="mt-0.5 text-xs text-graphite">Trạng thái thanh toán WooCommerce và tiến trình giao hàng OctoFlow được theo dõi riêng.</p>
+  return <Card className="grid min-w-0 gap-4 border border-outline-variant/60 p-4 shadow-none sm:p-5" aria-label="Đồng bộ vòng đời WooCommerce">
+    <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <div className="min-w-0 flex-1">
+        <h3 className="font-display text-base font-bold text-on-surface">Đồng bộ với WooCommerce</h3>
+        <p className="mt-1 text-xs leading-5 text-graphite">Theo dõi việc xử lý và giao hàng trên WooCommerce. Thanh toán được theo dõi riêng ở phần bên dưới.</p>
       </div>
-      <Button size="sm" variant="ghost" disabled={loading || retrying} onClick={() => setRefresh((value) => value + 1)}>
-        Đọc lại
+      <Button size="sm" variant="secondary" disabled={loading || retrying} onClick={() => setRefresh((value) => value + 1)}>
+        Làm mới trạng thái
       </Button>
     </header>
     {loading && !view ? <LoadingState label="Đang đọc trạng thái WooCommerce…" /> : null}

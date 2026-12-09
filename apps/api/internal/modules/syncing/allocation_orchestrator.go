@@ -646,7 +646,8 @@ func (o *AllocationOrchestrator) preparePlan(ctx context.Context, verifyLease fu
 		}
 		if item.reported.Valid {
 			if snapshot.Quantity != item.reported.Int64 {
-				if snapshot.Quantity < item.reported.Int64 && snapshot.Quantity == item.proposed {
+				// Recorded sales can precede a new allocation with a different replenishment target.
+				if snapshot.Quantity < item.reported.Int64 {
 					accounted, accountErr := o.coreSaleDecreaseMatches(ctx, plan, item, item.reported.Int64-snapshot.Quantity)
 					if accountErr != nil {
 						return accountErr
@@ -833,7 +834,7 @@ func (o *AllocationOrchestrator) validateAllocationPlan(ctx context.Context, pla
 		i.planned_state,l.allocation_state,i.currently_participating,i.will_participate,l.listed,
 		COALESCE(l.quantity_basis,''),COALESCE(sp.publication_state,wp.publication_state,ep.publication_state,
 			CASE WHEN l.listed THEN 'published' ELSE 'not_exported' END),
-		CASE c.code WHEN 'shopify' THEN COALESCE(l.inventory_tracking_enabled AND l.external_inventory_item_id IS NOT NULL AND l.external_location_id IS NOT NULL,false)
+		CASE c.code WHEN 'tiki' THEN EXISTS(SELECT 1 FROM tiki_listing_metadata tm JOIN tiki_connections tc ON tc.channel_id=tm.channel_id WHERE tm.listing_id=l.id AND tm.scope_generation=tc.generation AND tm.scope_verified_at IS NOT NULL AND tm.warehouse_id IS NOT NULL) WHEN 'shopify' THEN COALESCE(l.inventory_tracking_enabled AND l.external_inventory_item_id IS NOT NULL AND l.external_location_id IS NOT NULL,false)
 			WHEN 'woocommerce' THEN COALESCE(l.woocommerce_stock_managed,false)
 			WHEN 'ebay' THEN l.external_offer_id IS NOT NULL AND l.external_marketplace_id IS NOT NULL AND l.merchant_location_key IS NOT NULL
 			WHEN 'lazada' THEN COALESCE(l.external_verified_at IS NOT NULL AND l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL AND l.external_sku=v.sku AND l.quantity_basis='ats',false) ELSE false END,
@@ -841,11 +842,12 @@ func (o *AllocationOrchestrator) validateAllocationPlan(ctx context.Context, pla
 			AND (NULLIF(l.external_product_id,'') IS NOT NULL OR NULLIF(l.external_offer_id,'') IS NOT NULL OR NULLIF(l.external_listing_id,'') IS NOT NULL)
 			AND NOT EXISTS(SELECT 1 FROM shopify_mapping_issues x WHERE x.channel_id=l.channel_id AND x.external_variant_id=l.external_variant_id
 				UNION ALL SELECT 1 FROM woocommerce_mapping_issues x WHERE x.channel_id=l.channel_id AND x.external_variant_id=l.external_variant_id
-				UNION ALL SELECT 1 FROM ebay_mapping_issues x WHERE x.channel_id=l.channel_id AND x.inventory_item_sku=l.external_sku AND x.marketplace_id=l.external_marketplace_id)),
+				UNION ALL SELECT 1 FROM tiki_mapping_issues x WHERE x.channel_id=l.channel_id AND x.remote_product_id=l.external_product_id AND x.resolved_at IS NULL
+ UNION ALL SELECT 1 FROM ebay_mapping_issues x WHERE x.channel_id=l.channel_id AND x.inventory_item_sku=l.external_sku AND x.marketplace_id=l.external_marketplace_id)),
 		i.reported_quantity,i.reported_at,i.current_target_quantity,i.proposed_quantity,l.pushed_version
 		FROM allocation_plan_items i JOIN channel_listings l ON l.id=i.listing_id
 		JOIN channels c ON c.id=l.channel_id JOIN product_variants v ON v.id=l.variant_id JOIN products p ON p.id=v.product_id
-		LEFT JOIN channel_product_publications sp ON sp.channel_id=l.channel_id AND sp.product_id=v.product_id AND c.code='shopify'
+		LEFT JOIN channel_product_publications sp ON sp.channel_id=l.channel_id AND sp.product_id=v.product_id AND c.code IN ('shopify','tiki')
 		LEFT JOIN woocommerce_product_publications wp ON wp.channel_id=l.channel_id AND wp.product_id=v.product_id AND c.code='woocommerce'
 		LEFT JOIN ebay_product_publications ep ON ep.channel_id=l.channel_id AND ep.product_id=v.product_id AND c.code='ebay'
 		WHERE i.plan_id=$1::uuid AND l.variant_id=$2::uuid ORDER BY c.code,l.id`, plan.id, plan.variantID)
@@ -1196,6 +1198,9 @@ func retryDelay(attempt int32) time.Duration {
 	}
 	return time.Second * time.Duration(1<<uint(attempt-1))
 }
+
+// RetryDelay is the bounded worker backoff shared with connector intake.
+func RetryDelay(attempt int32) time.Duration { return retryDelay(attempt) }
 
 func (o *AllocationOrchestrator) verifyDirection(ctx context.Context, plan allocationPlanRun, items []allocationRunItem, direction string) error {
 	rows, err := o.pool.Query(ctx, `SELECT id::text,listing_id::text,direction,status,before_quantity,target_quantity,

@@ -18,7 +18,6 @@ import { newIdempotencyKey } from '../product.write';
 import { getChannelPrices, type ChannelVariantPrice } from '../../../api/products';
 import { productWriteErrorForCode, productWriteErrorMessage } from '../product.write.messages';
 import type { ProductApiDetail } from '../product.detail.api';
-import { ProductInventorySync } from './ProductInventorySync';
 import { ProductChannelActionCard, ProductChannelNotice, ProductChannelProgressNotice, ProductChannelStatusGrid } from './ProductChannelUi';
 
 type Operation = WooCommerceProductAction['operation'];
@@ -70,7 +69,6 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
   onDraftQueued?: (job: WooCommerceProductSyncJob) => void;
 }) {
   const [state, setState] = useState<WooCommerceProductPublicationState | null>(null);
-  const [channelId, setChannelId] = useState<string | null>(null);
   const [storeLabel, setStoreLabel] = useState('WooCommerce');
   const [jobs, setJobs] = useState<WooCommerceProductSyncJob[]>([]);
   const [prices, setPrices] = useState<ChannelVariantPrice[]>([]);
@@ -112,11 +110,10 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
       try {
         const status = await getWooCommerceStatus(controller.signal);
         if (!controller.signal.aborted) {
-          setChannelId(status.channel_id ?? null);
           setStoreLabel(status.store_name?.trim() || status.store_origin || status.site_url || 'WooCommerce');
         }
       } catch {
-        if (!controller.signal.aborted) setChannelId(null);
+        // Product state still supplies the connection status when the store label is unavailable.
       }
     })();
     return () => controller.abort();
@@ -148,7 +145,8 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
   // verifies the ownership marker before restoring that same WooCommerce record.
   const canRestoreStatusConflict = Boolean(state?.remote_product_id && state.mapping_state === 'mapped' &&
     state.publication_state === 'conflict' && state.last_error_code === 'PRODUCT_STATUS_CONFLICT');
-  const currentOperation = selectedOperation ?? (mapped ? state?.catalog_sync_state !== 'verified' || state?.publication_state === 'published' ? 'sync' : 'publish' : 'create_draft');
+  const canRepairPublished = state?.publication_state === 'published' && state.last_error_code === 'PUBLISHED_PRODUCT_REQUIRES_REVIEW';
+  const currentOperation = selectedOperation ?? (canRepairPublished ? 'sync' : mapped ? state?.catalog_sync_state !== 'verified' || state?.publication_state === 'published' ? 'sync' : 'publish' : 'create_draft');
   const issuesFor = (operation: UiOperation): string[] => {
     const issues: string[] = [];
     if (!canWrite) issues.push('Bạn không có quyền quản lý sản phẩm trên kênh này.');
@@ -162,7 +160,7 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
     else if (!state.product_write_enabled) issues.push('Tài khoản hiện chưa cho phép OctoFlow tạo sản phẩm trên WooCommerce.');
     if (inProgress) issues.push('Một yêu cầu đang xử lý. Chờ WooCommerce xác minh kết quả trước khi gửi tiếp.');
     if (operation === 'create_draft' && ((hasExistingListing && !canRestoreStatusConflict) || state?.publication_state === 'published')) issues.push('Sản phẩm đã có trên WooCommerce. Hãy đối soát liên kết trước để tránh tạo trùng hoặc ngừng bán ngoài ý muốn.');
-    if (operation === 'sync' && !mapped) issues.push('Hãy tạo và xác minh bản nháp trước khi cập nhật thông tin và giá.');
+    if (operation === 'sync' && !mapped && !canRepairPublished) issues.push('Hãy tạo và xác minh bản nháp trước khi cập nhật thông tin và giá.');
     if (operation === 'publish') {
       if (!mapped || state?.catalog_sync_state !== 'verified') issues.push('Hãy xác minh bản nháp, mã sản phẩm và thông tin giá trước khi đăng bán.');
       if (product.status !== 'active') issues.push('Sản phẩm Core cần ở trạng thái đang hoạt động trước khi đăng bán.');
@@ -206,7 +204,7 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
         const queued = await queueWooCommerceProductAction(product.id, {
           operation,
           expected_product_version: product.productVersion,
-          ...(operation !== 'sync' ? { confirm: true } : {}),
+          ...(operation !== 'sync' || canRepairPublished ? { confirm: true } : {}),
         }, newIdempotencyKey(`woo-product-${operation}`));
         setNotice(action === 'publish' ? 'Đã tiếp nhận yêu cầu đăng bán. OctoFlow đang bật và xác minh quản lý tồn kho; trạng thái tự cập nhật.' :
           action === 'create_draft' ? 'Đã gửi yêu cầu tạo bản nháp. Trạng thái tự cập nhật; không cần gửi lại.' :
@@ -232,16 +230,18 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
 
   const retryable = Boolean(latest && latest.state === 'failed' && latest.safe_error_code !== 'MAPPING_CONFLICT');
   const inventoryActivation = state?.inventory_activation_state ?? 'inactive';
-  const inventoryJob = jobs.find((job) => ['publish', 'inventory_activate'].includes(job.operation));
   const inventoryState = state?.publication_state === 'published' && inventoryActivation !== 'active' ? 'conflict' : state?.inventory_sync_state ?? 'not_synced';
-  const showInventorySync = !wizardMode && Boolean(channelId);
 
   return <Card className="grid gap-4 p-5" aria-label="Thông tin sản phẩm WooCommerce">
+    {!wizardMode ? <header className="border-b border-outline-variant/60 pb-4">
+      <p className="font-body text-caption font-semibold uppercase tracking-[0.12em] text-octo-ember">HIỆN DIỆN TRÊN KÊNH</p>
+      <h2 className="mt-1 font-display text-xl font-bold text-on-surface">Đăng và đồng bộ</h2>
+    </header> : null}
     <header className="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant/50 pb-4">
       <div className="flex min-w-0 items-center gap-3">
         <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-channel-paper text-carbon"><ChannelBrandIcon code="woocommerce" /></span>
         <div className="min-w-0">
-          <h2 className="truncate font-body text-base font-semibold text-on-surface">{storeLabel}</h2>
+          <h3 className="truncate font-body text-base font-semibold text-on-surface">{storeLabel}</h3>
           <p className="mt-1 font-body text-caption text-graphite">{state?.channel_connected ? 'Đã kết nối' : loading ? 'Đang kiểm tra kết nối' : 'Chưa kết nối'}</p>
         </div>
       </div>
@@ -282,8 +282,6 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
       </section>
 
       {state.publication_state === 'published' && inventoryActivation !== 'active' ? <p role="alert" className="rounded-control border border-badge-blocked-text/25 bg-badge-blocked-bg px-3 py-2 text-xs leading-5 text-badge-blocked-text">Sản phẩm đã đăng nhưng WooCommerce chưa xác minh theo dõi tồn. Kiểm tra quyền cập nhật tồn và thử lại tác vụ tồn kho trước khi coi luồng đăng là hoàn tất.</p> : null}
-      {state.publication_state === 'published' ? <p role="status" className="text-xs leading-5 text-graphite">Số lượng trên cửa hàng có thể khác hạn mức phân bổ chung của Core. Phần bên dưới chỉ rõ hạn mức, số WooCommerce đọc lại, chênh lệch và cách đồng bộ lại nếu cần.</p> : null}
-      {showInventorySync && channelId ? <ProductInventorySync key={`${product.id}:${state.publication_state}:${state.inventory_activation_state}:${inventoryJob?.state ?? ''}`} channelId={channelId} productId={product.id} channelName="WooCommerce" requireListedForActions canWrite={canWrite && state.inventory_write_enabled && !loading && !busy && !inProgress} /> : null}
     </> : loading ? <p role="status" className="text-sm text-graphite">Đang tải trạng thái WooCommerce…</p> : null}
 
     {inProgress && latest ? <ProductChannelProgressNotice channelName="WooCommerce" detail={latest.operation === 'publish' ? 'Đang mở bán và xác minh quản lý tồn kho.' : `${wooOperationLabel(latest.operation)} đang được đồng bộ.`} /> : null}
@@ -326,7 +324,7 @@ export function wooJobError(code: string, priceReady = false): string {
   if (code === 'CORE_PRICE_INVALID') return 'Giá hiệu lực của SKU phải là số nguyên dương. Kiểm tra giá Core hoặc giá riêng WooCommerce.';
   if (code === 'CURRENCY_MISMATCH') return 'Giá riêng WooCommerce cần dùng cùng tiền VND với sản phẩm và cửa hàng.';
   if (code === 'PRODUCT_READBACK_MISMATCH') return 'Thông tin đọc lại từ WooCommerce chưa khớp. Hãy kiểm tra lại bản nháp để xác minh liên kết.';
-  if (code === 'PUBLISHED_PRODUCT_REQUIRES_REVIEW') return 'WooCommerce đã có sản phẩm đang bán cùng mã định danh nhưng OctoFlow chưa xác minh được liên kết listing. Kiểm tra sản phẩm trên cửa hàng và ghép SKU trước khi tạo bản nháp; hệ thống không tự ngừng bán.';
+  if (code === 'PUBLISHED_PRODUCT_REQUIRES_REVIEW') return 'WooCommerce đã có sản phẩm đang bán nhưng thiếu liên kết SKU. Chọn “Cập nhật thông tin và giá”, kiểm tra rồi xác nhận để khôi phục SKU trên đúng sản phẩm hiện có. SKU mới có tồn ban đầu bằng 0.';
   if (code === 'PRODUCT_OWNERSHIP_CONFLICT') return 'Sản phẩm cùng mã định danh trên WooCommerce không thuộc liên kết OctoFlow hiện tại. Kiểm tra ID sản phẩm và SKU trước khi gửi lại.';
   if (code === 'PRODUCT_MAPPING_TARGET_MISSING') return 'Sản phẩm WooCommerce đã liên kết trước đó không còn ở ID đã lưu. Kiểm tra sản phẩm trên cửa hàng trước khi gửi lại để tránh tạo trùng.';
   if (code === 'PUBLISHED_LISTING_MAPPING_INCOMPLETE') return 'Sản phẩm đang bán nhưng một số SKU chưa có listing đã xác minh. Đối soát từng SKU trước khi ngừng bán hoặc đồng bộ.';

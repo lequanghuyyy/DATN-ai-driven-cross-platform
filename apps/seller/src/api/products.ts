@@ -2,6 +2,7 @@ import type { components, operations } from './generated/openapi';
 import { apiFetch, createApiClient } from './client';
 import { ApiRequestError, parseApiError } from '../core/api-error';
 import { pageOf, type Page } from './list';
+import { notifyChannelChanged } from './channel-changes';
 
 export type ProductSummary = components['schemas']['ProductSummary'];
 export type ProductDetail = components['schemas']['ProductDetail'];
@@ -88,7 +89,15 @@ export async function setChannelPrice(productId: string, channelId: string, vari
     const body = await response.json().catch(() => undefined);
     throw new ApiRequestError(body && typeof body === 'object' ? parseApiError(body) : { code: 'CHANNEL_PRICE_WRITE_FAILED', message: 'Không thể lưu giá theo kênh.', request_id: '' }, response.status);
   }
-  return response.json() as Promise<ChannelVariantPrice>;
+  const result = await response.json() as ChannelVariantPrice;
+  notifyChannelChanged({ channelId, productId, kind: 'price' });
+  return result;
+}
+
+export async function reconcileChannelPrice(productId: string, channelId: string, variantId: string): Promise<void> {
+  const response = await apiFetch(`/api/v1/products/${encodeURIComponent(productId)}/prices/${encodeURIComponent(channelId)}/${encodeURIComponent(variantId)}/reconcile`, { method: 'POST' });
+  if (!response.ok) throw new ApiRequestError(parseApiError(await response.json()), response.status);
+  notifyChannelChanged({ channelId, productId, kind: 'price' });
 }
 
 export async function listProductPublications(productId: string, signal?: AbortSignal): Promise<ProductPublicationCollection> {
@@ -127,6 +136,7 @@ export async function createProductPublication(productId: string, input: Publica
     throw new Error('Không thể gửi yêu cầu đăng sản phẩm.');
   }
   if (!data) throw new Error('Phản hồi yêu cầu đăng sản phẩm không hợp lệ.');
+  notifyChannelChanged({ channelId: input.channel_id, productId, kind: 'catalog' });
   return data;
 }
 
@@ -154,6 +164,7 @@ export async function retryProductPublication(productId: string, channelId: stri
     throw new Error('Không thể gửi yêu cầu thử lại.');
   }
   if (!data) throw new Error('Phản hồi thử lại đăng sản phẩm không hợp lệ.');
+  notifyChannelChanged({ channelId, productId, kind: 'catalog' });
   return data;
 }
 
@@ -182,7 +193,18 @@ async function readProductMediaMutation(response: Response): Promise<ProductMedi
   if (!response.ok) {
     let error: unknown;
     try { error = await response.json(); } catch { error = undefined; }
-    if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
+    if (error && typeof error === 'object') {
+      const parsed = parseApiError(error);
+      const messages: Record<string, string> = {
+        INVALID_IMAGE: 'Không đọc được ảnh JPG/PNG hợp lệ. Hãy xuất lại ảnh rồi thử lại; ảnh tải lên cần dưới 5 MB, 40 megapixel và tối đa 10.000 px mỗi chiều.',
+        FILE_TOO_LARGE: 'Ảnh tải lên vượt quá 5 MB. Hãy chọn một ảnh nhỏ hơn.',
+        PRODUCT_MEDIA_LIMIT: 'Nhóm ảnh đã đạt giới hạn: 50 ảnh mỗi nhóm, 100 ảnh hoặc tổng 50 MB cho một sản phẩm. Hãy xóa bớt ảnh rồi thử lại.',
+        PRODUCT_REVISION_STALE: 'Sản phẩm vừa được thay đổi. Hãy làm mới danh sách ảnh rồi tải lại các ảnh chưa hoàn tất.',
+        UNSUPPORTED_MEDIA_TYPE: 'Định dạng ảnh chưa được hỗ trợ. Hãy chọn JPG, PNG, WebP hoặc AVIF.',
+      };
+      throw new ApiRequestError({ ...parsed, message: messages[parsed.code] ?? parsed.message }, response.status);
+    }
+    if (response.status === 413) throw new Error('Ảnh tải lên vượt quá giới hạn dung lượng của máy chủ. Hãy chọn ảnh dưới 5 MB.');
     throw new Error(`Không thể cập nhật ảnh sản phẩm (HTTP ${response.status}).`);
   }
   const result: unknown = await response.json();
@@ -192,7 +214,8 @@ async function readProductMediaMutation(response: Response): Promise<ProductMedi
   return result as ProductMediaCollection;
 }
 
-export async function uploadProductMedia(productId: string, file: File, expectedProductVersion: number, idempotencyKey: string, variantId?: string): Promise<ProductMediaCollection> {
+export async function uploadProductMedia(productId: string, file: File, expectedProductVersion: number, idempotencyKey: string, variantId?: string, colorCode?: string): Promise<ProductMediaCollection> {
+  const bytes = await file.arrayBuffer();
   return readProductMediaMutation(await apiFetch(`/api/v1/products/${encodeURIComponent(productId)}/media`, {
     method: 'POST',
     headers: {
@@ -200,8 +223,9 @@ export async function uploadProductMedia(productId: string, file: File, expected
       'Idempotency-Key': idempotencyKey,
       'X-Expected-Product-Version': String(expectedProductVersion),
       ...(variantId ? { 'X-Product-Variant-ID': variantId } : {}),
+      ...(colorCode ? { 'X-Product-Color': colorCode } : {}),
     },
-    body: file,
+    body: bytes,
   }));
 }
 

@@ -483,7 +483,7 @@ func (s *Service) Transition(ctx context.Context, orderID, key string, input Tra
 			return Order{}, err
 		}
 		// Lazada lifecycle is observed through order polling after the remote fulfillment API accepts it.
-		if channelCode == "lazada" {
+		if channelCode == "lazada" || channelCode == "tiki" {
 			return Order{}, ErrStateConflict
 		}
 	}
@@ -1341,6 +1341,18 @@ func enrichMarketplaceCancellationGuard(ctx context.Context, db dbgen.DBTX, orde
 }
 
 func enrichUnifiedShipping(ctx context.Context, db dbgen.DBTX, order *Order) {
+	if order.ChannelCode == "tiki" {
+		var raw []byte
+		if err := db.QueryRow(ctx, `SELECT details FROM order_shipping_observations WHERE order_id=$1::uuid`, order.ID).Scan(&raw); err == nil {
+			var observed UnifiedShippingDetails
+			if json.Unmarshal(raw, &observed) == nil {
+				observed.RecipientName, observed.RecipientPhone = order.RecipientName, order.RecipientPhone
+				observed.DeliveryAddress, observed.DeliveryMethod = order.DeliveryAddress, order.DeliveryMethod
+				order.UnifiedShipping = &observed
+				return
+			}
+		}
+	}
 	shipping := UnifiedShippingDetails{
 		DeliveryMethod:  order.DeliveryMethod,
 		RecipientName:   order.RecipientName,
@@ -2031,7 +2043,7 @@ ON CONFLICT(operation,request_key) DO NOTHING RETURNING 1`, key, hash).Scan(&cla
 			return BulkShipResult{}, err
 		}
 		count++
-		if status != "packed" || channelCode == "lazada" {
+		if status != "packed" || channelCode == "lazada" || channelCode == "tiki" {
 			eligible = false
 		}
 	}

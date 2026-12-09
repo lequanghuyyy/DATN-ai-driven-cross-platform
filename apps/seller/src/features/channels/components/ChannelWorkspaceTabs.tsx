@@ -60,6 +60,6 @@ export function ChannelWorkspaceTabs({
       onClick={() => onChange(tab.id)}
       onKeyDown={handleKey}
       className={`group flex min-h-11 shrink-0 items-center gap-3 rounded-full px-3 py-2 text-left font-body text-sm transition-colors ${isMobile ? 'min-w-[112px] justify-center' : 'w-full'} ${value === tab.id ? 'bg-carbon text-pure-white' : 'text-graphite hover:bg-charcoal hover:text-channel-paper'}`}
-    ><span className="material-symbols-outlined text-lg" aria-hidden="true">{tab.icon}</span><span className="truncate">{tab.label}</span></button>)}
+    ><span className={isMobile ? 'hidden' : 'material-symbols-outlined text-lg'} aria-hidden="true">{tab.icon}</span><span className="truncate">{tab.label}</span></button>)}
   </nav>;
 }

@@ -1,7 +1,7 @@
 export type SyncEventStatus = 'confirmed' | 'processing' | 'conflict' | 'retrying' | 'failed' | 'pending' | 'delivered' | 'dead';
 export type SyncEventHealth = 'optimal' | 'degraded' | 'discrepancy';
 export type SyncEventKind = 'inventory_changed' | 'order_reserved' | 'buffer_adjusted' | 'mass_push' | 'sku_ingestion' | 'stock_depleted';
-export type SyncChannel = 'lazada' | 'shopify' | 'woocommerce';
+export type SyncChannel = 'lazada' | 'shopify' | 'woocommerce' | 'tiki';
 export type SyncSection = 'overview' | 'activity' | 'errors' | 'reconciliation';
 
 export interface SyncEventFixture {

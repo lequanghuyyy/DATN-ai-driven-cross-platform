@@ -60,6 +60,16 @@ func (h Handler) Set(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, result)
 }
 
+func (h Handler) Reconcile(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout())
+	defer cancel()
+	if err := h.Service.Reconcile(ctx, chi.URLParam(r, "productId"), chi.URLParam(r, "channelId"), chi.URLParam(r, "variantId")); err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]string{"status": "reconciling"})
+}
+
 func (h Handler) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case err == ErrInvalid:

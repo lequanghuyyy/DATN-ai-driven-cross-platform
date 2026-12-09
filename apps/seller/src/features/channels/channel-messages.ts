@@ -15,6 +15,12 @@ const capabilityMessages: Record<string, string> = {
   SCOPE_NOT_GRANTED: 'Kết nối chưa được cấp đủ quyền để thực hiện thao tác này.',
   CAPABILITY_NOT_VERIFIED: 'Quyền thao tác chưa được kiểm tra. Hãy chạy kiểm tra kết nối kênh.',
   LIVE_VERIFICATION_REQUIRED: 'Cần hoàn tất kiểm tra với cửa hàng trước khi bật thao tác này.',
+  WAREHOUSE_MAPPING_NOT_IMPLEMENTED: 'Chưa có ánh xạ kho Tiki để đọc tồn theo nghiệp vụ.',
+  WAREHOUSE_SCOPE_AND_QUANTITY_SEMANTICS_UNVERIFIED: 'Chưa xác minh phạm vi kho và ý nghĩa số lượng để ghi tồn an toàn.',
+  TIKI_SAFE_CREATE_UNVERIFIED: 'Chưa xác minh điều kiện tạo sản phẩm Tiki an toàn.',
+  TIKI_PRICE_WRITE_UNVERIFIED: 'Giá chỉ được lưu nội bộ; chưa xác minh ghi giá lên Tiki.',
+  TIKI_ACTIVE_WRITE_UNVERIFIED: 'Chưa xác minh thao tác bật hoặc tắt bán trên Tiki.',
+  LOCAL_CONFIGURATION_ONLY: 'Chỉ lưu cấu hình và kiểm tra nội bộ; không gửi thay đổi lên Tiki.',
 };
 
 export function channelCapabilityMessage(code?: string, message?: string): string {

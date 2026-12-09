@@ -240,7 +240,8 @@ func (s *WooProductLifecycle) Queue(ctx context.Context, productID, idempotencyK
 			FROM (SELECT 1) seed LEFT JOIN woocommerce_product_publications pub ON pub.channel_id=$1::uuid AND pub.product_id=$2::uuid`, channelID, productID).Scan(&currentState, &mapped); err != nil {
 			return WooProductSyncJob{}, err
 		}
-		if currentState == "published" && mapped != variants {
+		// Explicit catalog repair keeps the owned remote product live; new variants start at zero.
+		if currentState == "published" && mapped != variants && !input.Confirm {
 			return WooProductSyncJob{}, ErrProductActionNotReady
 		}
 	}

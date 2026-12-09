@@ -80,6 +80,9 @@ func (h Handler) Brands(w http.ResponseWriter, req *http.Request) {
 	}
 	path := "/category/brands/query"
 	if err := h.Client.Get(ctx, path, token, url.Values{"startRow": {strconv.Itoa(start)}, "pageSize": {"100"}}, &result); err != nil {
+		if h.rejectInvalidAccess(ctx, w, chi.URLParam(req, "channelId"), token, err) {
+			return
+		}
 		var apiErr *APIError
 		if !errors.As(err, &apiErr) || apiErr.Retryable {
 			h.fail(w, http.StatusBadGateway, "BRAND_READ_UNAVAILABLE")
@@ -87,6 +90,9 @@ func (h Handler) Brands(w http.ResponseWriter, req *http.Request) {
 		}
 		path = "/brands/get"
 		if err = h.Client.Get(ctx, path, token, url.Values{"offset": {strconv.Itoa(start)}, "limit": {"100"}}, &result); err != nil {
+			if h.rejectInvalidAccess(ctx, w, chi.URLParam(req, "channelId"), token, err) {
+				return
+			}
 			h.fail(w, http.StatusBadGateway, "BRAND_READ_UNAVAILABLE")
 			return
 		}
@@ -112,6 +118,9 @@ func (h Handler) categoryRead(w http.ResponseWriter, req *http.Request, path str
 		Data json.RawMessage `json:"data"`
 	}
 	if err = h.Client.Get(ctx, path, token, params, &result); err != nil {
+		if h.rejectInvalidAccess(ctx, w, channelID, token, err) {
+			return
+		}
 		h.fail(w, http.StatusBadGateway, "CATEGORY_READ_FAILED")
 		return
 	}

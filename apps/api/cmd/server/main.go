@@ -31,6 +31,7 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/shopify"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/tiki"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/woocommerce"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/database"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
@@ -89,7 +90,7 @@ func run(logger *slog.Logger) error {
 		cfg.Shopify.Enabled && cfg.Shopify.ProductWriteEnabled,
 		cfg.WooCommerce.Enabled && cfg.WooCommerce.ProductWriteEnabled,
 		cfg.Ebay.Enabled && cfg.Ebay.ProductPublishEnabled && cfg.Env != "production",
-	)
+	).WithTikiPriceWrite(cfg.Tiki.Enabled && cfg.Tiki.WriteEnabled && cfg.Tiki.PriceWriteEnabled, tiki.CredentialFingerprint(cfg.Tiki))
 	// Wired OUTSIDE the production gate below, and deliberately so. The reservation audit
 	// surface is a read: it exposes no more than GET /api/v1/inventory already does, and it is
 	// the only way to answer "which hold is stuck" once the write routes are withheld. Gating
@@ -121,6 +122,12 @@ func run(logger *slog.Logger) error {
 		LazadaOrderPolling:        cfg.Lazada.Enabled,
 		LazadaProductWrite:        cfg.Lazada.Enabled && cfg.Lazada.ProductWriteEnabled,
 		LazadaOrderWrite:          cfg.Lazada.Enabled && cfg.Lazada.WriteEnabled && cfg.Lazada.OrderWriteEnabled,
+		TikiEnabled:               cfg.Tiki.Enabled,
+		TikiOrderImport:           cfg.Tiki.Enabled && cfg.Tiki.OrderImportEnabled,
+		TikiCredentialFingerprint: tiki.CredentialFingerprint(cfg.Tiki),
+		TikiPriceWrite:            cfg.Tiki.Enabled && cfg.Tiki.PriceWriteEnabled && cfg.Tiki.WriteEnabled,
+		TikiProductWrite:          cfg.Tiki.Enabled && cfg.Tiki.WriteEnabled && cfg.Tiki.ProductWriteEnabled,
+		TikiInventoryWrite:        cfg.Tiki.Enabled && cfg.Tiki.WriteEnabled && cfg.Tiki.InventoryWriteEnabled,
 	})
 	deps.Channels = channelRepository
 	deps.OrderPollRequests = channelRepository
@@ -190,7 +197,7 @@ func run(logger *slog.Logger) error {
 		deps.BulkAdjust = inventory.NewBulkAdjustService(pool).WithEvents(recorder)
 		deps.InventoryExport = inventory.NewExportService(pool)
 		deps.Orders = orders.NewService(pool).WithEvents(recorder)
-		deps.Inbound = orders.NewInboundService(pool).WithEvents(recorder)
+		deps.Inbound = orders.NewInboundService(pool).WithEvents(recorder).WithTikiOrderImport(cfg.Tiki.OrderImportEnabled, tiki.CredentialFingerprint(cfg.Tiki))
 		deps.Receiving = receiving.NewService(pool).WithEvents(recorder)
 		// The catalogue lifecycle writer sits in the same gate. It moves no stock, but
 		// archiving a product removes it from LookupReservableVariant and there is no
@@ -208,7 +215,7 @@ func run(logger *slog.Logger) error {
 	shopifyAdapter := shopify.NewAdapter(cfg.Shopify, pool)
 	shopifyWebhookWorker := &shopify.WebhookWorker{Pool: pool, Inbound: deps.Inbound, Client: shopifyAdapter.Client(), Interval: time.Second, Batch: 20}
 	shopifyOrderPoller := &shopify.ShopifyOrderPoller{Pool: pool, Client: shopifyAdapter.Client(), Inbound: deps.Inbound,
-		Interval: 20 * time.Second, Logger: logger}
+		Interval: cfg.OrderPollInterval, Logger: logger}
 	shopifyProductSyncWorker := &shopify.ShopifyProductSyncWorker{Pool: pool, Adapter: shopifyAdapter,
 		Interval: 5 * time.Second, Batch: 20, Logger: logger}
 	shopifyLifecycleWorker := &shopify.ShopifyLifecycleWorker{Pool: pool, Adapter: shopifyAdapter,
@@ -274,7 +281,7 @@ func run(logger *slog.Logger) error {
 		Webhook:        shopify.WebhookHandler{Config: cfg.Shopify, Repo: shopifyRepo, Pool: pool}, Timeout: 15 * time.Second}
 	deps.Publications = publications.NewService(pool, cfg.Shopify.Enabled && cfg.Shopify.ProductWriteEnabled,
 		cfg.Shopify.Enabled && cfg.Shopify.PublicationWriteEnabled,
-		cfg.Shopify.Enabled && cfg.Shopify.InventoryActivationEnabled)
+		cfg.Shopify.Enabled && cfg.Shopify.InventoryActivationEnabled).WithTikiConfig(cfg.Tiki)
 	ebayClient := ebay.NewClient(cfg.Ebay)
 	ebayRepo := ebay.NewRepository(pool, cfg.Ebay.TokenEncryptionKey)
 	ebayProductLifecycle := ebay.NewProductLifecycle(cfg.Ebay, pool)
@@ -284,6 +291,41 @@ func run(logger *slog.Logger) error {
 	}
 	deps.Ebay = &ebay.Integration{Config: cfg.Ebay, Repo: ebayRepo, Client: ebayClient, Pool: pool, Inbound: deps.Inbound, Timeout: 20 * time.Second, FrontendOrigin: frontendOrigin}
 	deps.Lazada = &lazada.Handler{Config: cfg.Lazada, Repo: lazada.NewRepository(pool, cfg.Lazada.TokenEncryptionKey), Client: lazada.NewClient(cfg.Lazada), FrontendOrigin: frontendOrigin}
+	deps.Tiki = &tiki.Handler{Config: cfg.Tiki, Repo: tiki.NewRepository(pool, cfg.Tiki), Client: tiki.NewClient(cfg.Tiki)}
+	if cfg.Tiki.Enabled && cfg.Tiki.WriteEnabled && cfg.Tiki.ProductWriteEnabled {
+		worker := &tiki.PublicationWorker{Repo: deps.Tiki.Repo, Client: deps.Tiki.Client}
+		go func() {
+			if err := worker.Run(signals); err != nil && !errors.Is(err, context.Canceled) {
+				logger.Error("Tiki publication worker stopped", "error_code", "TIKI_PUBLICATION_WORKER_STOPPED")
+			}
+		}()
+	}
+	if cfg.Tiki.Enabled && cfg.Tiki.PriceWriteEnabled && cfg.Tiki.WriteEnabled {
+		worker := &tiki.PriceWorker{Repo: deps.Tiki.Repo, Client: deps.Tiki.Client}
+		done := make(chan struct{})
+		go func() { defer close(done); _ = worker.Run(signals) }()
+		defer func() { <-done }()
+	}
+	if cfg.Tiki.Enabled && cfg.Tiki.OrderImportEnabled {
+		// Production generic Core write routes stay closed. This authenticated connector
+		// still uses the same lifecycle and transactional outbox, never a stock shortcut.
+		tikiInbound := orders.NewInboundService(pool).WithTikiOrderImport(true, tiki.CredentialFingerprint(cfg.Tiki)).
+			WithEvents(func(q *dbgen.Queries) outbox.Recorder { return outbox.NewSQLRecorder(q) })
+		tikiOrders := &tiki.OrderWorker{Repo: deps.Tiki.Repo, Client: deps.Tiki.Client, Inbound: tikiInbound, Interval: cfg.OrderPollInterval}
+		deps.Tiki.Orders = tikiOrders
+		if deps.OrderPollers == nil {
+			deps.OrderPollers = make(map[string]channels.OrderPoller)
+		}
+		deps.OrderPollers["tiki"] = tikiOrders
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			if err := tikiOrders.Run(signals); err != nil && !errors.Is(err, context.Canceled) {
+				logger.Error("Tiki order scheduler stopped", "error_code", "TIKI_ORDER_SCHEDULER_STOPPED")
+			}
+		}()
+		defer func() { <-done }()
+	}
 	if cfg.Lazada.Enabled {
 		lazadaInbound := deps.Inbound
 		if lazadaInbound == nil {
@@ -291,7 +333,7 @@ func run(logger *slog.Logger) error {
 			// connector worker still needs the shared transactional inbound service.
 			lazadaInbound = orders.NewInboundService(pool)
 		}
-		lazadaPoller := &lazada.OrderPoller{Pool: pool, Repo: deps.Lazada.Repo, Client: deps.Lazada.Client, Inbound: lazadaInbound, Interval: 15 * time.Minute}
+		lazadaPoller := &lazada.OrderPoller{Pool: pool, Repo: deps.Lazada.Repo, Client: deps.Lazada.Client, Inbound: lazadaInbound, Interval: cfg.OrderPollInterval}
 		deps.Lazada.OrderPoller = lazadaPoller
 		if deps.OrderPollers == nil {
 			deps.OrderPollers = make(map[string]channels.OrderPoller)
@@ -359,7 +401,7 @@ func run(logger *slog.Logger) error {
 	var wooOrderWorker *woocommerce.OrderWorker
 	if cfg.WooCommerce.Enabled && cfg.WooCommerce.OrderImportEnabled && deps.Inbound != nil {
 		wooOrderWorker = &woocommerce.OrderWorker{Config: cfg.WooCommerce, Pool: pool, Client: woocommerceClient,
-			Inbound: deps.Inbound, Interval: 2 * time.Minute, Batch: 20, Logger: logger}
+			Inbound: deps.Inbound, Interval: cfg.OrderPollInterval, Batch: 20, Logger: logger}
 		if deps.OrderPollers == nil {
 			deps.OrderPollers = make(map[string]channels.OrderPoller)
 		}
@@ -374,7 +416,7 @@ func run(logger *slog.Logger) error {
 		}()
 		defer func() { cancelOrder(); <-workerDone }()
 	}
-	ebayOrderPoller := &ebay.OrderPoller{Repo: ebayRepo, Client: ebayClient, Inbound: deps.Inbound, Pool: pool, Interval: 2 * time.Minute, Logger: logger}
+	ebayOrderPoller := &ebay.OrderPoller{Repo: ebayRepo, Client: ebayClient, Inbound: deps.Inbound, Pool: pool, Interval: cfg.OrderPollInterval, Logger: logger}
 	if cfg.Ebay.Enabled && deps.Inbound != nil {
 		if deps.OrderPollers == nil {
 			deps.OrderPollers = make(map[string]channels.OrderPoller)
@@ -445,6 +487,11 @@ func run(logger *slog.Logger) error {
 		channelAdapters["lazada"] = syncing.AdapterPair{Environment: "production", Deliverer: lazadaInventoryAdapter, Reader: lazadaInventoryAdapter,
 			InventoryWriteEnabled: cfg.Lazada.InventoryWriteEnabled}
 	}
+	if cfg.Tiki.Enabled {
+		tikiInventoryAdapter := tiki.NewInventoryAdapter(deps.Tiki.Repo, deps.Tiki.Client)
+		channelAdapters["tiki"] = syncing.AdapterPair{Environment: "production", Deliverer: tikiInventoryAdapter, Reader: tikiInventoryAdapter,
+			InventoryWriteEnabled: cfg.Tiki.Enabled && cfg.Tiki.WriteEnabled && cfg.Tiki.InventoryWriteEnabled}
+	}
 	newAdapterRouter := func(activeSimulator *syncing.Simulator) *syncing.AdapterRouter {
 		if len(channelAdapters) == 0 && activeSimulator == nil {
 			return nil
@@ -469,7 +516,7 @@ func run(logger *slog.Logger) error {
 			resyncService = syncing.NewInventoryResyncService(pool, capability).WithAllocation(allocation)
 		}
 	}
-	deps.SyncInventoryResync = resyncService
+	deps.SyncInventoryResync = resyncService.WithAllocationReader(stockReader)
 	var allocationOrchestrator *syncing.AllocationOrchestrator
 	if delivery != nil && stockReader != nil {
 		allocationOrchestrator = syncing.NewAllocationOrchestrator(pool, delivery, stockReader, allocation, logger).

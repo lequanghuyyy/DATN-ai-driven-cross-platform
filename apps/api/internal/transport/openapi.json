@@ -14,6 +14,197 @@
     }
   ],
   "paths": {
+    "/api/v1/channels/{channelId}/tiki/listings/{listingId}/verify-inventory": {"post":{"operationId":"verifyTikiInventoryScope","tags":["Tiki"],"summary":"Verify one seller warehouse and a zero remote baseline; does not write stock or join allocation.","security":[{"cookieAuth":[]}],"parameters":[{"name":"channelId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"listingId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["warehouse_id","confirm"],"properties":{"warehouse_id":{"type":"string","pattern":"^[1-9][0-9]{0,31}$"},"confirm":{"type":"boolean","enum":[true]}}}}}},"responses":{"200":{"description":"Verified zero baseline from Tiki"},"400":{"description":"Invalid request"},"401":{"description":"Authentication required"},"403":{"description":"ADMIN and CSRF required"},"409":{"description":"Nonzero remote stock, holds or allocation conflict"},"503":{"description":"Remote verification unavailable"}}}},
+    "/api/v1/channels/{channelId}/tiki/orders": {
+      "get": {
+        "operationId": "getTikiOrderIntake",
+        "summary": "Read durable Tiki receipts, quarantine, ack ambiguity and bounded backfill checkpoints without raw payloads",
+        "parameters": [
+          { "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 1 } }
+        ],
+        "responses": {
+          "200": { "description": "Metadata only, 50 receipts/page; encrypted payloads and ack tokens are never returned", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TikiOrderIntake" } } } },
+          "400": { "description": "Invalid receipt page" },
+          "401": { "description": "Unauthenticated" }, "403": { "description": "Staff or administrator required" },
+          "409": { "description": "Tenant guard refused access" }, "503": { "description": "Intake unavailable" }
+        }
+      }
+    },
+    "/api/v1/channels/{channelId}/tiki/orders/configure": {
+      "post": {
+        "operationId": "configureTikiOrders",
+        "summary": "Explicitly attach/disable an existing app-owned queue and approve local import and optional remote pull/ack",
+        "description": "ADMIN plus CSRF. Verifies queue ownership, active subscriptions and seller SID. Does not create queues/subscriptions. Order import and queue consumption have independent default-off server gates. Queue identity cannot be replaced in place. A fresh approval is required after reconnect/generation changes.",
+        "parameters": [{ "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TikiQueueConfiguration" } } } },
+        "responses": {
+          "200": { "description": "Configuration audited; no queue creation or implicit startup consumption" },
+          "400": { "description": "Invalid configuration" }, "401": { "description": "Unauthenticated" },
+          "403": { "description": "Administrator and CSRF required" }, "409": { "description": "Identity, subscription or generation conflict" },
+          "502": { "description": "Remote verification refused" }, "503": { "description": "Server gate or connector unavailable" }
+        }
+      }
+    },
+    "/api/v1/channels/{channelId}/tiki/orders/receipts/{receiptId}/retry": {
+      "post": {
+        "operationId": "retryTikiOrderReceipt",
+        "summary": "Requeue durable quarantine after correction; always refetch current detail and use the same InboundService",
+        "parameters": [
+          { "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "receiptId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "200": { "description": "Retry queued and audited; no force-accept or direct stock mutation" },
+          "401": { "description": "Unauthenticated" }, "403": { "description": "Administrator and CSRF required" },
+          "409": { "description": "Receipt processed, leased, absent or connection changed" }, "503": { "description": "Import disabled or unavailable" }
+        }
+      }
+    },
+    "/api/v1/channels/{channelId}/tiki/orders/backfill": {
+      "post": {
+        "operationId": "backfillTikiOrders",
+        "summary": "Request an idempotent bounded created-date recovery scan; never use deprecated updated-date polling",
+        "description": "ADMIN plus CSRF and order_import gate. Fixed past window <=7 days with whole-second RFC3339 bounds. At most 50 pages/1000 orders; per-page receipt persistence and checkpoint commit atomically. Moving/incomplete pagination requires review and a new explicit request. Listing is discovery only; every order is fetched by detail before intake.",
+        "parameters": [{ "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": {
+          "type": "object", "additionalProperties": false, "required": ["request_key", "created_from", "created_to"],
+          "properties": {
+            "request_key": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,128}$" },
+            "created_from": { "type": "string", "format": "date-time" },
+            "created_to": { "type": "string", "format": "date-time" }
+          }
+        } } } },
+        "responses": {
+          "200": { "description": "Checkpointed request recorded or idempotently replayed", "content": { "application/json": { "schema": {
+            "type": "object", "required": ["id", "status"], "properties": { "id": { "type": "string", "format": "uuid" }, "status": { "type": "string", "enum": ["queued", "recorded"] } }
+          } } } },
+          "400": { "description": "Invalid key/window" }, "401": { "description": "Unauthenticated" },
+          "403": { "description": "Administrator and CSRF required" }, "409": { "description": "Request or generation conflict" },
+          "503": { "description": "Import disabled or unavailable" }
+        }
+      }
+    },
+    "/api/v1/channels/{channelId}/tiki/mappings/preview": {
+      "post": {
+        "operationId": "previewTikiMappings",
+        "summary": "Scan the complete Tiki catalog and persist a five-minute mapping preview without changing Core or listings",
+        "description": "ADMIN and CSRF protected. No Core product/variant creation. Captures credential generation, remote snapshot hash and Core/mapping revisions. Partial scans fail rather than implying disappearance.",
+        "parameters": [{ "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": {
+          "200": { "description": "Durable preview", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TikiMappingReport" } } } },
+          "401": { "description": "Unauthenticated" },
+          "403": { "description": "Administrator and valid CSRF token required" },
+          "409": { "description": "Connection/tenant changed; recalculate preview" },
+          "502": { "description": "Incomplete or invalid catalog; mappings are unchanged" },
+          "503": { "description": "Connector unavailable or remote retry budget exceeded" }
+        }
+      }
+    },
+    "/api/v1/channels/{channelId}/tiki/mappings/import": {
+      "post": {
+        "operationId": "confirmTikiMappings",
+        "summary": "Confirm an unchanged Tiki mapping preview; never create Core products or publish",
+        "description": "Re-scans outside the write transaction, verifies detail ownership and exact findBy identity, then checks TTL, credential generation and Core/mapping revisions under short locks. Successful repeats replay the original result without new writes. Issues persist for correction and preview/confirm retry.",
+        "parameters": [{ "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": {
+          "type": "object", "required": ["fingerprint"], "additionalProperties": false,
+          "properties": { "fingerprint": { "type": "string", "pattern": "^[0-9a-f]{64}$" } }
+        } } } },
+        "responses": {
+          "200": { "description": "Confirmed or replayed result; mapping alone does not authorize allocation or writes", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TikiMappingReport" } } } },
+          "400": { "description": "Invalid confirmation body" },
+          "401": { "description": "Unauthenticated" },
+          "403": { "description": "Administrator and valid CSRF token required" },
+          "409": { "description": "Expired, stale or generation-mismatched preview; recalculate rather than overwrite" },
+          "502": { "description": "Remote validation failed; no partial mapping import" },
+          "503": { "description": "Connector unavailable or remote retry budget exceeded" }
+        }
+      }
+    },
+    "/api/v1/integrations/tiki/product-media/{productId}/{mediaId}/{expires}/{signature}": {
+      "get": {
+        "operationId": "readTikiCoreProductMedia", "summary": "Read one frozen Core image using an expiring content-bound capability", "security": [],
+        "parameters": [
+          { "name": "productId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "mediaId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "expires", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "signature", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "Authorized PNG/JPEG image", "content": { "image/png": { "schema": { "type": "string", "format": "binary" } }, "image/jpeg": { "schema": { "type": "string", "format": "binary" } } } }, "404": { "description": "Invalid, expired, missing or changed image capability" } }
+      }
+    },
+    "/api/v1/channels/{channelId}/tiki/publication-options": {
+      "get": {
+        "operationId": "getTikiPublicationOptions",
+        "summary": "Read Tiki reference data for individual seller publication; categories require no_license_seller_enabled",
+        "parameters": [
+          { "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "resource", "in": "query", "required": true, "schema": { "type": "string", "enum": ["setup", "categories", "attributes", "values", "documents", "brand"] } },
+          { "name": "q", "in": "query", "schema": { "type": "string", "maxLength": 100 } },
+          { "name": "category_id", "in": "query", "schema": { "type": "string", "pattern": "^[1-9][0-9]{0,31}$" } },
+          { "name": "attribute_id", "in": "query", "schema": { "type": "string", "pattern": "^[1-9][0-9]{0,31}$" } },
+          { "name": "brand_id", "in": "query", "schema": { "type": "string", "pattern": "^[1-9][0-9]{0,31}$" } },
+          { "name": "cross_border", "in": "query", "schema": { "type": "boolean" } }
+        ],
+        "responses": {
+          "200": { "description": "Read-only reference data; not a publication permission", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TikiPublicationOptions" } } } },
+          "400": { "description": "Invalid lookup" }, "401": { "description": "Unauthenticated" },
+          "403": { "description": "Staff or administrator required" }, "409": { "description": "Connection, tenant or individual seller category guard refused read" },
+          "502": { "description": "Invalid remote reference data" }, "503": { "description": "Reference data unavailable" }
+        }
+      }
+    },
+    "/api/v1/channels/{channelId}/tiki/products": {
+      "get": {
+        "operationId": "getTikiCatalog",
+        "summary": "Read Tiki catalog evidence without changing Core products or inventory",
+        "parameters": [
+          { "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 1 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "One remote page; not evidence of a complete catalog scan",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TikiCatalog" } } }
+          },
+          "400": { "description": "Invalid page or channel ID" },
+          "401": { "description": "Unauthenticated" },
+          "403": { "description": "Staff or administrator required" },
+          "409": { "description": "Connection or tenant safety guard refused the read" },
+          "502": { "description": "Invalid or unavailable remote response" },
+          "503": { "description": "Connector unavailable or remote retry budget exceeded" }
+        }
+      }
+    },
+    "/api/v1/channels/{channelId}/tiki/products/{productId}": {
+      "get": {
+        "operationId": "getTikiProduct",
+        "summary": "Read a seller-verified Tiki product observation",
+        "parameters": [
+          { "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "productId", "in": "path", "required": true, "schema": { "type": "string", "pattern": "^[1-9][0-9]{0,31}$" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Remote metadata only",
+            "content": { "application/json": { "schema": {
+              "type": "object", "required": ["data", "source"],
+              "properties": {
+                "data": { "$ref": "#/components/schemas/TikiProduct" },
+                "source": { "type": "string", "enum": ["tiki_live"] }
+              }
+            } } }
+          },
+          "400": { "description": "Invalid product or channel ID" },
+          "401": { "description": "Unauthenticated" },
+          "403": { "description": "Staff or administrator required" },
+          "409": { "description": "Connection or tenant safety guard refused the read" },
+          "502": { "description": "Invalid or unavailable remote response" },
+          "503": { "description": "Connector unavailable or remote retry budget exceeded" }
+        }
+      }
+    },
     "/health/live": {
       "get": {
         "security": [],
@@ -1333,6 +1524,27 @@
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "$ref": "#/components/responses/WriteNotFound" },
+          "409": { "$ref": "#/components/responses/WriteConflict" },
+          "503": { "$ref": "#/components/responses/WriteUnavailable" }
+        }
+      }
+    },
+    "/api/v1/products/{productId}/prices/{channelId}/{variantId}/reconcile": {
+      "post": {
+        "operationId": "reconcileChannelPrice",
+        "summary": "Schedule read-only reconciliation of an ambiguous channel price intent",
+        "description": "ADMIN and CSRF required. Reads the outcome of an existing Tiki price intent; it never resends the price mutation. Current server price gates must be enabled.",
+        "parameters": [
+          { "$ref": "#/components/parameters/CSRFToken" },
+          { "name": "productId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "channelId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "variantId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "202": { "description": "Readback scheduled", "content": { "application/json": { "schema": { "type": "object", "required": ["status"], "properties": { "status": { "type": "string", "enum": ["reconciling"] } } } } } },
+          "400": { "$ref": "#/components/responses/WriteValidation" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
           "409": { "$ref": "#/components/responses/WriteConflict" },
           "503": { "$ref": "#/components/responses/WriteUnavailable" }
         }
@@ -5318,6 +5530,7 @@
           { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9._:-]{1,128}$" } },
           { "name": "X-Expected-Product-Version", "in": "header", "required": true, "schema": { "type": "integer", "format": "int64", "minimum": 1 } },
           { "name": "X-Product-Variant-ID", "in": "header", "required": false, "schema": { "type": "string", "format": "uuid" }, "description": "If supplied, associates this image with a variant of the path product." },
+          { "name": "X-Product-Color", "in": "header", "required": false, "schema": { "type": "string", "maxLength": 64 }, "description": "Shares this image across all sizes of this product color. Mutually exclusive with X-Product-Variant-ID." },
           { "name": "X-Change-Reason", "in": "header", "required": false, "schema": { "type": "string", "maxLength": 500 } }
         ],
         "requestBody": { "required": true, "content": { "image/jpeg": { "schema": { "type": "string", "format": "binary" } }, "image/png": { "schema": { "type": "string", "format": "binary" } } } },
@@ -11169,6 +11382,159 @@
       }
     },
     "schemas": {
+      "TikiQueueConfiguration": {
+        "type": "object", "additionalProperties": false, "required": ["queue_code", "enabled", "consume_events"],
+        "properties": {
+          "queue_code": { "type": "string", "format": "uuid" },
+          "enabled": { "type": "boolean", "description": "Explicit local import approval; disabling does not require remote verification" },
+          "consume_events": { "type": "boolean", "description": "Explicit production pull/ack permission, in addition to the separate server gate" }
+        }
+      },
+      "TikiOrderReceipt": {
+        "type": "object",
+        "required": ["id", "external_order_id", "event_id", "state", "safe_error_code", "attempts", "inbound_event_id", "core_order_id", "updated_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" }, "external_order_id": { "type": "string" },
+          "event_id": { "type": "string" }, "state": { "type": "string", "enum": ["pending", "running", "quarantined", "processed"] },
+          "safe_error_code": { "type": "string" }, "attempts": { "type": "integer" },
+          "inbound_event_id": { "type": "string", "format": "uuid", "nullable": true },
+          "core_order_id": { "type": "string", "format": "uuid", "nullable": true },
+          "updated_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "TikiOrderBackfill": {
+        "type": "object",
+        "required": ["id", "created_from", "created_to", "next_page", "state", "safe_error_code", "expected_total", "credential_generation", "updated_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "created_from": { "type": "string", "format": "date-time" }, "created_to": { "type": "string", "format": "date-time" },
+          "next_page": { "type": "integer" }, "state": { "type": "string", "enum": ["queued", "completed", "needs_review"] },
+          "safe_error_code": { "type": "string", "nullable": true }, "expected_total": { "type": "integer", "nullable": true },
+          "credential_generation": { "type": "string" }, "updated_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "TikiOrderIntake": {
+        "type": "object",
+        "required": ["queue", "credential_generation", "current_generation", "order_import_enabled", "queue_consume_enabled", "orders_read_verified", "safe_error_code", "pending", "quarantined", "ack_unknown", "receipts", "has_more", "backfills"],
+        "properties": {
+          "queue": { "nullable": true, "allOf": [{ "$ref": "#/components/schemas/TikiQueueConfiguration" }] },
+          "credential_generation": { "type": "string" }, "current_generation": { "type": "boolean" },
+          "order_import_enabled": { "type": "boolean" }, "queue_consume_enabled": { "type": "boolean" },
+          "orders_read_verified": { "type": "boolean" }, "safe_error_code": { "type": "string", "nullable": true },
+          "last_pull_at": { "type": "string", "format": "date-time", "description": "Last successful queue pull, when the worker has recorded one. Absence is not proof that no order exists." },
+          "orders_read_at": { "type": "string", "format": "date-time", "description": "When order-read scope was verified for the current queue generation." },
+          "pending": { "type": "integer", "format": "int64" }, "quarantined": { "type": "integer", "format": "int64" },
+          "ack_unknown": { "type": "integer", "format": "int64", "description": "Ack result lost/ambiguous; next cycle pulls without replaying a stale token" },
+          "receipts": { "type": "array", "items": { "$ref": "#/components/schemas/TikiOrderReceipt" } },
+          "has_more": { "type": "boolean" }, "backfills": { "type": "array", "items": { "$ref": "#/components/schemas/TikiOrderBackfill" } }
+        }
+      },
+      "TikiMappingCandidate": {
+        "type": "object",
+        "required": ["product_id", "tiki_sku", "seller_sku", "status", "active_state", "verified"],
+        "properties": {
+          "product_id": { "type": "string" },
+          "tiki_sku": { "type": "string" },
+          "seller_sku": { "type": "string" },
+          "core_variant_id": { "type": "string", "format": "uuid" },
+          "status": { "type": "string", "enum": ["eligible", "already_mapped", "issue"] },
+          "reason": { "type": "string" },
+          "active_state": { "type": "string", "enum": ["active", "inactive", "unknown"] },
+          "verified": { "type": "boolean", "description": "Identity verification, not publication or stock permission" },
+          "warnings": { "type": "array", "items": { "type": "string" } },
+          "recovery": { "type": "string" }
+        }
+      },
+      "TikiMappingReport": {
+        "type": "object",
+        "required": ["fingerprint", "eligible", "imported", "candidates", "issues", "snapshot_at", "expires_at", "credential_generation", "confirmed", "replayed"],
+        "properties": {
+          "fingerprint": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "eligible": { "type": "integer" },
+          "imported": { "type": "integer" },
+          "candidates": { "type": "array", "items": { "$ref": "#/components/schemas/TikiMappingCandidate" } },
+          "issues": { "type": "array", "items": { "$ref": "#/components/schemas/TikiMappingCandidate" } },
+          "snapshot_at": { "type": "string", "format": "date-time" },
+          "expires_at": { "type": "string", "format": "date-time" },
+          "credential_generation": { "type": "string", "pattern": "^[1-9][0-9]*$" },
+          "confirmed": { "type": "boolean" },
+          "replayed": { "type": "boolean" }
+        }
+      },
+      "RemoteField": {
+        "type": "object",
+        "required": ["state", "kind", "semantics", "verification"],
+        "properties": {
+          "state": { "type": "string", "enum": ["missing", "null", "value"] },
+          "kind": { "type": "string", "enum": ["string", "identifier", "decimal", "integer", "boolean", "timestamp", "url", "enum", "collection", "object"] },
+          "value": { "type": "string", "maxLength": 2048, "description": "Exact text, including empty string, false and zero. Present only when state=value. Collection values are counts; object values are presence markers." },
+          "unit": { "type": "string" },
+          "semantics": { "type": "string", "maxLength": 200 },
+          "verification": { "type": "string", "enum": ["documented", "unverified"] }
+        }
+      },
+      "RemoteObservation": {
+        "type": "object",
+        "required": ["source", "observed_at", "verification", "fields"],
+        "description": "Allowlisted source paths, never raw payloads or Core commands. Normalization alone does not prove live marketplace behavior.",
+        "properties": {
+          "source": { "type": "string", "maxLength": 128 },
+          "observed_at": { "type": "string", "format": "date-time" },
+          "verification": { "type": "string", "enum": ["contract_only"] },
+          "fields": { "type": "object", "maxProperties": 4096, "additionalProperties": { "$ref": "#/components/schemas/RemoteField" } }
+        }
+      },
+      "TikiProduct": {
+        "type": "object",
+        "required": ["product_id", "sku", "original_sku", "name", "price", "active", "observation"],
+        "description": "Legacy display fields plus lossless evidence. Consult observation for missing versus null. Decimal price and inventory integers are strings to avoid browser rounding. No currency is inferred.",
+        "properties": {
+          "product_id": { "type": "string" },
+          "id": { "type": "string" },
+          "sku": { "type": "string" },
+          "original_sku": { "type": "string" },
+          "name": { "type": "string" },
+          "price": { "type": "string", "nullable": true, "pattern": "^(0|[1-9][0-9]{0,15})(\\.[0-9]{1,4})?$" },
+          "active": { "type": "integer", "nullable": true, "description": "Only 0 and 1 are known; future values are unverified." },
+          "observation": { "$ref": "#/components/schemas/RemoteObservation" },
+          "inventory": {
+            "type": "object",
+            "properties": {
+              "inventory_type": { "type": "string" },
+              "fulfillment_type": { "type": "string" },
+              "warehouse_stocks": {
+                "type": "array",
+                "items": {
+                  "type": "object", "required": ["warehouse_id"],
+                  "properties": {
+                    "warehouse_id": { "type": "string" },
+                    "quantity": { "type": "string" },
+                    "quantity_available": { "type": "string" },
+                    "quantity_reserved": { "type": "string" },
+                    "quantity_sellable": { "type": "string" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "TikiCatalog": {
+        "type": "object", "required": ["data", "paging", "source"],
+        "properties": {
+          "data": { "type": "array", "items": { "$ref": "#/components/schemas/TikiProduct" } },
+          "source": { "type": "string", "enum": ["tiki_live"] },
+          "paging": {
+            "type": "object", "required": ["total", "current_page", "last_page", "per_page"],
+            "properties": {
+              "total": { "type": "integer" },
+              "current_page": { "type": "integer" },
+              "last_page": { "type": "integer" },
+              "per_page": { "type": "integer" }
+            }
+          }
+        }
+      },
       "EbayShippingFulfillmentLineItem": {
         "type":"object","required":["line_item_id","quantity"],
         "properties":{"line_item_id":{"type":"string","minLength":1,"maxLength":128},"quantity":{"type":"integer","minimum":1}},
@@ -12424,15 +12790,29 @@
           "package": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["length_cm", "width_cm", "height_cm", "weight_kg"],
+            "description": "Per-SKU shipping measurements. Omitted dimensions can use the product defaults; weight supports grams through three decimal places in kg.",
             "properties": {
-              "length_cm": {"type": "string"},
-              "width_cm": {"type": "string"},
-              "height_cm": {"type": "string"},
-              "weight_kg": {"type": "string"}
+              "length_cm": {
+                "type": "string"
+              },
+              "width_cm": {
+                "type": "string"
+              },
+              "height_cm": {
+                "type": "string"
+              },
+              "weight_kg": {
+                "type": "string"
+              }
             }
           },
-          "awaiting_image": {"type": "boolean"}
+          "awaiting_image": {
+            "type": "boolean"
+          },
+          "color_description": {
+            "type": "string",
+            "maxLength": 100
+          }
         }
       },
       "CreateProductDraftVariantRequest": {
@@ -12466,6 +12846,29 @@
           "barcode": {
             "type": "string",
             "pattern": "^[0-9]{8,14}$"
+          },
+          "package": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Per-SKU shipping measurements. Omitted dimensions can use the product defaults; weight supports grams through three decimal places in kg.",
+            "properties": {
+              "length_cm": {
+                "type": "string"
+              },
+              "width_cm": {
+                "type": "string"
+              },
+              "height_cm": {
+                "type": "string"
+              },
+              "weight_kg": {
+                "type": "string"
+              }
+            }
+          },
+          "color_description": {
+            "type": "string",
+            "maxLength": 100
           }
         }
       },
@@ -12586,13 +12989,82 @@
           "reason": { "type": "string", "maxLength": 500 }
         }
       },
+      "TikiPublicationChoice": {
+        "type": "object", "required": ["id", "name"],
+        "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "code": { "type": "string" } }
+      },
+      "TikiPublicationAttribute": {
+        "type": "object", "required": ["id", "code", "display_name", "is_required", "input_type", "data_type"],
+        "properties": {
+          "id": { "type": "string" }, "code": { "type": "string" }, "display_name": { "type": "string" },
+          "is_required": { "type": "boolean" }, "input_type": { "type": "string" }, "data_type": { "type": "string" }
+        }
+      },
+      "TikiPublicationOptions": {
+        "type": "object", "required": ["brand_required", "has_more"],
+        "properties": {
+          "brand": { "type": "object", "additionalProperties": false, "required": ["name", "is_active", "is_document_required"], "properties": { "name": { "type": "string" }, "is_active": { "type": "boolean" }, "is_document_required": { "type": "boolean" } } },
+          "models": { "type": "array", "items": { "type": "string" } },
+          "warehouses": { "type": "array", "items": { "$ref": "#/components/schemas/TikiPublicationChoice" } },
+          "choices": { "type": "array", "items": { "$ref": "#/components/schemas/TikiPublicationChoice" } },
+          "attributes": { "type": "array", "items": { "$ref": "#/components/schemas/TikiPublicationAttribute" } },
+          "documents": { "type": "array", "items": { "type": "object", "required": ["id", "name", "type"], "properties": {
+            "id": { "type": "string" }, "name": { "type": "string" }, "type": { "type": "string", "enum": ["category", "brand"] }
+          } } },
+          "documents_status": { "type": "string", "enum": ["verified", "permission_denied"], "description": "permission_denied means requirements remain unknown. An inactive zero-stock draft may be submitted for Tiki review after seller verification; this does not verify or waive document requirements." },
+          "category_name": { "type": "string" }, "brand_required": { "type": "boolean" }, "has_more": { "type": "boolean" }
+        }
+      },
+      "TikiPublicationSpec": {
+        "type": "object",
+        "description": "Local Tiki configuration only; never a raw mutation payload or proof of write capability. All identities and money stay exact strings. No stock, price or active override is accepted here.",
+        "required": ["category_id", "attributes", "certificates", "image_urls", "operation_model", "warehouse_ids", "option_attributes", "initial_state"],
+        "properties": {
+          "category_id": { "type": "string", "pattern": "^(|[1-9][0-9]{0,31})$" },
+          "brand_id": { "type": "string", "pattern": "^(|[1-9][0-9]{0,31})$" },
+          "attributes": { "type": "object", "maxProperties": 100, "additionalProperties": { "type": "string", "maxLength": 2048 } },
+          "certificates": { "type": "array", "maxItems": 20, "items": {
+            "type": "object", "required": ["type", "url"], "additionalProperties": false,
+            "properties": {
+              "document_id": { "type": "string", "pattern": "^(|[1-9][0-9]{0,31})$" },
+              "type": { "type": "string", "enum": ["category", "brand"] },
+              "url": { "type": "string", "format": "uri", "maxLength": 2048 }
+            }
+          } },
+          "image_urls": { "type": "array", "maxItems": 12, "items": { "type": "string", "format": "uri", "maxLength": 2048 } },
+          "operation_model": { "type": "string", "enum": ["", "dropship", "backorder", "seller_backorder", "cross_border", "instock"] },
+          "warehouse_ids": { "type": "array", "maxItems": 20, "items": { "type": "string", "pattern": "^[1-9][0-9]{0,31}$" } },
+          "option_attributes": { "type": "array", "maxItems": 2, "items": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$" } },
+          "initial_state": { "type": "string", "enum": ["", "inactive"] }
+        },
+        "additionalProperties": false
+      },
+      "TikiPublicationProjection": {
+        "type": "object", "required": ["name", "description", "currency", "variants"],
+        "properties": {
+          "attributes": { "type": "object", "additionalProperties": { "type": "string" } },
+          "short_description": { "type": "string" },
+          "weight_grams": { "type": "integer", "format": "int64" },
+          "length_mm": { "type": "integer", "format": "int64" },
+          "width_mm": { "type": "integer", "format": "int64" },
+          "height_mm": { "type": "integer", "format": "int64" },
+          "media": { "type": "array", "maxItems": 12, "items": { "type": "object", "required": ["id", "sha256", "mime_type"], "properties": { "id": { "type": "string", "format": "uuid" }, "sha256": { "type": "string" }, "mime_type": { "type": "string" } } } },
+          "name": { "type": "string" }, "description": { "type": "string" }, "currency": { "type": "string" },
+          "variants": { "type": "array", "items": {
+            "type": "object", "required": ["sku", "price", "source"], "additionalProperties": false,
+            "properties": { "sku": { "type": "string" }, "price": { "type": "string" }, "source": { "type": "string", "enum": ["core", "channel_override"] }, "color": { "type": "string" }, "size": { "type": "string" } }
+          } }
+        },
+        "additionalProperties": false
+      },
       "PublicationWorkflowChannelSelection": {
         "type": "object",
         "required": ["channel_id"],
         "properties": {
           "channel_id": { "type": "string", "format": "uuid" },
           "publication_id": { "type": "string", "pattern": "^gid://shopify/Publication/[1-9][0-9]*$" },
-          "ebay_spec": { "$ref": "#/components/schemas/EbayProductSpec" }
+          "ebay_spec": { "$ref": "#/components/schemas/EbayProductSpec" },
+          "tiki_spec": { "$ref": "#/components/schemas/TikiPublicationSpec" }
         },
         "additionalProperties": false
       },
@@ -12652,6 +13124,8 @@
           "channel_id": { "type": "string", "format": "uuid" }, "channel_code": { "type": "string" }, "channel_name": { "type": "string" },
           "environment": { "type": "string" }, "channel_status": { "type": "string" }, "connection_verified": { "type": "boolean" },
           "inventory_write_enabled": { "type": "boolean" }, "publication_id": { "type": "string" }, "ebay_spec": { "$ref": "#/components/schemas/EbayProductSpec" },
+          "tiki_spec": { "$ref": "#/components/schemas/TikiPublicationSpec" },
+          "tiki_product": { "$ref": "#/components/schemas/TikiPublicationProjection" },
           "already_listed": { "type": "boolean" }, "mapping_state": { "type": "string" }, "publication_state": { "type": "string" },
           "ready": { "type": "boolean" }, "issues": { "type": "array", "items": { "$ref": "#/components/schemas/PublicationWorkflowBlocker" } }
         },
@@ -12782,11 +13256,14 @@
         "type": "object",
         "required": ["channel_id", "operation", "expected_product_version"],
         "properties": {
+        "configuration_only": {"type":"boolean","description":"Save Tiki configuration locally without scheduling a remote request."},
+          "retry_request_id": {"type":"string","format":"uuid","description":"Previous failed or untracked Tiki create to retry after a fresh check. Create requires confirm=true; the previous send and outcome stay in audit history."},
           "channel_id": { "type": "string", "format": "uuid" },
           "operation": { "type": "string", "enum": ["draft", "publish", "unpublish", "catalog_sync", "price_sync", "inventory_sync", "inventory_activate"] },
           "expected_product_version": { "type": "integer", "format": "int64", "minimum": 1 },
           "publication_id": { "type": "string", "pattern": "^gid://shopify/Publication/[1-9][0-9]*$" },
-          "confirm": { "type": "boolean" }
+          "confirm": { "type": "boolean" },
+          "tiki_spec": { "$ref": "#/components/schemas/TikiPublicationSpec" }
         },
         "additionalProperties": false
       },
@@ -12803,13 +13280,15 @@
         "type": "object",
         "required": ["product_id", "channel_id", "operation", "product_version", "supported", "ready", "issues"],
         "properties": {
+          "retry_request_id": { "type": "string", "format": "uuid", "description": "Tiki create attempt discovered by this fresh check. Submit this ID with confirm=true to retry using current product content; checking alone never sends to Tiki." },
           "product_id": { "type": "string", "format": "uuid" },
           "channel_id": { "type": "string", "format": "uuid" },
           "operation": { "type": "string" },
           "product_version": { "type": "integer", "format": "int64", "minimum": 1 },
           "supported": { "type": "boolean" },
           "ready": { "type": "boolean" },
-          "issues": { "type": "array", "items": { "$ref": "#/components/schemas/PublicationPreflightIssue" } }
+          "issues": { "type": "array", "items": { "$ref": "#/components/schemas/PublicationPreflightIssue" } },
+          "tiki_product": { "$ref": "#/components/schemas/TikiPublicationProjection" }
         },
         "additionalProperties": false
       },
@@ -12817,8 +13296,11 @@
         "type": "object",
         "required": ["channel_id", "channel_code", "channel_name", "environment", "connection_state", "publication_state", "mapping_state", "catalog_sync_state", "inventory_sync_state", "product_version", "can_create_draft", "can_publish", "can_unpublish", "can_activate_inventory"],
         "properties": {
+          "tiki_write_enabled": { "type": "boolean" },
+        "tiki_delivery": {"type":"object","additionalProperties":false,"required":["request_id","correlation_id","operation","state","track_id","tracking_state","safe_error_code","updated_at"],"properties":{"request_id":{"type":"string"},"correlation_id":{"type":"string"},"operation":{"type":"string"},"state":{"type":"string"},"track_id":{"type":"string"},"tracking_state":{"type":"string"},"tracking_reason":{"type":"string","maxLength":2000},"safe_error_code":{"type":"string"},"updated_at":{"type":"string"},"http_status":{"type":"integer","minimum":0,"maximum":599},"response_request_id":{"type":"string","maxLength":128}}},
           "channel_id": { "type": "string", "format": "uuid" },
           "channel_code": { "type": "string" },
+          "tiki_spec": { "$ref": "#/components/schemas/TikiPublicationSpec" },
           "channel_name": { "type": "string" },
           "environment": { "type": "string" },
           "connection_state": { "type": "string" },
@@ -12900,6 +13382,7 @@
           "state": { "type": "string" },
           "attempt_count": { "type": "integer", "minimum": 0 },
           "last_error_code": { "type": "string" },
+          "tracking_reason": { "type": "string", "maxLength": 2000 },
           "correlation_id": { "type": "string", "format": "uuid" },
           "actor_user_id": { "type": "string", "format": "uuid" },
           "issues": { "type": "array", "items": { "$ref": "#/components/schemas/PublicationPreflightIssue" } },
@@ -12990,18 +13473,66 @@
       },
       "ProductMedia": {
         "type": "object",
-        "required": ["id", "product_id", "position", "is_primary", "mime_type", "byte_size", "sha256", "content_path", "created_at"],
+        "required": [
+          "id",
+          "product_id",
+          "position",
+          "is_primary",
+          "mime_type",
+          "byte_size",
+          "sha256",
+          "content_path",
+          "created_at"
+        ],
         "properties": {
-          "id": { "type": "string", "format": "uuid" },
-          "product_id": { "type": "string", "format": "uuid" },
-          "variant_id": { "type": "string", "format": "uuid" },
-          "position": { "type": "integer", "minimum": 0 },
-          "is_primary": { "type": "boolean" },
-          "mime_type": { "type": "string", "enum": ["image/jpeg", "image/png"] },
-          "byte_size": { "type": "integer", "minimum": 1, "maximum": 5242880 },
-          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-          "content_path": { "type": "string", "description": "Authenticated API path; not a public marketplace URL." },
-          "created_at": { "type": "string", "format": "date-time" }
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "is_primary": {
+            "type": "boolean"
+          },
+          "mime_type": {
+            "type": "string",
+            "enum": [
+              "image/jpeg",
+              "image/png"
+            ]
+          },
+          "byte_size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5242880
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "content_path": {
+            "type": "string",
+            "description": "Authenticated API path; not a public marketplace URL."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "color_code": {
+            "type": "string",
+            "pattern": "^[A-Z0-9][A-Z0-9._-]{0,63}$",
+            "description": "Shared by every SKU with this color; mutually exclusive with variant_id."
+          }
         },
         "additionalProperties": false
       },
@@ -13016,13 +13547,43 @@
       },
       "ProductMediaOrderRequest": {
         "type": "object",
-        "required": ["expected_product_version", "media_ids"],
+        "required": [
+          "expected_product_version",
+          "media_ids"
+        ],
         "properties": {
-          "expected_product_version": { "type": "integer", "format": "int64", "minimum": 1 },
-          "variant_id": { "type": "string", "format": "uuid" },
-          "media_ids": { "type": "array", "maxItems": 50, "uniqueItems": true, "items": { "type": "string", "format": "uuid" } },
-          "primary_media_id": { "type": "string", "format": "uuid", "description": "Required when media_ids is non-empty." },
-          "reason": { "type": "string", "maxLength": 500 }
+          "expected_product_version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "media_ids": {
+            "type": "array",
+            "maxItems": 50,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "primary_media_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Required when media_ids is non-empty."
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "color_code": {
+            "type": "string",
+            "pattern": "^[A-Z0-9][A-Z0-9._-]{0,63}$",
+            "description": "Shared by every SKU with this color; mutually exclusive with variant_id."
+          }
         },
         "additionalProperties": false
       },
@@ -13184,6 +13745,25 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          },
+          "package": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Per-SKU shipping measurements. Omitted dimensions can use the product defaults; weight supports grams through three decimal places in kg.",
+            "properties": {
+              "length_cm": {
+                "type": "string"
+              },
+              "width_cm": {
+                "type": "string"
+              },
+              "height_cm": {
+                "type": "string"
+              },
+              "weight_kg": {
+                "type": "string"
+              }
+            }
           }
         }
       },
@@ -15134,6 +15714,10 @@
           "last_seen_at"
         ],
         "properties": {
+          "recovery": {
+            "type": "string",
+            "description": "Operator correction followed by a fresh preview/confirm; never an automatic identity reassignment"
+          },
           "external_variant_id": {
             "type": "string"
           },
@@ -16944,7 +17528,7 @@
       },
       "CanonicalInboundOrderEvent": {
         "type": "object",
-        "description": "Canonical simulator payload. External listing identifiers are resolved through channel_listings and are never treated as canonical SKUs.",
+        "description": "Shared canonical marketplace/simulator event. external_listing_id means the recorded external_sku, not remote product_id; external_variant_id is the channel-scoped mapping identity. Source polling also covers Tiki event-queue pull and explicitly approved created-date recovery. No source allowlist bypass.",
         "required": [
           "shop_id",
           "channel_id",
@@ -16956,6 +17540,23 @@
           "currency"
         ],
         "properties": {
+          "connection_generation": { "type": "string", "pattern": "^[1-9][0-9]{0,19}$", "description": "Required by Tiki's fenced inbound gate, optional for existing connectors" },
+          "shipping": { "$ref": "#/components/schemas/UnifiedShippingDetails" },
+          "source": { "type": "string", "enum": ["webhook", "polling", "simulator"] },
+          "lifecycle_target": { "type": "string", "enum": ["confirmed", "packed", "shipped", "delivered"] },
+          "external_revision": { "type": "string", "maxLength": 128 },
+          "external_created_at": { "type": "string", "format": "date-time" },
+          "external_updated_at": { "type": "string", "format": "date-time" },
+          "external_order_number": { "type": "string", "maxLength": 128 },
+          "items_subtotal": { "type": "string" }, "discount_total": { "type": "string" },
+          "shipping_total": { "type": "string" }, "tax_total": { "type": "string" },
+          "extra_charges": { "type": "string" }, "marketplace_total": { "type": "string" },
+          "payment_status": { "type": "string" }, "payment_method": { "type": "string" }, "payment_provider": { "type": "string" },
+          "amount_paid": { "type": "string" }, "amount_due": { "type": "string" }, "payment_observed_at": { "type": "string", "format": "date-time" },
+          "customer_name": { "type": "string", "maxLength": 200 }, "customer_phone": { "type": "string", "maxLength": 64 },
+          "customer_email": { "type": "string", "maxLength": 200 }, "recipient_name": { "type": "string", "maxLength": 200 },
+          "recipient_phone": { "type": "string", "maxLength": 64 }, "delivery_address": { "type": "string", "maxLength": 500 },
+          "delivery_note": { "type": "string", "maxLength": 500 }, "delivery_method": { "type": "string", "maxLength": 100 },
           "shop_id": {
             "type": "string",
             "format": "uuid"
@@ -16976,7 +17577,9 @@
             "type": "string",
             "enum": [
               "created",
-              "cancelled"
+              "cancelled",
+              "updated",
+              "payment_observed"
             ]
           },
           "external_status": {
@@ -17003,6 +17606,13 @@
             "items": {
               "type": "object",
               "properties": {
+                "external_sku": { "type": "string", "maxLength": 128, "description": "Independent platform SKU, e.g. Tiki sku; not a Core SKU rewrite" },
+                "external_line_id": { "type": "string", "maxLength": 128 },
+                "external_product_id": { "type": "string", "maxLength": 128 },
+                "sku": { "type": "string", "maxLength": 128 },
+                "product_name": { "type": "string", "maxLength": 500 },
+                "original_unit_price": { "type": "string" }, "discount_total": { "type": "string" },
+                "final_line_total": { "type": "string" }, "tax_total": { "type": "string" },
                 "external_listing_id": {
                   "type": "string",
                   "maxLength": 128

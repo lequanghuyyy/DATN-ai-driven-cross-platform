@@ -7,6 +7,8 @@ import { Card } from '../../../components/ui/Card';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { Button } from '../../../components/ui/Button';
 import { LoadingState } from '../../../components/common/ScreenState';
+import { ErrorState } from '../../../components/common/ScreenState';
+import { getChannelSettings, type ChannelSettings } from '../../../api/channel-operations';
 import type { ChannelWorkspaceTab } from './ChannelWorkspaceTabs';
 
 const capabilityGroups = [
@@ -50,11 +52,44 @@ type ChannelOverviewTabProps = {
 };
 
 export function ChannelOverviewTab(props: ChannelOverviewTabProps) {
-  return props.channel.code === 'ebay'
+  return props.channel.code === 'tiki'
+    ? <ChannelContractOverview channel={props.channel} onNavigate={props.onNavigate} />
+    : props.channel.code === 'ebay'
     ? <EbayChannelOverview channel={props.channel} issues={props.issues} issueCount={props.issueCount} onNavigate={props.onNavigate} />
     : props.channel.code === 'woocommerce'
       ? <WooCommerceChannelOverview channel={props.channel} onNavigate={props.onNavigate} />
     : <ShopifyChannelOverview {...props} />;
+}
+
+function ChannelContractOverview({ channel, onNavigate }: Pick<ChannelOverviewTabProps, 'channel' | 'onNavigate'>) {
+  const [settings, setSettings] = useState<ChannelSettings | null>(null);
+  const [error, setError] = useState<unknown>();
+  const [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const c = new AbortController();
+    setLoading(true); setError(undefined); setSettings(null);
+    void getChannelSettings(channel.id, c.signal).then((value) => { if (!c.signal.aborted) setSettings(value); })
+      .catch((cause: unknown) => { if (!c.signal.aborted) setError(cause); })
+      .finally(() => { if (!c.signal.aborted) setLoading(false); });
+    return () => c.abort();
+  }, [channel.id, attempt]);
+  if (loading) return <LoadingState label="Đang đọc capability từ backend…" />;
+  if (error || !settings) return <ErrorState error={error} retry={() => setAttempt((value) => value + 1)} />;
+  return <div className="grid gap-4">
+    <Card className="grid gap-3 p-5">
+      <h2 className="font-display text-xl font-bold text-on-surface">{channel.name} · khả năng đã ghi nhận</h2>
+      <p className="text-sm text-graphite">Môi trường {channel.environment} · kết nối {settings.connection_state} · {settings.mapping_count} mapping. Xác minh danh tính/catalog không cấp quyền ghi tồn hoặc đăng bán.</p>
+      <dl className="grid gap-3 sm:grid-cols-2">{Object.entries(settings.connector_identity).map(([key, value]) => <div key={key}><dt className="text-xs text-graphite">{key.replaceAll('_', ' ')}</dt><dd className="break-words text-sm text-on-surface">{String(value ?? 'Chưa có bằng chứng')}</dd></div>)}</dl>
+    </Card>
+    <Card className="grid gap-3 p-5"><h3 className="font-semibold text-on-surface">Capability từ backend</h3>
+      {Object.entries(settings.capabilities).map(([key, cap]) => <div key={key} className="grid gap-1 border-b border-outline-variant/50 py-2 text-sm sm:grid-cols-[minmax(0,1fr)_auto]">
+        <strong>{key.replaceAll('_', ' ')}</strong><StatusBadge tone={cap.can_execute ? 'success' : 'neutral'}>{cap.reason_code === 'LOCAL_CONFIGURATION_ONLY' ? 'Chỉ cấu hình nội bộ' : cap.can_execute ? 'Có thể thực hiện' : 'Bị gate / chưa xác minh'}</StatusBadge>
+        {cap.reason_code ? <p className="break-words text-xs text-graphite sm:col-span-2">{cap.reason_code} · {cap.reason_message}</p> : null}
+      </div>)}
+      <div className="flex flex-wrap gap-2"><Button variant="secondary" onClick={() => onNavigate('products')}>Catalog, mapping & cấu hình</Button><Button variant="secondary" onClick={() => onNavigate('orders')}>Đơn hàng & queue health</Button><Button variant="secondary" onClick={() => onNavigate('settings')}>Kết nối & quyền</Button></div>
+    </Card>
+  </div>;
 }
 
 function ShopifyChannelOverview({ channel, shopifyStatus, mappings, issues, onNavigate }: ChannelOverviewTabProps) {

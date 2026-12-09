@@ -506,6 +506,8 @@ type publicationRecord struct {
 	ProductVersion int64
 	MappingState   string
 	QCStatus       string
+	ExpectedSKUs   int
+	VerifiedSKUs   int
 }
 
 func (publication publicationRecord) skuIDs() map[string]string {
@@ -522,9 +524,9 @@ func (p *ProductPublisher) publicationRow(ctx context.Context, channelID, produc
 	var record publicationRecord
 	var remoteSKUs []byte
 	err := p.Pool.QueryRow(ctx, `SELECT COALESCE(remote_item_id,''),COALESCE(remote_skus,'[]'::jsonb),
-		state,product_version,mapping_state,COALESCE(qc_status,'') FROM lazada_product_publications
+		state,product_version,mapping_state,COALESCE(qc_status,''),expected_sku_count,verified_sku_count FROM lazada_product_publications
 		WHERE channel_id=$1::uuid AND product_id=$2::uuid`, channelID, productID).
-		Scan(&record.RemoteItemID, &remoteSKUs, &record.State, &record.ProductVersion, &record.MappingState, &record.QCStatus)
+		Scan(&record.RemoteItemID, &remoteSKUs, &record.State, &record.ProductVersion, &record.MappingState, &record.QCStatus, &record.ExpectedSKUs, &record.VerifiedSKUs)
 	if err != nil {
 		return record, err
 	}
@@ -933,6 +935,24 @@ func (p *ProductPublisher) processQC(ctx context.Context, job PublishJob) error 
 	if err != nil {
 		return p.retryJob(ctx, job, "needs_reconciliation", "PUBLICATION_UNAVAILABLE", publishReconcileDelay, "PUBLICATION_UNAVAILABLE")
 	}
+	if publication.MappingState != "mapped" || publication.ExpectedSKUs == 0 || publication.VerifiedSKUs != publication.ExpectedSKUs || len(publication.skuIDs()) != publication.ExpectedSKUs {
+		return p.retryJob(ctx, job, "mapping_verification_pending", "SKU_MAPPING_REQUIRED", publishReadbackDelay, "SKU_MAPPING_REQUIRED")
+	}
+	product, err := p.Client.GetProduct(ctx, token, publication.RemoteItemID)
+	if err != nil {
+		return p.retryJob(ctx, job, "qc_pending", publishAPIErrorCode(err), qcErrorRetryDelay(err, job.AttemptCount), "LIVE_READBACK_UNAVAILABLE")
+	}
+	if product.itemID() != publication.RemoteItemID {
+		return p.retryJob(ctx, job, "needs_reconciliation", "REMOTE_IDENTITY_MISMATCH", publishReconcileDelay, "REMOTE_IDENTITY_MISMATCH")
+	}
+	// Active is direct selling evidence; a throttled QC endpoint must not hide it.
+	if state, _ := remoteProductState(product.Status, product.subStatus(), publication.QCStatus); state != "" && state != "qc_pending" {
+		return p.processLive(ctx, job, publication, product)
+	}
+	if _, err := p.Pool.Exec(ctx, `UPDATE lazada_product_publications SET remote_product_status=$3,updated_at=clock_timestamp()
+		WHERE channel_id=$1::uuid AND product_id=$2::uuid`, job.ChannelID, job.ProductID, product.Status); err != nil {
+		return err
+	}
 	sellerSKUs := make([]string, 0, len(publication.RemoteSKUs))
 	for _, sku := range publication.RemoteSKUs {
 		if sku.SellerSKU != "" {
@@ -983,7 +1003,8 @@ func (p *ProductPublisher) processQC(ctx context.Context, job PublishJob) error 
 		return p.failJob(ctx, job, "qc_rejected", "QC_REJECTED", reasonCodeOr(reasonCode, "QC_REJECTED"))
 	case approved == len(sellerSKUs):
 		job.State = "qc_approved"
-		return p.processLive(ctx, job, token)
+		publication.QCStatus = "approved"
+		return p.processLive(ctx, job, publication, product)
 	default:
 		return p.retryJob(ctx, job, "qc_pending", "QC_PENDING", publishQCDelay, "QC_PENDING")
 	}
@@ -1023,7 +1044,7 @@ func (p *ProductPublisher) saveQCState(ctx context.Context, job PublishJob, remo
 		WHERE id=$1::uuid`, job.ID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE lazada_product_publications SET qc_status=$3,qc_reason_code=NULLIF($4,''),
+	if _, err := tx.Exec(ctx, `UPDATE lazada_product_publications SET qc_status=$3::text,qc_reason_code=NULLIF($4,''),
 		qc_reason=NULLIF($5,''),qc_checked_at=clock_timestamp(),state=CASE WHEN $3='approved' THEN 'qc_approved'
 		WHEN $3='rejected' THEN 'qc_rejected' ELSE 'qc_pending' END,updated_at=clock_timestamp()
 		WHERE channel_id=$1::uuid AND product_id=$2::uuid`, job.ChannelID, job.ProductID, qcStatus, reasonCode, reason); err != nil {
@@ -1040,21 +1061,26 @@ func (p *ProductPublisher) saveQCState(ctx context.Context, job PublishJob, remo
 	return tx.Commit(ctx)
 }
 
-func (p *ProductPublisher) processLive(ctx context.Context, job PublishJob, token string) error {
-	publication, err := p.publicationRow(ctx, job.ChannelID, job.ProductID)
-	if err != nil {
-		return p.retryJob(ctx, job, "qc_approved", "PUBLICATION_UNAVAILABLE", publishQCDelay, "PUBLICATION_UNAVAILABLE")
+func (p *ProductPublisher) processLive(ctx context.Context, job PublishJob, publication publicationRecord, product remoteProductDetail) error {
+	ids := publication.skuIDs()
+	seen := map[string]bool{}
+	for _, sku := range product.SKUs {
+		if id, expected := ids[sku.sellerSKU()]; expected {
+			if id != sku.id() || seen[sku.sellerSKU()] {
+				return p.retryJob(ctx, job, "needs_reconciliation", "SKU_MAPPING_CONFLICT", publishReconcileDelay, "SKU_MAPPING_CONFLICT")
+			}
+			seen[sku.sellerSKU()] = true
+		}
 	}
-	if publication.RemoteItemID == "" {
-		return p.retryJob(ctx, job, "qc_approved", "REMOTE_ITEM_MISSING", publishQCDelay, "REMOTE_ITEM_MISSING")
+	if len(seen) != publication.ExpectedSKUs {
+		return p.retryJob(ctx, job, "mapping_verification_pending", "PARTIAL_SKU_MAPPING", publishReadbackDelay, "PARTIAL_SKU_MAPPING")
 	}
-	product, err := p.Client.GetProduct(ctx, token, publication.RemoteItemID)
-	if err != nil {
-		return p.retryJob(ctx, job, "qc_approved", publishAPIErrorCode(err), publishQCDelay, "LIVE_READBACK_UNAVAILABLE")
-	}
-	nextState, qcStatus := remoteProductState(product.Status, product.SubStatus, publication.QCStatus)
+	nextState, qcStatus := remoteProductState(product.Status, product.subStatus(), publication.QCStatus)
 	if nextState == "" {
 		return p.retryJob(ctx, job, "qc_approved", "REMOTE_STATUS_UNKNOWN", publishQCDelay, "REMOTE_STATUS_UNKNOWN")
+	}
+	if nextState == "qc_pending" {
+		return p.retryJob(ctx, job, "qc_pending", "QC_PENDING", publishQCDelay, "QC_PENDING")
 	}
 	tx, err := p.Pool.Begin(ctx)
 	if err != nil {
@@ -1087,14 +1113,16 @@ func (p *ProductPublisher) processLive(ctx context.Context, job PublishJob, toke
 		}
 		rows.Close()
 	}
-	if _, err := tx.Exec(ctx, `UPDATE lazada_product_publications SET state=$3,remote_product_status=$4,
-		qc_status=CASE WHEN $3='qc_rejected' THEN 'rejected' ELSE qc_status END,
+	if _, err := tx.Exec(ctx, `UPDATE lazada_product_publications SET state=$3::text,remote_product_status=$4,
+		qc_status=NULLIF($5,''),
+		qc_reason_code=CASE WHEN $3='live' THEN NULL ELSE qc_reason_code END,
+		qc_reason=CASE WHEN $3='live' THEN NULL ELSE qc_reason END,
 		live_at=CASE WHEN $3='live' THEN COALESCE(live_at,clock_timestamp()) ELSE live_at END,
 		last_error_code=CASE WHEN $3='qc_rejected' THEN 'QC_REJECTED' ELSE NULL END,updated_at=clock_timestamp()
-		WHERE channel_id=$1::uuid AND product_id=$2::uuid`, job.ChannelID, job.ProductID, nextState, product.Status); err != nil {
+		WHERE channel_id=$1::uuid AND product_id=$2::uuid`, job.ChannelID, job.ProductID, nextState, product.Status, qcStatus); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE lazada_product_publish_jobs SET state=$2,
+	if _, err := tx.Exec(ctx, `UPDATE lazada_product_publish_jobs SET state=$2::text,
 		last_error_code=CASE WHEN $2='qc_rejected' THEN 'QC_REJECTED' ELSE NULL END,lease_until=NULL,
 		retry_after=clock_timestamp(),updated_at=clock_timestamp() WHERE id=$1::uuid`, job.ID, nextState); err != nil {
 		return err
@@ -1115,7 +1143,9 @@ func (p *ProductPublisher) processLive(ctx context.Context, job PublishJob, toke
 			return err
 		}
 	}
-	if _, err := tx.Exec(ctx, `UPDATE lazada_listing_metadata lm SET last_qc_status=$3,last_synced_at=clock_timestamp()
+	if _, err := tx.Exec(ctx, `UPDATE lazada_listing_metadata lm SET last_qc_status=$3::text,
+		last_qc_reason_code=CASE WHEN $3='approved' THEN NULL ELSE last_qc_reason_code END,
+		last_qc_reason=CASE WHEN $3='approved' THEN NULL ELSE last_qc_reason END,last_synced_at=clock_timestamp()
 		FROM channel_listings cl JOIN product_variants v ON v.id=cl.variant_id
 		WHERE lm.listing_id=cl.id AND cl.channel_id=$1::uuid AND v.product_id=$2::uuid
 			AND cl.external_product_id=$4`,
@@ -1123,29 +1153,27 @@ func (p *ProductPublisher) processLive(ctx context.Context, job PublishJob, toke
 		return err
 	}
 	if err := insertPublishEvent(ctx, tx, job, nextState, "remote_state_observed",
-		map[string]any{"remote_status": product.Status, "sub_status": product.SubStatus}, ""); err != nil {
+		map[string]any{"remote_status": product.Status, "sub_status": product.subStatus()}, ""); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
 }
 
 func remoteProductState(status, subStatus, qcStatus string) (string, string) {
+	sub := strings.ToLower(strings.TrimSpace(subStatus))
+	if strings.Contains(sub, "reject") || sub == "lock" || sub == "locked" || sub == "admin" || sub == "blocked" {
+		return "qc_rejected", "rejected"
+	}
 	value := strings.ToLower(strings.TrimSpace(status))
 	switch value {
 	case "active", "live":
-		if qcStatus == "approved" || qcStatus == "" {
-			return "live", "approved"
-		}
-		return "qc_pending", qcStatus
+		return "live", "approved"
 	case "inactive", "deactivated", "deactivate", "offline":
 		return "inactive", qcStatus
-	case "rejected", "liverejected", "locked", "lock", "blocked":
+	case "rejected", "liverejected", "locked", "lock", "blocked", "suspended":
 		return "qc_rejected", "rejected"
-	case "pending", "approving", "processing", "draft":
+	case "pending", "pending qc", "pending_qc", "approving", "processing", "draft":
 		return "qc_pending", "pending"
-	}
-	if strings.Contains(strings.ToLower(subStatus), "reject") {
-		return "qc_rejected", "rejected"
 	}
 	return "", qcStatus
 }

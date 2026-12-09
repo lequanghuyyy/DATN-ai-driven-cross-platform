@@ -110,7 +110,7 @@ func (r *Repository) RequestOrderPoll(ctx context.Context, channelID, key, actor
 	}
 	var recent bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM channel_order_poll_requests WHERE channel_id=$1::uuid
-		AND created_at>clock_timestamp()-interval '30 seconds')`, channelID).Scan(&recent); err != nil {
+		AND NOT scheduled AND created_at>clock_timestamp()-interval '30 seconds')`, channelID).Scan(&recent); err != nil {
 		return OrderPollRequest{}, err
 	}
 	if recent {
@@ -152,6 +152,8 @@ func (r *Repository) orderPollEnabled(connector string) bool {
 		return r.features.WooCommerceOrderImport
 	case "lazada":
 		return r.features.LazadaOrderPolling
+	case "tiki":
+		return r.features.TikiEnabled && r.features.TikiOrderImport
 	default:
 		return false
 	}

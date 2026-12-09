@@ -200,7 +200,7 @@ func (w *OrderWorker) Run(ctx context.Context) error {
 	}
 	interval := w.Interval
 	if interval <= 0 {
-		interval = 2 * time.Minute
+		interval = config.DefaultOrderPollInterval
 	}
 	if _, err := w.Step(ctx); err != nil && ctx.Err() == nil && w.Logger != nil {
 		w.Logger.Warn("WooCommerce order recovery cycle failed", "error_code", safeOrderError(err))

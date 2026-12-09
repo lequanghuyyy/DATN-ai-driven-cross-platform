@@ -2,6 +2,7 @@
 package products
 
 import (
+	"encoding/json"
 	"errors"
 	"regexp"
 	"strings"
@@ -72,19 +73,20 @@ type ProductCatalogFields struct {
 }
 
 type Variant struct {
-	ID               string  `json:"id"`
-	SKU              string  `json:"sku"`
-	Color            string  `json:"color,omitempty"`
-	ColorDescription string  `json:"color_description,omitempty"`
-	Size             string  `json:"size,omitempty"`
-	PriceMinor       *int64  `json:"price_minor"`
-	Barcode          *string `json:"barcode"`
-	VariantIsActive  bool    `json:"variant_is_active"`
-	IsActive         bool    `json:"is_active"`
-	OnHand           int64   `json:"on_hand"`
-	Reserved         int64   `json:"reserved"`
-	SafetyBuffer     int64   `json:"safety_buffer"`
-	AvailableToSell  int64   `json:"available_to_sell"`
+	ID               string          `json:"id"`
+	SKU              string          `json:"sku"`
+	Color            string          `json:"color,omitempty"`
+	ColorDescription string          `json:"color_description,omitempty"`
+	Package          json.RawMessage `json:"package,omitempty"`
+	Size             string          `json:"size,omitempty"`
+	PriceMinor       *int64          `json:"price_minor"`
+	Barcode          *string         `json:"barcode"`
+	VariantIsActive  bool            `json:"variant_is_active"`
+	IsActive         bool            `json:"is_active"`
+	OnHand           int64           `json:"on_hand"`
+	Reserved         int64           `json:"reserved"`
+	SafetyBuffer     int64           `json:"safety_buffer"`
+	AvailableToSell  int64           `json:"available_to_sell"`
 }
 
 type Detail struct {

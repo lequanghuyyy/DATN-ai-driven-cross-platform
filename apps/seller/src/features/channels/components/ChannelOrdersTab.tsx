@@ -8,6 +8,7 @@ import { Button } from '../../../components/ui/Button';
 import { Card } from '../../../components/ui/Card';
 import { Input } from '../../../components/ui/Input';
 import { formatMinor } from '../../../lib/money';
+import { useChannelChanges } from '../../shared/useChannelChanges';
 
 type OrderFilter = 'all' | Order['status'];
 const statuses: Array<{ id: OrderFilter; label: string }> = [
@@ -21,7 +22,7 @@ const orderState: Record<string, { label: string; tone: 'neutral' | 'success' | 
 
 export function ChannelOrdersTab({ channel }: { channel: Channel; canManage?: boolean }) {
   const [orders, setOrders] = useState<Order[]>([]);
-  const [totalCount, setTotalCount] = useState(0);
+  const [totalCount, setTotalCount] = useState<number | null>(null);
   const [statusCounts, setStatusCounts] = useState<Record<string, number>>({});
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -37,13 +38,14 @@ export function ChannelOrdersTab({ channel }: { channel: Channel; canManage?: bo
     nextController.current?.abort();
     const controller = new AbortController();
     nextController.current = controller;
-    setLoading(true); setLoadingMore(false); setError(null); setOrders([]); setTotalCount(0); setStatusCounts({}); setCursor(null);
+    setLoading(true); setLoadingMore(false); setError(null); setOrders([]); setTotalCount(null); setStatusCounts({}); setCursor(null);
     void listOrders({ limit: 25, channel: channel.code, ...(selectedStatus === 'all' ? {} : { status: selectedStatus }) }, controller.signal).then((page) => {
-      if (!controller.signal.aborted && generation === activeRequest.current) { setOrders(page.items); setTotalCount(page.totalCount ?? page.items.length); setStatusCounts(page.statusCounts ?? {}); setCursor(page.nextCursor); }
+      if (!controller.signal.aborted && generation === activeRequest.current) { setOrders(page.items); setTotalCount(page.totalCount ?? null); setStatusCounts(page.statusCounts ?? {}); setCursor(page.nextCursor); }
     }).catch((cause: unknown) => { if (!controller.signal.aborted && generation === activeRequest.current) setError(cause); }).finally(() => { if (!controller.signal.aborted && generation === activeRequest.current) setLoading(false); });
   }, [channel.code, selectedStatus]);
 
   useEffect(() => { refresh(); return () => { activeRequest.current += 1; nextController.current?.abort(); }; }, [refresh]);
+  useChannelChanges(channel.id, (change) => { if (change.kind === 'orders' || change.kind === 'connection') refresh(); });
 
   const loadMore = () => {
     if (!cursor || loadingMore) return;
@@ -62,9 +64,9 @@ export function ChannelOrdersTab({ channel }: { channel: Channel; canManage?: bo
     <Card className="grid min-w-0 gap-4 p-4 sm:p-5">
       <Input label="Tìm đơn hàng" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Mã đơn, tên hoặc số điện thoại khách" leading={<span className="material-symbols-outlined text-xl" aria-hidden="true">search</span>} />
       <div className="flex min-w-0 gap-2 overflow-x-auto" role="group" aria-label="Lọc theo tình trạng đơn hàng">{statuses.map((item) => {
-        const count = item.id === 'all' ? totalCount : statusCounts[item.id] ?? 0;
+        const count = item.id === 'all' ? totalCount : statusCounts[item.id];
         const active = selectedStatus === item.id;
-        return <button key={item.id} type="button" aria-pressed={active} onClick={() => setSelectedStatus(item.id)} className={`min-h-9 shrink-0 rounded-full px-4 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brown ${active ? 'bg-carbon text-pure-white' : 'bg-surface-container-low text-on-surface-variant hover:bg-surface-container'}`}>{item.label}<span className="ml-2 tabular-nums opacity-70">{loading ? '—' : count.toLocaleString('vi-VN')}</span></button>;
+        return <button key={item.id} type="button" aria-pressed={active} onClick={() => setSelectedStatus(item.id)} className={`min-h-9 shrink-0 rounded-full px-4 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brown ${active ? 'bg-carbon text-pure-white' : 'bg-surface-container-low text-on-surface-variant hover:bg-surface-container'}`}>{item.label}{' '}<span className="ml-2 tabular-nums opacity-70">{loading || error || count == null ? '—' : count.toLocaleString('vi-VN')}</span></button>;
       })}</div>
     </Card>
 
@@ -74,7 +76,7 @@ export function ChannelOrdersTab({ channel }: { channel: Channel; canManage?: bo
     {!loading && !error && filtered.length > 0 ? <Card className="min-w-0 overflow-hidden p-0">
       <div className="hidden overflow-x-auto md:block"><table className="w-full min-w-[980px] border-collapse text-left"><caption className="sr-only">Đơn hàng trên {channel.name}</caption><thead><tr className="h-12 border-b border-outline-variant/50 bg-surface-container-low text-xs font-semibold text-graphite"><th className="px-5">Đơn hàng</th><th className="px-3">Khách hàng</th><th className="px-3 text-center">Sản phẩm</th><th className="px-3 text-right">Tổng tiền</th><th className="px-3">Thanh toán</th><th className="px-3">Giao hàng</th><th className="px-5">Ngày đặt</th></tr></thead><tbody className="divide-y divide-surface-container">{filtered.map((order) => <OrderRow key={order.id} order={order} />)}</tbody></table></div>
       <div className="grid gap-2 p-3 md:hidden">{filtered.map((order) => <OrderCard key={order.id} order={order} />)}</div>
-      <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-outline-variant/50 px-5 py-3 text-xs text-graphite"><span>Đang hiển thị {filtered.length} / {totalCount.toLocaleString('vi-VN')} đơn hàng</span>{cursor ? <Button variant="ghost" size="sm" loading={loadingMore} onClick={loadMore}>Xem thêm</Button> : null}</footer>
+      <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-outline-variant/50 px-5 py-3 text-xs text-graphite"><span>Đang hiển thị {filtered.length} / {totalCount == null ? '—' : totalCount.toLocaleString('vi-VN')} đơn hàng</span>{cursor ? <Button variant="ghost" size="sm" loading={loadingMore} onClick={loadMore}>Xem thêm</Button> : null}</footer>
     </Card> : null}
   </div>;
 }

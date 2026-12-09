@@ -23,6 +23,12 @@ Ghi tiến trình đơn hỗ trợ **Pack** và **ReadyToShip** cho đơn seller
 
 ## OAuth và cấu hình
 
+Sau khi xác minh đủ mapping SKU, connector đọc lại `/product/item/get` để xác nhận trạng thái.
+`Active` chuyển sang `live` ngay cả khi API QC bị giới hạn hoặc bằng chứng QC cũ còn pending;
+ID sản phẩm và từng cặp SellerSku/SkuId vẫn phải khớp. Trạng thái từ chối/khóa được ưu tiên.
+Giao diện gộp xác nhận vào **Trạng thái trên Lazada**, chỉ báo chờ duyệt khi API trả `Pending QC`.
+Polling QC vẫn hỗ trợ lý do từ chối và trạng thái đang xử lý, không chặn một sản phẩm đã xác minh Active.
+
 1. Tạo Seller In-house APP tên **OctoFlow Inventory Sync** trong Lazada Developer Console. Thêm đúng seller VN vào whitelist và xin các quyền Products/Orders cần thiết. Kiểm tra trạng thái app trước khi ủy quyền.
 2. Đăng ký chính xác HTTPS callback `https://<api-public-host>/api/v1/integrations/lazada/oauth/callback` trong console; đặt cùng URL vào `LAZADA_CALLBACK_URL`. Không nhận redirect tùy ý từ trình duyệt.
 3. Cấu hình biến môi trường ở server, chạy toàn bộ migrations đến `00104`, sau đó bật `LAZADA_ENABLED=true`. Đăng nhập OctoFlow bằng tài khoản admin, vào **Kênh bán → Lazada → Kết nối gian hàng**.
@@ -60,7 +66,7 @@ Không ghi secret/token vào log, tài liệu hoặc frontend. Nếu đổi khó
 - Worker chạy nền khi `LAZADA_ENABLED` và `LAZADA_PRODUCT_WRITE_ENABLED` cùng bật. State đi theo `queued → creating → create_submitted → mapping_verification_pending → qc_pending → qc_approved → live`; nhánh lỗi gồm `qc_rejected`, `inactive`, `blocked`, `failed`, `needs_reconciliation`, `superseded`. `retry_after`, backoff có giới hạn và lease chống xử lý đồng thời. Timeout sau khi có thể đã tạo item chuyển `needs_reconciliation`; worker tra `/products/get?sku_seller_list=[...]` và `/product/item/get` trước khi kết luận. QC `pending` không được báo thành công; `rejected` giữ mapping và tạo update trên cùng item, không tạo item thứ hai.
 - Persist sau read-back: `lazada_product_publications.remote_item_id`, và `channel_listings` với `SkuId`, `SellerSku`, `ShopSku` cùng `origin=octoflow`. Mapping chỉ ghép theo `SellerSku`/`SkuId` khớp; thiếu remote SKU → mapping một phần hoặc `needs_reconciliation`, không đánh dấu verified. Mapping nhập từ Lazada (`origin=imported`) không bị ghi đè nếu không có bằng chứng sở hữu và khớp danh tính. Giá chỉ được coi là verified khi đọc lại từ Lazada; QC chỉ được coi là approved khi `/product/qc/status/get` hoặc read-back item xác nhận.
 - Tab sản phẩm dùng endpoint tồn kho theo sản phẩm của Core để hiển thị từng mapping, ATS trước quota POS, target đã duyệt, số lượng đã báo cáo và bằng chứng sync. Tồn Lazada trên bảng chỉ hiện khi SKU nằm trong trang catalog vừa đọc; ô trống không được diễn giải là 0.
-- Polling `/orders/get` theo `update_after`/`update_before`, 100 đơn/trang, offset tối đa 5000; đọc lại `/order/get` và `/order/items/get` cho từng order. Cửa sổ chồng 5 phút, lookback tối đa 30 ngày, checkpoint chỉ tiến sau khi xử lý xong. Poll mặc định 15 phút; manual poll dùng durable queue sẵn có. Poll thành công mới đánh dấu quyền `orders_read` đã xác minh. Receipt không nhận trạng thái cũ hơn `updated_at` đã lưu. Mỗi order item cùng SKU vẫn là một line riêng khi đưa vào inbound; Core gộp đúng số lượng để giữ/trừ tồn. Cờ FBL chấp nhận boolean, số hoặc chuỗi từ API và luôn cách ly đơn do Lazada quản lý tồn. Đơn thiếu mapping, mixed item statuses hoặc FBL được giữ ở trạng thái cần xử lý.
+- Polling `/orders/get` theo `update_after`/`update_before`, 100 đơn/trang, offset tối đa 5000; đọc lại `/order/get` và `/order/items/get` cho từng order. Cửa sổ chồng 5 phút, lookback tối đa 30 ngày, checkpoint chỉ tiến sau khi xử lý xong. Chu kỳ quét theo `ORDER_POLL_INTERVAL`, mặc định 10 giây; manual poll dùng durable queue sẵn có. Poll thành công mới đánh dấu quyền `orders_read` đã xác minh. Receipt không nhận trạng thái cũ hơn `updated_at` đã lưu. Mỗi order item cùng SKU vẫn là một line riêng khi đưa vào inbound; Core gộp đúng số lượng để giữ/trừ tồn. Cờ FBL chấp nhận boolean, số hoặc chuỗi từ API và luôn cách ly đơn do Lazada quản lý tồn. Đơn thiếu mapping, mixed item statuses hoặc FBL được giữ ở trạng thái cần xử lý.
 - Sau khi sửa mapping, quản trị viên có thể bấm **Tải lại đơn** trên receipt. OctoFlow đọc lại đúng order ID ở chính channel đó và dùng cùng khóa idempotency inbound; thao tác này không phụ thuộc cửa sổ checkpoint.
 - Trạng thái item `pending/topack/toship` không tự đổi thành đã thanh toán. `packed/ready_to_ship` ánh xạ mốc đóng gói, `shipped/shipping` ánh xạ mốc giao, `delivered` chỉ khi Lazada trả về. `canceled` đi theo cancellation của inbound nếu Core order đã có. Returned, failed delivery và trạng thái pha trộn cần xử lý thủ công; không phát lệnh fulfillment giả.
 - Chi tiết đơn Lazada gọi `GET /channels/{channelId}/lazada/orders/{orderId}/fulfillment` để đọc lại item và tùy chọn đơn vị vận chuyển. Admin gửi `POST .../fulfillment/pack` hoặc `POST .../fulfillment/ready_to_ship`; API kiểm tra đơn đã liên kết Core, channel/seller đúng, tất cả item đúng snapshot, không FBL/digital/DBS, trạng thái item phù hợp và mã kiện. Pack gọi GetShipmentProvider, chọn provider nếu Lazada không phân bổ mặc định; gửi `packReq` tới `/order/fulfill/pack`. Sau Pack, in nhãn vận chuyển trên Seller Center rồi xác nhận đã chuẩn bị kiện trước khi ReadyToShip; OctoFlow chưa tải AWB. ReadyToShip gửi `readyToShipReq` tới `/order/package/rts` với package ID của chính đơn. Kết quả phải thành công cho **từng** item/kiện, không chỉ `code=0` ở ngoài. `lazada_order_fulfillment_attempts` ghi nhận trước POST và khóa chống gửi lặp; timeout hoặc kết quả một phần cần đối soát trên Seller Center, không tự POST lại. Sau thành công OctoFlow đọc lại Lazada qua inbound; ReadyToShip vẫn là mốc packed ở Core, chỉ Lazada `shipped/shipping` mới nâng lên shipped và `delivered` mới nâng lên delivered. Các nút chuyển trạng thái Core thông thường và giao hàng loạt bị chặn cho đơn Lazada.
@@ -79,7 +85,19 @@ Lazada phân biệt stock bán được, withheld, occupied, FBL và nhiều kho
 
 ## Callback và Cloudflare Tunnel
 
+Verify trong Push Mechanism chỉ kiểm tra endpoint nhận thông báo, không gia hạn token seller.
+Khi Product API trả `IllegalAccessToken`/`InvalidAccessToken`, OctoFlow đánh dấu đúng gian hàng
+cần ủy quyền lại và bỏ nó khỏi lựa chọn gian hàng đang kết nối. Danh mục/thương hiệu hiển thị
+yêu cầu kết nối lại, còn gian hàng có kết nối hợp lệ vẫn dùng được bình thường.
+
 Trong môi trường phát triển, có thể đưa API ra HTTPS bằng Cloudflare Tunnel: cấu hình hostname công khai trỏ tới cổng API trên máy chủ, rồi đăng ký URL OAuth callback trên hostname đó. Đặt `LAZADA_CALLBACK_URL` trùng tuyệt đối với console và cấu hình `WEB_ORIGINS` về origin HTTPS của frontend. Đăng ký riêng đường dẫn `/api/v1/webhooks/lazada` trong Push Mechanism, xác minh và bật Order Status Change. Dùng hostname cố định và chỉ mở các path cần thiết qua tunnel.
+
+Gateway cục bộ: chạy `node scripts/channel-callback-gateway.mjs`, rồi trỏ tunnel tới
+`http://127.0.0.1:5188`. Gateway chỉ chuyển các path callback/media được cho phép, loại cookie
+và thông tin đăng nhập OctoFlow; riêng POST `/api/v1/webhooks/lazada` giữ `Authorization`
+dạng chữ ký HMAC 64 ký tự hex để API kiểm tra với App Secret. Không bỏ header này hoặc đổi
+body JSON trước khi chuyển tiếp. Kiểm tra webhook bằng thông báo có chữ ký và HTTP 200;
+HTTP 401 của một yêu cầu không có chữ ký chỉ chứng minh endpoint truy cập được.
 
 ## Kiểm chứng thực tế
 

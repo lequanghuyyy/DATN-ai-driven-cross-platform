@@ -12,6 +12,7 @@ const providers = [
   { code: 'shopify', name: 'Shopify', description: 'Cửa hàng trực tuyến' },
   { code: 'woocommerce', name: 'WooCommerce', description: 'Website bán hàng' },
   { code: 'lazada', name: 'Lazada', description: 'Sàn thương mại điện tử' },
+  { code: 'tiki', name: 'Tiki', description: 'In-house App · chỉ đọc catalog và liên kết SKU' },
 ] as const;
 
 const environments: Record<string, string> = { production: 'Thực tế', sandbox: 'Thử nghiệm', development: 'Phát triển' };
@@ -43,7 +44,7 @@ export function SyncChannels({ mode, canManage }: { mode: DemoMode; canManage: b
     {mode !== 'default' ? <p role="status" className="font-body text-caption text-graphite">Đang xem dữ liệu demo; trạng thái kết nối thực tế không được hiển thị.</p> : null}
     {unavailable ? <div role="alert" className="flex flex-wrap items-center gap-3 rounded-control border border-outline-variant bg-pure-white p-3 text-body-sm text-on-surface">Không tải đủ trạng thái kênh. <Button size="sm" variant="secondary" onClick={page.refresh}>Thử tải lại</Button></div> : null}
     <div className="grid gap-3 md:grid-cols-3">
-      {providers.map((provider) => {
+      {providers.filter((provider) => mode === 'default' || provider.code !== 'tiki').map((provider) => {
         const channels = page.rows.filter((channel) => channel.code.toLowerCase() === provider.code && channel.environment !== 'simulated' && channel.type !== 'simulator');
         return <article key={provider.code} className="flex min-w-0 flex-col rounded-card border border-outline-variant/60 bg-pure-white p-5 shadow-card">
           <div className="flex items-center gap-3"><span className="grid size-12 shrink-0 place-items-center rounded-control bg-surface-container-low"><ChannelBrandIcon code={provider.code} /></span><div><h3 className="font-display text-lg font-bold text-on-surface">{provider.name}</h3><p className="font-body text-caption text-graphite">{provider.description}</p></div></div>

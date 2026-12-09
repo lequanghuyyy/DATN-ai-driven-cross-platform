@@ -17,6 +17,7 @@ import type { ProductStatus } from '../../api/products';
  * sent; what the server did not send is absent from the screen rather than filled in.
  */
 export interface ProductApiVariant {
+  package?: { length_cm?: string; width_cm?: string; height_cm?: string; weight_kg?: string };
   id: string;
   sku: string;
   color: string;
@@ -91,6 +92,7 @@ export function toProductApiDetail(detail: ProductDetail): ProductApiDetail {
       sku: variant.sku,
       color: variant.color ?? '',
       colorDescription: variant.color_description ?? '',
+      package: variant.package,
       size: variant.size ?? '',
       priceMinor: variant.price_minor ?? null,
       barcode: variant.barcode ?? '',

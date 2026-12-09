@@ -5,6 +5,8 @@ package publications
 import (
 	"errors"
 	"regexp"
+
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/tiki"
 )
 
 var (
@@ -41,28 +43,31 @@ type PreflightIssue struct {
 }
 
 type ChannelPublication struct {
-	ChannelID              string   `json:"channel_id"`
-	ChannelCode            string   `json:"channel_code"`
-	ChannelName            string   `json:"channel_name"`
-	Environment            string   `json:"environment"`
-	ConnectionState        string   `json:"connection_state"`
-	PublicationState       string   `json:"publication_state"`
-	MappingState           string   `json:"mapping_state"`
-	CatalogSyncState       string   `json:"catalog_sync_state"`
-	InventorySyncState     string   `json:"inventory_sync_state"`
-	AllocationStates       []string `json:"allocation_states"`
-	InventoryTrackingReady bool     `json:"inventory_tracking_ready"`
-	ReadyToSell            bool     `json:"ready_to_sell"`
-	ProductVersion         int64    `json:"product_version"`
-	RemoteProductID        string   `json:"remote_product_id,omitempty"`
-	RemoteListingID        string   `json:"remote_listing_id,omitempty"`
-	RemotePublicationID    string   `json:"remote_publication_id,omitempty"`
-	LastErrorCode          string   `json:"last_error_code,omitempty"`
-	CanCreateDraft         bool     `json:"can_create_draft"`
-	CanPublish             bool     `json:"can_publish"`
-	CanUnpublish           bool     `json:"can_unpublish"`
-	CanActivateInventory   bool     `json:"can_activate_inventory"`
-	UpdatedAt              string   `json:"updated_at,omitempty"`
+	TikiDelivery           *tiki.DeliveryStatus  `json:"tiki_delivery,omitempty"`
+	TikiSpec               *tiki.PublicationSpec `json:"tiki_spec,omitempty"`
+	TikiWriteEnabled       *bool                 `json:"tiki_write_enabled,omitempty"`
+	ChannelID              string                `json:"channel_id"`
+	ChannelCode            string                `json:"channel_code"`
+	ChannelName            string                `json:"channel_name"`
+	Environment            string                `json:"environment"`
+	ConnectionState        string                `json:"connection_state"`
+	PublicationState       string                `json:"publication_state"`
+	MappingState           string                `json:"mapping_state"`
+	CatalogSyncState       string                `json:"catalog_sync_state"`
+	InventorySyncState     string                `json:"inventory_sync_state"`
+	AllocationStates       []string              `json:"allocation_states"`
+	InventoryTrackingReady bool                  `json:"inventory_tracking_ready"`
+	ReadyToSell            bool                  `json:"ready_to_sell"`
+	ProductVersion         int64                 `json:"product_version"`
+	RemoteProductID        string                `json:"remote_product_id,omitempty"`
+	RemoteListingID        string                `json:"remote_listing_id,omitempty"`
+	RemotePublicationID    string                `json:"remote_publication_id,omitempty"`
+	LastErrorCode          string                `json:"last_error_code,omitempty"`
+	CanCreateDraft         bool                  `json:"can_create_draft"`
+	CanPublish             bool                  `json:"can_publish"`
+	CanUnpublish           bool                  `json:"can_unpublish"`
+	CanActivateInventory   bool                  `json:"can_activate_inventory"`
+	UpdatedAt              string                `json:"updated_at,omitempty"`
 }
 
 type PublicationCollection struct {
@@ -72,21 +77,26 @@ type PublicationCollection struct {
 }
 
 type ActionInput struct {
-	ChannelID              string    `json:"channel_id"`
-	Operation              Operation `json:"operation"`
-	ExpectedProductVersion int64     `json:"expected_product_version"`
-	PublicationID          string    `json:"publication_id,omitempty"`
-	Confirm                bool      `json:"confirm,omitempty"`
+	RetryRequestID         string                `json:"retry_request_id,omitempty"`
+	ConfigurationOnly      bool                  `json:"configuration_only,omitempty"`
+	TikiSpec               *tiki.PublicationSpec `json:"tiki_spec,omitempty"`
+	ChannelID              string                `json:"channel_id"`
+	Operation              Operation             `json:"operation"`
+	ExpectedProductVersion int64                 `json:"expected_product_version"`
+	PublicationID          string                `json:"publication_id,omitempty"`
+	Confirm                bool                  `json:"confirm,omitempty"`
 }
 
 type Preview struct {
-	ProductID      string           `json:"product_id"`
-	ChannelID      string           `json:"channel_id"`
-	Operation      Operation        `json:"operation"`
-	ProductVersion int64            `json:"product_version"`
-	Supported      bool             `json:"supported"`
-	Ready          bool             `json:"ready"`
-	Issues         []PreflightIssue `json:"issues"`
+	RetryRequestID string                      `json:"retry_request_id,omitempty"`
+	TikiProduct    *tiki.PublicationProjection `json:"tiki_product,omitempty"`
+	ProductID      string                      `json:"product_id"`
+	ChannelID      string                      `json:"channel_id"`
+	Operation      Operation                   `json:"operation"`
+	ProductVersion int64                       `json:"product_version"`
+	Supported      bool                        `json:"supported"`
+	Ready          bool                        `json:"ready"`
+	Issues         []PreflightIssue            `json:"issues"`
 }
 
 type RequestResult struct {
@@ -115,6 +125,7 @@ type RetryInput struct {
 }
 
 type HistoryRequest struct {
+	TrackingReason string           `json:"tracking_reason,omitempty"`
 	ID             string           `json:"id"`
 	Operation      Operation        `json:"operation"`
 	ProductVersion int64            `json:"product_version"`

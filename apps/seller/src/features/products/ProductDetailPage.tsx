@@ -1,13 +1,17 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { navigate } from '../../app/routes';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { PageHeader } from '../../components/common/PageHeader';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
+import { useSuccessToast } from '../../components/ui/SuccessToast';
+import { PortalVisibilityProvider } from '../../components/ui/PortalVisibilityContext';
 import { getProduct as getProductFromApi, type ProductDetail } from '../../api/products';
 import { getProduct, type DemoMode } from '../../mocks/mock-api';
 import { useApiPage } from '../shared/useApiPage';
 import { useSystemSnapshot } from '../shared/useSystemSnapshot';
+import { useChannelChanges } from '../shared/useChannelChanges';
+import { useRealtimeRefresh } from '../realtime/RealtimeProvider';
 import { toProductApiDetail, type ProductApiDetail } from './product.detail.api';
 import type { ProductCatalogItem } from './product.types';
 import { ChannelMappingPreview } from './components/ChannelMappingPreview';
@@ -28,6 +32,7 @@ import { ProductPublicationPanel } from './components/ProductPublicationPanel';
 import { LazadaProductDetailPanel } from './components/LazadaProductDetailPanel';
 import { WooCommerceProductPanel } from './components/WooCommerceProductPanel';
 import { ChannelPriceManager } from './components/ChannelPriceManager';
+import { TikiProductPanel } from './components/TikiProductPanel';
 import { ProductAllocationPanel } from '../inventory/components/ProductAllocationPanel';
 
 type ApiProductTab = 'product' | 'operations';
@@ -36,17 +41,26 @@ const apiProductTabs: readonly TabItem<ApiProductTab>[] = [
   { value: 'operations', label: 'Kênh bán & quản lý' },
 ];
 
+type OperationTab = 'prices' | 'presence' | 'allocation' | 'catalog';
+const operationTabs: readonly TabItem<OperationTab>[] = [
+  { value: 'prices', label: 'Giá' },
+  { value: 'presence', label: 'Hiện diện trên kênh' },
+  { value: 'allocation', label: 'Phân bổ tồn' },
+  { value: 'catalog', label: 'Vòng đời & danh mục' },
+];
+
 /** The inventory detail screen links straight to allocation, so the tab must honour it. */
 function readApiProductTab(): ApiProductTab {
   const params = new URLSearchParams(window.location.search);
   return params.get('tab') === 'operations' || params.get('allocation') === '1' ? 'operations' : 'product';
 }
 
-function readAllocationDeepLink(): boolean {
-  return new URLSearchParams(window.location.search).get('allocation') === '1';
+function readOperationTab(): OperationTab {
+  return new URLSearchParams(window.location.search).get('allocation') === '1' ? 'allocation' : 'prices';
 }
 
 export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: string; mode: DemoMode; canManageCatalog?: boolean }) {
+  const { showSuccess, successToast } = useSuccessToast();
   const loadFixture = useMemo(() => getProduct, []);
   const page = useApiPage<ProductApiDetail, ReturnType<typeof getProduct> extends Promise<infer T> ? NonNullable<T> : never>(
     async (_cursor, signal) => {
@@ -60,9 +74,23 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
   );
   const [activeTab, setActiveTab] = useState<ProductDetailTab>('variants');
   const [activeApiTab, setActiveApiTab] = useState<ApiProductTab>(readApiProductTab);
-  const [allocationDeepLink, setAllocationDeepLink] = useState(readAllocationDeepLink);
+  const [visitedApiTabs, setVisitedApiTabs] = useState<ApiProductTab[]>(() => [readApiProductTab()]);
+  const selectApiTab = (tab: ApiProductTab) => {
+    setActiveApiTab(tab);
+    setVisitedApiTabs((current) => current.includes(tab) ? current : [...current, tab]);
+  };
+  const [operationTab, setOperationTab] = useState<OperationTab>(readOperationTab);
+  const [visitedOperationTabs, setVisitedOperationTabs] = useState<OperationTab[]>(() => [readOperationTab()]);
+  const selectOperationTab = (tab: OperationTab) => {
+    setOperationTab(tab);
+    setVisitedOperationTabs((current) => current.includes(tab) ? current : [...current, tab]);
+  };
   const [editingVariantId, setEditingVariantId] = useState<string | null>(null);
   const [channelPriceRevision, setChannelPriceRevision] = useState(0);
+  useChannelChanges(undefined, (change) => {
+    if (mode === 'default' && (change.kind === 'mapping' || change.kind === 'connection')) page.revalidate();
+  });
+  useRealtimeRefresh(['products', 'channels'], () => { if (mode === 'default') page.revalidate(); }, { pollWhileDegradedMs: 15000 });
   const system = useSystemSnapshot();
   const canWrite = canManageCatalog && system.snapshot?.system.catalog_write_available === true;
   const disabledReason = !canManageCatalog ? 'Chỉ ADMIN được quản lý danh mục.'
@@ -79,6 +107,7 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
 
   const shell = (body: React.ReactNode) => (
     <section className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 py-8">
+      {successToast}
       {body}
     </section>
   );
@@ -89,45 +118,54 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
   if (isApi && !apiProduct) return <section className="mx-auto grid w-full max-w-[1200px] gap-6 py-8"><Button variant="ghost" onClick={() => navigate('/products')} className="justify-self-start">← Sản phẩm</Button><EmptyState title="Không tìm thấy sản phẩm" detail="Không có sản phẩm với mã này." /></section>;
 
   if (isApi && apiProduct) {
+    const operationPanels: Record<OperationTab, ReactNode> = {
+      prices: <ChannelPriceManager productId={id} canWrite={canManageCatalog} channelCodes={['shopify', 'woocommerce', 'lazada', 'tiki']} onSaved={() => setChannelPriceRevision((revision) => revision + 1)} />,
+      presence: <>
+        <OperationDisclosure title="Shopify" defaultOpen>
+          <ProductPublicationPanel productId={id} productVersion={apiProduct.productVersion} canWrite={canManageCatalog} channelCodeFilter="shopify" />
+        </OperationDisclosure>
+        <OperationDisclosure title="WooCommerce">
+          <WooCommerceProductPanel product={apiProduct} canWrite={canManageCatalog} priceRefreshKey={channelPriceRevision} />
+        </OperationDisclosure>
+        <OperationDisclosure title="Lazada">
+          <LazadaProductDetailPanel product={apiProduct} canWrite={canManageCatalog} />
+        </OperationDisclosure>
+        <OperationDisclosure title="Tiki">
+          <TikiProductPanel product={apiProduct} canWrite={canManageCatalog} />
+        </OperationDisclosure>
+      </>,
+      allocation: <ProductAllocationPanel product={apiProduct} canExecute={canManageCatalog} onRefreshProduct={page.revalidate} />,
+      catalog: <>
+        <header className="border-b border-outline-variant/60 pb-4">
+          <p className="font-body text-caption font-semibold uppercase tracking-[0.12em] text-octo-ember">VÒNG ĐỜI & DANH MỤC</p>
+          <h2 className="mt-1 font-display text-xl font-bold text-on-surface">Quản lý vòng đời sản phẩm</h2>
+        </header>
+        <ProductLifecycle productId={id} status={apiProduct.status} availableToSell={apiProduct.availableToSell} canWrite={canWrite} disabledReason={disabledReason} onTransitioned={() => { showSuccess('Cập nhật trạng thái sản phẩm thành công.'); page.revalidate(); }} />
+        <AddProductVariantPanel productId={id} canWrite={canWrite} disabledReason={disabledReason} onAdded={() => { showSuccess('Thêm SKU thành công.'); page.revalidate(); }} assist={{ name: apiProduct.name, masterSku: apiProduct.masterSku, category: apiProduct.category, variants: apiProduct.variants.map((variant) => ({ sku: variant.sku, color: variant.color, size: variant.size })) }} />
+        <ProductImportPanel canWrite={canWrite} disabledReason={disabledReason} onCommitted={page.refresh} />
+      </>,
+    };
     return shell(<>
-      <Tabs items={apiProductTabs} value={activeApiTab} onValueChange={setActiveApiTab} ariaLabel="Khu vực chi tiết sản phẩm" idPrefix="api-product" />
-      {activeApiTab === 'product' ? <div id="api-product-panel-product" role="tabpanel" aria-labelledby="api-product-tab-product" className="grid gap-5">
-        <Button variant="secondary" className="justify-self-start" onClick={() => { setAllocationDeepLink(true); setActiveApiTab('operations'); }}>Điều chỉnh tồn theo kênh</Button>
+      <Tabs items={apiProductTabs} value={activeApiTab} onValueChange={selectApiTab} ariaLabel="Khu vực chi tiết sản phẩm" idPrefix="api-product" />
+      {visitedApiTabs.includes('product') ? <PortalVisibilityProvider active={activeApiTab === 'product'}><div id="api-product-panel-product" role="tabpanel" aria-labelledby="api-product-tab-product" hidden={activeApiTab !== 'product'} className={activeApiTab === 'product' ? 'grid gap-5' : undefined}>
+        <Button variant="secondary" className="justify-self-start" onClick={() => { selectOperationTab('allocation'); selectApiTab('operations'); }}>Điều chỉnh tồn theo kênh</Button>
         <ProductApiDetailView product={apiProduct} onEditVariant={setEditingVariantId} />
         {editingVariantId ? (() => {
           const variant = apiProduct.variants.find((item) => item.id === editingVariantId);
-          return variant ? <VariantEditor key={variant.id} productId={id} productVersion={apiProduct.productVersion} currency={apiProduct.currency} variant={variant} canWrite={canWrite} disabledReason={disabledReason} onUpdated={page.refresh} onClose={() => setEditingVariantId(null)} /> : null;
+          return variant ? <VariantEditor key={variant.id} productId={id} productVersion={apiProduct.productVersion} currency={apiProduct.currency} variant={variant} canWrite={canWrite} disabledReason={disabledReason} onUpdated={() => { showSuccess('Cập nhật SKU thành công.'); page.revalidate(); }} onClose={() => setEditingVariantId(null)} /> : null;
         })() : null}
-        <ProductCatalogEditor product={apiProduct} canWrite={canWrite} disabledReason={disabledReason} onUpdated={page.refresh} />
+        <ProductCatalogEditor product={apiProduct} canWrite={canWrite} disabledReason={disabledReason} onUpdated={() => { showSuccess('Cập nhật sản phẩm thành công.'); page.revalidate(); }} />
         <ProductPriceEditor product={apiProduct} canWrite={canWrite} disabledReason={disabledReason} onUpdated={page.revalidate} />
-        <ProductMediaManager product={apiProduct} canWrite={canWrite} disabledReason={disabledReason} onUpdated={page.refresh} />
-      </div> : null}
-      {activeApiTab === 'operations' ? <div id="api-product-panel-operations" role="tabpanel" aria-labelledby="api-product-tab-operations" className="grid gap-4">
-        <OperationDisclosure id="product-channel-publication" title="Giá và hiện diện trên kênh" description="">
-          <div className="grid gap-5">
-            <ChannelPriceManager productId={id} canWrite={canManageCatalog} channelCodes={['shopify', 'woocommerce', 'lazada']} onSaved={() => setChannelPriceRevision((revision) => revision + 1)} />
-            <OperationDisclosure title="Shopify" description="Đăng bán, đồng bộ và lịch sử" defaultOpen>
-              <ProductPublicationPanel productId={id} productVersion={apiProduct.productVersion} canWrite={canManageCatalog} channelCodeFilter="shopify" />
-            </OperationDisclosure>
-            <OperationDisclosure title="WooCommerce" description="Thông tin sản phẩm, bán hàng và tồn kho">
-              <WooCommerceProductPanel product={apiProduct} canWrite={canManageCatalog} priceRefreshKey={channelPriceRevision} />
-            </OperationDisclosure>
-            <OperationDisclosure title="Lazada" description="SKU đã ghép và trạng thái gian hàng">
-              <LazadaProductDetailPanel product={apiProduct} canWrite={canManageCatalog} />
-            </OperationDisclosure>
+        <ProductMediaManager product={apiProduct} canWrite={canWrite} disabledReason={disabledReason} onUpdated={page.revalidate} />
+      </div></PortalVisibilityProvider> : null}
+      {visitedApiTabs.includes('operations') ? <PortalVisibilityProvider active={activeApiTab === 'operations'}><div id="api-product-panel-operations" role="tabpanel" aria-labelledby="api-product-tab-operations" hidden={activeApiTab !== 'operations'} className={activeApiTab === 'operations' ? 'grid gap-4' : undefined}>
+        <Tabs items={operationTabs} value={operationTab} onValueChange={selectOperationTab} ariaLabel="Kênh bán & quản lý" idPrefix="product-operations" className="w-full sm:w-fit max-sm:grid max-sm:grid-cols-2 max-sm:[&>button]:min-w-0 max-sm:[&>button]:px-2" />
+        {operationTabs.map(({ value }) => <PortalVisibilityProvider key={value} active={operationTab === value}>
+          <div id={`product-operations-panel-${value}`} role="tabpanel" aria-labelledby={`product-operations-tab-${value}`} tabIndex={0} hidden={operationTab !== value} className={operationTab === value ? 'grid min-w-0 gap-5' : undefined}>
+            {visitedOperationTabs.includes(value) ? operationPanels[value] : null}
           </div>
-        </OperationDisclosure>
-        <OperationDisclosure title="Phân bổ tồn đa kênh" description="Chuyển, cấp thêm hoặc thu hồi tồn theo kênh" defaultOpen={allocationDeepLink}>
-          <ProductAllocationPanel product={apiProduct} canExecute={canManageCatalog} onRefreshProduct={page.revalidate} />
-        </OperationDisclosure>
-        <OperationDisclosure title="Vòng đời và tác vụ danh mục" description="Trạng thái, thêm SKU và nhập CSV">
-          <div className="grid gap-5">
-            <ProductLifecycle productId={id} status={apiProduct.status} availableToSell={apiProduct.availableToSell} canWrite={canWrite} disabledReason={disabledReason} onTransitioned={page.refresh} />
-            <AddProductVariantPanel productId={id} canWrite={canWrite} disabledReason={disabledReason} onAdded={page.refresh} assist={{ name: apiProduct.name, masterSku: apiProduct.masterSku, category: apiProduct.category, variants: apiProduct.variants.map((variant) => ({ sku: variant.sku, color: variant.color, size: variant.size })) }} />
-            <ProductImportPanel canWrite={canWrite} disabledReason={disabledReason} onCommitted={page.refresh} />
-          </div>
-        </OperationDisclosure>
-      </div> : null}
+        </PortalVisibilityProvider>)}
+      </div></PortalVisibilityProvider> : null}
     </>);
   }
 
@@ -152,12 +190,13 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
   </>);
 }
 
-function OperationDisclosure({ id, title, description, defaultOpen = false, children }: { id?: string; title: string; description: string; defaultOpen?: boolean; children: React.ReactNode }) {
+function OperationDisclosure({ title, description, defaultOpen = false, children }: { title: string; description?: string; defaultOpen?: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(defaultOpen);
-  return <details id={id} open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="rounded-card border border-outline-variant bg-pure-white p-4 open:bg-surface-container-low">
+  const [visited, setVisited] = useState(defaultOpen);
+  return <details open={open} onToggle={(event) => { const next = event.currentTarget.open; setOpen(next); if (next) setVisited(true); }} className="rounded-card border border-outline-variant bg-pure-white p-4 open:bg-surface-container-low">
     <summary className="flex cursor-pointer flex-wrap items-baseline gap-x-3 gap-y-1 rounded-control font-display text-lg font-bold text-on-surface focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
       {title}{description ? <span className="font-body text-caption font-normal text-graphite">{description}</span> : null}
     </summary>
-    {open ? <div className="mt-4">{children}</div> : null}
+    {visited ? <PortalVisibilityProvider active={open}><div className="mt-4">{children}</div></PortalVisibilityProvider> : null}
   </details>;
 }

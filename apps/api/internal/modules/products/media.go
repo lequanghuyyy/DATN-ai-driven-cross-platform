@@ -45,6 +45,7 @@ type ProductMedia struct {
 	ID          string    `json:"id"`
 	ProductID   string    `json:"product_id"`
 	VariantID   string    `json:"variant_id,omitempty"`
+	ColorCode   string    `json:"color_code,omitempty"`
 	Position    int       `json:"position"`
 	IsPrimary   bool      `json:"is_primary"`
 	MimeType    string    `json:"mime_type"`
@@ -67,6 +68,7 @@ type ProductMediaContent struct {
 type ProductMediaOrderRequest struct {
 	ExpectedProductVersion int64    `json:"expected_product_version"`
 	VariantID              string   `json:"variant_id,omitempty"`
+	ColorCode              string   `json:"color_code,omitempty"`
 	MediaIDs               []string `json:"media_ids"`
 	PrimaryMediaID         string   `json:"primary_media_id,omitempty"`
 	Reason                 string   `json:"reason,omitempty"`
@@ -149,11 +151,20 @@ func (s *MediaService) Content(ctx context.Context, productID, mediaID string) (
 }
 
 func (s *MediaService) Upload(ctx context.Context, productID, requestKey string, expectedVersion int64, variantID, reason, contentType string, data []byte) (ProductMediaCollection, error) {
+	return s.uploadScope(ctx, productID, requestKey, expectedVersion, variantID, "", reason, contentType, data)
+}
+
+func (s *MediaService) UploadColor(ctx context.Context, productID, requestKey string, expectedVersion int64, colorCode, reason, contentType string, data []byte) (ProductMediaCollection, error) {
+	return s.uploadScope(ctx, productID, requestKey, expectedVersion, "", colorCode, reason, contentType, data)
+}
+
+func (s *MediaService) uploadScope(ctx context.Context, productID, requestKey string, expectedVersion int64, variantID, colorCode, reason, contentType string, data []byte) (ProductMediaCollection, error) {
 	if s == nil || s.pool == nil {
 		return ProductMediaCollection{}, ErrUnavailable
 	}
 	productID, variantID = strings.ToLower(productID), strings.ToLower(strings.TrimSpace(variantID))
-	if !validUUID(productID) || !keyPattern.MatchString(requestKey) || expectedVersion <= 0 || (variantID != "" && !validUUID(variantID)) || !validReason(reason) {
+	colorCode = strings.TrimSpace(colorCode)
+	if !validUUID(productID) || !keyPattern.MatchString(requestKey) || expectedVersion <= 0 || (variantID != "" && !validUUID(variantID)) || (colorCode != "" && (!variantColorPattern.MatchString(colorCode) || variantID != "")) || !validReason(reason) {
 		return ProductMediaCollection{}, ErrValidation
 	}
 	mimeType, digest, err := ValidateProductImage(contentType, data)
@@ -167,11 +178,12 @@ func (s *MediaService) Upload(ctx context.Context, productID, requestKey string,
 	fingerprintValue, err := fingerprint(struct {
 		ProductID string `json:"product_id"`
 		VariantID string `json:"variant_id"`
+		ColorCode string `json:"color_code,omitempty"`
 		Version   int64  `json:"expected_product_version"`
 		MimeType  string `json:"mime_type"`
 		SHA256    string `json:"sha256"`
 		Reason    string `json:"reason"`
-	}{productID, variantID, expectedVersion, mimeType, digest, strings.TrimSpace(reason)})
+	}{productID, variantID, colorCode, expectedVersion, mimeType, digest, strings.TrimSpace(reason)})
 	if err != nil {
 		return ProductMediaCollection{}, err
 	}
@@ -207,7 +219,16 @@ func (s *MediaService) Upload(ctx context.Context, productID, requestKey string,
 			return ProductMediaCollection{}, ErrValidation
 		}
 	}
-	before, err := loadMediaScope(ctx, tx, productID, variantID)
+	if colorCode != "" {
+		var exists bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM product_variants WHERE product_id=$1::uuid AND color=$2)`, productID, colorCode).Scan(&exists); err != nil {
+			return ProductMediaCollection{}, err
+		}
+		if !exists {
+			return ProductMediaCollection{}, ErrValidation
+		}
+	}
+	before, err := loadMediaScope(ctx, tx, productID, variantID, colorCode)
 	if err != nil {
 		return ProductMediaCollection{}, err
 	}
@@ -233,29 +254,27 @@ func (s *MediaService) Upload(ctx context.Context, productID, requestKey string,
 		}
 	}
 	varID := nullableUUID(variantID)
-	if _, err := tx.Exec(ctx, `INSERT INTO product_media(product_id,variant_id,position,is_primary,mime_type,byte_size,sha256,image_data,created_by)
-		VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,$7,$8,$9::uuid)`, productID, varID, position, primary, mimeType, len(data), digest, data, actor); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO product_media(product_id,variant_id,position,is_primary,mime_type,byte_size,sha256,image_data,created_by,color_code)
+		VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,$7,$8,$9::uuid,NULLIF($10,''))`, productID, varID, position, primary, mimeType, len(data), digest, data, actor, colorCode); err != nil {
 		return ProductMediaCollection{}, err
 	}
-	if variantID != "" {
-		if _, err := tx.Exec(ctx, `UPDATE product_variants SET awaiting_image=false WHERE id=$1::uuid AND product_id=$2::uuid`, variantID, productID); err != nil {
-			return ProductMediaCollection{}, err
-		}
+	if _, err := tx.Exec(ctx, `UPDATE product_variants SET awaiting_image=false WHERE product_id=$1::uuid
+        AND (($2='' AND $3='') OR id::text=$2 OR color=$3)`, productID, variantID, colorCode); err != nil {
+		return ProductMediaCollection{}, err
 	}
 	if _, err := bumpMediaProductVersion(ctx, tx, productID); err != nil {
 		return ProductMediaCollection{}, err
 	}
-	if variantID != "" {
-		if _, err := tx.Exec(ctx, `UPDATE woocommerce_product_sync_jobs SET product_version=$3,updated_at=clock_timestamp()
-			WHERE product_id=$1::uuid AND idempotency_key=$2 AND product_version=$3-1 AND state IN ('pending','retrying')`, productID, "variant-create-"+variantID, version+1); err != nil {
-			return ProductMediaCollection{}, err
-		}
+	if _, err := tx.Exec(ctx, `UPDATE woocommerce_product_sync_jobs SET product_version=$2,updated_at=clock_timestamp()
+		WHERE product_id=$1::uuid AND idempotency_key LIKE 'variant-create-%'
+		AND product_version=$2-1 AND state IN ('pending','retrying')`, productID, version+1); err != nil {
+		return ProductMediaCollection{}, err
 	}
-	after, err := loadMediaScope(ctx, tx, productID, variantID)
+	after, err := loadMediaScope(ctx, tx, productID, variantID, colorCode)
 	if err != nil {
 		return ProductMediaCollection{}, err
 	}
-	if err := insertMediaAudit(ctx, tx, requestKey, fingerprintValue, productID, "upload", version, version+1, actor, reason, mediaScopeState{VariantID: variantID, Media: before}, mediaScopeState{VariantID: variantID, Media: after}); err != nil {
+	if err := insertMediaAudit(ctx, tx, requestKey, fingerprintValue, productID, "upload", version, version+1, actor, reason, mediaScopeState{VariantID: variantID, ColorCode: colorCode, Media: before}, mediaScopeState{VariantID: variantID, ColorCode: colorCode, Media: after}); err != nil {
 		return ProductMediaCollection{}, err
 	}
 	resultItems, err := loadAllProductMedia(ctx, tx, productID)
@@ -316,15 +335,15 @@ func (s *MediaService) Delete(ctx context.Context, productID, mediaID, requestKe
 	if version != expectedVersion {
 		return ProductMediaCollection{}, ErrStaleProductVersion
 	}
-	var variantID string
-	err = tx.QueryRow(ctx, `SELECT COALESCE(variant_id::text,'' ) FROM product_media WHERE product_id=$1::uuid AND id=$2::uuid FOR UPDATE`, productID, mediaID).Scan(&variantID)
+	var variantID, colorCode string
+	err = tx.QueryRow(ctx, `SELECT COALESCE(variant_id::text,''),COALESCE(color_code,'') FROM product_media WHERE product_id=$1::uuid AND id=$2::uuid FOR UPDATE`, productID, mediaID).Scan(&variantID, &colorCode)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ProductMediaCollection{}, ErrMediaNotFound
 	}
 	if err != nil {
 		return ProductMediaCollection{}, err
 	}
-	before, err := loadMediaScope(ctx, tx, productID, variantID)
+	before, err := loadMediaScope(ctx, tx, productID, variantID, colorCode)
 	if err != nil {
 		return ProductMediaCollection{}, err
 	}
@@ -344,17 +363,17 @@ func (s *MediaService) Delete(ctx context.Context, productID, mediaID, requestKe
 	if wasPrimary && len(remaining) > 0 {
 		remaining[0].IsPrimary = true
 	}
-	if err := persistMediaOrder(ctx, tx, productID, variantID, remaining); err != nil {
+	if err := persistMediaOrder(ctx, tx, productID, variantID, remaining, colorCode); err != nil {
 		return ProductMediaCollection{}, err
 	}
 	if _, err := bumpMediaProductVersion(ctx, tx, productID); err != nil {
 		return ProductMediaCollection{}, err
 	}
-	after, err := loadMediaScope(ctx, tx, productID, variantID)
+	after, err := loadMediaScope(ctx, tx, productID, variantID, colorCode)
 	if err != nil {
 		return ProductMediaCollection{}, err
 	}
-	if err := insertMediaAudit(ctx, tx, requestKey, fingerprintValue, productID, "delete", version, version+1, actor, reason, mediaScopeState{VariantID: variantID, Media: before}, mediaScopeState{VariantID: variantID, Media: after}); err != nil {
+	if err := insertMediaAudit(ctx, tx, requestKey, fingerprintValue, productID, "delete", version, version+1, actor, reason, mediaScopeState{VariantID: variantID, ColorCode: colorCode, Media: before}, mediaScopeState{VariantID: variantID, ColorCode: colorCode, Media: after}); err != nil {
 		return ProductMediaCollection{}, err
 	}
 	resultItems, err := loadAllProductMedia(ctx, tx, productID)
@@ -377,9 +396,10 @@ func (s *MediaService) Reorder(ctx context.Context, productID, requestKey string
 	}
 	productID = strings.ToLower(productID)
 	input.VariantID = strings.ToLower(strings.TrimSpace(input.VariantID))
+	input.ColorCode = strings.TrimSpace(input.ColorCode)
 	input.PrimaryMediaID = strings.ToLower(strings.TrimSpace(input.PrimaryMediaID))
 	input.Reason = strings.TrimSpace(input.Reason)
-	if !validUUID(productID) || !keyPattern.MatchString(requestKey) || input.ExpectedProductVersion <= 0 || (input.VariantID != "" && !validUUID(input.VariantID)) || !validReason(input.Reason) || len(input.MediaIDs) > maxProductScopeImages {
+	if !validUUID(productID) || !keyPattern.MatchString(requestKey) || input.ExpectedProductVersion <= 0 || (input.VariantID != "" && !validUUID(input.VariantID)) || (input.ColorCode != "" && (!variantColorPattern.MatchString(input.ColorCode) || input.VariantID != "")) || !validReason(input.Reason) || len(input.MediaIDs) > maxProductScopeImages {
 		return ProductMediaCollection{}, ErrValidation
 	}
 	seen := make(map[string]bool, len(input.MediaIDs))
@@ -428,7 +448,7 @@ func (s *MediaService) Reorder(ctx context.Context, productID, requestKey string
 	if version != input.ExpectedProductVersion {
 		return ProductMediaCollection{}, ErrStaleProductVersion
 	}
-	before, err := loadMediaScope(ctx, tx, productID, input.VariantID)
+	before, err := loadMediaScope(ctx, tx, productID, input.VariantID, input.ColorCode)
 	if err != nil {
 		return ProductMediaCollection{}, err
 	}
@@ -462,17 +482,17 @@ func (s *MediaService) Reorder(ctx context.Context, productID, requestKey string
 			ordered[i].Position = i
 			ordered[i].IsPrimary = id == input.PrimaryMediaID
 		}
-		if err := persistMediaOrder(ctx, tx, productID, input.VariantID, ordered); err != nil {
+		if err := persistMediaOrder(ctx, tx, productID, input.VariantID, ordered, input.ColorCode); err != nil {
 			return ProductMediaCollection{}, err
 		}
 		if _, err := bumpMediaProductVersion(ctx, tx, productID); err != nil {
 			return ProductMediaCollection{}, err
 		}
-		after, err := loadMediaScope(ctx, tx, productID, input.VariantID)
+		after, err := loadMediaScope(ctx, tx, productID, input.VariantID, input.ColorCode)
 		if err != nil {
 			return ProductMediaCollection{}, err
 		}
-		if err := insertMediaAudit(ctx, tx, requestKey, fingerprintValue, productID, "reorder", version, version+1, actor, input.Reason, mediaScopeState{VariantID: input.VariantID, Media: before}, mediaScopeState{VariantID: input.VariantID, Media: after}); err != nil {
+		if err := insertMediaAudit(ctx, tx, requestKey, fingerprintValue, productID, "reorder", version, version+1, actor, input.Reason, mediaScopeState{VariantID: input.VariantID, ColorCode: input.ColorCode, Media: before}, mediaScopeState{VariantID: input.VariantID, ColorCode: input.ColorCode, Media: after}); err != nil {
 			return ProductMediaCollection{}, err
 		}
 		version++
@@ -493,6 +513,7 @@ func (s *MediaService) Reorder(ctx context.Context, productID, requestKey string
 
 type mediaScopeState struct {
 	VariantID string         `json:"variant_id,omitempty"`
+	ColorCode string         `json:"color_code,omitempty"`
 	Media     []ProductMedia `json:"media"`
 }
 
@@ -546,15 +567,19 @@ func bumpMediaProductVersion(ctx context.Context, tx pgx.Tx, productID string) (
 func loadAllProductMedia(ctx context.Context, db interface {
 	Query(context.Context, string, ...any) (pgx.Rows, error)
 }, productID string) ([]ProductMedia, error) {
-	return loadMediaQuery(ctx, db, `SELECT id::text,product_id::text,COALESCE(variant_id::text,''),position,is_primary,mime_type,byte_size,sha256,created_at
+	return loadMediaQuery(ctx, db, `SELECT id::text,product_id::text,COALESCE(variant_id::text,''),COALESCE(color_code,''),position,is_primary,mime_type,byte_size,sha256,created_at
 		FROM product_media WHERE product_id=$1::uuid ORDER BY variant_id NULLS FIRST,position,id`, productID)
 }
 
 func loadMediaScope(ctx context.Context, db interface {
 	Query(context.Context, string, ...any) (pgx.Rows, error)
-}, productID, variantID string) ([]ProductMedia, error) {
-	return loadMediaQuery(ctx, db, `SELECT id::text,product_id::text,COALESCE(variant_id::text,''),position,is_primary,mime_type,byte_size,sha256,created_at
-		FROM product_media WHERE product_id=$1::uuid AND variant_id IS NOT DISTINCT FROM $2::uuid ORDER BY position,id`, productID, nullableUUID(variantID))
+}, productID, variantID string, colors ...string) ([]ProductMedia, error) {
+	colorCode := ""
+	if len(colors) > 0 {
+		colorCode = colors[0]
+	}
+	return loadMediaQuery(ctx, db, `SELECT id::text,product_id::text,COALESCE(variant_id::text,''),COALESCE(color_code,''),position,is_primary,mime_type,byte_size,sha256,created_at
+		FROM product_media WHERE product_id=$1::uuid AND variant_id IS NOT DISTINCT FROM $2::uuid AND color_code IS NOT DISTINCT FROM NULLIF($3,'') ORDER BY position,id`, productID, nullableUUID(variantID), colorCode)
 }
 
 func loadMediaQuery(ctx context.Context, db interface {
@@ -568,7 +593,7 @@ func loadMediaQuery(ctx context.Context, db interface {
 	items := make([]ProductMedia, 0)
 	for rows.Next() {
 		var item ProductMedia
-		if err := rows.Scan(&item.ID, &item.ProductID, &item.VariantID, &item.Position, &item.IsPrimary, &item.MimeType, &item.ByteSize, &item.SHA256, &item.CreatedAt); err != nil {
+		if err := rows.Scan(&item.ID, &item.ProductID, &item.VariantID, &item.ColorCode, &item.Position, &item.IsPrimary, &item.MimeType, &item.ByteSize, &item.SHA256, &item.CreatedAt); err != nil {
 			return nil, err
 		}
 		item.ContentPath = fmt.Sprintf("/api/v1/products/%s/media/%s/content", item.ProductID, item.ID)
@@ -580,11 +605,15 @@ func loadMediaQuery(ctx context.Context, db interface {
 	return items, nil
 }
 
-func persistMediaOrder(ctx context.Context, tx pgx.Tx, productID, variantID string, ordered []ProductMedia) error {
-	if _, err := tx.Exec(ctx, `UPDATE product_media SET is_primary=false WHERE product_id=$1::uuid AND variant_id IS NOT DISTINCT FROM $2::uuid`, productID, nullableUUID(variantID)); err != nil {
+func persistMediaOrder(ctx context.Context, tx pgx.Tx, productID, variantID string, ordered []ProductMedia, colors ...string) error {
+	colorCode := ""
+	if len(colors) > 0 {
+		colorCode = colors[0]
+	}
+	if _, err := tx.Exec(ctx, `UPDATE product_media SET is_primary=false WHERE product_id=$1::uuid AND variant_id IS NOT DISTINCT FROM $2::uuid AND color_code IS NOT DISTINCT FROM NULLIF($3,'')`, productID, nullableUUID(variantID), colorCode); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE product_media SET position=position+1000 WHERE product_id=$1::uuid AND variant_id IS NOT DISTINCT FROM $2::uuid`, productID, nullableUUID(variantID)); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE product_media SET position=position+1000 WHERE product_id=$1::uuid AND variant_id IS NOT DISTINCT FROM $2::uuid AND color_code IS NOT DISTINCT FROM NULLIF($3,'')`, productID, nullableUUID(variantID), colorCode); err != nil {
 		return err
 	}
 	for _, item := range ordered {

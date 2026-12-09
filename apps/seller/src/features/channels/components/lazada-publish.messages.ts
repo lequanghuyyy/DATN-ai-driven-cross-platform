@@ -8,8 +8,8 @@ const stateLabels: Record<string, string> = {
   creating: 'Đang tạo sản phẩm trên Lazada',
   create_submitted: 'Đã gửi tạo sản phẩm',
   mapping_verification_pending: 'Đang xác minh SKU',
-  qc_pending: 'Chờ Lazada duyệt',
-  qc_approved: 'Lazada đã duyệt',
+  qc_pending: 'Đang xác minh trạng thái Lazada',
+  qc_approved: 'Đang xác minh trạng thái Lazada',
   qc_rejected: 'Lazada từ chối',
   live: 'Đang bán trên Lazada',
   inactive: 'Đã ngừng bán trên Lazada',
@@ -72,7 +72,7 @@ export const lazadaIssueText: Record<string, string> = {
   CHANNEL_TOKEN_UNAVAILABLE: 'Không lấy được access token đã xác minh của Lazada.',
   LAZADA_PRODUCT_API_FORBIDDEN: 'Ứng dụng Lazada chưa được cấp quyền Product API cho gian hàng này.',
   LAZADA_PRODUCT_API_THROTTLED: 'Lazada đang giới hạn tần suất; thử lại sau.',
-  ApiCallLimit: 'Lazada đang giới hạn tần suất kiểm tra QC; OctoFlow sẽ tự kiểm tra lại sau thời gian chờ.',
+  ApiCallLimit: 'Lazada đang giới hạn tần suất kiểm tra trạng thái; OctoFlow sẽ tự kiểm tra lại sau thời gian chờ.',
   LAZADA_PRODUCT_API_UNAVAILABLE: 'Tạm thời không đọc được ngành hàng hoặc thuộc tính từ Lazada.',
   LISTING_OWNERSHIP_CONFLICT: 'SKU đang thuộc một sản phẩm hoặc gian hàng khác trên Lazada.',
   LAZADA_LISTING_EXISTS: 'Sản phẩm đã có listing Lazada. Hãy quản lý hoặc cập nhật listing hiện có, không tạo mới.',
@@ -131,6 +131,7 @@ export const lazadaIssueText: Record<string, string> = {
 };
 
 export function lazadaErrorText(code?: string): string {
+  if (code === 'LAZADA_REAUTHORIZATION_REQUIRED' || code === 'LAZADA_TOKEN_UNAVAILABLE') return 'Gian hàng Lazada cần kết nối hoặc ủy quyền lại. Chọn gian hàng đang hoạt động hoặc kết nối lại trong Kênh bán; Verify webhook không gia hạn token gian hàng.';
   if (!code) return 'Lazada chưa xác minh được sản phẩm. Hãy thử lại hoặc mở trang kênh để đối soát.';
   return lazadaIssueText[code] ?? 'Lazada chưa xác minh được sản phẩm. Hãy tải lại trạng thái trước khi gửi lại.';
 }

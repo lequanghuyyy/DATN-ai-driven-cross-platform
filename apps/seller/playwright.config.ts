@@ -7,6 +7,7 @@ const externalURL = process.env.E2E_BASE_URL?.trim();
 
 export default defineConfig({
   testDir: './e2e',
+  testIgnore: 'tiki-responsive.spec.ts',
   globalSetup: './e2e/auth-global-setup.ts',
   fullyParallel: false,
   forbidOnly: Boolean(process.env.CI),

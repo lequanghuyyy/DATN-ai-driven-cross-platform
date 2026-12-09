@@ -162,6 +162,15 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 	if policy == nil {
 		policy, _ = NewQuotaPolicy(nil)
 	}
+	var observations map[string]ChannelStockSnapshot
+	var readIssues map[string]string
+	if request.Interactive {
+		var err error
+		observations, readIssues, err = s.readAllocationPreviewStock(ctx, request.VariantID, requested)
+		if err != nil {
+			return AllocationPlanPreview{}, err
+		}
+	}
 
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
 	if err != nil {
@@ -216,7 +225,8 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 			     WHEN NULLIF(l.external_product_id,'') IS NOT NULL OR NULLIF(l.external_offer_id,'') IS NOT NULL OR NULLIF(l.external_listing_id,'') IS NOT NULL THEN 'draft'
 			     ELSE 'not_exported' END),
 		CASE c.code
-			WHEN 'shopify' THEN COALESCE(l.inventory_tracking_enabled AND l.external_inventory_item_id IS NOT NULL AND l.external_location_id IS NOT NULL,false)
+			WHEN 'tiki' THEN COALESCE(EXISTS(SELECT 1 FROM tiki_listing_metadata tm JOIN tiki_connections tc ON tc.channel_id=tm.channel_id WHERE tm.listing_id=l.id AND tm.scope_generation=tc.generation AND tm.scope_verified_at IS NOT NULL AND tm.warehouse_id IS NOT NULL),false)
+ WHEN 'shopify' THEN COALESCE(l.inventory_tracking_enabled AND l.external_inventory_item_id IS NOT NULL AND l.external_location_id IS NOT NULL,false)
 			WHEN 'woocommerce' THEN COALESCE(l.woocommerce_stock_managed,false)
 			WHEN 'ebay' THEN l.external_offer_id IS NOT NULL AND l.external_marketplace_id IS NOT NULL AND l.merchant_location_key IS NOT NULL
 			WHEN 'lazada' THEN COALESCE(l.external_verified_at IS NOT NULL AND l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL AND l.external_sku=v.sku AND l.quantity_basis='ats',false)
@@ -227,7 +237,8 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 			AND NOT EXISTS (
 				SELECT 1 FROM shopify_mapping_issues i WHERE i.channel_id=l.channel_id AND i.external_variant_id=l.external_variant_id
 				UNION ALL SELECT 1 FROM woocommerce_mapping_issues i WHERE i.channel_id=l.channel_id AND i.external_variant_id=l.external_variant_id
-				UNION ALL SELECT 1 FROM ebay_mapping_issues i WHERE i.channel_id=l.channel_id
+				UNION ALL SELECT 1 FROM tiki_mapping_issues i WHERE i.channel_id=l.channel_id AND i.remote_product_id=l.external_product_id AND i.resolved_at IS NULL
+ UNION ALL SELECT 1 FROM ebay_mapping_issues i WHERE i.channel_id=l.channel_id
 					AND i.inventory_item_sku=l.external_sku AND i.marketplace_id=l.external_marketplace_id)),
 		l.target_quantity,COALESCE(l.target_allocation_revision,0),
 		l.reported_quantity,l.reported_at,COALESCE(l.target_version,0),COALESCE(l.pushed_version,0),
@@ -236,7 +247,7 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 	LEFT JOIN inventory_balances b ON b.variant_id=v.id
 	LEFT JOIN channel_listings l ON l.variant_id=v.id
 	LEFT JOIN channels c ON c.id=l.channel_id
-	LEFT JOIN channel_product_publications sp ON sp.channel_id=l.channel_id AND sp.product_id=v.product_id AND c.code='shopify'
+	LEFT JOIN channel_product_publications sp ON sp.channel_id=l.channel_id AND sp.product_id=v.product_id AND c.code IN ('shopify','tiki')
 	LEFT JOIN woocommerce_product_publications wp ON wp.channel_id=l.channel_id AND wp.product_id=v.product_id AND c.code='woocommerce'
 	LEFT JOIN ebay_product_publications ep ON ep.channel_id=l.channel_id AND ep.product_id=v.product_id AND c.code='ebay'
 	LEFT JOIN LATERAL (SELECT verification_status FROM channel_sync_evidence e WHERE e.listing_id=l.id ORDER BY e.id DESC LIMIT 1) ev ON true
@@ -450,6 +461,11 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 		if !willParticipate && !(request.automaticCore && listing.listed && listing.state == "leaving") {
 			continue
 		}
+		// Keep live observations in this immutable preview, without replacing the sync baseline.
+		if snapshot, ok := observations[listing.id]; ok {
+			listing.reported = pgtype.Int8{Int64: snapshot.Quantity, Valid: true}
+			listing.reportedAt = pgtype.Timestamptz{Time: snapshot.ObservedAt, Valid: true}
+		}
 		previewCapability := s.previewCapability
 		if previewCapability == nil {
 			previewCapability = s.capability
@@ -470,6 +486,9 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 		if listing.reportedAt.Valid {
 			item.ReportedAt = listing.reportedAt.Time.UTC().Format(time.RFC3339Nano)
 		}
+		if issue := readIssues[listing.id]; issue != "" {
+			item.Issues = append(item.Issues, issue)
+		}
 		switch {
 		case willParticipate && listing.currentlyParticipating:
 			item.PlannedState = "continuing"
@@ -484,7 +503,9 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 			item.ProposedQuantity = targets[listing.id]
 		}
 		baseline, deltaBasis := int64(0), "unknown"
-		if listing.currentTarget.Valid {
+		if request.Interactive && listing.reported.Valid {
+			baseline, deltaBasis = listing.reported.Int64, "reported"
+		} else if listing.currentTarget.Valid {
 			baseline, deltaBasis = listing.currentTarget.Int64, "target"
 		} else if listing.reported.Valid {
 			baseline, deltaBasis = listing.reported.Int64, "reported"
