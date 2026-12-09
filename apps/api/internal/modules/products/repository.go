@@ -159,7 +159,7 @@ func toProduct(row dbgen.ListProductsRow) Product {
 func toVariant(row dbgen.ListProductVariantsRow) Variant {
 	v := Variant{
 		ID: row.ID, SKU: row.SKU, Color: row.Color, ColorDescription: row.ColorDescription,
-		Size: row.Size, VariantIsActive: row.VariantIsActive, IsActive: row.IsActive,
+		Size: row.Size, Package: row.PackageMetadata, VariantIsActive: row.VariantIsActive, IsActive: row.IsActive,
 		OnHand: row.OnHand, Reserved: row.Reserved,
 		SafetyBuffer: row.SafetyBuffer, AvailableToSell: row.AvailableToSell,
 	}

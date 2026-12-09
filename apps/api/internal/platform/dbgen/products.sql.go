@@ -365,7 +365,7 @@ func (q *Queries) GetProductStatus(ctx context.Context, productID string) (GetPr
 
 const getVariantForUpdate = `-- name: GetVariantForUpdate :one
 SELECT v.id::text AS id, v.product_id::text AS product_id, v.sku, v.color,
-       v.color_description, v.size, v.price_minor, v.barcode,
+       v.color_description, v.size, v.package_metadata, v.price_minor, v.barcode,
        v.is_active::boolean AS variant_is_active,
        (v.is_active AND p.is_active)::boolean AS is_active,
        (b.variant_id IS NOT NULL)::boolean AS has_balance,
@@ -388,6 +388,7 @@ type GetVariantForUpdateRow struct {
 	Color            string      `json:"color"`
 	ColorDescription string      `json:"color_description"`
 	Size             string      `json:"size"`
+	PackageMetadata  []byte      `json:"package_metadata"`
 	PriceMinor       pgtype.Int8 `json:"price_minor"`
 	Barcode          pgtype.Text `json:"barcode"`
 	VariantIsActive  bool        `json:"variant_is_active"`
@@ -413,6 +414,7 @@ func (q *Queries) GetVariantForUpdate(ctx context.Context, variantID string) (Ge
 		&i.Color,
 		&i.ColorDescription,
 		&i.Size,
+		&i.PackageMetadata,
 		&i.PriceMinor,
 		&i.Barcode,
 		&i.VariantIsActive,
@@ -574,7 +576,7 @@ func (q *Queries) ListInventoryRows(ctx context.Context, arg ListInventoryRowsPa
 }
 
 const listProductVariants = `-- name: ListProductVariants :many
-SELECT v.id::text AS id, v.sku, v.color, v.color_description, v.size,
+SELECT v.id::text AS id, v.sku, v.color, v.color_description, v.size, v.package_metadata,
        v.price_minor, v.barcode, v.is_active::boolean AS variant_is_active,
        (v.is_active AND p.is_active)::boolean AS is_active,
        (b.variant_id IS NOT NULL)::boolean AS has_balance,
@@ -596,6 +598,7 @@ type ListProductVariantsRow struct {
 	Color            string      `json:"color"`
 	ColorDescription string      `json:"color_description"`
 	Size             string      `json:"size"`
+	PackageMetadata  []byte      `json:"package_metadata"`
 	PriceMinor       pgtype.Int8 `json:"price_minor"`
 	Barcode          pgtype.Text `json:"barcode"`
 	VariantIsActive  bool        `json:"variant_is_active"`
@@ -622,6 +625,7 @@ func (q *Queries) ListProductVariants(ctx context.Context, productID string) ([]
 			&i.Color,
 			&i.ColorDescription,
 			&i.Size,
+			&i.PackageMetadata,
 			&i.PriceMinor,
 			&i.Barcode,
 			&i.VariantIsActive,
@@ -648,7 +652,7 @@ SELECT p.id::text AS id, p.name, p.category, p.brand, p.description, p.master_sk
        COALESCE((SELECT media.id::text
         FROM product_media media
         WHERE media.product_id = p.id
-        ORDER BY (media.variant_id IS NULL) DESC, media.is_primary DESC, media.position, media.id
+        ORDER BY (media.variant_id IS NULL AND media.color_code IS NULL) DESC, media.is_primary DESC, media.position, media.id
         LIMIT 1), '')::text AS primary_media_id,
        count(v.id)::bigint AS variant_count,
        bool_or(v.id IS NOT NULL AND b.variant_id IS NULL)::boolean AS has_missing_balance,

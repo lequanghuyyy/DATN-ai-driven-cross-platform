@@ -86,6 +86,8 @@ func (r *Repository) prepareCoreImages(ctx context.Context, tx pgx.Tx, product s
 	}
 	spec := *payload.Spec
 	spec.ImageURLs = []string{}
+	byColor := map[string][]string{}
+	common := []string{}
 	for _, media := range payload.Core.Media {
 		var digest, mime string
 		var body []byte
@@ -104,9 +106,27 @@ func (r *Repository) prepareCoreImages(ctx context.Context, tx pgx.Tx, product s
 			return payload, err
 		}
 		spec.ImageURLs = append(spec.ImageURLs, u)
+		if media.ColorCode != "" {
+			byColor[media.ColorCode] = append(byColor[media.ColorCode], u)
+		} else if media.VariantID == "" {
+			common = append(common, u)
+		}
 	}
 	if len(spec.ImageURLs) == 0 {
 		return payload, fmt.Errorf("TIKI_MEDIA_IMAGE_INVALID")
+	}
+	for index, variant := range payload.Core.Variants {
+		urls := byColor[variant.Color]
+		if len(urls) == 0 {
+			urls = common
+		}
+		if len(urls) == 0 && len(byColor) == 0 {
+			urls = spec.ImageURLs
+		}
+		if len(urls) == 0 {
+			return payload, fmt.Errorf("TIKI_VARIANT_MEDIA_REQUIRED")
+		}
+		payload.Core.Variants[index].ImageURLs = urls
 	}
 	payload.Spec = &spec
 	return payload, nil

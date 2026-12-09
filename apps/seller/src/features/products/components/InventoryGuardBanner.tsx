@@ -4,10 +4,10 @@ import { Button } from '../../../components/ui/Button';
 export function InventoryGuardBanner() {
   return (
     <aside className="flex flex-col justify-between gap-5 rounded-card bg-primary-container px-5 py-5 text-pure-white sm:flex-row sm:items-center sm:px-6" aria-label="Bảo vệ tồn kho đa kênh">
-      <div className="flex items-start gap-3">
+      <div className="flex min-w-0 items-start gap-3">
         <span className="material-symbols-outlined mt-0.5 text-2xl text-traffic-maximize" aria-hidden="true">shield_lock</span>
-        <div>
-          <h2 className="whitespace-nowrap font-display text-lg font-bold">Bảo vệ tồn kho đa kênh đang hoạt động</h2>
+        <div className="min-w-0">
+          <h2 className="font-display text-lg font-bold">Bảo vệ tồn kho đa kênh đang hoạt động</h2>
           <p className="mt-1 max-w-3xl font-body text-body-sm leading-5 text-pure-white/70">Khi tồn kho xuống dưới mức tồn đệm an toàn, hệ thống sẽ giới hạn số lượng đăng lên các kênh để giảm nguy cơ bán vượt tồn.</p>
         </div>
       </div>

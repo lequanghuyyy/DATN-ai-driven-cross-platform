@@ -208,17 +208,28 @@ func (c *APIClient) syncProductMedia(ctx context.Context, coreProductID, product
 		coreVariantByID[variant.ID] = variant
 	}
 	selectedMedia := make(map[string]coreProductMediaExport)
+	selectedRanks := make(map[string]int)
 	for _, media := range coreMedia {
-		if media.VariantID == "" {
-			continue
-		}
-		variant, exists := coreVariantByID[media.VariantID]
-		if !exists {
+		if _, exists := coreVariantByID[media.VariantID]; media.VariantID != "" && !exists {
 			return &ClientError{Code: "PRODUCT_MEDIA_INVALID"}
 		}
-		current, exists := selectedMedia[variant.SKU]
-		if !exists || (media.IsPrimary && !current.IsPrimary) || (media.IsPrimary == current.IsPrimary && media.Position < current.Position) {
-			selectedMedia[variant.SKU] = media
+		for _, variant := range coreVariants {
+			rank := 0
+			switch {
+			case media.VariantID == variant.ID:
+				rank = 3
+			case media.ColorCode != "" && media.ColorCode == variant.Color:
+				rank = 2
+			case media.VariantID == "" && media.ColorCode == "":
+				rank = 1
+			}
+			if rank == 0 {
+				continue
+			}
+			current, exists := selectedMedia[variant.SKU]
+			if !exists || rank > selectedRanks[variant.SKU] || rank == selectedRanks[variant.SKU] && ((media.IsPrimary && !current.IsPrimary) || media.IsPrimary == current.IsPrimary && media.Position < current.Position) {
+				selectedMedia[variant.SKU], selectedRanks[variant.SKU] = media, rank
+			}
 		}
 	}
 

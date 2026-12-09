@@ -81,15 +81,32 @@ func resolvePublishPackage(core corePublicationProduct, variant corePublicationV
 	if manual {
 		return resolvedPackage{}, false
 	}
-	if packageValuesComplete(variant.PackageLength, variant.PackageWidth, variant.PackageHeight, variant.PackageWeight) {
-		return resolvedPackage{Length: variant.PackageLength, Width: variant.PackageWidth, Height: variant.PackageHeight, Weight: variant.PackageWeight, Source: "core_confirmed"}, true
-	}
-	if core.PackageLengthMM > 0 && core.PackageWidthMM > 0 && core.PackageHeightMM > 0 && core.PackageWeightGrams > 0 {
-		length, width := millimetresToCentimetres(core.PackageLengthMM), millimetresToCentimetres(core.PackageWidthMM)
-		height, weight := millimetresToCentimetres(core.PackageHeightMM), gramsToKilograms(core.PackageWeightGrams)
-		if packageValuesComplete(length, width, height, weight) {
-			return resolvedPackage{Length: length, Width: width, Height: height, Weight: weight, Source: "core_confirmed"}, true
+	length, width, height, weight := variant.PackageLength, variant.PackageWidth, variant.PackageHeight, variant.PackageWeight
+	if grams, ok := new(big.Rat).SetString(weight); ok && grams.Sign() > 0 {
+		scaled := new(big.Rat).Mul(grams, big.NewRat(100, 1))
+		units, remainder := new(big.Int), new(big.Int)
+		units.QuoRem(scaled.Num(), scaled.Denom(), remainder)
+		if remainder.Sign() > 0 {
+			units.Add(units, big.NewInt(1))
 		}
+		if units.IsInt64() {
+			weight = formatScaled(units.Int64(), 100)
+		}
+	}
+	if length == "" {
+		length = millimetresToCentimetres(core.PackageLengthMM)
+	}
+	if width == "" {
+		width = millimetresToCentimetres(core.PackageWidthMM)
+	}
+	if height == "" {
+		height = millimetresToCentimetres(core.PackageHeightMM)
+	}
+	if weight == "" {
+		weight = gramsToKilograms(core.PackageWeightGrams)
+	}
+	if packageValuesComplete(length, width, height, weight) {
+		return resolvedPackage{Length: length, Width: width, Height: height, Weight: weight, Source: "core_confirmed"}, true
 	}
 	return resolvedPackage{}, false
 }

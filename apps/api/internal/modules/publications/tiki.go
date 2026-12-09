@@ -91,9 +91,9 @@ func (s *Service) tikiPreflight(ctx context.Context, q queryer, productID string
 		return Preview{}, err
 	}
 	rows.Close()
-	mediaRows, err := q.Query(ctx, `SELECT m.id::text,m.sha256,m.mime_type,m.image_data FROM product_media m
+	mediaRows, err := q.Query(ctx, `SELECT m.id::text,m.sha256,m.mime_type,m.image_data,COALESCE(m.color_code,''),COALESCE(m.variant_id::text,'') FROM product_media m
 		WHERE m.product_id=$1::uuid AND (m.variant_id IS NULL OR m.variant_id IN (SELECT id FROM product_variants WHERE product_id=$1::uuid AND is_active))
-		ORDER BY m.is_primary DESC,m.position,m.id LIMIT 12`, productID)
+		ORDER BY (m.variant_id IS NULL AND m.color_code IS NULL) DESC,m.is_primary DESC,m.position,m.id LIMIT 12`, productID)
 	if err != nil {
 		return Preview{}, err
 	}
@@ -101,7 +101,7 @@ func (s *Service) tikiPreflight(ctx context.Context, q queryer, productID string
 	for mediaRows.Next() {
 		var image tiki.PublicationMedia
 		var data []byte
-		if err := mediaRows.Scan(&image.ID, &image.SHA256, &image.MimeType, &data); err != nil {
+		if err := mediaRows.Scan(&image.ID, &image.SHA256, &image.MimeType, &data, &image.ColorCode, &image.VariantID); err != nil {
 			mediaRows.Close()
 			return Preview{}, err
 		}

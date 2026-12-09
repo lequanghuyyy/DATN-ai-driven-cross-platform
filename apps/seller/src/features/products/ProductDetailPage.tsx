@@ -127,7 +127,7 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
         <OperationDisclosure title="WooCommerce">
           <WooCommerceProductPanel product={apiProduct} canWrite={canManageCatalog} priceRefreshKey={channelPriceRevision} />
         </OperationDisclosure>
-        <OperationDisclosure title="Lazada" description="SKU đã ghép và trạng thái gian hàng">
+        <OperationDisclosure title="Lazada">
           <LazadaProductDetailPanel product={apiProduct} canWrite={canManageCatalog} />
         </OperationDisclosure>
         <OperationDisclosure title="Tiki">

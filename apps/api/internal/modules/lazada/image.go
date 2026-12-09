@@ -311,6 +311,7 @@ func (r *Repository) PrepareProductImages(ctx context.Context, channelID, produc
 	attempts := 0
 	limitReached := false
 	scopeCount := map[string]int{}
+	attemptedMedia := map[string]bool{}
 	for _, plan := range plans {
 		// Ordering puts the primary image first. Nothing beyond Lazada's per-scope limit is
 		// uploaded or dropped silently: preflight reports LAZADA_IMAGE_LIMIT until the seller
@@ -327,11 +328,15 @@ func (r *Repository) PrepareProductImages(ctx context.Context, channelID, produc
 		if plan.Action == imagePlanBlocked {
 			continue
 		}
+		if attemptedMedia[plan.Image.MediaID] {
+			continue
+		}
 		if attempts >= maxPrepareImagesPerCall {
 			limitReached = true
 			continue
 		}
 		attempts++
+		attemptedMedia[plan.Image.MediaID] = true
 		data, err := r.loadProductImageData(ctx, productID, plan.Image.MediaID)
 		if err != nil {
 			return ProductImageState{}, err
@@ -366,8 +371,9 @@ func (r *Repository) loadProductImages(ctx context.Context, channelID, productID
 	if err := r.pool.QueryRow(ctx, `SELECT shopify_sync_version FROM products WHERE id=$1::uuid`, productID).Scan(&version); err != nil {
 		return 0, nil, nil, err
 	}
-	rows, err := r.pool.Query(ctx, `SELECT id::text,COALESCE(variant_id::text,''),position,is_primary,mime_type,byte_size,sha256
-		FROM product_media WHERE product_id=$1::uuid ORDER BY variant_id NULLS FIRST,position,id`, productID)
+	rows, err := r.pool.Query(ctx, `SELECT m.id::text,COALESCE(v.id::text,m.variant_id::text,''),m.position,m.is_primary,m.mime_type,m.byte_size,m.sha256
+		FROM product_media m LEFT JOIN product_variants v ON m.color_code IS NOT NULL AND v.product_id=m.product_id AND v.color=m.color_code AND v.is_active
+		WHERE m.product_id=$1::uuid AND (m.color_code IS NULL OR v.id IS NOT NULL) ORDER BY COALESCE(v.id,m.variant_id) NULLS FIRST,m.position,m.id`, productID)
 	if err != nil {
 		return 0, nil, nil, err
 	}

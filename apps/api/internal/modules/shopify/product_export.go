@@ -46,6 +46,7 @@ type coreVariantExport struct {
 type coreProductMediaExport struct {
 	ID        string
 	VariantID string
+	ColorCode string
 	Position  int
 	IsPrimary bool
 	MIMEType  string
@@ -149,7 +150,7 @@ func (r *Repository) productForExport(ctx context.Context, channelID, productID 
 		return coreProductExport{}, err
 	}
 	rows.Close()
-	mediaRows, err := tx.Query(ctx, `SELECT id::text,COALESCE(variant_id::text,''),position,is_primary,mime_type,sha256,image_data
+	mediaRows, err := tx.Query(ctx, `SELECT id::text,COALESCE(variant_id::text,''),COALESCE(color_code,''),position,is_primary,mime_type,sha256,image_data
 		FROM product_media WHERE product_id=$1::uuid ORDER BY variant_id NULLS FIRST,position,id`, productID)
 	if err != nil {
 		return coreProductExport{}, err
@@ -158,7 +159,7 @@ func (r *Repository) productForExport(ctx context.Context, channelID, productID 
 	var mediaBytes int64
 	for mediaRows.Next() {
 		var media coreProductMediaExport
-		if err := mediaRows.Scan(&media.ID, &media.VariantID, &media.Position, &media.IsPrimary, &media.MIMEType, &media.SHA256, &media.Bytes); err != nil {
+		if err := mediaRows.Scan(&media.ID, &media.VariantID, &media.ColorCode, &media.Position, &media.IsPrimary, &media.MIMEType, &media.SHA256, &media.Bytes); err != nil {
 			mediaRows.Close()
 			return coreProductExport{}, err
 		}

@@ -4724,13 +4724,15 @@ export interface components {
              */
             price_minor?: number;
             barcode?: string;
+            /** @description Per-SKU shipping measurements. Omitted dimensions can use the product defaults; weight supports grams through three decimal places in kg. */
             package?: {
-                length_cm: string;
-                width_cm: string;
-                height_cm: string;
-                weight_kg: string;
+                length_cm?: string;
+                width_cm?: string;
+                height_cm?: string;
+                weight_kg?: string;
             };
             awaiting_image?: boolean;
+            color_description?: string;
         };
         CreateProductDraftVariantRequest: {
             sku: string;
@@ -4742,6 +4744,14 @@ export interface components {
              */
             price_minor: number;
             barcode?: string;
+            /** @description Per-SKU shipping measurements. Omitted dimensions can use the product defaults; weight supports grams through three decimal places in kg. */
+            package?: {
+                length_cm?: string;
+                width_cm?: string;
+                height_cm?: string;
+                weight_kg?: string;
+            };
+            color_description?: string;
         };
         CreateProductRequest: {
             name: string;
@@ -5346,6 +5356,8 @@ export interface components {
             content_path: string;
             /** Format: date-time */
             created_at: string;
+            /** @description Shared by every SKU with this color; mutually exclusive with variant_id. */
+            color_code?: string;
         };
         ProductMediaCollection: {
             /** Format: int64 */
@@ -5364,6 +5376,8 @@ export interface components {
              */
             primary_media_id?: string;
             reason?: string;
+            /** @description Shared by every SKU with this color; mutually exclusive with variant_id. */
+            color_code?: string;
         };
         ProductSummary: {
             /** Format: uuid */
@@ -5432,6 +5446,13 @@ export interface components {
             safety_buffer: number;
             /** Format: int64 */
             available_to_sell: number;
+            /** @description Per-SKU shipping measurements. Omitted dimensions can use the product defaults; weight supports grams through three decimal places in kg. */
+            package?: {
+                length_cm?: string;
+                width_cm?: string;
+                height_cm?: string;
+                weight_kg?: string;
+            };
         };
         ProductDetail: components["schemas"]["ProductSummary"] & {
             /**
@@ -13759,6 +13780,8 @@ export interface operations {
                 "X-Expected-Product-Version": number;
                 /** @description If supplied, associates this image with a variant of the path product. */
                 "X-Product-Variant-ID"?: string;
+                /** @description Shares this image across all sizes of this product color. Mutually exclusive with X-Product-Variant-ID. */
+                "X-Product-Color"?: string;
                 "X-Change-Reason"?: string;
             };
             path: {

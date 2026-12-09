@@ -36,11 +36,12 @@ type PublicationIssue struct {
 }
 
 type PublicationVariant struct {
-	SKU    string `json:"sku"`
-	Price  string `json:"price"`
-	Source string `json:"source"`
-	Color  string `json:"color,omitempty"`
-	Size   string `json:"size,omitempty"`
+	ImageURLs []string `json:"image_urls,omitempty"`
+	SKU       string   `json:"sku"`
+	Price     string   `json:"price"`
+	Source    string   `json:"source"`
+	Color     string   `json:"color,omitempty"`
+	Size      string   `json:"size,omitempty"`
 }
 
 type PublicationProjection struct {
@@ -110,9 +111,11 @@ func (p PublicationProjection) attributeValue(code string) (string, bool) {
 }
 
 type PublicationMedia struct {
-	ID       string `json:"id"`
-	SHA256   string `json:"sha256"`
-	MimeType string `json:"mime_type"`
+	ColorCode string `json:"color_code,omitempty"`
+	VariantID string `json:"variant_id,omitempty"`
+	ID        string `json:"id"`
+	SHA256    string `json:"sha256"`
+	MimeType  string `json:"mime_type"`
 }
 
 var attributeCode = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_]{0,63}$`)

@@ -5530,6 +5530,7 @@
           { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9._:-]{1,128}$" } },
           { "name": "X-Expected-Product-Version", "in": "header", "required": true, "schema": { "type": "integer", "format": "int64", "minimum": 1 } },
           { "name": "X-Product-Variant-ID", "in": "header", "required": false, "schema": { "type": "string", "format": "uuid" }, "description": "If supplied, associates this image with a variant of the path product." },
+          { "name": "X-Product-Color", "in": "header", "required": false, "schema": { "type": "string", "maxLength": 64 }, "description": "Shares this image across all sizes of this product color. Mutually exclusive with X-Product-Variant-ID." },
           { "name": "X-Change-Reason", "in": "header", "required": false, "schema": { "type": "string", "maxLength": 500 } }
         ],
         "requestBody": { "required": true, "content": { "image/jpeg": { "schema": { "type": "string", "format": "binary" } }, "image/png": { "schema": { "type": "string", "format": "binary" } } } },
@@ -12789,15 +12790,29 @@
           "package": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["length_cm", "width_cm", "height_cm", "weight_kg"],
+            "description": "Per-SKU shipping measurements. Omitted dimensions can use the product defaults; weight supports grams through three decimal places in kg.",
             "properties": {
-              "length_cm": {"type": "string"},
-              "width_cm": {"type": "string"},
-              "height_cm": {"type": "string"},
-              "weight_kg": {"type": "string"}
+              "length_cm": {
+                "type": "string"
+              },
+              "width_cm": {
+                "type": "string"
+              },
+              "height_cm": {
+                "type": "string"
+              },
+              "weight_kg": {
+                "type": "string"
+              }
             }
           },
-          "awaiting_image": {"type": "boolean"}
+          "awaiting_image": {
+            "type": "boolean"
+          },
+          "color_description": {
+            "type": "string",
+            "maxLength": 100
+          }
         }
       },
       "CreateProductDraftVariantRequest": {
@@ -12831,6 +12846,29 @@
           "barcode": {
             "type": "string",
             "pattern": "^[0-9]{8,14}$"
+          },
+          "package": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Per-SKU shipping measurements. Omitted dimensions can use the product defaults; weight supports grams through three decimal places in kg.",
+            "properties": {
+              "length_cm": {
+                "type": "string"
+              },
+              "width_cm": {
+                "type": "string"
+              },
+              "height_cm": {
+                "type": "string"
+              },
+              "weight_kg": {
+                "type": "string"
+              }
+            }
+          },
+          "color_description": {
+            "type": "string",
+            "maxLength": 100
           }
         }
       },
@@ -13435,18 +13473,66 @@
       },
       "ProductMedia": {
         "type": "object",
-        "required": ["id", "product_id", "position", "is_primary", "mime_type", "byte_size", "sha256", "content_path", "created_at"],
+        "required": [
+          "id",
+          "product_id",
+          "position",
+          "is_primary",
+          "mime_type",
+          "byte_size",
+          "sha256",
+          "content_path",
+          "created_at"
+        ],
         "properties": {
-          "id": { "type": "string", "format": "uuid" },
-          "product_id": { "type": "string", "format": "uuid" },
-          "variant_id": { "type": "string", "format": "uuid" },
-          "position": { "type": "integer", "minimum": 0 },
-          "is_primary": { "type": "boolean" },
-          "mime_type": { "type": "string", "enum": ["image/jpeg", "image/png"] },
-          "byte_size": { "type": "integer", "minimum": 1, "maximum": 5242880 },
-          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-          "content_path": { "type": "string", "description": "Authenticated API path; not a public marketplace URL." },
-          "created_at": { "type": "string", "format": "date-time" }
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "is_primary": {
+            "type": "boolean"
+          },
+          "mime_type": {
+            "type": "string",
+            "enum": [
+              "image/jpeg",
+              "image/png"
+            ]
+          },
+          "byte_size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5242880
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "content_path": {
+            "type": "string",
+            "description": "Authenticated API path; not a public marketplace URL."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "color_code": {
+            "type": "string",
+            "pattern": "^[A-Z0-9][A-Z0-9._-]{0,63}$",
+            "description": "Shared by every SKU with this color; mutually exclusive with variant_id."
+          }
         },
         "additionalProperties": false
       },
@@ -13461,13 +13547,43 @@
       },
       "ProductMediaOrderRequest": {
         "type": "object",
-        "required": ["expected_product_version", "media_ids"],
+        "required": [
+          "expected_product_version",
+          "media_ids"
+        ],
         "properties": {
-          "expected_product_version": { "type": "integer", "format": "int64", "minimum": 1 },
-          "variant_id": { "type": "string", "format": "uuid" },
-          "media_ids": { "type": "array", "maxItems": 50, "uniqueItems": true, "items": { "type": "string", "format": "uuid" } },
-          "primary_media_id": { "type": "string", "format": "uuid", "description": "Required when media_ids is non-empty." },
-          "reason": { "type": "string", "maxLength": 500 }
+          "expected_product_version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "media_ids": {
+            "type": "array",
+            "maxItems": 50,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "primary_media_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Required when media_ids is non-empty."
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "color_code": {
+            "type": "string",
+            "pattern": "^[A-Z0-9][A-Z0-9._-]{0,63}$",
+            "description": "Shared by every SKU with this color; mutually exclusive with variant_id."
+          }
         },
         "additionalProperties": false
       },
@@ -13629,6 +13745,25 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          },
+          "package": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Per-SKU shipping measurements. Omitted dimensions can use the product defaults; weight supports grams through three decimal places in kg.",
+            "properties": {
+              "length_cm": {
+                "type": "string"
+              },
+              "width_cm": {
+                "type": "string"
+              },
+              "height_cm": {
+                "type": "string"
+              },
+              "weight_kg": {
+                "type": "string"
+              }
+            }
           }
         }
       },

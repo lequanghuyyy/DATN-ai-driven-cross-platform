@@ -176,6 +176,10 @@ func (c *Client) validateCreate(ctx context.Context, token string, p *DeliveryPa
 		skus = append(skus, variant.SKU)
 		item := map[string]any{"sku": variant.SKU, "price": json.Number(variant.Price), "market_price": json.Number(variant.Price), "inventory_type": spec.OperationModel, "seller_warehouse": spec.WarehouseIDs[0],
 			"warehouse_stocks": []any{map[string]any{"warehouseId": json.Number(spec.WarehouseIDs[0]), "qtyAvailable": 0}}}
+		if len(variant.ImageURLs) > 0 {
+			item["image"] = variant.ImageURLs[0]
+			item["images"] = variant.ImageURLs
+		}
 		for index, option := range options {
 			item["option"+strconv.Itoa(index+1)] = variantOptionValue(variant, option)
 		}

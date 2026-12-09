@@ -6,6 +6,7 @@ import { Card } from '../../../components/ui/Card';
 import type { ProductApiDetail } from '../product.detail.api';
 import { PRODUCT_IMAGE_ACCEPT, prepareProductImage } from '../product.image';
 import { newIdempotencyKey } from '../product.write';
+import { productColorLabel } from '../product.colors';
 
 type Preview = { media: ProductMedia; url: string };
 type PendingImage = { id: string; file: File; url: string; width: number; height: number; adjusted: boolean; error?: string; expectedVersion?: number };
@@ -60,9 +61,12 @@ export function ProductMediaManager({ product, canWrite, disabledReason, onUpdat
     return () => { active = false; urls.forEach(URL.revokeObjectURL); };
   }, [product.id, product.productVersion, refreshRevision]);
 
-  const scopedPreviews = useMemo(() => previews.filter(({ media }) => (media.variant_id ?? '') === scopeId).sort((a, b) => a.media.position - b.media.position), [previews, scopeId]);
+  const colorCode = scopeId.startsWith('color:') ? scopeId.slice(6) : '';
+  const variantId = colorCode ? '' : scopeId;
+  const scopedPreviews = useMemo(() => previews.filter(({ media }) => colorCode ? media.color_code === colorCode : (media.variant_id ?? '') === variantId && !media.color_code).sort((a, b) => a.media.position - b.media.position), [previews, colorCode, variantId]);
   const locked = busy || preparing;
-  const scopeName = product.variants.find((variant) => variant.id === scopeId)?.sku ?? 'sản phẩm';
+  const scopeName = colorCode ? `màu ${productColorLabel(colorCode)}` : product.variants.find((variant) => variant.id === variantId)?.sku ?? 'sản phẩm';
+  const colors = [...new Set([...product.variants.map((variant) => variant.color), ...previews.map(({ media }) => media.color_code ?? '')].filter(Boolean))];
 
   const chooseFiles = async (files: File[]) => {
     if (!canWrite || locked || !collection || !files.length) return;
@@ -106,7 +110,7 @@ export function ProductMediaManager({ product, canWrite, disabledReason, onUpdat
         const version = item.expectedVersion ?? next.product_version;
         setPending((current) => current.map((entry) => entry.id === item.id ? { ...entry, expectedVersion: version, error: undefined } : entry));
         try {
-          next = await uploadProductMedia(product.id, item.file, version, item.id, scopeId || undefined);
+          next = await uploadProductMedia(product.id, item.file, version, item.id, variantId || undefined, colorCode || undefined);
           setCollection(next);
           uploaded += 1;
           URL.revokeObjectURL(item.url);
@@ -129,7 +133,7 @@ export function ProductMediaManager({ product, canWrite, disabledReason, onUpdat
     if (!collection || locked || !canWrite) return;
     setBusy(true); setError(null); setNotice(null);
     try {
-      const next = await reorderProductMedia(product.id, { expected_product_version: collection.product_version, ...(scopeId ? { variant_id: scopeId } : {}), media_ids: media.map((item) => item.id), ...(primaryId ? { primary_media_id: primaryId } : {}) }, newIdempotencyKey('product-media-order'));
+      const next = await reorderProductMedia(product.id, { expected_product_version: collection.product_version, ...(colorCode ? { color_code: colorCode } : variantId ? { variant_id: variantId } : {}), media_ids: media.map((item) => item.id), ...(primaryId ? { primary_media_id: primaryId } : {}) }, newIdempotencyKey('product-media-order'));
       setCollection(next); setNotice('Đã cập nhật thứ tự và ảnh đại diện.');
       setRefreshRevision((value) => value + 1); onUpdated();
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Không thể sắp xếp ảnh sản phẩm.'); }
@@ -164,11 +168,13 @@ export function ProductMediaManager({ product, canWrite, disabledReason, onUpdat
       <label className="grid min-w-0 gap-1 font-body text-body-sm font-semibold text-on-surface">Nhóm ảnh
         <select aria-label="Nhóm ảnh" value={scopeId} disabled={locked || pending.length > 0} onChange={(event) => { setScopeId(event.target.value); setError(null); setNotice(null); }} className="min-h-11 w-full max-w-full rounded-control border border-outline-variant bg-pure-white px-3 font-normal sm:min-w-64">
           <option value="">Ảnh chung của sản phẩm</option>
-          {product.variants.map((variant) => <option key={variant.id} value={variant.id}>SKU: {variant.sku}</option>)}
+          {colors.map((color) => <option key={color} value={`color:${color}`}>Màu {productColorLabel(color)} · {product.variants.filter((variant) => variant.color === color).length} size</option>)}
+          {product.variants.filter((variant) => previews.some(({ media }) => media.variant_id === variant.id)).map((variant) => <option key={variant.id} value={variant.id}>Ảnh riêng đã có · {variant.sku}</option>)}
         </select>
       </label>
       <span className="font-body text-caption text-graphite">{scopedPreviews.length}/50 ảnh trong nhóm · {collection?.media.length ?? '…'}/100 ảnh sản phẩm</span>
     </div>
+    <p className="-mt-2 text-caption text-graphite">{colorCode ? `Ảnh màu ${productColorLabel(colorCode)} dùng chung cho tất cả size cùng màu. Khi chưa có ảnh màu, các SKU dùng ảnh chung sản phẩm.` : 'Ảnh chung dùng cho ảnh tổng quan, bảng size hoặc hướng dẫn. Chọn một màu để thêm bộ ảnh dùng chung cho các size của màu đó.'}</p>
     {pending.length ? <p className="-mt-3 text-caption text-graphite">Tải lên hoặc bỏ các ảnh đã chọn trước khi chuyển nhóm ảnh.</p> : null}
 
     {canWrite ? <div onDragOver={(event) => { event.preventDefault(); if (!locked && collection) setDragging(true); }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }} onDrop={(event) => { event.preventDefault(); setDragging(false); void chooseFiles(Array.from(event.dataTransfer.files)); }} className={`grid justify-items-center gap-2 rounded-card border-2 border-dashed p-5 text-center transition-colors sm:p-7 ${dragging ? 'border-carbon bg-surface-container' : 'border-outline-variant bg-surface-container-low/50'}`}>

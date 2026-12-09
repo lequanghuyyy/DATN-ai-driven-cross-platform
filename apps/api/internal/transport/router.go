@@ -678,7 +678,7 @@ func cors(webOrigins, webViewOrigins []string) func(http.Handler) http.Handler {
 				// whose method is not in this list, so omitting it made those routes
 				// unreachable from the Seller App even though the routes themselves worked.
 				w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PATCH, OPTIONS")
-				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-CSRF-Token, X-Request-ID, Idempotency-Key")
+				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-CSRF-Token, X-Request-ID, Idempotency-Key, X-Expected-Product-Version, X-Product-Variant-ID, X-Product-Color, X-Change-Reason")
 				w.Header().Set("Access-Control-Max-Age", "600")
 				w.WriteHeader(http.StatusNoContent)
 				return

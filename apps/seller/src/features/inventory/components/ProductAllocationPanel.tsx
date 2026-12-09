@@ -45,19 +45,19 @@ type PolicyMode = 'current' | 'equal' | 'weighted';
 type BusyAction = 'preview' | 'execute' | 'progress' | null;
 
 const allocationErrorMessages: Record<string, string> = {
-  ALLOCATION_PLAN_BLOCKED: 'Kế hoạch còn điều kiện chưa đạt nên máy chủ chưa cho thực thi.',
+  ALLOCATION_PLAN_BLOCKED: 'Chưa thể cập nhật tồn. Hãy xử lý các mục cần kiểm tra rồi xem trước lại.',
   ALLOCATION_PLAN_STALE: 'Kế hoạch đã cũ hoặc dữ liệu đã thay đổi. Hãy xem trước lại.',
   PLAN_STALE: 'Tồn trên kênh chưa cập nhật theo tồn kho mới. Hãy làm mới và chờ đồng bộ trước khi điều chỉnh.',
   VALIDATION_ERROR: 'Số lượng hoặc kênh được chọn chưa hợp lệ. Hãy kiểm tra số đang phân bổ và số chưa phân bổ.',
   ALLOCATION_PLAN_NOT_FOUND: 'Không tìm thấy kế hoạch phân bổ.',
-  ALLOCATION_INPUT_NOT_FOUND: 'Không tìm thấy biến thể hoặc một listing đã chọn.',
-  ALLOCATION_PREVIEW_FAILED: 'Máy chủ chưa thể tạo kế hoạch xem trước.',
+  ALLOCATION_INPUT_NOT_FOUND: 'Không tìm thấy SKU hoặc sản phẩm đã chọn trên kênh.',
+  ALLOCATION_PREVIEW_FAILED: 'Chưa tạo được bản xem trước phân bổ. Hãy thử lại.',
   ALLOCATION_PREVIEW_UNAVAILABLE: 'Chức năng xem trước phân bổ chưa sẵn sàng.',
-  ALLOCATION_EXECUTION_FAILED: 'Máy chủ chưa thể nhận kế hoạch thực thi.',
+  ALLOCATION_EXECUTION_FAILED: 'Chưa gửi được yêu cầu cập nhật tồn. Hãy thử lại.',
   ALLOCATION_EXECUTION_UNAVAILABLE: 'Chức năng thực thi phân bổ chưa sẵn sàng.',
-  QUOTA_EXCEEDS_ATS: 'Tổng quota listing vượt ngân sách online sau khi dành quota POS.',
-  POS_ALLOCATION_STALE: 'POS revision đã thay đổi. Tải lại trạng thái POS và xem trước kế hoạch mới.',
-  POS_ALLOCATION_NOT_FOUND: 'Không tìm thấy phân bổ POS của SKU. Tải lại dữ liệu rồi thử lại.',
+  QUOTA_EXCEEDS_ATS: 'Số lượng phân bổ cho các kênh vượt quá tồn có thể bán sau khi dành hàng cho quầy.',
+  POS_ALLOCATION_STALE: 'Phân bổ tại quầy đã thay đổi. Hãy làm mới và xem trước lại.',
+  POS_ALLOCATION_NOT_FOUND: 'Chưa tải được phân bổ tại quầy của SKU. Hãy làm mới rồi thử lại.',
 };
 
 function presentAllocationError(cause: unknown, fallback: string): string {
@@ -85,16 +85,16 @@ function connectionTone(status: string): StatusTone {
 function allocationRecoveryReason(error?: string): string {
   const normalized = error?.toLowerCase() ?? '';
   if (normalized.includes('channel_superseded')) {
-    return 'Kế hoạch cũ dừng vì mapping hoặc quota Core thay đổi. Hãy xem trước lại để tạo kế hoạch theo tồn Core hiện tại.';
+    return 'Lần cập nhật trước dừng vì liên kết sản phẩm hoặc phân bổ đã thay đổi. Hãy xem trước lại theo tồn kho hiện tại.';
   }
   if (normalized.includes('inbound_orders_pending')) {
     return 'Kế hoạch cũ dừng khi phát hiện đơn chưa nhập. Bản xem trước mới chỉ bị chặn nếu dòng hàng của đơn trùng SKU đang phân bổ.';
   }
   if (normalized.includes('baseline_required') || normalized.includes('verified remote quantity baseline')) {
-    return 'Chưa có mốc tồn Shopify đã xác minh; kế hoạch mới sẽ đọc lại listing trước khi cấp quota.';
+    return 'Chưa kiểm tra được tồn hiện tại trên Shopify. Số lượng sẽ được đọc lại trước khi cập nhật.';
   }
   if (normalized.includes('remote_read_unverified')) {
-    return 'Máy chủ chưa đọc được tồn hiện tại từ Shopify; kế hoạch mới sẽ thử đọc lại trước khi ghi.';
+    return 'Chưa đọc được tồn hiện tại từ Shopify. Số lượng sẽ được kiểm tra lại trước khi cập nhật.';
   }
   return allocationRuntimeError(error)?.message || 'Lần cập nhật trước chưa hoàn tất. Hãy làm mới trạng thái và kiểm tra lại.';
 }
@@ -219,12 +219,12 @@ function PreviewSummaryDetails({ preview, summary }: { preview: AllocationPlanPr
   const plannedOnlineBudget = preview.online_budget ?? preview.available_to_sell;
   return <div className="grid gap-4">
     <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-      <Stat label="POS mode đang hiệu lực" value={preview.pos_mode === 'dedicated' ? 'Dedicated' : 'Shared'} />
-      <Stat label="POS remaining hiện tại" value={allocationQuantity(preview.pos_remaining ?? 0)} detail="Quyền bán trước khi áp dụng plan" />
-      <Stat label="POS quota sau xác minh" value={allocationQuantity(preview.planned_pos_remaining ?? preview.desired_pos_quota ?? 0)} detail={preview.planned_pos_transition_state === 'pending' ? 'Chưa có hiệu lực' : 'Mục tiêu kế hoạch'} />
+      <Stat label="Chế độ bán tại quầy hiện tại" value={preview.pos_mode === 'dedicated' ? 'Giữ riêng cho quầy' : 'Dùng chung'} />
+      <Stat label="Có thể bán tại quầy" value={allocationQuantity(preview.pos_remaining ?? 0)} detail="Số lượng đang có thể bán tại quầy" />
+      <Stat label="Có thể bán tại quầy sau khi hoàn tất" value={allocationQuantity(preview.planned_pos_remaining ?? preview.desired_pos_quota ?? 0)} detail={preview.planned_pos_transition_state === 'pending' ? 'Chưa có hiệu lực' : 'Mục tiêu kế hoạch'} />
       <Stat label="Ngân sách online sau plan" value={allocationQuantity(plannedOnlineBudget)} detail={`Chưa phân bổ: ${allocationQuantity(preview.unallocated)}`} />
     </dl>
-    {preview.planned_pos_transition_state === 'pending' ? <p role="status" className="rounded-control border border-amber-300 bg-amber-50 px-3 py-2 font-body text-body-sm leading-5 text-amber-950">OctoFlow cần giảm và xác minh tồn trên các kênh online trước khi số lượng mới được phép bán tại quầy. POS quota mới chỉ có hiệu lực sau khi plan hoàn tất.</p> : null}
+    {preview.planned_pos_transition_state === 'pending' ? <p role="status" className="rounded-control border border-amber-300 bg-amber-50 px-3 py-2 font-body text-body-sm leading-5 text-amber-950">OctoFlow cần giảm và xác minh tồn trên các kênh online trước khi số lượng mới được phép bán tại quầy. Số lượng mới tại quầy chỉ có hiệu lực khi tiến trình hoàn tất.</p> : null}
     <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
       <Stat label="Kênh giảm" value={summary.decreases.length.toLocaleString('vi-VN')} />
       <Stat label="Kênh tăng" value={summary.increases.length.toLocaleString('vi-VN')} />
@@ -234,7 +234,7 @@ function PreviewSummaryDetails({ preview, summary }: { preview: AllocationPlanPr
 
     <section className="grid gap-2" aria-label="Số lượng tồn dự kiến theo kênh">
       <div><h3 className="font-body text-sm font-semibold text-on-surface">Số lượng theo từng kênh</h3></div>
-      {plannedOnlineBudget === 0 ? <p role="status" className="rounded-control border border-amber-200 bg-amber-50 px-3 py-2 font-body text-caption text-amber-950">Ngân sách online hiện bằng 0 sau khi dành quota POS hoặc do Core ATS đã hết. Kiểm tra Core ATS và POS quota trước khi phân bổ online.</p> : null}
+      {plannedOnlineBudget === 0 ? <p role="status" className="rounded-control border border-amber-200 bg-amber-50 px-3 py-2 font-body text-caption text-amber-950">Hiện không còn hàng để phân bổ online. Hãy kiểm tra tồn có thể bán và số lượng đã dành cho quầy.</p> : null}
       <div className="grid gap-2">{preview.items.map((item) => <ChannelQuantityPreview key={item.listing_id} item={item} />)}</div>
     </section>
 
@@ -242,7 +242,7 @@ function PreviewSummaryDetails({ preview, summary }: { preview: AllocationPlanPr
     {summary.increases.length > 0 ? <ChangeList title="Tăng quota theo kênh" changes={summary.increases} /> : <p className="font-body text-body-sm text-graphite">Không có kênh nào tăng quota.</p>}
     {summary.unquantified.length > 0 ? <section className="grid gap-2" aria-label="Chênh lệch chưa xác định">
       <h3 className="font-body text-sm font-semibold text-on-surface">Chênh lệch chưa xác định</h3>
-      <ul className="grid gap-1.5">{summary.unquantified.map((item) => <li key={item.listing_id} className="rounded-control border border-amber-200 bg-amber-50 px-3 py-2 font-body text-body-sm text-amber-950">{channelCodeLabel(item.channel_code)} chưa có mốc quota hiện tại. Máy chủ sẽ đọc lại tồn trước khi ghi.</li>)}</ul>
+      <ul className="grid gap-1.5">{summary.unquantified.map((item) => <li key={item.listing_id} className="rounded-control border border-amber-200 bg-amber-50 px-3 py-2 font-body text-body-sm text-amber-950">{channelCodeLabel(item.channel_code)} chưa có số lượng tồn đã kiểm tra. Tồn trên kênh sẽ được đọc lại trước khi cập nhật.</li>)}</ul>
     </section> : null}
 
     {preview.issues.length > 0 ? <section className="grid gap-2" aria-label="Điểm chặn của kế hoạch">
@@ -258,7 +258,7 @@ function PreviewSummaryDetails({ preview, summary }: { preview: AllocationPlanPr
       </li>)}</ul>
     </section> : null}
 
-    {summary.projectedTotal > (preview.online_budget ?? preview.available_to_sell) ? <p role="alert" className="rounded-control border border-error/20 bg-error-container/40 px-3 py-2 font-body text-body-sm text-error">Tổng quota online dự kiến {summary.projectedTotal.toLocaleString('vi-VN')} vượt ngân sách online {(preview.online_budget ?? preview.available_to_sell).toLocaleString('vi-VN')}. POS quota đã được dành trước. Không thể xác nhận.</p> : null}
+    {summary.projectedTotal > (preview.online_budget ?? preview.available_to_sell) ? <p role="alert" className="rounded-control border border-error/20 bg-error-container/40 px-3 py-2 font-body text-body-sm text-error">Tổng quota online dự kiến {summary.projectedTotal.toLocaleString('vi-VN')} vượt ngân sách online {(preview.online_budget ?? preview.available_to_sell).toLocaleString('vi-VN')}. Hàng dành cho quầy đã được giữ riêng. Hãy giảm lượng phân bổ online trước khi xác nhận.</p> : null}
   </div>;
 }
 
@@ -397,8 +397,10 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
 
   const recoverableTransitions = useMemo(() => {
     const seenPlans = new Set<string>();
+    const plansWithSpecificIssues = new Set(channelViews.filter(({ row }) => row?.allocation_plan_issues?.length).map(({ row }) => row?.allocation_plan_id));
     return channelViews.flatMap((view) => {
       const row = view.row;
+      if (row?.allocation_plan_status === 'completed' || row?.allocation_plan_status === 'superseded') return [];
       const stopped = row?.allocation_plan_status === 'blocked' || row?.allocation_plan_status === 'paused';
       if (!row?.listing_id || (!stopped && row.allocation_state !== 'joining') || row.allocation_plan_status === 'applying' ||
         row.latest_job_status === 'queued' || row.latest_job_status === 'running') return [];
@@ -408,6 +410,7 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
           status: row.allocation_plan_status, error: row.allocation_plan_issues.map(allocationIssueMessage).join(' '), friendly: true }];
       }
       if (row.allocation_plan_id) {
+        if (plansWithSpecificIssues.has(row.allocation_plan_id)) return [];
         if (seenPlans.has(row.allocation_plan_id)) return [];
         seenPlans.add(row.allocation_plan_id);
       }
@@ -455,7 +458,7 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
     if (execution) return { label: allocationPlanStatusLabel(execution.status), tone: allocationPlanStatusTone(execution.status) };
     if (loading) return { label: 'Đang tải dữ liệu', tone: 'neutral' };
     if (transitionSignals.length > 0) return { label: 'Đang chuyển đổi', tone: 'warning' };
-    if (posState?.pos_transition_state === 'pending') return { label: 'POS đang chuyển quota', tone: 'warning' };
+    if (posState?.pos_transition_state === 'pending') return { label: 'Đang điều chỉnh hàng tại quầy', tone: 'warning' };
     if (preview) return preview.can_execute ? { label: 'Sẵn sàng áp dụng', tone: 'success' } : { label: 'Có điểm chặn', tone: 'danger' };
     if (recoverableTransitions.length > 0) return { label: 'Cần xử lý', tone: 'warning' };
     if (versionSignals.length > 0) return { label: 'Chưa đồng bộ', tone: 'warning' };
@@ -561,7 +564,7 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
       setPreview(plan);
       setExecution(null);
       setConfirmationOpen(false);
-      setNotice(`Đã tính quota cho ${plan.sku}. Chưa gửi tồn lên kênh: bấm “Xác nhận áp dụng” và xác nhận trong hộp thoại.`);
+      setNotice(`Đã tính phân bổ cho ${plan.sku}. Chưa gửi tồn lên kênh: bấm “Xác nhận áp dụng” và xác nhận trong hộp thoại.`);
     } catch (cause: unknown) {
       if (previewRunRef.current === run) setError(presentAllocationError(cause, 'Không thể xem trước phân bổ.'));
     } finally {
@@ -579,7 +582,7 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
       const started = await executeAllocation(preview.id);
       setExecution(started);
       setConfirmationOpen(false);
-      setNotice('Máy chủ đã tiếp nhận kế hoạch. Chỉ khi trạng thái là “Hoàn tất” thì các kênh mới được coi là đã xác minh.');
+      setNotice('Đã tiếp nhận yêu cầu cập nhật tồn. Bạn có thể theo dõi từng kênh bên dưới; kết quả được xác nhận khi trạng thái là “Hoàn tất”.');
       refresh();
       refreshPOSState();
     } catch (cause: unknown) {
@@ -653,7 +656,7 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
     return <EmptyState title="Chưa có biến thể" detail="Thêm ít nhất một SKU trước khi phân bổ tồn kho theo kênh." />;
   }
 
-  if (loading && entries.length === 0) return <LoadingState label="Đang tải listing và quota theo kênh…" />;
+  if (loading && entries.length === 0) return <LoadingState label="Đang tải phân bổ tồn theo kênh…" />;
   if (loadError && entries.length === 0) return <ErrorState error={loadError} retry={refresh} />;
 
   return <section role="region" aria-label="Phân bổ tồn đa kênh" className="grid min-w-0 gap-4">
@@ -668,7 +671,7 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
     {loadError && entries.length > 0 ? <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-amber-300 bg-amber-50 px-4 py-3 font-body text-body-sm text-amber-950"><span>Không thể làm mới danh sách kênh. Dữ liệu đã tải trước đó vẫn hiển thị.</span><Button size="sm" variant="secondary" onClick={refreshData} loading={refreshing}>Thử tải lại</Button></div> : null}
     {error ? <p role="alert" className="rounded-control border border-error/20 bg-error-container/40 px-4 py-3 font-body text-body-sm text-error">{error}</p> : null}
     {notice ? <p role="status" className="rounded-control border border-badge-progress-text/15 bg-badge-progress-bg px-4 py-3 font-body text-body-sm text-badge-progress-text">{notice}</p> : null}
-    {posState?.pos_transition_state === 'pending' && !execution ? <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-amber-300 bg-amber-50 px-4 py-3 font-body text-body-sm text-amber-950"><span>Chuyển quota chưa hoàn tất. POS bị khóa; quota mong muốn chưa có hiệu lực. Làm mới dữ liệu để xem kênh chưa xác minh và tiếp tục xử lý.</span><Button size="sm" variant="secondary" onClick={refreshData} loading={posLoading || loading || refreshing}>Làm mới trạng thái</Button></div> : null}
+    {posState?.pos_transition_state === 'pending' && !execution ? <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-amber-300 bg-amber-50 px-4 py-3 font-body text-body-sm text-amber-950"><span>Phân bổ đang thay đổi nên quầy tạm dừng bán. Hãy làm mới để kiểm tra các kênh chưa hoàn tất; số lượng mới sẽ có hiệu lực khi tiến trình hoàn tất.</span><Button size="sm" variant="secondary" onClick={refreshData} loading={posLoading || loading || refreshing}>Làm mới trạng thái</Button></div> : null}
 
     <Card className="grid gap-4 p-5">
       <div className="grid gap-3 lg:grid-cols-[minmax(14rem,22rem)_auto] lg:items-end lg:justify-between">
@@ -680,42 +683,42 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
 
       {variant ? <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label={`Tổng quan phân bổ ${variant.sku}`}>
         <Stat label="Tồn kho thực tế" value={allocationQuantity(physicalOnHand)} detail={posState ? `Core version ${posState.version}` : posLoading ? 'Đang đọc snapshot Core' : 'Chưa đọc được snapshot Core'} />
-        <Stat label="Đang giữ" value={allocationQuantity(currentReserved)} detail="Reservation đang hoạt động" />
-        <Stat label="Tồn đệm an toàn" value={allocationQuantity(currentSafetyBuffer)} detail="Không đưa vào quota" />
-        <Stat label="Core ATS" value={allocationQuantity(posState?.available_to_sell)} detail="Snapshot Core mới nhất · không phải quota POS" tone="success" />
-        <Stat label="POS mode hiệu lực" value={posState ? effectiveMode === 'dedicated' ? 'Dedicated' : 'Shared' : '—'} detail={effectiveMode === 'shared' ? 'Dùng chung tồn; chưa có quota POS được bảo vệ' : posState?.pos_transition_state === 'pending' ? 'Đang chuyển quota; POS tạm khóa' : 'POS dùng quota riêng'} />
-        <Stat label="Quota POS đang có hiệu lực" value={posState ? allocationQuantity(posState.active_pos_quota) : '—'} detail="Không phải quota mong muốn" />
-        <Stat label="POS remaining" value={posState ? allocationQuantity(posRemaining) : '—'} detail="Quyền bán còn lại theo Backend" tone={posState?.pos_transition_state === 'pending' ? 'danger' : 'default'} />
-        <Stat label="Ngân sách dành cho online" value={posState || preview ? allocationQuantity(effectiveOnlineBudget) : '—'} detail="Backend tính sau khi dành quota POS" />
-        <Stat label="Quota Shopify" value={allocationQuantity(targetForChannel('shopify'))} detail={preview ? 'Mục tiêu xem trước' : 'Target Core hiện tại'} />
-        <Stat label="Quota WooCommerce" value={allocationQuantity(targetForChannel('woocommerce'))} detail={preview ? 'Mục tiêu xem trước' : 'Target Core hiện tại'} />
-        {hasLazadaChannel ? <Stat label="Quota Lazada" value={lazadaListingExists ? allocationQuantity(targetForChannel('lazada')) : '—'} detail={lazadaListingExists ? lazadaRow?.write_enabled ? (preview ? 'Mục tiêu xem trước' : 'Target Core hiện tại') : 'Đã có listing; ghi tồn Lazada chưa được cấp quyền' : 'Ghép SKU Lazada trước khi lập quota'} tone={lazadaListingExists && !lazadaRow?.write_enabled ? 'danger' : 'default'} /> : null}
+        <Stat label="Đang giữ" value={allocationQuantity(currentReserved)} detail="Hàng đang giữ cho các đơn chưa hoàn tất" />
+        <Stat label="Tồn đệm an toàn" value={allocationQuantity(currentSafetyBuffer)} detail="Giữ lại, không phân bổ để bán" />
+        <Stat label="Tồn có thể bán" value={allocationQuantity(posState?.available_to_sell)} detail="Tồn có thể bán sau khi trừ hàng đang giữ và tồn đệm" tone="success" />
+        <Stat label="Chế độ bán tại quầy" value={posState ? effectiveMode === 'dedicated' ? 'Giữ riêng cho quầy' : 'Dùng chung' : '—'} detail={effectiveMode === 'shared' ? 'Quầy dùng phần tồn chưa phân bổ cho kênh online' : posState?.pos_transition_state === 'pending' ? 'Đang điều chỉnh phân bổ; quầy tạm dừng bán' : 'Hàng được dành riêng cho quầy'} />
+        <Stat label="Hạn mức quầy hiện tại" value={posState ? allocationQuantity(posState.active_pos_quota) : '—'} detail="Số lượng đã được áp dụng" />
+        <Stat label="Có thể bán tại quầy" value={posState ? allocationQuantity(posRemaining) : '—'} detail="Số lượng còn có thể bán tại quầy" tone={posState?.pos_transition_state === 'pending' ? 'danger' : 'default'} />
+        <Stat label="Tồn dành cho bán online" value={posState || preview ? allocationQuantity(effectiveOnlineBudget) : '—'} detail="Phần tồn dành cho các kênh sau khi giữ hàng cho quầy" />
+        <Stat label="Quota Shopify" value={allocationQuantity(targetForChannel('shopify'))} detail={preview ? 'Mục tiêu xem trước' : 'Số lượng đã phân bổ cho kênh'} />
+        <Stat label="Quota WooCommerce" value={allocationQuantity(targetForChannel('woocommerce'))} detail={preview ? 'Mục tiêu xem trước' : 'Số lượng đã phân bổ cho kênh'} />
+        {hasLazadaChannel ? <Stat label="Quota Lazada" value={lazadaListingExists ? allocationQuantity(targetForChannel('lazada')) : '—'} detail={lazadaListingExists ? lazadaRow?.write_enabled ? (preview ? 'Mục tiêu xem trước' : 'Số lượng đã phân bổ cho kênh') : 'Đã có listing; ghi tồn Lazada chưa được cấp quyền' : 'Ghép SKU Lazada trước khi lập quota'} tone={lazadaListingExists && !lazadaRow?.write_enabled ? 'danger' : 'default'} /> : null}
         {tikiChannel ? <Stat label="Quota Tiki" value={tikiChannel.error ? '—' : tikiListingExists ? allocationQuantity(targetForChannel('tiki')) : '—'} detail={tikiChannel.error ? 'Chưa tải được tồn Tiki; hãy làm mới dữ liệu' : !tikiListingExists ? 'Chờ Tiki duyệt sản phẩm hoặc ghép SKU trước khi phân bổ' : !tikiChannel.row?.write_enabled ? 'Chưa bật quyền ghi tồn Tiki' : preview ? 'Số lượng dự kiến gửi theo kế hoạch' : 'Số lượng Core phân bổ cho Tiki'} tone={tikiChannel.error || tikiListingExists && !tikiChannel.row?.write_enabled ? 'danger' : 'default'} /> : null}
-        <Stat label="Tổng quota hiện tại" value={allocationQuantity(currentTotal)} detail="Tổng quota listing Core đang giữ" />
+        <Stat label="Tổng quota hiện tại" value={allocationQuantity(currentTotal)} detail="Tổng số lượng đã phân bổ cho các kênh" />
         <Stat label="Tổng quota dự kiến" value={projectedTotal === null ? '—' : allocationQuantity(projectedTotal)} detail={projectedTotal === null ? 'Chưa có kế hoạch xem trước' : 'Theo kế hoạch đang xem trước'} />
-        <Stat label={unallocated !== null && unallocated < 0 ? 'Vượt ngân sách online' : 'Chưa phân bổ'} value={allocationQuantity(unallocated !== null && unallocated < 0 ? -unallocated : unallocated)} detail="Ngân sách online − tổng target listing" tone={unallocated !== null && unallocated < 0 ? 'danger' : 'default'} />
-        <Stat label="Trạng thái phân bổ" value={allocationStatus.label} detail={preview ? (adjustmentType ? 'Điều chỉnh theo kênh' : policyLabel(preview)) : 'Theo dữ liệu listing hiện tại'} />
+        <Stat label={unallocated !== null && unallocated < 0 ? 'Vượt ngân sách online' : 'Chưa phân bổ'} value={allocationQuantity(unallocated !== null && unallocated < 0 ? -unallocated : unallocated)} detail="Hàng dành cho online trừ số lượng đã phân bổ" tone={unallocated !== null && unallocated < 0 ? 'danger' : 'default'} />
+        <Stat label="Trạng thái phân bổ" value={allocationStatus.label} detail={preview ? (adjustmentType ? 'Điều chỉnh theo kênh' : policyLabel(preview)) : 'Theo trạng thái sản phẩm trên các kênh'} />
         <Stat label="Xác minh gần nhất" value={allocationDateTime(latestVerifiedAt)} detail="Lần đọc lại tồn gần nhất từ kênh online" />
       </dl> : null}
 
       <div className="grid gap-3 rounded-control border border-outline-variant/60 bg-warm-alabaster p-4 sm:grid-cols-[minmax(12rem,1fr)_minmax(10rem,0.7fr)] sm:items-end">
-        <Select label="Chế độ tồn POS mong muốn" value={desiredPOSMode} disabled={!canExecute || !posState || posLoading || locked || busy !== null} onChange={(event) => { const nextMode = event.target.value as POSMode; setDesiredPOSMode(nextMode); if (nextMode === 'shared') setDesiredPOSQuota('0'); invalidatePreview(); }}>
-          <option value="shared">Dùng chung tồn (Shared)</option>
-          <option value="dedicated">Dành quota riêng cho POS (Dedicated)</option>
+        <Select label="Cách dành hàng cho quầy" value={desiredPOSMode} disabled={!canExecute || !posState || posLoading || locked || busy !== null} onChange={(event) => { const nextMode = event.target.value as POSMode; setDesiredPOSMode(nextMode); if (nextMode === 'shared') setDesiredPOSQuota('0'); invalidatePreview(); }}>
+          <option value="shared">Dùng chung phần tồn chưa phân bổ</option>
+          <option value="dedicated">Dành riêng hàng cho quầy</option>
         </Select>
-        <Input label="Quota POS mong muốn" type="number" inputMode="numeric" min="0" step="1" value={desiredPOSQuota} disabled={!canExecute || desiredPOSMode === 'shared' || !posState || posLoading || locked || busy !== null} onChange={(event) => { setDesiredPOSQuota(event.target.value); invalidatePreview(); }} />
-        {desiredPOSMode === 'dedicated' && !quotaInputValid ? <p role="alert" className="font-body text-caption text-error sm:col-span-2">Nhập quota là số nguyên không âm trong giới hạn an toàn.</p> : null}
+        <Input label="Số lượng muốn dành cho quầy" type="number" inputMode="numeric" min="0" step="1" value={desiredPOSQuota} disabled={!canExecute || desiredPOSMode === 'shared' || !posState || posLoading || locked || busy !== null} onChange={(event) => { setDesiredPOSQuota(event.target.value); invalidatePreview(); }} />
+        {desiredPOSMode === 'dedicated' && !quotaInputValid ? <p role="alert" className="font-body text-caption text-error sm:col-span-2">Nhập số lượng nguyên từ 0 trở lên.</p> : null}
         {desiredPOSMode === 'dedicated' && desiredQuotaNumber !== null && desiredQuotaNumber > posRemaining ? <p className="rounded-control bg-amber-50 px-3 py-2 font-body text-body-sm leading-5 text-amber-950 sm:col-span-2">OctoFlow cần giảm và xác minh tồn trên các kênh online trước khi số lượng mới được phép bán tại quầy.</p> : null}
         {posLoading ? <p role="status" className="font-body text-caption text-graphite sm:col-span-2">Đang đọc quota POS và revision mới nhất…</p> : null}
-        {posLoadError ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-control bg-error-container/50 px-3 py-2 font-body text-caption text-error sm:col-span-2"><span>{posLoadError instanceof Error ? posLoadError.message : 'Không thể đọc trạng thái POS quota.'}</span><Button size="sm" variant="secondary" onClick={refreshPOSState}>Tải lại quota POS</Button></div> : null}
+        {posLoadError ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-control bg-error-container/50 px-3 py-2 font-body text-caption text-error sm:col-span-2"><span>{posLoadError instanceof Error ? posLoadError.message : 'Chưa tải được phân bổ tại quầy. Hãy thử lại.'}</span><Button size="sm" variant="secondary" onClick={refreshPOSState}>Tải lại phân bổ tại quầy</Button></div> : null}
         {!canExecute ? <p className="font-body text-caption text-graphite sm:col-span-2">Chỉ Admin được thay đổi chế độ và quota POS; tài khoản hiện tại vẫn có thể xem kế hoạch.</p> : null}
       </div>
     </Card>
 
     {recoverableTransitions.length > 0 && !execution && !preview ? <div role="status" className="grid gap-2 rounded-control border border-amber-300 bg-amber-50 px-4 py-3 font-body text-body-sm text-amber-950">
-      <strong>{recoverableTransitions.some((item) => item.status === 'blocked') ? 'Lần cập nhật tồn trước chưa thể tiếp tục.' : recoverableTransitions.some((item) => item.status === 'paused') ? 'Lần cập nhật tồn trước đã tạm dừng.' : 'Sản phẩm chưa được phân bổ xong.'}</strong>
+      <strong>{recoverableTransitions.some((item) => item.status === 'blocked') ? 'Một số kênh đang chờ đủ điều kiện để cập nhật tồn.' : recoverableTransitions.some((item) => item.status === 'paused') ? 'Việc cập nhật tồn đang tạm dừng.' : 'Đang hoàn tất phân bổ tồn cho sản phẩm.'}</strong>
       <ul className="grid gap-1">{recoverableTransitions.map((item) => <li key={item.key}><strong>{item.channel}:</strong> {item.friendly ? item.error : allocationRecoveryReason(item.error)}</li>)}</ul>
-      <p>Kiểm tra lý do trên. Nếu đã bật đồng bộ tự động, OctoFlow sẽ thử lại khi có thể. Nếu một phần cập nhật đã được gửi lên kênh, bạn có thể cần kiểm tra lại tồn trước khi tiếp tục.</p>
+      <p>Kiểm tra thông tin của kênh được nêu ở trên, sau đó làm mới trạng thái. Bạn cũng có thể xem trước phân bổ để kiểm tra lại số lượng trước khi xác nhận.</p>
     </div> : null}
     {versionSignals.length > 0 && !execution ? <div role="status" className="grid gap-2 rounded-control border border-amber-300 bg-amber-50 px-4 py-3 font-body text-body-sm text-amber-950">
       <strong>Số lượng phân bổ cho các kênh chưa cập nhật theo tồn kho mới.</strong>
@@ -749,7 +752,7 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
           {([
             { value: 'current', label: 'Theo chính sách hiện tại', description: 'Dùng trọng số của kế hoạch đã hoàn tất gần nhất; nếu chưa có, chia đều.' },
             { value: 'equal', label: 'Chia đều', description: 'Chia ngân sách online đều cho các kênh được chọn.' },
-            { value: 'weighted', label: 'Theo trọng số', description: 'Máy chủ chia theo trọng số từng kênh; kênh không có trọng số nhận 0.' },
+            { value: 'weighted', label: 'Theo trọng số', description: 'Chia hàng theo trọng số của từng kênh. Kênh chưa có trọng số sẽ không nhận thêm hàng.' },
           ] as const).map((option) => <label key={option.value} className={`grid cursor-pointer gap-1 rounded-control border px-3 py-3 font-body text-body-sm transition-colors focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary ${policyMode === option.value ? 'border-carbon bg-carbon text-pure-white' : 'border-outline-variant bg-warm-alabaster text-on-surface hover:border-carbon'}`}>
             <span className="flex items-center gap-2"><input type="radio" name="allocation-policy" value={option.value} checked={policyMode === option.value} disabled={locked || busy !== null} onChange={() => changePolicy(option.value)} className="size-4 accent-current" /> <strong>{option.label}</strong></span>
             <span className={`text-caption leading-5 ${policyMode === option.value ? 'text-pure-white/75' : 'text-graphite'}`}>{option.description}</span>
@@ -867,13 +870,13 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
         <div>
           <p className="font-body text-caption font-semibold uppercase tracking-[0.12em] text-octo-ember">KẾ HOẠCH DỰ KIẾN</p>
           <h3 className="mt-1 font-display text-lg font-bold text-on-surface">Xem trước phân bổ {preview.sku}</h3>
-          <p className="mt-1 font-body text-caption text-graphite">Core ATS {allocationQuantity(preview.available_to_sell)} · Online budget {allocationQuantity(preview.online_budget ?? preview.available_to_sell)} · POS remaining sau xác minh {allocationQuantity(preview.planned_pos_remaining ?? preview.desired_pos_quota ?? 0)} · {adjustmentType ? 'Điều chỉnh theo kênh' : policyLabel(preview)} · Tạo lúc {allocationDateTime(preview.created_at)}</p>
+          <p className="mt-1 font-body text-caption text-graphite">Có thể bán {allocationQuantity(preview.available_to_sell)} · Dành cho online {allocationQuantity(preview.online_budget ?? preview.available_to_sell)} · Có thể bán tại quầy sau xác minh {allocationQuantity(preview.planned_pos_remaining ?? preview.desired_pos_quota ?? 0)} · {adjustmentType ? 'Điều chỉnh theo kênh' : policyLabel(preview)} · Tạo lúc {allocationDateTime(preview.created_at)}</p>
         </div>
         <StatusBadge tone={preview.can_execute ? 'success' : 'danger'}>{preview.can_execute ? 'Đủ điều kiện' : 'Có điểm chặn'}</StatusBadge>
       </header>
       <PreviewSummaryDetails preview={preview} summary={summary} />
       <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant/50 pt-3">
-        <p className="max-w-xl font-body text-caption leading-5 text-graphite">{canExecute ? 'Chỉ sau khi bạn xác nhận trong hộp thoại, máy chủ mới bắt đầu gửi thay đổi lên kênh.' : 'Chỉ ADMIN được xác nhận áp dụng kế hoạch. Bạn vẫn có thể xem trước và kiểm tra điểm chặn.'}</p>
+        <p className="max-w-xl font-body text-caption leading-5 text-graphite">{canExecute ? 'Thay đổi chỉ được gửi lên kênh sau khi bạn kiểm tra và xác nhận.' : 'Chỉ ADMIN được xác nhận áp dụng kế hoạch. Bạn vẫn có thể xem trước và kiểm tra điểm chặn.'}</p>
         <Button onClick={() => setConfirmationOpen(true)} disabled={busy !== null || Boolean(execution && execution.plan_id === preview.id)}>{execution?.plan_id === preview.id ? 'Kế hoạch đã được gửi' : 'Xác nhận áp dụng'}</Button>
       </footer>
     </Card> : null}
@@ -881,7 +884,7 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
     {execution ? <Card className="grid gap-4 p-5" aria-label="Tiến trình phân bổ">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="font-body text-caption font-semibold uppercase tracking-[0.12em] text-octo-ember">TIẾN TRÌNH MÁY CHỦ</p>
+          <p className="font-body text-caption font-semibold uppercase tracking-[0.12em] text-octo-ember">TIẾN TRÌNH CẬP NHẬT TỒN</p>
           <h3 className="mt-1 font-display text-lg font-bold text-on-surface">{allocationPhaseLabel(execution.phase)}</h3>
           <p className="mt-1 font-body text-caption text-graphite">Kế hoạch {execution.plan_id.slice(0, 8)} · Bắt đầu {allocationDateTime(execution.started_at ?? execution.created_at)} {execution.finished_at ? `· Kết thúc ${allocationDateTime(execution.finished_at)}` : ''}</p>
         </div>
@@ -889,15 +892,16 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
       </header>
 
       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Stat label="POS quota mong muốn" value={`${(preview?.desired_pos_mode ?? posState?.desired_pos_mode ?? 'shared') === 'dedicated' ? 'Dedicated' : 'Shared'} · ${allocationQuantity(preview?.desired_pos_quota ?? posState?.desired_pos_quota ?? 0)}`} detail="Mục tiêu, chưa đồng nghĩa đã có hiệu lực" />
-        <Stat label="POS quota đang hiệu lực" value={allocationQuantity(posState?.active_pos_quota)} detail="Chỉ đổi sau xác minh cuối" />
-        <Stat label="POS remaining hiện tại" value={allocationQuantity(posState?.pos_remaining)} detail={posState?.pos_transition_state === 'pending' ? 'POS đang bị khóa trong chuyển đổi' : 'Quyền bán backend đã cấp'} />
+        <Stat label="Hạn mức quầy dự kiến" value={`${(preview?.desired_pos_mode ?? posState?.desired_pos_mode ?? 'shared') === 'dedicated' ? 'Giữ riêng cho quầy' : 'Dùng chung'} · ${allocationQuantity(preview?.desired_pos_quota ?? posState?.desired_pos_quota ?? 0)}`} detail="Mục tiêu, chưa đồng nghĩa đã có hiệu lực" />
+        <Stat label="Hạn mức quầy hiện tại" value={allocationQuantity(posState?.active_pos_quota)} detail="Chỉ đổi sau xác minh cuối" />
+        <Stat label="Có thể bán tại quầy" value={allocationQuantity(posState?.pos_remaining)} detail={posState?.pos_transition_state === 'pending' ? 'Quầy tạm dừng bán trong lúc điều chỉnh phân bổ' : 'Số lượng hiện có thể bán tại quầy'} />
         <Stat label="Kênh chưa xác minh" value={execution.steps.filter((step) => step.status !== 'verified').length.toLocaleString('vi-VN')} detail={execution.steps.filter((step) => step.status !== 'verified').map((step) => channelCodeLabel(step.channel_code)).join(', ') || 'Tất cả bước đã xác minh'} tone={execution.steps.some((step) => step.status !== 'verified') ? 'danger' : 'success'} />
       </dl>
 
-      {execution.status === 'applying' ? <p role="status" className="rounded-control border border-badge-info-text/20 bg-badge-info-bg px-3 py-2 font-body text-body-sm text-badge-info-text">Máy chủ vẫn đang áp dụng và xác minh từng kênh. POS quota mới chưa được phép bán; chỉ khi trạng thái chuyển thành “Hoàn tất” mới coi là đã xác minh.</p> : null}
-      {execution.status === 'completed' ? <p role="status" className="rounded-control border border-emerald-300 bg-emerald-50 px-3 py-2 font-body text-body-sm text-emerald-950">Máy chủ đã xác minh tất cả bước và đánh dấu kế hoạch hoàn tất. POS remaining mới sẽ được đọc lại từ Backend.</p> : null}
-      {execution.status === 'paused' || execution.status === 'blocked' || execution.status === 'superseded' ? <div role="alert" className="grid gap-1 rounded-control border border-amber-300 bg-amber-50 px-3 py-2 font-body text-body-sm text-amber-950"><strong>Kế hoạch đã dừng trước khi hoàn tất; quota mong muốn chưa được coi là quota có hiệu lực.</strong><span>Làm mới trạng thái quota và các kênh chưa xác minh, xử lý lý do lỗi bên dưới rồi tạo kế hoạch mới nếu cần.</span></div> : null}
+      {execution.status === 'applying' ? <p role="status" className="rounded-control border border-badge-info-text/20 bg-badge-info-bg px-3 py-2 font-body text-body-sm text-badge-info-text">Đang cập nhật và kiểm tra số lượng trên từng kênh. Phân bổ mới tại quầy sẽ có hiệu lực khi tiến trình hoàn tất.</p> : null}
+      {execution.status === 'completed' ? <p role="status" className="rounded-control border border-emerald-300 bg-emerald-50 px-3 py-2 font-body text-body-sm text-emerald-950">Đã cập nhật và kiểm tra tồn kho trên các kênh. Số lượng có thể bán tại quầy được cập nhật theo phân bổ mới.</p> : null}
+      {execution.status === 'paused' || execution.status === 'blocked' ? <div role="alert" className="grid gap-1 rounded-control border border-amber-300 bg-amber-50 px-3 py-2 font-body text-body-sm text-amber-950"><strong>Cập nhật tồn chưa hoàn tất. Phân bổ mới chưa có hiệu lực.</strong><span>Hãy làm mới trạng thái, kiểm tra các kênh chưa hoàn tất và xử lý lý do bên dưới trước khi thử lại.</span></div> : null}
+      {execution.status === 'superseded' ? <p role="status" className="rounded-control border border-outline-variant px-3 py-2 font-body text-body-sm text-graphite">Đã có lần phân bổ mới thay thế lần cập nhật này. Hãy làm mới để xem trạng thái mới nhất.</p> : null}
 
       {execution.last_error ? (() => {
         const runtime = allocationRuntimeError(execution.last_error);
@@ -906,7 +910,7 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
       {progressError ? <p role="status" className="rounded-control border border-amber-300 bg-amber-50 px-3 py-2 font-body text-caption text-amber-950">{progressError} Trạng thái bên dưới là lần đọc thành công gần nhất.</p> : null}
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="font-body text-caption text-graphite">{execution.steps.length > 0 ? `Đã xác minh ${execution.steps.filter((step) => step.status === 'verified').length.toLocaleString('vi-VN')}/${execution.steps.length.toLocaleString('vi-VN')} bước.` : 'Máy chủ chưa tạo bước thực thi; đang kiểm tra điều kiện và đọc lại tồn.'}</p>
+        <p className="font-body text-caption text-graphite">{execution.steps.length > 0 ? `Đã kiểm tra ${execution.steps.filter((step) => step.status === 'verified').length.toLocaleString('vi-VN')}/${execution.steps.length.toLocaleString('vi-VN')} bước cập nhật.` : 'Đang kiểm tra điều kiện và đọc lại tồn trước khi cập nhật.'}</p>
         <Button size="sm" variant="secondary" onClick={() => void refreshProgress()} loading={busy === 'progress'} disabled={busy === 'execute'}>Làm mới tiến trình</Button>
       </div>
 
@@ -924,7 +928,7 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
     >
       {preview && summary ? <div className="grid gap-4">
         <PreviewSummaryDetails preview={preview} summary={summary} />
-        {preview.items.some((item) => item.channel_code === 'lazada' && item.will_participate && item.change === 'increase') ? <p role="status" className="rounded-control border border-amber-300 bg-amber-50 px-3 py-2 font-body text-body-sm text-amber-950">Khi xác nhận, máy chủ sẽ đọc tồn Lazada, gửi phần chênh lệch qua API và đọc lại để xác minh. Nếu Lazada chưa cho đọc đơn, hãy bảo đảm các đơn chưa nhập Core đã được trừ khỏi tồn Core trước khi tăng quota.</p> : null}
+        {preview.items.some((item) => item.channel_code === 'lazada' && item.will_participate && item.change === 'increase') ? <p role="status" className="rounded-control border border-amber-300 bg-amber-50 px-3 py-2 font-body text-body-sm text-amber-950">Trước khi tăng tồn trên Lazada, hãy kiểm tra các đơn mới để tránh cấp lại số lượng đã bán. Sau khi bạn xác nhận, số lượng trên kênh sẽ được cập nhật và kiểm tra lại.</p> : null}
         {!canConfirmPlan ? <p role="status" className="rounded-control border border-amber-300 bg-amber-50 px-3 py-2 font-body text-body-sm text-amber-950">{!canExecute ? 'Chỉ ADMIN được xác nhận áp dụng kế hoạch.' : locked ? 'Có thay đổi chưa hoàn tất nên chưa thể áp dụng kế hoạch.' : summary.blockedItems.length > 0 || preview.issues.length > 0 || !preview.can_execute ? 'Kế hoạch còn điểm chặn; xử lý các mục ở trên rồi xem trước lại.' : summary.exceedsAts ? 'Tổng quota dự kiến vượt ngân sách online.' : 'Kế hoạch chưa sẵn sàng để xác nhận.'}</p> : null}
       </div> : null}
     </Modal>

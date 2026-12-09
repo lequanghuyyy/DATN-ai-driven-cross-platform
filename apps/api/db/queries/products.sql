@@ -6,7 +6,7 @@ SELECT p.id::text AS id, p.name, p.category, p.brand, p.description, p.master_sk
        COALESCE((SELECT media.id::text
         FROM product_media media
         WHERE media.product_id = p.id
-        ORDER BY (media.variant_id IS NULL) DESC, media.is_primary DESC, media.position, media.id
+        ORDER BY (media.variant_id IS NULL AND media.color_code IS NULL) DESC, media.is_primary DESC, media.position, media.id
         LIMIT 1), '')::text AS primary_media_id,
        count(v.id)::bigint AS variant_count,
        bool_or(v.id IS NOT NULL AND b.variant_id IS NULL)::boolean AS has_missing_balance,
@@ -35,7 +35,7 @@ ORDER BY p.name, p.id
 LIMIT sqlc.arg(page_limit)::integer;
 
 -- name: ListProductVariants :many
-SELECT v.id::text AS id, v.sku, v.color, v.color_description, v.size,
+SELECT v.id::text AS id, v.sku, v.color, v.color_description, v.size, v.package_metadata,
        v.price_minor, v.barcode, v.is_active::boolean AS variant_is_active,
        (v.is_active AND p.is_active)::boolean AS is_active,
        (b.variant_id IS NOT NULL)::boolean AS has_balance,
@@ -363,7 +363,7 @@ VALUES (sqlc.arg(product_id)::text::uuid, sqlc.arg(variant_id)::text::uuid, sqlc
 -- a stale colour would otherwise write an audit line claiming the old colour was something it
 -- never was.
 SELECT v.id::text AS id, v.product_id::text AS product_id, v.sku, v.color,
-       v.color_description, v.size, v.price_minor, v.barcode,
+       v.color_description, v.size, v.package_metadata, v.price_minor, v.barcode,
        v.is_active::boolean AS variant_is_active,
        (v.is_active AND p.is_active)::boolean AS is_active,
        (b.variant_id IS NOT NULL)::boolean AS has_balance,

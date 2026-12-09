@@ -214,7 +214,7 @@ async function readProductMediaMutation(response: Response): Promise<ProductMedi
   return result as ProductMediaCollection;
 }
 
-export async function uploadProductMedia(productId: string, file: File, expectedProductVersion: number, idempotencyKey: string, variantId?: string): Promise<ProductMediaCollection> {
+export async function uploadProductMedia(productId: string, file: File, expectedProductVersion: number, idempotencyKey: string, variantId?: string, colorCode?: string): Promise<ProductMediaCollection> {
   const bytes = await file.arrayBuffer();
   return readProductMediaMutation(await apiFetch(`/api/v1/products/${encodeURIComponent(productId)}/media`, {
     method: 'POST',
@@ -223,6 +223,7 @@ export async function uploadProductMedia(productId: string, file: File, expected
       'Idempotency-Key': idempotencyKey,
       'X-Expected-Product-Version': String(expectedProductVersion),
       ...(variantId ? { 'X-Product-Variant-ID': variantId } : {}),
+      ...(colorCode ? { 'X-Product-Color': colorCode } : {}),
     },
     body: bytes,
   }));

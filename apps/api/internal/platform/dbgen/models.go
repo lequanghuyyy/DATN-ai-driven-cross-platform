@@ -73,6 +73,31 @@ type AiForecastRun struct {
 	RequestedOption       string             `json:"requested_option"`
 }
 
+type AiLlmRequest struct {
+	ID          int64              `json:"id"`
+	Kind        string             `json:"kind"`
+	RequestedBy pgtype.UUID        `json:"requested_by"`
+	Provider    string             `json:"provider"`
+	Model       string             `json:"model"`
+	Status      string             `json:"status"`
+	ErrorCode   string             `json:"error_code"`
+	InputChars  int32              `json:"input_chars"`
+	LatencyMs   int32              `json:"latency_ms"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type AiLlmSetting struct {
+	ID               int16              `json:"id"`
+	Enabled          bool               `json:"enabled"`
+	Provider         string             `json:"provider"`
+	BaseUrl          string             `json:"base_url"`
+	Model            string             `json:"model"`
+	ApiKeyCiphertext []byte             `json:"api_key_ciphertext"`
+	ApiKeyHint       string             `json:"api_key_hint"`
+	UpdatedBy        pgtype.UUID        `json:"updated_by"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+}
+
 type AllocationExecutionStep struct {
 	ID                     pgtype.UUID        `json:"id"`
 	PlanID                 pgtype.UUID        `json:"plan_id"`
@@ -246,6 +271,27 @@ type ChannelOrderPollRequest struct {
 	Scheduled      bool               `json:"scheduled"`
 }
 
+type ChannelPriceSyncJob struct {
+	ID                   pgtype.UUID        `json:"id"`
+	AuditID              pgtype.UUID        `json:"audit_id"`
+	ChannelID            pgtype.UUID        `json:"channel_id"`
+	VariantID            pgtype.UUID        `json:"variant_id"`
+	Revision             int64              `json:"revision"`
+	ConnectionGeneration int64              `json:"connection_generation"`
+	State                string             `json:"state"`
+	SafeErrorCode        pgtype.Text        `json:"safe_error_code"`
+	RemoteProductID      string             `json:"remote_product_id"`
+	RemoteSKU            string             `json:"remote_sku"`
+	SellerSKU            string             `json:"seller_sku"`
+	SellerID             string             `json:"seller_id"`
+	ObservedAmount       pgtype.Numeric     `json:"observed_amount"`
+	RecoveryCount        int32              `json:"recovery_count"`
+	AttemptCount         int32              `json:"attempt_count"`
+	RecoveredBy          pgtype.UUID        `json:"recovered_by"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+}
+
 type ChannelProductPublication struct {
 	ID                  pgtype.UUID        `json:"id"`
 	ChannelID           pgtype.UUID        `json:"channel_id"`
@@ -261,6 +307,7 @@ type ChannelProductPublication struct {
 	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
 	CreatedAt           pgtype.Timestamptz `json:"created_at"`
 	RemotePublicationID pgtype.Text        `json:"remote_publication_id"`
+	Configuration       []byte             `json:"configuration"`
 }
 
 type ChannelPublicationAttempt struct {
@@ -1215,6 +1262,13 @@ type OrderReturnStatusHistory struct {
 	ChangedAt   pgtype.Timestamptz `json:"changed_at"`
 }
 
+type OrderShippingObservation struct {
+	OrderID    pgtype.UUID        `json:"order_id"`
+	Source     string             `json:"source"`
+	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+	Details    []byte             `json:"details"`
+}
+
 type OrderStatusHistory struct {
 	ID          int64              `json:"id"`
 	OrderID     pgtype.UUID        `json:"order_id"`
@@ -1311,6 +1365,7 @@ type ProductMedium struct {
 	Source    string             `json:"source"`
 	CreatedBy pgtype.UUID        `json:"created_by"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	ColorCode pgtype.Text        `json:"color_code"`
 }
 
 type ProductPriceAudit struct {
@@ -1889,6 +1944,196 @@ type SyncManualRetryRequest struct {
 	Result           pgtype.Text        `json:"result"`
 	RequestedAt      pgtype.Timestamptz `json:"requested_at"`
 	FinishedAt       pgtype.Timestamptz `json:"finished_at"`
+}
+
+type TikiAudit struct {
+	ID        int64              `json:"id"`
+	ChannelID pgtype.UUID        `json:"channel_id"`
+	ActorID   pgtype.UUID        `json:"actor_id"`
+	Action    string             `json:"action"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	Details   []byte             `json:"details"`
+}
+
+type TikiConnection struct {
+	ChannelID              pgtype.UUID        `json:"channel_id"`
+	ShopID                 pgtype.UUID        `json:"shop_id"`
+	SellerID               string             `json:"seller_id"`
+	Sid                    string             `json:"sid"`
+	SellerName             string             `json:"seller_name"`
+	OperationModels        []byte             `json:"operation_models"`
+	Status                 string             `json:"status"`
+	AccessTokenCiphertext  []byte             `json:"access_token_ciphertext"`
+	AccessTokenExpiresAt   pgtype.Timestamptz `json:"access_token_expires_at"`
+	CredentialFingerprint  string             `json:"credential_fingerprint"`
+	ProductsReadVerifiedAt pgtype.Timestamptz `json:"products_read_verified_at"`
+	LastVerifiedAt         pgtype.Timestamptz `json:"last_verified_at"`
+	LastErrorCode          pgtype.Text        `json:"last_error_code"`
+	ConnectedAt            pgtype.Timestamptz `json:"connected_at"`
+	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
+	Generation             int64              `json:"generation"`
+}
+
+type TikiInventoryWriteIntent struct {
+	ID               pgtype.UUID        `json:"id"`
+	ListingID        pgtype.UUID        `json:"listing_id"`
+	CommandKey       string             `json:"command_key"`
+	Generation       int64              `json:"generation"`
+	RemoteProductID  string             `json:"remote_product_id"`
+	SellerSKU        string             `json:"seller_sku"`
+	RemoteSKU        string             `json:"remote_sku"`
+	WarehouseID      string             `json:"warehouse_id"`
+	Target           int64              `json:"target"`
+	State            string             `json:"state"`
+	SafeErrorCode    pgtype.Text        `json:"safe_error_code"`
+	ObservedQuantity pgtype.Int8        `json:"observed_quantity"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+}
+
+type TikiListingMetadatum struct {
+	ListingID       pgtype.UUID        `json:"listing_id"`
+	ChannelID       pgtype.UUID        `json:"channel_id"`
+	RemoteProductID string             `json:"remote_product_id"`
+	TikiSKU         string             `json:"tiki_sku"`
+	SellerSKU       string             `json:"seller_sku"`
+	Active          pgtype.Int4        `json:"active"`
+	InventoryType   string             `json:"inventory_type"`
+	RemoteInventory []byte             `json:"remote_inventory"`
+	ObservedAt      pgtype.Timestamptz `json:"observed_at"`
+	WarehouseID     pgtype.Text        `json:"warehouse_id"`
+	ScopeGeneration pgtype.Int8        `json:"scope_generation"`
+	ScopeVerifiedAt pgtype.Timestamptz `json:"scope_verified_at"`
+	StockBaseline   pgtype.Int8        `json:"stock_baseline"`
+	StockBaselineAt pgtype.Timestamptz `json:"stock_baseline_at"`
+}
+
+type TikiMappingIssue struct {
+	ChannelID       pgtype.UUID        `json:"channel_id"`
+	RemoteProductID string             `json:"remote_product_id"`
+	TikiSKU         string             `json:"tiki_sku"`
+	SellerSKU       string             `json:"seller_sku"`
+	CoreVariantID   string             `json:"core_variant_id"`
+	Reason          string             `json:"reason"`
+	Recovery        string             `json:"recovery"`
+	FirstSeenAt     pgtype.Timestamptz `json:"first_seen_at"`
+	LastSeenAt      pgtype.Timestamptz `json:"last_seen_at"`
+	ResolvedAt      pgtype.Timestamptz `json:"resolved_at"`
+}
+
+type TikiMappingPreview struct {
+	Fingerprint           string             `json:"fingerprint"`
+	ChannelID             pgtype.UUID        `json:"channel_id"`
+	ShopID                pgtype.UUID        `json:"shop_id"`
+	Generation            int64              `json:"generation"`
+	CredentialFingerprint string             `json:"credential_fingerprint"`
+	StateHash             string             `json:"state_hash"`
+	RemoteHash            string             `json:"remote_hash"`
+	SnapshotAt            pgtype.Timestamptz `json:"snapshot_at"`
+	ExpiresAt             pgtype.Timestamptz `json:"expires_at"`
+	Report                []byte             `json:"report"`
+	Result                []byte             `json:"result"`
+	ConfirmedAt           pgtype.Timestamptz `json:"confirmed_at"`
+}
+
+type TikiOrderBackfill struct {
+	ID            pgtype.UUID        `json:"id"`
+	ChannelID     pgtype.UUID        `json:"channel_id"`
+	RequestKey    string             `json:"request_key"`
+	Generation    int64              `json:"generation"`
+	CreatedFrom   pgtype.Timestamptz `json:"created_from"`
+	CreatedTo     pgtype.Timestamptz `json:"created_to"`
+	NextPage      int32              `json:"next_page"`
+	ExpectedTotal pgtype.Int4        `json:"expected_total"`
+	LastPage      pgtype.Int4        `json:"last_page"`
+	State         string             `json:"state"`
+	SafeErrorCode pgtype.Text        `json:"safe_error_code"`
+	RequestedBy   pgtype.UUID        `json:"requested_by"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+}
+
+type TikiOrderBackfillItem struct {
+	BackfillID pgtype.UUID `json:"backfill_id"`
+	OrderCode  string      `json:"order_code"`
+}
+
+type TikiOrderBatch struct {
+	ID                 pgtype.UUID        `json:"id"`
+	ChannelID          pgtype.UUID        `json:"channel_id"`
+	Generation         int64              `json:"generation"`
+	QueueCode          pgtype.UUID        `json:"queue_code"`
+	PayloadHash        string             `json:"payload_hash"`
+	AckHash            string             `json:"ack_hash"`
+	ResponseCiphertext []byte             `json:"response_ciphertext"`
+	EventCount         int32              `json:"event_count"`
+	AckState           string             `json:"ack_state"`
+	ReceivedAt         pgtype.Timestamptz `json:"received_at"`
+	AcknowledgedAt     pgtype.Timestamptz `json:"acknowledged_at"`
+}
+
+type TikiOrderBatchEvent struct {
+	BatchID   pgtype.UUID `json:"batch_id"`
+	Position  int32       `json:"position"`
+	ReceiptID pgtype.UUID `json:"receipt_id"`
+}
+
+type TikiOrderQueue struct {
+	ChannelID             pgtype.UUID        `json:"channel_id"`
+	QueueCode             pgtype.UUID        `json:"queue_code"`
+	Generation            int64              `json:"generation"`
+	CredentialFingerprint string             `json:"credential_fingerprint"`
+	SellerSid             string             `json:"seller_sid"`
+	Enabled               bool               `json:"enabled"`
+	ConsumeEvents         bool               `json:"consume_events"`
+	ApprovedBy            pgtype.UUID        `json:"approved_by"`
+	VerifiedAt            pgtype.Timestamptz `json:"verified_at"`
+	LastPullAt            pgtype.Timestamptz `json:"last_pull_at"`
+	OrdersReadVerifiedAt  pgtype.Timestamptz `json:"orders_read_verified_at"`
+	SafeErrorCode         pgtype.Text        `json:"safe_error_code"`
+	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
+}
+
+type TikiOrderReceipt struct {
+	ID                pgtype.UUID        `json:"id"`
+	ChannelID         pgtype.UUID        `json:"channel_id"`
+	OriginGeneration  int64              `json:"origin_generation"`
+	EventIdentity     string             `json:"event_identity"`
+	PayloadHash       string             `json:"payload_hash"`
+	PayloadCiphertext []byte             `json:"payload_ciphertext"`
+	Kind              string             `json:"kind"`
+	ExternalOrderID   string             `json:"external_order_id"`
+	State             string             `json:"state"`
+	SafeErrorCode     pgtype.Text        `json:"safe_error_code"`
+	Attempts          int32              `json:"attempts"`
+	NextAttemptAt     pgtype.Timestamptz `json:"next_attempt_at"`
+	LeaseID           pgtype.UUID        `json:"lease_id"`
+	LeaseUntil        pgtype.Timestamptz `json:"lease_until"`
+	DetailCiphertext  []byte             `json:"detail_ciphertext"`
+	DetailGeneration  pgtype.Int8        `json:"detail_generation"`
+	InboundEventID    pgtype.UUID        `json:"inbound_event_id"`
+	CoreOrderID       pgtype.UUID        `json:"core_order_id"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+}
+
+type TikiPublicationDelivery struct {
+	RequestID             pgtype.UUID        `json:"request_id"`
+	ChannelID             pgtype.UUID        `json:"channel_id"`
+	ProductID             pgtype.UUID        `json:"product_id"`
+	Generation            int64              `json:"generation"`
+	CredentialFingerprint string             `json:"credential_fingerprint"`
+	Payload               []byte             `json:"payload"`
+	State                 string             `json:"state"`
+	TrackID               pgtype.Text        `json:"track_id"`
+	RemoteRequestID       pgtype.Text        `json:"remote_request_id"`
+	RemoteProductID       pgtype.Text        `json:"remote_product_id"`
+	SentAt                pgtype.Timestamptz `json:"sent_at"`
+	SafeErrorCode         pgtype.Text        `json:"safe_error_code"`
+	NextPollAt            pgtype.Timestamptz `json:"next_poll_at"`
+	CreatedAt             pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
+	SupersededByRequestID pgtype.UUID        `json:"superseded_by_request_id"`
 }
 
 type User struct {

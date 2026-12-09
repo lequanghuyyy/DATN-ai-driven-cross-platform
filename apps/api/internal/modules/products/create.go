@@ -28,28 +28,30 @@ type CreateProductRequest struct {
 }
 
 type VariantPackage struct {
-	Length string `json:"length_cm"`
-	Width  string `json:"width_cm"`
-	Height string `json:"height_cm"`
-	Weight string `json:"weight_kg"`
+	Length string `json:"length_cm,omitempty"`
+	Width  string `json:"width_cm,omitempty"`
+	Height string `json:"height_cm,omitempty"`
+	Weight string `json:"weight_kg,omitempty"`
 }
 
 type CreateVariantRequest struct {
-	SKU           string          `json:"sku"`
-	Color         string          `json:"color"`
-	Size          string          `json:"size"`
-	PriceMinor    *int64          `json:"price_minor,omitempty"`
-	Barcode       *string         `json:"barcode,omitempty"`
-	Package       *VariantPackage `json:"package,omitempty"`
-	AwaitingImage bool            `json:"awaiting_image,omitempty"`
+	SKU              string          `json:"sku"`
+	Color            string          `json:"color"`
+	ColorDescription string          `json:"color_description,omitempty"`
+	Size             string          `json:"size"`
+	PriceMinor       *int64          `json:"price_minor,omitempty"`
+	Barcode          *string         `json:"barcode,omitempty"`
+	Package          *VariantPackage `json:"package,omitempty"`
+	AwaitingImage    bool            `json:"awaiting_image,omitempty"`
 }
 
 func (v CreateVariantRequest) normalized() (CreateVariantRequest, error) {
 	v.SKU = strings.TrimSpace(v.SKU)
 	v.Color = strings.TrimSpace(v.Color)
+	v.ColorDescription = strings.TrimSpace(v.ColorDescription)
 	v.Size = strings.TrimSpace(v.Size)
 	if !variantSKUPattern.MatchString(v.SKU) || !variantColorPattern.MatchString(v.Color) ||
-		!variantSizePattern.MatchString(v.Size) || v.PriceMinor != nil && *v.PriceMinor < 0 {
+		!variantSizePattern.MatchString(v.Size) || utf8.RuneCountInString(v.ColorDescription) > 100 || v.PriceMinor != nil && *v.PriceMinor < 0 {
 		return v, ErrValidation
 	}
 	if v.Barcode != nil {
@@ -61,9 +63,16 @@ func (v CreateVariantRequest) normalized() (CreateVariantRequest, error) {
 	}
 	if v.Package != nil {
 		pkg := *v.Package
-		for _, value := range []*string{&pkg.Length, &pkg.Width, &pkg.Height, &pkg.Weight} {
+		for index, value := range []*string{&pkg.Length, &pkg.Width, &pkg.Height, &pkg.Weight} {
 			*value = strings.TrimSpace(*value)
-			if !regexp.MustCompile(`^[0-9]+(\.[0-9]{1,2})?$`).MatchString(*value) || len(*value) > 12 {
+			if *value == "" {
+				continue
+			}
+			pattern := `^[0-9]+(\.[0-9]{1,2})?$`
+			if index == 3 {
+				pattern = `^[0-9]+(\.[0-9]{1,3})?$`
+			}
+			if !regexp.MustCompile(pattern).MatchString(*value) || len(*value) > 12 {
 				return v, ErrValidation
 			}
 			n, err := strconv.ParseFloat(*value, 64)
@@ -85,7 +94,7 @@ func saveVariantDetails(ctx context.Context, tx pgx.Tx, id string, variant Creat
 			return err
 		}
 	}
-	_, err := tx.Exec(ctx, `UPDATE product_variants SET package_metadata=$2::jsonb,awaiting_image=$3 WHERE id=$1::uuid`, id, metadata, variant.AwaitingImage)
+	_, err := tx.Exec(ctx, `UPDATE product_variants SET package_metadata=$2::jsonb,awaiting_image=$3,color_description=$4 WHERE id=$1::uuid`, id, metadata, variant.AwaitingImage, variant.ColorDescription)
 	return err
 }
 

@@ -31,9 +31,9 @@ export function allocationPlanStatusTone(status: AllocationPlanStatus): StatusTo
 
 const phaseLabels: Record<string, string> = {
   checking_conditions: 'Đang đọc lại tồn từng kênh',
-  decreasing: 'Đang giảm quota',
+  decreasing: 'Đang giảm lượng hàng phân bổ',
   verifying_decreases: 'Đang xác minh phần đã giảm',
-  increasing: 'Đang tăng quota',
+  increasing: 'Đang tăng lượng hàng phân bổ',
   verifying_increases: 'Đang xác minh phần đã tăng',
   final_verification: 'Đang xác minh lần cuối',
   completed: 'Đã hoàn tất',
@@ -47,8 +47,8 @@ export function allocationPhaseLabel(phase: AllocationExecutionPhase): string {
 
 const stepStatusLabels: Record<string, string> = {
   pending: 'Chờ xử lý',
-  in_progress: 'Đang ghi',
-  awaiting_verification: 'Chờ đọc lại',
+  in_progress: 'Đang cập nhật',
+  awaiting_verification: 'Đang kiểm tra kết quả',
   verified: 'Đã xác minh',
   superseded: 'Đã bị thay thế',
 };
@@ -84,7 +84,7 @@ const issueMessages: Record<string, string> = {
   PUBLICATION_NOT_READY: 'Listing chưa được đăng bán.',
   INVENTORY_WRITE_DISABLED: 'Kênh chưa cho phép ghi tồn từ Core.',
   LAZADA_SELLER_NOT_VERIFIED: 'Lazada chặn API đọc đơn (SellerNotVerified). Seller Center có thể vẫn hiện listing và tồn, nhưng API seller đang báo gian hàng ACTIVE và verified=false. Hoàn tất yêu cầu mở bán/xác minh trên trang chủ Seller Center rồi xem trước lại; OctoFlow tạm chặn tăng tồn khi chưa đối soát được đơn.',
-  LAZADA_ORDER_POLL_NOT_READY: 'OctoFlow chưa đọc đơn Lazada thành công gần đây. Kiểm tra kết nối đọc đơn để tiếp tục đồng bộ.',
+  LAZADA_ORDER_POLL_NOT_READY: 'Lazada cần cập nhật lại đơn hàng trước khi tự động tăng tồn, để tránh bỏ sót số lượng đã bán. Mở kênh Lazada, kiểm tra cập nhật đơn hàng rồi làm mới phân bổ.',
   LISTING_REMOVED: 'Một listing trong kế hoạch không còn tồn tại.',
   INVALID_PHASE: 'Kế hoạch có bước thực thi không hợp lệ.',
   EMPTY_PLAN: 'Kế hoạch không còn listing nào đủ điều kiện.',
@@ -100,13 +100,13 @@ const issueMessages: Record<string, string> = {
   INBOUND_ORDERS_PENDING: 'Đơn đang chờ có dòng hàng thuộc SKU này chưa được Core xử lý; kế hoạch chưa thể xác nhận.',
   PLAN_LISTING_SET_CHANGED: 'Danh sách listing trong kế hoạch không còn khớp với sản phẩm.',
   LISTINGS_MISSING: 'Kế hoạch không còn listing nào được mapping.',
-  QUOTA_EXCEEDS_ATS: 'Tổng quota listing vượt ngân sách online sau khi dành quota POS. Máy chủ đã chặn kế hoạch.',
-  POS_QUOTA_EXCEEDS_CORE_ATS: 'Quota POS mong muốn vượt Core ATS hiện tại. Kế hoạch bị chặn và quota POS chưa có hiệu lực.',
+  QUOTA_EXCEEDS_ATS: 'Số lượng phân bổ cho các kênh vượt tồn có thể bán sau khi dành hàng cho quầy. Hãy giảm số lượng rồi xem trước lại.',
+  POS_QUOTA_EXCEEDS_CORE_ATS: 'Số lượng muốn dành cho quầy vượt tồn có thể bán. Hãy nhập lại số lượng phù hợp.',
   REMOTE_CHANGED_DURING_PLAN: 'Tồn trên kênh thay đổi ngoài kế hoạch. Không tự động cấp lại.',
   INVALID_STEP_DIRECTION: 'Bước thực thi có hướng tăng/giảm không hợp lệ.',
   TARGET_WRITE_STALE: 'Phiên bản Core hoặc phiên bản phân bổ đã đổi trước khi ghi kênh.',
   REMOTE_WRITE_UNCERTAIN: 'Kênh đã đổi số lượng nhưng lần đọc lại không khớp mục tiêu.',
-  CHANNEL_DEFERRED: 'Kênh tạm hoãn nhận thay đổi. Máy chủ sẽ thử lại.',
+  CHANNEL_DEFERRED: 'Kênh đang tạm hoãn cập nhật tồn. OctoFlow sẽ thử lại khi kênh sẵn sàng.',
   CHANNEL_REFUSED: 'Kênh từ chối thay đổi tồn kho.',
   CHANNEL_SUPERSEDED: 'Yêu cầu đã bị một thay đổi mới hơn thay thế.',
   RETRY_LIMIT_REACHED: 'Đã hết số lần thử nhưng kênh chưa xác minh được số lượng mới.',
@@ -116,7 +116,7 @@ const issueMessages: Record<string, string> = {
   FINAL_QUANTITY_MISMATCH: 'Số lượng trên kênh không còn khớp mục tiêu sau khi áp dụng.',
   POS_REMOTE_ALLOCATION_UNVERIFIED: 'Chưa đối soát đủ tồn trên các kênh với hạn mức POS. Kiểm tra trạng thái từng kênh và tính lại kế hoạch.',
   POS_ONLINE_BUDGET_CONFLICT: 'Tổng tồn đã xác minh trên các kênh vượt hạn mức POS đã chọn. Giảm quota kênh hoặc xem trước kế hoạch mới.',
-  CORE_SYNC_NOT_EXECUTABLE: 'Kế hoạch đồng bộ tự động của Core không thể thực thi.',
+  CORE_SYNC_NOT_EXECUTABLE: 'Chưa thể tự động cập nhật tồn. Kiểm tra điều kiện của từng kênh trước khi tiếp tục.',
 };
 
 export function allocationIssueMessage(code: string): string {

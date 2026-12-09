@@ -163,7 +163,7 @@ export async function previewAllocation(input: AllocationPreviewInput, signal?: 
     body: JSON.stringify(input),
     signal,
   });
-  return readBody<AllocationPlanPreview>(response, 'Máy chủ không trả về kế hoạch phân bổ dự kiến.');
+  return readBody<AllocationPlanPreview>(response, 'Chưa tải được bản xem trước phân bổ. Hãy thử lại.');
 }
 
 export async function getAllocationExecution(planId: string, signal?: AbortSignal): Promise<AllocationExecution> {
@@ -171,7 +171,7 @@ export async function getAllocationExecution(planId: string, signal?: AbortSigna
     cache: 'no-store',
     signal,
   });
-  return readBody<AllocationExecution>(response, 'Máy chủ không trả về tiến trình phân bổ.');
+  return readBody<AllocationExecution>(response, 'Chưa tải được tiến trình cập nhật tồn. Hãy làm mới để thử lại.');
 }
 
 export async function executeAllocation(planId: string): Promise<AllocationExecution> {
@@ -179,5 +179,5 @@ export async function executeAllocation(planId: string): Promise<AllocationExecu
     method: 'POST',
     cache: 'no-store',
   });
-  return readBody<AllocationExecution>(response, 'Máy chủ không trả về trạng thái thực thi phân bổ.');
+  return readBody<AllocationExecution>(response, 'Chưa xác nhận được trạng thái cập nhật tồn. Hãy làm mới trước khi gửi lại.');
 }
