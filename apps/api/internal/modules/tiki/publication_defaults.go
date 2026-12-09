@@ -27,3 +27,9 @@ func WithOctoflowDefaults(spec *PublicationSpec) *PublicationSpec {
 func noExpiryAttribute(name, input string) bool {
 	return input == "boolean" && strings.Contains(strings.ToLower(name), "hạn sử dụng")
 }
+
+// Tiki's category schema marks this optional, but asynchronous product review rejects
+// a missing warranty selection. Require an explicit seller choice when it is in the schema.
+func warrantySelectionAttribute(code, input string) bool {
+	return code == "is_warranty_applied" && input == "boolean"
+}

@@ -52,7 +52,7 @@ export function ReceiptCreatePage() {
 
   // New item draft inputs
   const [chosenSku, setChosenSku] = useState(() => new URLSearchParams(window.location.search).get('sku') ?? '');
-  const [expectedQty, setExpectedQty] = useState(1);
+  const [expectedQty, setExpectedQty] = useState('1');
   const [unitCost, setUnitCost] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
@@ -108,8 +108,9 @@ export function ReceiptCreatePage() {
     e.preventDefault();
     const cleanSku = chosenSku.trim().toUpperCase();
     if (!cleanSku) return;
-    if (expectedQty <= 0) {
-      setErrorMsg('Số lượng dự kiến phải lớn hơn 0');
+    const quantity = Number(expectedQty.trim());
+    if (!/^\d+$/.test(expectedQty.trim()) || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 1000000) {
+      setErrorMsg('Số lượng dự kiến phải là số nguyên từ 1 đến 1.000.000.');
       return;
     }
     const costText = unitCost.trim();
@@ -127,10 +128,14 @@ export function ReceiptCreatePage() {
         setErrorMsg('SKU đã có đơn giá khác trong phiếu. Hãy dùng cùng một đơn giá hoặc xóa dòng cũ.');
         return;
       }
+      if (items[existingIndex]!.expected_quantity + quantity > 1000000) {
+        setErrorMsg('Tổng số lượng của một SKU không được vượt quá 1.000.000.');
+        return;
+      }
       // Consolidate quantity
       setItems((prev) =>
         prev.map((it, idx) =>
-          idx === existingIndex ? { ...it, expected_quantity: it.expected_quantity + expectedQty } : it
+          idx === existingIndex ? { ...it, expected_quantity: it.expected_quantity + quantity } : it
         )
       );
     } else {
@@ -138,7 +143,7 @@ export function ReceiptCreatePage() {
         ...prev,
         {
           sku: cleanSku,
-          expected_quantity: expectedQty,
+          expected_quantity: quantity,
           ...(unitCostMinor !== undefined ? { unit_cost_minor: unitCostMinor } : {}),
           productName: matched?.product_name || cleanSku,
           variantInfo: matched ? `${matched.color} · ${matched.size}` : undefined,
@@ -148,7 +153,7 @@ export function ReceiptCreatePage() {
     }
 
     setChosenSku('');
-    setExpectedQty(1);
+    setExpectedQty('1');
     setUnitCost('');
     setErrorMsg(null);
   };
@@ -358,12 +363,14 @@ export function ReceiptCreatePage() {
                   <label className="mb-1 block font-body text-caption font-semibold text-on-surface" htmlFor="expected-qty">Số lượng dự kiến</label>
                   <input
                     id="expected-qty"
-                    type="number"
-                    min="1"
-                    max="1000000"
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    autoComplete="off"
+                    placeholder="VD: 100"
                     className="min-h-11 w-full rounded-control border border-outline-variant bg-pure-white px-3 font-mono text-sm text-on-surface focus:border-carbon focus:outline-none focus:ring-2 focus:ring-carbon/20"
                     value={expectedQty}
-                    onChange={(e) => setExpectedQty(Math.max(1, parseInt(e.target.value) || 1))}
+                    onChange={(e) => { setExpectedQty(e.target.value); setErrorMsg(null); }}
                   />
                 </div>
                 <Input label="Đơn giá nhập (VND, tùy chọn)" type="number" min={0} step={1} inputMode="numeric" value={unitCost} onChange={(event) => setUnitCost(event.target.value)} />

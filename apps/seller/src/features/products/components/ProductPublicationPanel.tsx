@@ -18,10 +18,9 @@ import { Button } from '../../../components/ui/Button';
 import { ChannelBrandIcon } from '../../../components/common/ChannelBrandIcon';
 import { Modal } from '../../../components/ui/Modal';
 import { newIdempotencyKey } from '../product.write';
-import { ProductInventorySync } from './ProductInventorySync';
 import { useChannelChanges } from '../../shared/useChannelChanges';
 import { TikiPublicationPanel } from '../../channels/components/TikiPublicationPanel';
-import { tikiPublicationFailureMessage } from '../../channels/components/tiki-publication.messages';
+import { tikiPublicationFailureMessage, tikiRejectionMessage } from '../../channels/components/tiki-publication.messages';
 import { ProductChannelActionCard, ProductChannelNotice, ProductChannelProgressNotice, ProductChannelStatusGrid } from './ProductChannelUi';
 
 const publicationLabels: Record<string, string> = {
@@ -559,7 +558,6 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
                 </div> : null}
               </section>}
 
-              {!draftOnly && channel.channel_code === 'shopify' ? <ProductInventorySync channelId={channel.channel_id} productId={productId} canWrite={canWrite && !processing} /> : null}
 
               {!lazadaReadOnly ? <footer className="flex justify-end border-t border-outline-variant/50 pt-3">
                 <Button size="sm" variant="ghost" aria-expanded={historyOpen[channel.channel_id] ?? false} disabled={isBusy} onClick={() => void toggleHistory(channel)}>
@@ -577,9 +575,12 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
                       <StatusBadge tone={tone(request.state)}>{channel.channel_code === 'tiki' && request.last_error_code === 'TIKI_REQUEST_REJECTED' ? 'Tiki từ chối' : requestStateLabels[request.state] ?? 'Đang cập nhật'}</StatusBadge>
                     </div>
                     <p className="mt-1 text-caption text-graphite">{formattedTime(request.created_at)} · {request.attempt_count} {channel.channel_code === 'tiki' ? 'lượt xử lý' : 'lần thử'}</p>
-                    {channel.channel_code === 'tiki' && request.tracking_reason ? <p className="mt-1 whitespace-pre-wrap break-words text-caption leading-5 text-error">Lý do từ Tiki: {request.tracking_reason}</p> : null}
+                    {channel.channel_code === 'tiki' && request.tracking_reason ? <p className="mt-1 whitespace-pre-wrap break-words text-caption leading-5 text-error">Lý do từ Tiki: {tikiRejectionMessage(request.tracking_reason)}</p> : null}
                     {request.issues.map((issue, index) => <p key={`${issue.code}-${index}`} className="mt-1 text-caption leading-5 text-error">{publicationIssueMessage(issue)}</p>)}
-                    {request.last_error_code ? <p className="mt-1 text-caption leading-5 text-error">{publicationFailureMessage(request.last_error_code, channel.channel_name)} <code className="break-all font-mono">Mã lỗi: {request.last_error_code}</code></p> : null}
+                    {request.last_error_code ? channel.channel_code === 'tiki' ? <>
+                      {!request.tracking_reason ? <p className="mt-1 text-caption leading-5 text-error">{publicationFailureMessage(request.last_error_code, channel.channel_name)}</p> : null}
+                      <details className="mt-2 text-caption text-graphite"><summary className="cursor-pointer">Chi tiết hỗ trợ</summary>{request.tracking_reason ? <p className="mt-1 break-words">Phản hồi gốc: {request.tracking_reason}</p> : null}<p className="mt-1 break-all">Mã lỗi: <code>{request.last_error_code}</code></p></details>
+                    </> : <p className="mt-1 text-caption leading-5 text-error">{publicationFailureMessage(request.last_error_code, channel.channel_name)} <code className="break-all font-mono">Mã lỗi: {request.last_error_code}</code></p> : null}
                   </div>
                   {canWrite && channel.channel_code === 'shopify' && request.operation === 'draft' && ['sync_failed', 'blocked'].includes(request.state) ? <Button size="sm" variant="secondary" disabled={isBusy} onClick={() => setConfirmation({ kind: 'retry', channel, requestId: request.id })}>Thử lại</Button> : null}
                 </article>)}

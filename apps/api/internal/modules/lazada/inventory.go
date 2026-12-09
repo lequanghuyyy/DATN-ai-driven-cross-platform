@@ -280,16 +280,17 @@ func (a *InventoryAdapter) safeToIncrease(ctx context.Context, state inventoryLi
 	return nil
 }
 
-// Only an active allocation step from an interactive ADMIN confirmation can bypass the
-// order-poll freshness gate. The remote stock is still read before and after the adjustment.
-func (a *InventoryAdapter) manuallyConfirmedStep(ctx context.Context, req syncing.PushRequest) (bool, error) {
+// A manual confirmation owns only the quantity independently read in its preview and preflight.
+func (a *InventoryAdapter) manuallyConfirmedStep(ctx context.Context, req syncing.PushRequest, observed int64) (bool, error) {
 	var confirmed bool
 	err := a.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM allocation_execution_steps s
 		JOIN allocation_plans p ON p.id=s.plan_id
+		JOIN allocation_plan_items i ON i.plan_id=p.id AND i.listing_id=s.listing_id
 		WHERE s.id::text=$1 AND s.listing_id=$2::uuid AND s.status='in_progress'
 		AND s.target_quantity=$3 AND p.variant_id=$4::uuid AND p.allocation_revision=$5
-		AND p.status='applying' AND p.plan_kind='reallocation' AND p.publication_workflow_id IS NULL)`,
-		req.EventID, req.ListingID, req.Quantity, req.VariantID, req.AllocationRevision).Scan(&confirmed)
+		AND p.status='applying' AND p.plan_kind='reallocation' AND p.publication_workflow_id IS NULL
+		AND s.before_quantity=$6 AND i.reported_quantity=$6 AND i.preflight_observed_quantity=$6)`,
+		req.EventID, req.ListingID, req.Quantity, req.VariantID, req.AllocationRevision, observed).Scan(&confirmed)
 	return confirmed, err
 }
 
@@ -475,7 +476,11 @@ func (a *InventoryAdapter) Push(ctx context.Context, req syncing.PushRequest) (s
 		result.VerificationStatus, result.EvidenceErrorCode = "BLOCKED", "UNKNOWN_STOCK_BASELINE"
 		return result, &syncing.RefusedError{Channel: "lazada", Reason: "Lazada stock baseline is unknown; only a verified zero quantity can establish the first baseline"}
 	}
-	if state.ReportedQuantity.Valid && before.Quantity < state.ReportedQuantity.Int64 {
+	manual, err := a.manuallyConfirmedStep(ctx, req, before.Quantity)
+	if err != nil {
+		return result, err
+	}
+	if !manual && state.ReportedQuantity.Valid && before.Quantity < state.ReportedQuantity.Int64 {
 		accounted, accountErr := a.decreaseAccountedByState(ctx, state, state.ReportedQuantity.Int64-before.Quantity)
 		if accountErr != nil {
 			return result, accountErr
@@ -486,10 +491,6 @@ func (a *InventoryAdapter) Push(ctx context.Context, req syncing.PushRequest) (s
 		}
 	}
 	if before.Quantity != req.Quantity && req.Quantity > before.Quantity {
-		manual, err := a.manuallyConfirmedStep(ctx, req)
-		if err != nil {
-			return result, err
-		}
 		if err := a.safeToIncrease(ctx, state, manual); err != nil {
 			var deferred *syncing.DeferredError
 			if errors.As(err, &deferred) {

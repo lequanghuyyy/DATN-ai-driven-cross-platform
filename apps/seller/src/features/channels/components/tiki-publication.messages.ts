@@ -16,6 +16,7 @@ export function tikiPublicationFailureMessage(code: string) {
     TIKI_BRAND_NOT_VERIFIED: 'Chưa xác minh được thương hiệu trong danh sách đang hoạt động của Tiki. Kiểm tra lại lựa chọn thương hiệu.',
     TIKI_BRAND_ATTRIBUTE_REQUIRED: 'Hãy chọn đúng thương hiệu từ danh sách Tiki để lưu đủ tên và mã thương hiệu.',
     TIKI_REQUIRED_ATTRIBUTE_MISSING: 'Thiếu thuộc tính bắt buộc của danh mục Tiki. Kiểm tra các ô có dấu * trước khi gửi lại.',
+    TIKI_WARRANTY_SELECTION_REQUIRED: 'Chọn Có hoặc Không ở mục “Sản phẩm có được bảo hành không?” trước khi gửi Tiki.',
     TIKI_ATTRIBUTE_VALUE_UNVERIFIED: 'Giá trị thuộc tính chưa khớp danh sách Tiki. Hãy chọn một mục trong danh sách thay vì chỉ nhập tên.',
     TIKI_CREATE_OUTCOME_UNKNOWN: 'Chưa xác minh được kết quả lần gửi trước. Bấm Kiểm tra điều kiện, xác nhận rồi tạo lại bản nháp; hệ thống sẽ đối soát với Tiki trước khi gửi.',
     TIKI_CREATE_RECONCILIATION_PENDING: 'Tiki còn yêu cầu chưa xác định xong. Kiểm tra điều kiện và thử lại sau khi trạng thái Tiki được cập nhật.',
@@ -35,4 +36,12 @@ export function tikiPublicationFailureMessage(code: string) {
     TIKI_HTTP_422: 'Tiki từ chối một hoặc nhiều giá trị trong thông tin sản phẩm.',
   };
   return messages[code] ?? 'Tiki chưa xác nhận lần gửi này. Xem mã lỗi và lịch sử để xác định nguyên nhân.';
+}
+
+export function tikiRejectionMessage(reason: string): string {
+  if (/is_warranty_applied/i.test(reason)) return 'Tiki chưa nhận được lựa chọn bảo hành hợp lệ. Chọn Có hoặc Không ở mục “Sản phẩm có được bảo hành không?”, sau đó kiểm tra điều kiện và gửi lại bản nháp.';
+  if (/\borigin\s*:/i.test(reason)) return 'Thông tin xuất xứ chưa được Tiki chấp nhận. Chọn lại xuất xứ từ danh sách Tiki, sau đó kiểm tra điều kiện trước khi gửi lại.';
+  if (/\bbrand\s*:/i.test(reason)) return 'Thông tin thương hiệu chưa được Tiki chấp nhận. Kiểm tra lại thương hiệu và chứng từ được yêu cầu trước khi gửi lại.';
+  if (/\[[a-zA-Z0-9_]+\s*:/.test(reason)) return 'Một số thông tin sản phẩm chưa được Tiki chấp nhận. Kiểm tra các mục có dấu * và chọn giá trị từ danh sách Tiki trước khi gửi lại.';
+  return reason;
 }

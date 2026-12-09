@@ -18,7 +18,6 @@ import { newIdempotencyKey } from '../product.write';
 import { getChannelPrices, type ChannelVariantPrice } from '../../../api/products';
 import { productWriteErrorForCode, productWriteErrorMessage } from '../product.write.messages';
 import type { ProductApiDetail } from '../product.detail.api';
-import { ProductInventorySync } from './ProductInventorySync';
 import { ProductChannelActionCard, ProductChannelNotice, ProductChannelProgressNotice, ProductChannelStatusGrid } from './ProductChannelUi';
 
 type Operation = WooCommerceProductAction['operation'];
@@ -70,7 +69,6 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
   onDraftQueued?: (job: WooCommerceProductSyncJob) => void;
 }) {
   const [state, setState] = useState<WooCommerceProductPublicationState | null>(null);
-  const [channelId, setChannelId] = useState<string | null>(null);
   const [storeLabel, setStoreLabel] = useState('WooCommerce');
   const [jobs, setJobs] = useState<WooCommerceProductSyncJob[]>([]);
   const [prices, setPrices] = useState<ChannelVariantPrice[]>([]);
@@ -112,11 +110,10 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
       try {
         const status = await getWooCommerceStatus(controller.signal);
         if (!controller.signal.aborted) {
-          setChannelId(status.channel_id ?? null);
           setStoreLabel(status.store_name?.trim() || status.store_origin || status.site_url || 'WooCommerce');
         }
       } catch {
-        if (!controller.signal.aborted) setChannelId(null);
+        // Product state still supplies the connection status when the store label is unavailable.
       }
     })();
     return () => controller.abort();
@@ -233,16 +230,18 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
 
   const retryable = Boolean(latest && latest.state === 'failed' && latest.safe_error_code !== 'MAPPING_CONFLICT');
   const inventoryActivation = state?.inventory_activation_state ?? 'inactive';
-  const inventoryJob = jobs.find((job) => ['publish', 'inventory_activate'].includes(job.operation));
   const inventoryState = state?.publication_state === 'published' && inventoryActivation !== 'active' ? 'conflict' : state?.inventory_sync_state ?? 'not_synced';
-  const showInventorySync = !wizardMode && Boolean(channelId);
 
   return <Card className="grid gap-4 p-5" aria-label="Thông tin sản phẩm WooCommerce">
+    {!wizardMode ? <header className="border-b border-outline-variant/60 pb-4">
+      <p className="font-body text-caption font-semibold uppercase tracking-[0.12em] text-octo-ember">HIỆN DIỆN TRÊN KÊNH</p>
+      <h2 className="mt-1 font-display text-xl font-bold text-on-surface">Đăng và đồng bộ</h2>
+    </header> : null}
     <header className="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant/50 pb-4">
       <div className="flex min-w-0 items-center gap-3">
         <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-channel-paper text-carbon"><ChannelBrandIcon code="woocommerce" /></span>
         <div className="min-w-0">
-          <h2 className="truncate font-body text-base font-semibold text-on-surface">{storeLabel}</h2>
+          <h3 className="truncate font-body text-base font-semibold text-on-surface">{storeLabel}</h3>
           <p className="mt-1 font-body text-caption text-graphite">{state?.channel_connected ? 'Đã kết nối' : loading ? 'Đang kiểm tra kết nối' : 'Chưa kết nối'}</p>
         </div>
       </div>
@@ -283,8 +282,6 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
       </section>
 
       {state.publication_state === 'published' && inventoryActivation !== 'active' ? <p role="alert" className="rounded-control border border-badge-blocked-text/25 bg-badge-blocked-bg px-3 py-2 text-xs leading-5 text-badge-blocked-text">Sản phẩm đã đăng nhưng WooCommerce chưa xác minh theo dõi tồn. Kiểm tra quyền cập nhật tồn và thử lại tác vụ tồn kho trước khi coi luồng đăng là hoàn tất.</p> : null}
-      {state.publication_state === 'published' ? <p role="status" className="text-xs leading-5 text-graphite">Số lượng trên cửa hàng có thể khác hạn mức phân bổ chung của Core. Phần bên dưới chỉ rõ hạn mức, số WooCommerce đọc lại, chênh lệch và cách đồng bộ lại nếu cần.</p> : null}
-      {showInventorySync && channelId ? <ProductInventorySync key={`${product.id}:${state.publication_state}:${state.inventory_activation_state}:${inventoryJob?.state ?? ''}`} channelId={channelId} productId={product.id} channelName="WooCommerce" requireListedForActions canWrite={canWrite && state.inventory_write_enabled && !loading && !busy && !inProgress} /> : null}
     </> : loading ? <p role="status" className="text-sm text-graphite">Đang tải trạng thái WooCommerce…</p> : null}
 
     {inProgress && latest ? <ProductChannelProgressNotice channelName="WooCommerce" detail={latest.operation === 'publish' ? 'Đang mở bán và xác minh quản lý tồn kho.' : `${wooOperationLabel(latest.operation)} đang được đồng bộ.`} /> : null}

@@ -24,6 +24,7 @@ type InventoryResyncService struct {
 	pool              *pgxpool.Pool
 	capability        InventoryWriteCapability
 	previewCapability InventoryWriteCapability
+	previewReader     StockReader
 	policy            *QuotaPolicy
 }
 
@@ -267,6 +268,11 @@ func (s *InventoryResyncService) WithAllocation(policy *QuotaPolicy) *InventoryR
 // enabling the separate event-based manual resync route outside EDA mode.
 func (s *InventoryResyncService) WithAllocationCapability(capability InventoryWriteCapability) *InventoryResyncService {
 	s.previewCapability = capability
+	return s
+}
+
+func (s *InventoryResyncService) WithAllocationReader(reader StockReader) *InventoryResyncService {
+	s.previewReader = reader
 	return s
 }
 

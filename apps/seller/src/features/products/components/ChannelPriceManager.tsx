@@ -84,10 +84,12 @@ export function ChannelPriceManager({ productId, canWrite, channelCodes, onSaved
   };
   const visibleRows = channelCodes ? rows.filter((row) => channelCodes.includes(row.channel_code)) : rows;
 
-  return <Card className="grid min-w-0 gap-4 p-5">
-    <header>
-      <h2 className="font-display text-lg font-bold text-on-surface">Giá riêng theo kênh</h2>
+  return <section className="grid min-w-0 gap-4">
+    <header className="border-b border-outline-variant/60 pb-4">
+      <p className="font-body text-caption font-semibold uppercase tracking-[0.12em] text-octo-ember">GIÁ THEO KÊNH BÁN</p>
+      <h2 className="mt-1 font-display text-xl font-bold text-on-surface">Giá riêng theo kênh</h2>
     </header>
+    <Card className="grid min-w-0 gap-4 p-5">
     {loading ? <LoadingState label="Đang tải giá theo kênh…" /> : null}
     {!loading && error ? <ErrorState error={error} retry={() => void load()} /> : null}
     {!loading && !error && rows.length === 0 ? <EmptyState title="Chưa có kênh đang kết nối" detail="Kết nối một kênh bán để xem hoặc đặt giá riêng theo SKU." /> : null}
@@ -134,7 +136,8 @@ export function ChannelPriceManager({ productId, canWrite, channelCodes, onSaved
       })}
     </div>
     {!canWrite ? <p className="text-caption text-graphite">Chỉ ADMIN có quyền thay đổi giá theo kênh.</p> : null}
-  </Card>;
+    </Card>
+  </section>;
 }
 
 function priceKey(row: ChannelVariantPrice) { return `${row.channel_id}:${row.variant_id}`; }

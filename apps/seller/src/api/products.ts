@@ -193,7 +193,18 @@ async function readProductMediaMutation(response: Response): Promise<ProductMedi
   if (!response.ok) {
     let error: unknown;
     try { error = await response.json(); } catch { error = undefined; }
-    if (error && typeof error === 'object') throw new ApiRequestError(parseApiError(error), response.status);
+    if (error && typeof error === 'object') {
+      const parsed = parseApiError(error);
+      const messages: Record<string, string> = {
+        INVALID_IMAGE: 'Không đọc được ảnh JPG/PNG hợp lệ. Hãy xuất lại ảnh rồi thử lại; ảnh tải lên cần dưới 5 MB, 40 megapixel và tối đa 10.000 px mỗi chiều.',
+        FILE_TOO_LARGE: 'Ảnh tải lên vượt quá 5 MB. Hãy chọn một ảnh nhỏ hơn.',
+        PRODUCT_MEDIA_LIMIT: 'Nhóm ảnh đã đạt giới hạn: 50 ảnh mỗi nhóm, 100 ảnh hoặc tổng 50 MB cho một sản phẩm. Hãy xóa bớt ảnh rồi thử lại.',
+        PRODUCT_REVISION_STALE: 'Sản phẩm vừa được thay đổi. Hãy làm mới danh sách ảnh rồi tải lại các ảnh chưa hoàn tất.',
+        UNSUPPORTED_MEDIA_TYPE: 'Định dạng ảnh chưa được hỗ trợ. Hãy chọn JPG, PNG, WebP hoặc AVIF.',
+      };
+      throw new ApiRequestError({ ...parsed, message: messages[parsed.code] ?? parsed.message }, response.status);
+    }
+    if (response.status === 413) throw new Error('Ảnh tải lên vượt quá giới hạn dung lượng của máy chủ. Hãy chọn ảnh dưới 5 MB.');
     throw new Error(`Không thể cập nhật ảnh sản phẩm (HTTP ${response.status}).`);
   }
   const result: unknown = await response.json();
@@ -204,6 +215,7 @@ async function readProductMediaMutation(response: Response): Promise<ProductMedi
 }
 
 export async function uploadProductMedia(productId: string, file: File, expectedProductVersion: number, idempotencyKey: string, variantId?: string): Promise<ProductMediaCollection> {
+  const bytes = await file.arrayBuffer();
   return readProductMediaMutation(await apiFetch(`/api/v1/products/${encodeURIComponent(productId)}/media`, {
     method: 'POST',
     headers: {
@@ -212,7 +224,7 @@ export async function uploadProductMedia(productId: string, file: File, expected
       'X-Expected-Product-Version': String(expectedProductVersion),
       ...(variantId ? { 'X-Product-Variant-ID': variantId } : {}),
     },
-    body: file,
+    body: bytes,
   }));
 }
 

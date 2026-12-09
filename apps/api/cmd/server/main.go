@@ -516,7 +516,7 @@ func run(logger *slog.Logger) error {
 			resyncService = syncing.NewInventoryResyncService(pool, capability).WithAllocation(allocation)
 		}
 	}
-	deps.SyncInventoryResync = resyncService
+	deps.SyncInventoryResync = resyncService.WithAllocationReader(stockReader)
 	var allocationOrchestrator *syncing.AllocationOrchestrator
 	if delivery != nil && stockReader != nil {
 		allocationOrchestrator = syncing.NewAllocationOrchestrator(pool, delivery, stockReader, allocation, logger).

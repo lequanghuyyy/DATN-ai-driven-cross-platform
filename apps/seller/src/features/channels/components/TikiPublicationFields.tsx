@@ -6,7 +6,7 @@ import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
 import { ApiRequestError } from '../../../core/api-error';
-import { noExpiryAttribute, tikiManagedAttributes, tikiOEMBrand } from './tiki-publication-defaults';
+import { noExpiryAttribute, requiredTikiAttribute, tikiManagedAttributes, tikiOEMBrand } from './tiki-publication-defaults';
 
 const coreFields = new Set(['name', 'description', 'sku', 'image', 'price']);
 const measurementCodes = new Set(['product_height', 'product_length', 'product_width', 'product_weight_kg']);
@@ -101,6 +101,9 @@ export function TikiPublicationFields({ productId, channelId, spec, onChange, di
     const values = { ...core.attributes, ...measurementsFromCore(core) };
     let changed = false;
     for (const attribute of metadata.attributes ?? []) {
+      if (attribute.code === 'is_warranty_applied' && attribute.input_type === 'boolean' && !(attribute.code in attrs)) {
+        attrs[attribute.code] = ''; changed = true;
+      }
       if (noExpiryAttribute(attribute)) {
         if (attrs[attribute.code] !== '0') { attrs[attribute.code] = '0'; changed = true; }
         continue;
@@ -139,8 +142,13 @@ export function TikiPublicationFields({ productId, channelId, spec, onChange, di
   useEffect(() => {
     const brandReady = spec.brand_id === tikiOEMBrand.id && spec.attributes.brand === tikiOEMBrand.name && Boolean(brandInfo?.is_active && brandInfo.is_document_required === false && sameName(brandInfo.name, tikiOEMBrand.name));
     const documentsReady = documents && ['verified', 'permission_denied'].includes(documents.documents_status ?? '') && (documents.documents ?? []).every((doc) => spec.certificates.some((cert) => cert.document_id === doc.id && cert.type === doc.type && cert.url.trim().startsWith('https://')));
-    onDocumentsReadyChange?.(connected && Boolean(metadata && spec.category_id && documentsReady && brandReady) && !documentsError && !brandError);
-  }, [connected, spec.category_id, spec.brand_id, spec.attributes.brand, spec.certificates, brandInfo, metadata, documents, documentsError, brandError, onDocumentsReadyChange]);
+    const attributesReady = metadata?.attributes?.every((field) => {
+      if (!requiredTikiAttribute(field) || tikiManagedAttributes.has(field.code) || noExpiryAttribute(field)) return true;
+      const value = spec.attributes[field.code] ?? '';
+      return field.input_type === 'boolean' ? value === '0' || value === '1' : Boolean(value.trim());
+    }) ?? Boolean(metadata);
+    onDocumentsReadyChange?.(connected && Boolean(metadata && spec.category_id && documentsReady && brandReady && attributesReady) && !documentsError && !brandError);
+  }, [connected, spec.category_id, spec.brand_id, spec.attributes, spec.certificates, brandInfo, metadata, documents, documentsError, brandError, onDocumentsReadyChange]);
 
   const fields = (metadata?.attributes ?? []).filter((field) => !tikiManagedAttributes.has(field.code) && !noExpiryAttribute(field));
   const measurements = measurementsFromCore(core);
@@ -160,7 +168,7 @@ export function TikiPublicationFields({ productId, channelId, spec, onChange, di
         {metadata && spec.category_id && !categories.some((choice) => choice.id === spec.category_id) ? <option value={spec.category_id}>{metadata.category_name}</option> : null}
         {categories.map((choice) => <option key={choice.id} value={choice.id}>{choice.name}</option>)}
       </Select>
-      {fields.filter((field) => field.is_required).map((field) => <TikiAttributeField key={`${spec.category_id}:${field.id}`} channelId={channelId} attribute={field} value={spec.attributes[field.code] ?? ''} coreValue={measurements[field.code]} onChange={(value) => setAttribute(field, value)} />)}
+      {fields.filter(requiredTikiAttribute).map((field) => <TikiAttributeField key={`${spec.category_id}:${field.id}`} channelId={channelId} attribute={field} value={spec.attributes[field.code] ?? ''} coreValue={measurements[field.code]} onChange={(value) => setAttribute(field, value)} />)}
     </fieldset>
     {categoryRejected ? <p role="status" className="text-sm text-error">Danh mục đã lưu chưa mở cho tài khoản cá nhân. Hãy tìm và chọn lại danh mục phù hợp.</p> : null}
     {attributesError ? <ErrorState error={attributesError} retry={() => setAttributesRevision((value) => value + 1)} /> : null}
@@ -213,10 +221,10 @@ function TikiAttributeField({ channelId, attribute, value, coreValue, onChange }
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [channelId, attribute.id, attribute.code, selection, query]);
   const suggestions = matchingChoices(choices, query);
-  const label = `${attribute.display_name || attribute.code}${attribute.is_required ? ' *' : ''}`;
+  const label = `${attribute.display_name || attribute.code}${requiredTikiAttribute(attribute) ? ' *' : ''}`;
   if (coreValue) return <Input label={label} value={coreValue} readOnly hint="Lấy từ thuộc tính sản phẩm" />;
   if (!editableInputs.has(attribute.input_type)) return <p role="status" className="text-sm text-error">{label}: loại dữ liệu này chưa được hỗ trợ. Cần hoàn tất yêu cầu của Tiki trước khi gửi.</p>;
-  if (attribute.input_type === 'boolean') return <Select label={label} value={value} onChange={(event) => onChange(event.target.value)}><option value="">Chọn giá trị</option><option value="1">Có</option><option value="0">Không</option></Select>;
+  if (attribute.input_type === 'boolean') return <Select label={label} value={value} required={requiredTikiAttribute(attribute)} hint={attribute.code === 'is_warranty_applied' ? 'Chọn Có hoặc Không. Nếu sản phẩm không áp dụng bảo hành, chọn Không.' : undefined} onChange={(event) => onChange(event.target.value)}><option value="">Chọn Có hoặc Không</option><option value="1">Có</option><option value="0">Không</option></Select>;
   if (attribute.input_type === 'textarea') return <label className="grid gap-2 text-sm font-semibold text-on-surface">{label}<textarea className="min-h-28 w-full rounded-control border border-outline-variant bg-pure-white p-3 font-normal focus:border-carbon focus:outline-none focus:ring-2 focus:ring-carbon/20" value={value} maxLength={2048} onChange={(event) => onChange(event.target.value)} /></label>;
   if (!selection) return <Input label={label} value={value} maxLength={2048} onChange={(event) => onChange(event.target.value)} />;
   if (attribute.input_type === 'select') return <div className="grid min-w-0 gap-2">

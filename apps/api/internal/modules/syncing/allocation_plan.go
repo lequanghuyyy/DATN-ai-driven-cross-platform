@@ -162,6 +162,15 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 	if policy == nil {
 		policy, _ = NewQuotaPolicy(nil)
 	}
+	var observations map[string]ChannelStockSnapshot
+	var readIssues map[string]string
+	if request.Interactive {
+		var err error
+		observations, readIssues, err = s.readAllocationPreviewStock(ctx, request.VariantID, requested)
+		if err != nil {
+			return AllocationPlanPreview{}, err
+		}
+	}
 
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
 	if err != nil {
@@ -452,6 +461,11 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 		if !willParticipate && !(request.automaticCore && listing.listed && listing.state == "leaving") {
 			continue
 		}
+		// Keep live observations in this immutable preview, without replacing the sync baseline.
+		if snapshot, ok := observations[listing.id]; ok {
+			listing.reported = pgtype.Int8{Int64: snapshot.Quantity, Valid: true}
+			listing.reportedAt = pgtype.Timestamptz{Time: snapshot.ObservedAt, Valid: true}
+		}
 		previewCapability := s.previewCapability
 		if previewCapability == nil {
 			previewCapability = s.capability
@@ -472,6 +486,9 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 		if listing.reportedAt.Valid {
 			item.ReportedAt = listing.reportedAt.Time.UTC().Format(time.RFC3339Nano)
 		}
+		if issue := readIssues[listing.id]; issue != "" {
+			item.Issues = append(item.Issues, issue)
+		}
 		switch {
 		case willParticipate && listing.currentlyParticipating:
 			item.PlannedState = "continuing"
@@ -486,7 +503,9 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 			item.ProposedQuantity = targets[listing.id]
 		}
 		baseline, deltaBasis := int64(0), "unknown"
-		if listing.currentTarget.Valid {
+		if request.Interactive && listing.reported.Valid {
+			baseline, deltaBasis = listing.reported.Int64, "reported"
+		} else if listing.currentTarget.Valid {
 			baseline, deltaBasis = listing.currentTarget.Int64, "target"
 		} else if listing.reported.Valid {
 			baseline, deltaBasis = listing.reported.Int64, "reported"

@@ -216,6 +216,9 @@ func (c *Client) validatedAttributes(ctx context.Context, token string, spec *Pu
 	result := map[string]any{}
 	for _, attr := range schema.Data {
 		value, provided := spec.Attributes[attr.Code]
+		if warrantySelectionAttribute(attr.Code, attr.Input) && (!provided || strings.TrimSpace(value) == "") {
+			return nil, fmt.Errorf("TIKI_WARRANTY_SELECTION_REQUIRED")
+		}
 		if noExpiryAttribute(attr.Name, attr.Input) {
 			value, provided = "0", true
 		}

@@ -158,7 +158,8 @@ func (h Handler) PreviewAllocation(w http.ResponseWriter, r *http.Request) {
 		request.ActorUserID = principal.User.ID
 	}
 	request.Interactive = true
-	ctx, cancel := h.context(r)
+	// A preview independently reads every selected channel before opening its DB transaction.
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	plan, err := h.Allocation.PreviewAllocation(ctx, request)
 	switch {

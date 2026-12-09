@@ -212,9 +212,12 @@ func (c *Client) publicationOptions(ctx context.Context, token, resource string,
 		if response.Data == nil || len(response.Data) > 500 {
 			return result, ErrInvalid
 		}
-		for _, attr := range response.Data {
+		for index, attr := range response.Data {
 			if attr.ID == "" || !attributeCode.MatchString(attr.Code) || len(attr.Name) > 500 {
 				return result, ErrInvalid
+			}
+			if warrantySelectionAttribute(attr.Code, attr.Input) {
+				response.Data[index].Required = true
 			}
 		}
 		result.Attributes = response.Data

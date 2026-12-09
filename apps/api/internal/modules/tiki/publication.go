@@ -282,5 +282,10 @@ func CreateIssues(spec *PublicationSpec, core PublicationProjection) []Publicati
 	if spec != nil && (len(spec.WarehouseIDs) != 1 || !supportedCreateModel(spec.OperationModel)) {
 		result = append(result, PublicationIssue{"TIKI_SINGLE_SELLER_WAREHOUSE_REQUIRED", "Cần một kho seller và mô hình dropship, backorder, seller_backorder hoặc cross_border đã đăng ký.", "warehouse_ids"})
 	}
+	if spec != nil {
+		if value, present := spec.Attributes["is_warranty_applied"]; present && value != "0" && value != "1" {
+			result = append(result, PublicationIssue{"TIKI_WARRANTY_SELECTION_REQUIRED", "Chọn Có hoặc Không ở mục Sản phẩm có được bảo hành không? trước khi gửi Tiki.", "is_warranty_applied"})
+		}
+	}
 	return result
 }

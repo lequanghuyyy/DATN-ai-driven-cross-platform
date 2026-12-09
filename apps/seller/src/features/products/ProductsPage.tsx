@@ -3,6 +3,7 @@ import { href, navigate } from '../../app/routes';
 import { listProducts, type ProductQuery, type ProductSummary } from '../../api/products';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { Button } from '../../components/ui/Button';
+import { useSuccessToast } from '../../components/ui/SuccessToast';
 import { getProducts, type DemoMode } from '../../mocks/mock-api';
 import { useApiPage } from '../shared/useApiPage';
 import { useSystemSnapshot } from '../shared/useSystemSnapshot';
@@ -35,6 +36,7 @@ function exportRecord(row: ProductApiRow): ProductExportRecord {
 }
 
 export function ProductsPage({ mode, canManageCatalog = false }: { mode: DemoMode; canManageCatalog?: boolean }) {
+  const { showSuccess, successToast } = useSuccessToast();
   const [filters, setFilters] = useState<ProductFilters>(initialFilters);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [viewMode, setViewMode] = useState<ProductViewMode>('table');
@@ -170,9 +172,10 @@ export function ProductsPage({ mode, canManageCatalog = false }: { mode: DemoMod
 
   return (
     <section className="mx-auto flex w-full max-w-[1240px] flex-col gap-7 py-8">
+      {successToast}
       <ProductsHeader canWrite={canWrite} disabledReason={disabledReason} onAdd={() => setShowCreate(true)} onImport={() => setShowImport(true)} onExport={() => setShowExport((value) => !value)} />
       {!canWrite ? <p className="font-body text-caption text-graphite">{disabledReason}</p> : null}
-      {showCreate && canWrite ? <CreateProductPanel onClose={() => setShowCreate(false)} onCreated={refresh} /> : null}
+      {showCreate && canWrite ? <CreateProductPanel onClose={() => setShowCreate(false)} onCreated={() => { showSuccess('Tạo sản phẩm thành công.'); refresh(); }} /> : null}
       {showImport && canWrite ? <ProductImportPanel canWrite={canWrite} disabledReason={disabledReason} onCommitted={refresh} /> : null}
       {showExport ? <section aria-label="Xuất catalog CSV" className="grid gap-3 rounded-card border border-line bg-white p-5"><div><h2 className="font-display font-bold">Phạm vi xuất CSV</h2><p className="font-body text-caption text-graphite">UTF-8 BOM, chỉ gồm các trường public của product summary. “Đang lọc” và “Tất cả” đi hết server pagination.</p></div><div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => void runExport('filtered')} loading={exporting === 'filtered'}>Xuất đang lọc</Button><Button size="sm" variant="secondary" onClick={() => void runExport('all')} loading={exporting === 'all'}>Xuất tất cả</Button><Button size="sm" variant="secondary" disabled={selectedIds.size === 0 || !isApi} onClick={() => void runExport('selected')} loading={exporting === 'selected'}>Xuất {selectedIds.size} đã chọn</Button></div>{exportError ? <p role="alert" className="text-error">{exportError}</p> : null}</section> : null}
       {apiPage.source === 'fixture' && apiPage.error ? <div className="flex items-center"><Button variant="secondary" size="sm" onClick={apiPage.refresh}>Thử lại</Button></div> : null}

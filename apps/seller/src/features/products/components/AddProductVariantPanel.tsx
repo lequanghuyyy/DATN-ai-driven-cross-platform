@@ -5,6 +5,7 @@ import { AiVariantSuggestion, type VariantSketch } from '../../ai-assist/AiSugge
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { newIdempotencyKey } from '../product.write';
+import { PRODUCT_IMAGE_ACCEPT, prepareProductImage } from '../product.image';
 
 type Form = { sku: string; color: string; size: string; price: string; barcode: string; length: string; width: string; height: string; weight: string };
 const empty: Form = { sku: '', color: '', size: '', price: '', barcode: '', length: '', width: '', height: '', weight: '' };
@@ -43,9 +44,6 @@ export function AddProductVariantPanel({ productId, canWrite, disabledReason, on
     if (dimensions.some(Boolean) && dimensions.some((value) => !/^\d+(\.\d{1,2})?$/.test(value) || value.length > 12 || Number(value) <= 0 || Number(value) > 100000)) {
       setError('Nhập đủ chiều dài, rộng, cao và cân nặng lớn hơn 0; tối đa 2 chữ số thập phân.'); return;
     }
-    if (file && (!['image/jpeg', 'image/png'].includes(file.type) || file.size < 1 || file.size > 5 * 1024 * 1024)) {
-      setError('Chọn ảnh JPEG hoặc PNG có dung lượng tối đa 5 MB.'); return;
-    }
     if (created && !file) { setError('Chọn lại ảnh để hoàn tất tạo SKU.'); return; }
     const input: CreateProductVariantInput = {
       sku, color, size,
@@ -59,13 +57,14 @@ export function AddProductVariantPanel({ productId, canWrite, disabledReason, on
     setBusy(true); setError(null); setSaved(null);
     let variantCreated = false;
     try {
+      const image = file ? await prepareProductImage(file) : null;
       const variant = await createProductVariant(productId, input, attempt.current.key);
       variantCreated = true;
       setCreated(true);
-      if (file) {
+      if (image) {
         const media = await listProductMedia(productId);
         if (!media.media.some((item) => item.variant_id === variant.id)) {
-          await uploadProductMedia(productId, file, media.product_version, newIdempotencyKey('product-media-upload'), variant.id);
+          await uploadProductMedia(productId, image.file, media.product_version, newIdempotencyKey('product-media-upload'), variant.id);
         }
       }
       attempt.current = null;
@@ -105,8 +104,9 @@ export function AddProductVariantPanel({ productId, canWrite, disabledReason, on
           <Input label="Cân nặng kiện hàng (kg)" inputMode="decimal" value={form.weight} disabled={busy || !canWrite} onChange={(event) => setForm((current) => ({ ...current, weight: event.target.value }))} />
         </fieldset>
         <p className="font-body text-caption text-graphite">Thông số kiện hàng không bắt buộc, nhưng cần nhập đủ cả bốn giá trị để đăng SKU lên Lazada.</p>
-        <label className="grid gap-1 font-body text-body-sm">Ảnh cho SKU (JPEG hoặc PNG, tối đa 5 MB)
-          <input ref={fileInput} type="file" accept="image/jpeg,image/png" disabled={busy || !canWrite} onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+        <label className="grid gap-2 rounded-control border border-dashed border-outline-variant bg-surface-container-low p-4 font-body text-body-sm">Ảnh cho SKU (không bắt buộc)
+          <input ref={fileInput} type="file" accept={PRODUCT_IMAGE_ACCEPT} disabled={busy || !canWrite} onChange={(event) => { setFile(event.target.files?.[0] ?? null); setError(null); }} className="min-h-11 max-w-full text-caption file:mr-3 file:rounded-control file:border-0 file:bg-pure-white file:px-3 file:py-2 file:font-semibold" />
+          <span className="text-caption text-graphite">JPG, PNG, WebP hoặc AVIF. Ảnh được kiểm tra và tối ưu trước khi lưu; bạn cũng có thể thêm ảnh sau trong Thư viện ảnh.</span>
         </label>
         {error ? <p role="alert" className="font-body text-body-sm text-error">{error}</p> : null}
         {saved ? <p role="status" className="font-body text-body-sm text-badge-progress-text">Đã thêm {saved}; tồn kho hiện bằng 0.</p> : null}

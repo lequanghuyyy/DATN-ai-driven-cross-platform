@@ -10,6 +10,9 @@ export const tikiManagedAttributes = new Set([
 export const noExpiryAttribute = (field: TikiPublicationAttribute) =>
   field.input_type === 'boolean' && field.display_name?.toLocaleLowerCase('vi').includes('hạn sử dụng');
 
+export const requiredTikiAttribute = (field: TikiPublicationAttribute) =>
+  field.is_required || field.code === 'is_warranty_applied' && field.input_type === 'boolean';
+
 export function withTikiDefaults(spec?: TikiPublicationSpec): TikiPublicationSpec {
   return {
     category_id: '', option_attributes: [], ...spec,
