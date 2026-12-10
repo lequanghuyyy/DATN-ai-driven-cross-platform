@@ -14,9 +14,11 @@ import (
 	"net/http"
 	"net/textproto"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
@@ -26,10 +28,12 @@ const apiBase = "https://api.lazada.vn/rest"
 const authBase = "https://auth.lazada.com"
 
 var ErrRemote = errors.New("Lazada API request failed")
+var banSeconds = regexp.MustCompile(`(?i)ban will last ([0-9]+) seconds?`)
 
 type APIError struct {
-	Code      string
-	Retryable bool
+	Code       string
+	Retryable  bool
+	RetryAfter time.Duration
 }
 
 func (e *APIError) Error() string { return "Lazada API: " + e.Code }
@@ -39,6 +43,17 @@ type Client struct {
 	http              *http.Client
 	apiBase, authBase string
 	pollDelay         time.Duration
+	limitMu           sync.Mutex
+	appBlockedUntil   time.Time
+}
+
+func (c *Client) appLimit() error {
+	c.limitMu.Lock()
+	defer c.limitMu.Unlock()
+	if remaining := time.Until(c.appBlockedUntil); remaining > 0 {
+		return &APIError{Code: "AppCallLimit", RetryAfter: remaining}
+	}
+	return nil
 }
 
 func NewClient(cfg config.LazadaConfig) *Client {
@@ -92,6 +107,11 @@ func (c *Client) call(ctx context.Context, base, method, path, token string, bus
 	if c == nil || c.cfg.AppKey == "" || c.cfg.AppSecret == "" {
 		return ErrRemote
 	}
+	if base == c.apiBase {
+		if err := c.appLimit(); err != nil {
+			return err
+		}
+	}
 	params, err := c.signedParams(path, token, business)
 	if err != nil {
 		return err
@@ -132,7 +152,8 @@ func (c *Client) readResponse(resp *http.Response, target any) error {
 		return ErrRemote
 	}
 	var envelope struct {
-		Code json.RawMessage `json:"code"`
+		Code    json.RawMessage `json:"code"`
+		Message string          `json:"message"`
 	}
 	if err := json.Unmarshal(data, &envelope); err != nil {
 		return &APIError{Code: "INVALID_RESPONSE"}
@@ -148,7 +169,21 @@ func (c *Client) readResponse(resp *http.Response, target any) error {
 		}) >= 0 {
 			code = "API_REJECTED"
 		}
-		return &APIError{Code: code, Retryable: code == "ApiCallLimit" || code == "901" || code == "1000"}
+		apiErr := &APIError{Code: code, Retryable: code == "ApiCallLimit" || code == "SellerCallLimit" || code == "E1002" || code == "901" || code == "1000"}
+		if code == "AppCallLimit" {
+			apiErr.RetryAfter = time.Minute
+			if match := banSeconds.FindStringSubmatch(envelope.Message); len(match) == 2 {
+				if seconds, err := strconv.ParseInt(match[1], 10, 64); err == nil && seconds > 0 && seconds <= 7*24*60*60 {
+					apiErr.RetryAfter = time.Duration(seconds) * time.Second
+				}
+			}
+			c.limitMu.Lock()
+			if until := time.Now().Add(apiErr.RetryAfter); until.After(c.appBlockedUntil) {
+				c.appBlockedUntil = until
+			}
+			c.limitMu.Unlock()
+		}
+		return apiErr
 	}
 	if target != nil && json.Unmarshal(data, target) != nil {
 		return &APIError{Code: "INVALID_RESPONSE"}
@@ -164,7 +199,7 @@ func (c *Client) withRetry(ctx context.Context, attempt func() error) error {
 		if err == nil || !errors.As(err, &apiErr) || !apiErr.Retryable || i == 2 {
 			return err
 		}
-		wait := time.Duration(250<<i) * time.Millisecond
+		wait := time.Duration(1<<i) * time.Second
 		timer := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
@@ -269,6 +304,9 @@ func (c *Client) postMultipart(ctx context.Context, path, token string, business
 		return ErrRemote
 	}
 	return c.withRetry(ctx, func() error {
+		if err := c.appLimit(); err != nil {
+			return err
+		}
 		params, err := c.signedParams(path, token, business)
 		if err != nil {
 			return err

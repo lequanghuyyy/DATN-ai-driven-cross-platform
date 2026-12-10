@@ -19,6 +19,6 @@ export function withTikiDefaults(spec?: TikiPublicationSpec): TikiPublicationSpe
     brand_id: tikiOEMBrand.id,
     certificates: (spec?.certificates ?? []).filter((certificate) => certificate.type !== 'brand'),
     attributes: { ...spec?.attributes, brand: tikiOEMBrand.name, Organization_name: 'octoflow', Organization_address: 'Octoflow', origin: 'Việt Nam' },
-    image_urls: [], operation_model: 'dropship', warehouse_ids: ['425372'], initial_state: 'inactive',
+    image_urls: [], operation_model: spec?.operation_model || 'dropship', warehouse_ids: ['425372'], initial_state: 'inactive',
   };
 }

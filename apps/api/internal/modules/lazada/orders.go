@@ -110,6 +110,10 @@ func (p *OrderPoller) Run(ctx context.Context) error {
 	if interval <= 0 {
 		interval = config.DefaultOrderPollInterval
 	}
+	// Fast webhook handling remains separate; polling every 10 seconds exhausts test app quotas.
+	if interval < time.Minute {
+		interval = time.Minute
+	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -250,11 +254,43 @@ func (p *OrderPoller) PollChannel(ctx context.Context, channelID string) (proces
 	if minimum := end.Add(-30 * 24 * time.Hour); start.Before(minimum) {
 		start = minimum
 	}
-	processed = 0
+	sortDirection := "DESC"
+	// Cover an overnight quota ban before catching up bounded historical windows.
+	if recent := end.Add(-48 * time.Hour); start.Before(recent) {
+		processed, err = p.pollOrderWindow(ctx, channelID, shopID, token, recent, end, "DESC")
+		if err != nil {
+			return processed, err
+		}
+		end = start.Add(6 * time.Hour)
+		if end.After(recent) {
+			end = recent
+		}
+		sortDirection = "ASC"
+	}
+	count, err := p.pollOrderWindow(ctx, channelID, shopID, token, start, end, sortDirection)
+	processed += count
+	if err != nil {
+		return processed, err
+	}
+	tx, err := p.Pool.Begin(ctx)
+	if err != nil {
+		return processed, err
+	}
+	defer tx.Rollback(context.Background())
+	if _, err = tx.Exec(ctx, `UPDATE lazada_order_poll_checkpoints SET cursor_at=$2,last_success_at=clock_timestamp(),last_error_code=NULL WHERE channel_id=$1::uuid`, channelID, end); err != nil {
+		return processed, err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE lazada_connections SET capabilities=jsonb_set(capabilities,'{orders_read}','true'::jsonb),updated_at=clock_timestamp() WHERE channel_id=$1::uuid AND status='connected'`, channelID); err != nil {
+		return processed, err
+	}
+	return processed, tx.Commit(ctx)
+}
+
+func (p *OrderPoller) pollOrderWindow(ctx context.Context, channelID, shopID, token string, start, end time.Time, sortDirection string) (processed int, err error) {
 	seenOrders := make(map[string]bool)
 	for offset := 0; offset <= 5000; offset += 100 {
 		var page ordersPage
-		err = p.Client.Get(ctx, "/orders/get", token, url.Values{"update_after": {start.Format(time.RFC3339)}, "update_before": {end.Format(time.RFC3339)}, "sort_by": {"updated_at"}, "sort_direction": {"ASC"}, "limit": {"100"}, "offset": {strconv.Itoa(offset)}}, &page)
+		err = p.Client.Get(ctx, "/orders/get", token, url.Values{"update_after": {start.Format(time.RFC3339)}, "update_before": {end.Format(time.RFC3339)}, "sort_by": {"updated_at"}, "sort_direction": {sortDirection}, "limit": {"100"}, "offset": {strconv.Itoa(offset)}}, &page)
 		if err != nil {
 			return processed, err
 		}
@@ -284,22 +320,27 @@ func (p *OrderPoller) PollChannel(ctx context.Context, channelID string) (proces
 			return processed, fmt.Errorf("Lazada order pagination exceeded safe offset range")
 		}
 	}
-	tx, err := p.Pool.Begin(ctx)
-	if err != nil {
-		return processed, err
-	}
-	defer tx.Rollback(context.Background())
-	if _, err = tx.Exec(ctx, `UPDATE lazada_order_poll_checkpoints SET cursor_at=$2,last_success_at=clock_timestamp(),last_error_code=NULL WHERE channel_id=$1::uuid`, channelID, end); err != nil {
-		return processed, err
-	}
-	if _, err = tx.Exec(ctx, `UPDATE lazada_connections SET capabilities=jsonb_set(capabilities,'{orders_read}','true'::jsonb),updated_at=clock_timestamp() WHERE channel_id=$1::uuid AND status='connected'`, channelID); err != nil {
-		return processed, err
-	}
-	return processed, tx.Commit(ctx)
+	return processed, nil
 }
 
 func (p *OrderPoller) processOrder(ctx context.Context, channelID, shopID, token string, header orderHeader) error {
 	orderID := string(header.ID)
+	// Explicit receipt reloads have no header timestamp and must always read back.
+	if header.UpdatedAt != "" {
+		updated, err := parseRemoteTime(header.UpdatedAt)
+		if err != nil {
+			return err
+		}
+		var unchanged bool
+		if err := p.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM lazada_order_receipts r WHERE channel_id=$1::uuid AND external_order_id=$2
+			AND last_remote_updated_at >= $3 AND ingestion_status IN ('processed','quarantined','needs_attention')
+			AND (core_order_id IS NULL OR EXISTS(SELECT 1 FROM order_external_snapshots x WHERE x.order_id=r.core_order_id AND x.external_created_at IS NOT NULL)))`, channelID, orderID, updated).Scan(&unchanged); err != nil {
+			return err
+		}
+		if unchanged {
+			return nil
+		}
+	}
 	var latest struct {
 		Data orderHeader `json:"data"`
 	}
@@ -468,6 +509,9 @@ func makeOrderEvent(shopID, channelID string, header orderHeader, updated time.T
 	event := orders.CanonicalOrderEvent{ShopID: shopID, ChannelID: channelID, ExternalOrderID: string(header.ID), EventType: eventType, ExternalStatus: status, Source: "polling", EventTimestamp: updated, Currency: header.Currency, ExternalOrderNumber: string(header.OrderNumber), ExternalUpdatedAt: &updated, ExternalRevision: updated.Format(time.RFC3339Nano), LifecycleTarget: stage,
 		CustomerName: limitText(joinRemoteText(" ", header.CustomerFirstName, header.CustomerLastName), 200), CustomerPhone: limitText(header.CustomerPhone, 64), CustomerEmail: limitText(customerEmail, 200),
 		RecipientName: limitText(recipientName, 200), RecipientPhone: limitText(recipientPhone, 64), DeliveryAddress: limitText(address, 500), DeliveryNote: limitText(header.BuyerNote, 500), DeliveryMethod: limitText(deliveryMethod, 100)}
+	if created, err := parseRemoteTime(header.CreatedAt); err == nil {
+		event.ExternalCreatedAt = &created
+	}
 	if eventType == orders.InboundCancelled {
 		event.Reason = "Lazada item status canceled"
 	}
@@ -478,6 +522,7 @@ func makeOrderEvent(shopID, channelID string, header orderHeader, updated time.T
 		Type           string
 		Order          string
 		Updated        string
+		Created        *time.Time
 		Items          []orderItem
 		Customer       string
 		Phone          string
@@ -487,7 +532,7 @@ func makeOrderEvent(shopID, channelID string, header orderHeader, updated time.T
 		Address        string
 		Note           string
 		Method         string
-	}{eventType, string(header.ID), event.ExternalRevision, items, event.CustomerName, event.CustomerPhone, event.CustomerEmail, event.RecipientName, event.RecipientPhone, event.DeliveryAddress, event.DeliveryNote, event.DeliveryMethod})
+	}{eventType, string(header.ID), event.ExternalRevision, event.ExternalCreatedAt, items, event.CustomerName, event.CustomerPhone, event.CustomerEmail, event.RecipientName, event.RecipientPhone, event.DeliveryAddress, event.DeliveryNote, event.DeliveryMethod})
 	digest := sha256.Sum256(encoded)
 	event.EventID = "lzd." + hex.EncodeToString(digest[:16])
 	return event
@@ -529,7 +574,12 @@ func (p *OrderPoller) receive(ctx context.Context, event orders.CanonicalOrderEv
 	if err != nil {
 		return orders.InboundResult{}, err
 	}
-	return p.Inbound.Receive(ctx, canonicalAdapter{}, raw)
+	result, err := p.Inbound.Receive(ctx, canonicalAdapter{}, raw)
+	// A malformed remote order needs review without stopping unrelated orders behind it.
+	if errors.Is(err, orders.ErrValidation) {
+		return orders.InboundResult{Status: orders.InboundQuarantined, Reason: "ORDER_DATA_INVALID"}, nil
+	}
+	return result, err
 }
 func (p *OrderPoller) saveReceipt(ctx context.Context, channelID, orderID string, updated time.Time, status, reason string, items []orderItem) (bool, error) {
 	tx, err := p.Pool.Begin(ctx)

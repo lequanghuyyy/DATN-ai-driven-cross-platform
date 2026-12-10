@@ -62,11 +62,13 @@ type providerOption struct {
 
 type fulfillmentView struct {
 	WriteEnabled    bool              `json:"write_enabled"`
+	SellerDelivery  bool              `json:"seller_delivery"`
 	Items           []fulfillmentItem `json:"items"`
 	PlatformDefault bool              `json:"platform_default"`
 	Providers       []providerOption  `json:"providers"`
 	PackAttempt     string            `json:"pack_attempt"`
 	ReadyAttempt    string            `json:"ready_attempt"`
+	DeliveryAttempt string            `json:"delivery_attempt"`
 }
 
 func numericRemoteID(value string) bool {
@@ -98,12 +100,13 @@ func (h Handler) FulfillOrder(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	action := chi.URLParam(req, "action")
-	if action != "pack" && action != "ready_to_ship" {
+	if action != "pack" && action != "ready_to_ship" && action != "confirm_delivery" {
 		h.fail(w, http.StatusBadRequest, "INVALID_ACTION")
 		return
 	}
 	var input struct {
-		ProviderCode string `json:"provider_code"`
+		ProviderCode      string `json:"provider_code"`
+		DeliveryConfirmed bool   `json:"delivery_confirmed"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, req.Body, 1024)).Decode(&input); err != nil {
 		h.fail(w, http.StatusBadRequest, "INVALID_REQUEST")
@@ -111,6 +114,10 @@ func (h Handler) FulfillOrder(w http.ResponseWriter, req *http.Request) {
 	}
 	if len(input.ProviderCode) > 64 {
 		h.fail(w, http.StatusBadRequest, "INVALID_PROVIDER")
+		return
+	}
+	if action == "confirm_delivery" && !input.DeliveryConfirmed {
+		h.fail(w, http.StatusBadRequest, "DELIVERY_CONFIRMATION_REQUIRED")
 		return
 	}
 	ctx, cancel := context.WithTimeout(req.Context(), 45*time.Second)
@@ -133,7 +140,7 @@ func (h Handler) linkedOrder(ctx context.Context, channelID, orderID string) (st
 		JOIN orders o ON o.id=r.core_order_id
 		WHERE r.channel_id=$1::uuid AND r.external_order_id=$2 AND c.code='lazada' AND c.status='connected'
 		AND l.status='connected' AND l.country='vn' AND o.channel_id=r.channel_id AND o.external_id=r.external_order_id
-		AND o.status NOT IN ('cancelled','delivered') AND r.ingestion_status='processed'`, channelID, orderID).Scan(&shopID)
+		AND o.status <> 'cancelled' AND r.ingestion_status='processed'`, channelID, orderID).Scan(&shopID)
 	return shopID, err
 }
 
@@ -191,8 +198,11 @@ func (h Handler) remoteFulfillmentItems(ctx context.Context, channelID, orderID 
 		if item.TrackingNumber == "" {
 			item.TrackingNumber = old.TrackingNumber
 		}
-		if bool(item.Digital) || bool(item.SOF) {
+		if bool(item.Digital) {
 			return nil, "UNSUPPORTED_FULFILLMENT_TYPE"
+		}
+		if item.SOF != response.Data[0].SOF {
+			return nil, "MIXED_FULFILLMENT_TYPES"
 		}
 	}
 	return response.Data, ""
@@ -225,6 +235,7 @@ func (h Handler) fulfillmentView(ctx context.Context, channelID, orderID string)
 		return fulfillmentView{}, code
 	}
 	view := fulfillmentView{WriteEnabled: h.Config.Enabled && h.Config.WriteEnabled && h.Config.OrderWriteEnabled, Items: make([]fulfillmentItem, 0, len(items)), Providers: []providerOption{}}
+	view.SellerDelivery = bool(items[0].SOF)
 	for _, item := range items {
 		view.Items = append(view.Items, fulfillmentItem{string(item.ID), item.Status, item.PackageID, item.TrackingNumber})
 	}
@@ -240,8 +251,10 @@ func (h Handler) fulfillmentView(ctx context.Context, channelID, orderID string)
 		}
 		if action == "pack" {
 			view.PackAttempt = state
-		} else {
+		} else if action == "ready_to_ship" {
 			view.ReadyAttempt = state
+		} else if action == "confirm_delivery" {
+			view.DeliveryAttempt = state
 		}
 	}
 	err = rows.Err()
@@ -280,6 +293,9 @@ func (h Handler) fulfillmentView(ctx context.Context, channelID, orderID string)
 }
 
 func (h Handler) fulfillOrder(ctx context.Context, channelID, orderID, action, providerCode string) string {
+	if action != "pack" && action != "ready_to_ship" && action != "confirm_delivery" {
+		return "INVALID_ACTION"
+	}
 	if h.OrderPoller == nil || h.OrderPoller.Pool == nil || !numericRemoteID(orderID) {
 		return "ORDER_IMPORT_UNAVAILABLE"
 	}
@@ -349,9 +365,14 @@ func (h Handler) fulfillOrder(ctx context.Context, channelID, orderID, action, p
 		path = "/order/fulfill/pack"
 		param = "packReq"
 	} else {
+		if action == "confirm_delivery" {
+			if reason := validateDBSDelivery(items); reason != "" {
+				return reason
+			}
+		}
 		packages := map[string]bool{}
 		for _, item := range items {
-			if !strings.EqualFold(item.Status, "packed") {
+			if action == "ready_to_ship" && !strings.EqualFold(item.Status, "packed") {
 				return "ITEM_NOT_READY_TO_SHIP"
 			}
 			if item.PackageID == "" {
@@ -369,10 +390,16 @@ func (h Handler) fulfillOrder(ctx context.Context, channelID, orderID, action, p
 		payload, _ = json.Marshal(map[string]any{"packages": list})
 		path = "/order/package/rts"
 		param = "readyToShipReq"
+		if action == "confirm_delivery" {
+			path = "/order/package/sof/delivered"
+			param = "dbsDeliveryReq"
+		}
 	}
+	// DBS confirmation has no idempotency key: never resend an uncertain or partial delivery.
 	command, err := h.OrderPoller.Pool.Exec(ctx, `INSERT INTO lazada_order_fulfillment_attempts(channel_id,external_order_id,action,state)
 		VALUES($1::uuid,$2,$3,'submitting') ON CONFLICT(channel_id,external_order_id,action) DO UPDATE SET state='submitting',updated_at=clock_timestamp()
-		WHERE lazada_order_fulfillment_attempts.state='needs_reconciliation'`, channelID, orderID, action)
+		WHERE lazada_order_fulfillment_attempts.state='needs_reconciliation'
+		AND lazada_order_fulfillment_attempts.action <> 'confirm_delivery'`, channelID, orderID, action)
 	if err != nil {
 		return "ATTEMPT_UNAVAILABLE"
 	}
@@ -380,7 +407,7 @@ func (h Handler) fulfillOrder(ctx context.Context, channelID, orderID, action, p
 		return "ATTEMPT_ALREADY_EXISTS"
 	}
 	var response fulfillmentResult
-	// Retry only follows a fresh read above that still satisfies the action's precondition.
+	// Pack/RTS retries require a fresh read that still satisfies the action's precondition.
 	err = h.Client.call(ctx, h.Client.apiBase, http.MethodPost, path, token, url.Values{param: {string(payload)}}, &response)
 	if err != nil {
 		h.markFulfillmentAttempt(channelID, orderID, action, "needs_reconciliation")
@@ -404,7 +431,11 @@ func (h Handler) fulfillOrder(ctx context.Context, channelID, orderID, action, p
 			}
 		}
 	} else {
-		if reason := validateRTSResult(response, items); reason != "" {
+		prefix := "RTS"
+		if action == "confirm_delivery" {
+			prefix = "DBS_DELIVERY"
+		}
+		if reason := validatePackageResult(response, items, prefix); reason != "" {
 			h.markFulfillmentAttempt(channelID, orderID, action, "needs_reconciliation")
 			return reason
 		}
@@ -444,20 +475,37 @@ func validatePackResult(response fulfillmentResult, orderID string, items []orde
 	return ""
 }
 
-func validateRTSResult(response fulfillmentResult, items []orderItem) string {
+func validateDBSDelivery(items []orderItem) string {
+	if len(items) == 0 {
+		return "ORDER_ITEMS_MISSING"
+	}
+	for _, item := range items {
+		if !bool(item.SOF) || bool(item.Digital) || bool(item.FBL) {
+			return "NOT_DBS_ORDER"
+		}
+		switch strings.ToLower(strings.TrimSpace(item.Status)) {
+		case "ready_to_ship", "shipped", "shipping":
+		default:
+			return "ITEM_NOT_DELIVERABLE"
+		}
+	}
+	return ""
+}
+
+func validatePackageResult(response fulfillmentResult, items []orderItem, prefix string) string {
 	packages := map[string]bool{}
 	for _, item := range items {
 		packages[item.PackageID] = true
 	}
 	if len(response.Result.Data.Packages) != len(packages) {
-		return "RTS_RESULT_INCOMPLETE"
+		return prefix + "_RESULT_INCOMPLETE"
 	}
 	for _, result := range response.Result.Data.Packages {
 		if result.Code != "0" {
-			return "RTS_PACKAGE_FAILED"
+			return prefix + "_PACKAGE_FAILED"
 		}
 		if !packages[result.PackageID] {
-			return "RTS_RESULT_INCOMPLETE"
+			return prefix + "_RESULT_INCOMPLETE"
 		}
 		delete(packages, result.PackageID)
 	}

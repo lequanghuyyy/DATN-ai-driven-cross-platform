@@ -1,17 +1,9 @@
 import { useMemo, useState } from 'react';
 import { Button } from '../../../components/ui/Button';
 import { Select } from '../../../components/ui/Select';
-import { cn } from '../../../lib/cn';
-import type { PosCategory, PosProductFixture } from '../pos.types';
+import { categoryLabel } from '../../../lib/category';
+import type { PosProductFixture } from '../pos.types';
 import { ProductCard } from './ProductCard';
-
-const categoryLabels: ReadonlyArray<{ value: 'all' | PosCategory; label: string }> = [
-  { value: 'all', label: 'Tất cả' },
-  { value: 'shoes', label: 'Giày' },
-  { value: 'bags', label: 'Túi & Da' },
-  { value: 'apparel', label: 'Thời trang' },
-  { value: 'accessories', label: 'Phụ kiện' },
-];
 
 export function ProductCatalogPanel({
   products,
@@ -36,22 +28,24 @@ export function ProductCatalogPanel({
   loadMoreError: unknown;
   onLoadMore: () => void;
 }) {
-  const [category, setCategory] = useState<'all' | PosCategory>('all');
+  const [category, setCategory] = useState('');
   const [color, setColor] = useState('all');
   const [size, setSize] = useState('all');
 
-  const colors = useMemo(() => Array.from(new Set(products.map((product) => product.color))), [products]);
-  const sizes = useMemo(() => Array.from(new Set(products.map((product) => product.size))), [products]);
+  const colors = useMemo(() => Array.from(new Set([...products.map((product) => product.color), ...(color === 'all' ? [] : [color])])), [products, color]);
+  const sizes = useMemo(() => Array.from(new Set([...products.map((product) => product.size), ...(size === 'all' ? [] : [size])])), [products, size]);
   const categoryCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const product of products) counts.set(product.category, (counts.get(product.category) ?? 0) + 1);
     return counts;
   }, [products]);
+  const categories = [...new Set([...categoryCounts.keys(), ...(category ? [category] : [])])]
+    .sort((a, b) => categoryLabel(a).localeCompare(categoryLabel(b), 'vi'));
   const filtered = products.filter((product) => {
     const query = search.trim().toLocaleLowerCase('vi');
     const matchesSearch = !query || [product.name, product.sku, product.variant].some((value) => value.toLocaleLowerCase('vi').includes(query));
     return matchesSearch
-      && (category === 'all' || product.category === category)
+      && (!category || product.category === category)
       && (color === 'all' || product.color === color)
       && (size === 'all' || product.size === size);
   });
@@ -72,20 +66,13 @@ export function ProductCatalogPanel({
             onChange={(event) => onSearchChange(event.target.value)}
           />
         </label>
-        <div className="flex max-w-full gap-2 overflow-x-auto pb-1" aria-label="Lọc theo loại sản phẩm">
-          {categoryLabels.filter((option) => option.value === 'all' || (categoryCounts.get(option.value) ?? 0) > 0).map((option) => (
-            <button
-              aria-pressed={category === option.value}
-              className={cn('min-h-10 shrink-0 rounded-full px-3 font-body text-caption font-bold transition-colors', category === option.value ? 'bg-carbon text-pure-white' : 'bg-surface-container-low text-graphite hover:text-on-surface')}
-              key={option.value}
-              type="button"
-              onClick={() => setCategory(option.value)}
-            >
-              {option.label} ({option.value === 'all' ? products.length : categoryCounts.get(option.value) ?? 0})
-            </button>
-          ))}
-        </div>
-        <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+        <div className="grid min-w-0 grid-cols-2 gap-3 [&_select]:min-w-0 sm:grid-cols-3">
+          <div className="col-span-2 min-w-0 sm:col-span-1">
+            <Select label="Danh mục" value={category} onChange={(event) => setCategory(event.target.value)}>
+              <option value="">Tất cả ({products.length} SKU)</option>
+              {categories.map((value) => <option key={value} value={value}>{categoryLabel(value)} ({categoryCounts.get(value) ?? 0})</option>)}
+            </Select>
+          </div>
           <Select label="Màu sắc" value={color} onChange={(event) => setColor(event.target.value)}>
             <option value="all">Tất cả màu</option>
             {colors.map((value) => <option key={value} value={value}>{value}</option>)}
@@ -98,12 +85,12 @@ export function ProductCatalogPanel({
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="font-body text-caption text-graphite">Đang hiển thị {products.length} biến thể đã tải · {filtered.length} phù hợp bộ lọc</p>
+        <p className="min-w-0 truncate font-body text-caption text-graphite">Đã tải {products.length} SKU · {filtered.length} phù hợp</p>
         {hasMore ? <span className="font-body text-caption text-graphite">Còn trang sản phẩm chưa tải</span> : null}
       </div>
 
       {filtered.length > 0 ? (
-        <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="grid min-w-0 grid-cols-2 items-start gap-3 2xl:grid-cols-3">
           {filtered.map((product) => <ProductCard key={product.id} product={product} onAdd={onAdd} interactionDisabled={interactionDisabled} canManageAllocation={canManageAllocation} />)}
         </div>
       ) : (

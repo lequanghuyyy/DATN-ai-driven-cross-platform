@@ -11,9 +11,8 @@ import type { CartItem, PosProductFixture } from './pos.types';
  * `GET /api/v1/products` instead would cost one request per product and still leave the
  * price behind, because `ProductSummary` has none.
  *
- * Two things are carried from the fixture row of the same SKU and are enrichment, not a
- * second source of truth: the POS colour/size labels (the API stores `BLACK`/`42` as raw
- * attribute codes) and the category a till counter sorts by. A stale fixture can mislabel a
+ * Colour/size labels may be carried from the fixture row of the same SKU as enrichment.
+ * The category always comes from the product API. A stale fixture can mislabel a
  * colour; it cannot invent stock, and the four numbers and the price never come from it.
  */
 export function toPosProducts(rows: readonly InventoryRow[], fixtures: readonly PosProductFixture[] = []): PosProductFixture[] {
@@ -47,7 +46,7 @@ export function toPosProducts(rows: readonly InventoryRow[], fixtures: readonly 
         name: row.product_name ?? row.sku,
         variant,
         sku: row.sku,
-        category: categoryOf(row.category ?? '', fallback),
+        category: row.category?.trim() || 'Chưa phân loại',
         color,
         size,
         // Missing or unsafe integer prices stay visibly unsellable; no fixture price is used.
@@ -78,16 +77,6 @@ export function toPosProducts(rows: readonly InventoryRow[], fixtures: readonly 
 
 /** Matches the inventory ledger's threshold so the two screens never disagree about "low". */
 const lowStockThreshold = 10;
-
-function categoryOf(category: string, fallback: PosProductFixture | undefined): PosProductFixture['category'] {
-  if (fallback) return fallback.category;
-  if (category === 'FOOTWEAR') return 'shoes';
-  if (category === 'APPAREL') return 'apparel';
-  if (category === 'ACCESSORIES') return 'accessories';
-  // A category the fixture has no counter for still has to land somewhere. `bags` is the
-  // prototype's "Túi & Da" bucket and is where an uncategorised leather good belongs.
-  return 'bags';
-}
 
 export function cartTotalMinor(items: readonly CartItem[]): number | null {
   let total = 0n;

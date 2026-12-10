@@ -3,6 +3,7 @@ import { StatusBadge } from '../../../components/common/StatusBadge';
 import { ChannelBrandIcon } from '../../../components/common/ChannelBrandIcon';
 import { CopyButton } from './CopyButton';
 import { formatOrderTime } from '../order.utils';
+import './OrderDetailHeader.css';
 import {
   apiFulfillmentLabels,
   apiStatusPresentation,
@@ -52,6 +53,8 @@ export function OrderDetailHeader({
   busy = false,
 }: OrderDetailHeaderProps) {
   const isPos = order.channelCode === 'pos';
+  const isLazada = order.channelCode === 'lazada';
+  const sourcePlacedAt = order.externalSnapshot?.external_created_at;
   const nextActionMeta = ['lazada', 'tiki'].includes(order.channelCode) ? null : getNextActionTarget(order.status);
   const nextActionLabel = nextActionMeta
     ? isPos && nextActionMeta.target === 'shipped'
@@ -91,14 +94,13 @@ export function OrderDetailHeader({
     : order.status === 'placed' || order.status === 'confirmed' || order.status === 'packed';
 
   return (
-    <header className="relative grid min-w-0 gap-5 rounded-lg border border-metric-ink bg-channel-paper p-5 shadow-metric sm:p-7">
+    <header className="order-detail-header relative grid min-w-0 gap-3 rounded-lg border border-outline-variant bg-channel-paper p-4 sm:p-5">
       <span
         aria-hidden="true"
         className="absolute inset-y-0 left-0 w-1 rounded-l-lg bg-channel-accent"
       />
 
-      {/* Top Bar: Navigation & Channel Brand Identity */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <a
           href="/orders"
           className="inline-flex items-center gap-1.5 font-body text-body-sm font-semibold text-graphite hover:text-on-surface"
@@ -109,37 +111,57 @@ export function OrderDetailHeader({
           <span>Danh sách đơn hàng</span>
         </a>
 
-        {/* Channel Brand Tag */}
-        <div className="flex items-center gap-2 rounded-control bg-pure-white/80 px-3 py-1.5 border border-outline-variant/60 shadow-sm">
-          <div className="size-6 shrink-0 grid place-items-center">
+        <div className="flex items-center gap-1.5 rounded-control border border-outline-variant/60 bg-pure-white/80 px-2 py-1">
+          <div className="grid size-5 shrink-0 place-items-center">
             <ChannelBrandIcon code={order.channelCode} />
           </div>
           <span className="font-body text-caption font-bold text-on-surface">
             {channelName(order.channelCode)}
           </span>
-          {order.shopId ? (
-            <span className="font-mono text-[11px] text-graphite">
-              · {order.shopId.slice(0, 8)}
-            </span>
-          ) : null}
         </div>
       </div>
 
-      {/* Main Order Identity & Action Toolbar */}
-      <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+      <div className="flex min-w-0 flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
         <div className="min-w-0 lg:flex-1">
           <span className="font-body text-caption font-bold uppercase tracking-[0.14em] text-channel-accent">
             Chi tiết đơn hàng
           </span>
-          <div className="mt-1 flex flex-wrap items-center gap-3">
-            <h1 className="min-w-0 max-w-full font-display font-bold leading-tight tracking-tight text-on-surface" style={{ overflowWrap: 'anywhere', fontSize: 'clamp(1.5rem, 3.5vw, 2.75rem)' }}>
+          <div className="mt-0.5 flex min-w-0 items-center gap-1.5">
+            <h1 className="order-detail-reference min-w-0 font-semibold text-on-surface" title={order.reference}>
               {order.reference}
             </h1>
-            <CopyButton text={order.reference} label="Sao chép mã đơn hàng" className="size-8" />
+            <CopyButton text={order.reference} label="Sao chép mã đơn hàng" className="size-7 shrink-0" />
           </div>
 
-          {/* External Reference & Placed Date */}
-          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 font-body text-caption text-graphite">
+        </div>
+
+        <div role="group" aria-label="Thao tác đơn hàng" className="order-detail-actions flex flex-wrap items-center gap-2 xl:shrink-0 xl:justify-end">
+          {nextActionMeta ? (
+            <Button variant="primary" size="sm" loading={busy} disabled={busy} onClick={() => onNextAction(nextActionMeta.target)}>
+              <span className="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
+              {nextActionLabel}
+            </Button>
+          ) : null}
+          {order.items.length > 0 ? <Button variant="secondary" size="sm" onClick={onPrintSale}>
+            <span className="material-symbols-outlined" aria-hidden="true">print</span>
+            In phiếu bán hàng
+          </Button> : null}
+          {canPrintPacking ? <Button variant="secondary" size="sm" onClick={onPrintPacking}>
+            <span className="material-symbols-outlined" aria-hidden="true">checklist</span>
+            Phiếu soạn hàng
+          </Button> : null}
+          {order.status !== 'delivered' && order.status !== 'cancelled' ? (
+            <Button variant="ghost" size="sm" disabled={busy || !canCancel} onClick={onOpenCancelModal}
+              title={canCancel ? 'Hủy đơn hàng này' : 'Không thể hủy đơn'}
+              className="border border-outline-variant/70 text-error hover:bg-error-container/40 disabled:text-graphite">
+              <span className="material-symbols-outlined" aria-hidden="true">cancel</span>
+              Hủy đơn
+            </Button>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 font-body text-caption text-graphite">
             <div className="flex items-center gap-1.5">
               <span>Mã trên sàn:</span>
               {order.externalId ? (
@@ -156,76 +178,27 @@ export function OrderDetailHeader({
                 <span className="italic">Không có (Đơn nội bộ)</span>
               )}
             </div>
-            <span>·</span>
             <div>
-              <span>Ngày đặt: </span>
-              <strong className="text-on-surface">{formatOrderTime(order.placedAt)}</strong>
+              <span>{isLazada ? 'Ngày đặt trên Lazada: ' : 'Ngày đặt: '}</span>
+              <strong className="text-on-surface">{isLazada ? sourcePlacedAt ? formatOrderTime(sourcePlacedAt) : 'Chờ đồng bộ từ Lazada' : formatOrderTime(order.placedAt)}</strong>
             </div>
-            <span>·</span>
+            {isLazada && order.externalSnapshot?.external_updated_at ? (
+              <div>
+                <span>Cập nhật Lazada: </span>
+                <strong className="text-on-surface">{formatOrderTime(order.externalSnapshot.external_updated_at)}</strong>
+              </div>
+            ) : null}
             <div>
-              <span>Cập nhật: </span>
+              <span>Cập nhật OctoFlow: </span>
               <strong className="text-on-surface">{formatOrderTime(order.updatedAt)}</strong>
             </div>
-          </div>
-        </div>
-
-        {/* Action Toolbar */}
-        <div className="flex flex-wrap items-center gap-2.5 pt-1 lg:pt-0">
-          {/* Primary Next Action */}
-          {nextActionMeta ? (
-            <Button
-              variant="primary"
-              size="md"
-              loading={busy}
-              disabled={busy}
-              onClick={() => onNextAction(nextActionMeta.target)}
-              className="font-bold shadow-sm"
-            >
-              <span className="material-symbols-outlined text-[18px] mr-1" aria-hidden="true">
-                arrow_forward
-              </span>
-              {nextActionLabel}
-            </Button>
-          ) : null}
-
-          {order.items.length > 0 ? <Button variant="secondary" size="md" onClick={onPrintSale} className="font-semibold">
-            <span className="material-symbols-outlined text-[18px] mr-1" aria-hidden="true">print</span>
-            In phiếu bán hàng
-          </Button> : null}
-          {canPrintPacking ? <Button variant="secondary" size="md" onClick={onPrintPacking} className="font-semibold">
-            <span className="material-symbols-outlined text-[18px] mr-1" aria-hidden="true">checklist</span>
-            Phiếu soạn hàng
-          </Button> : null}
-
-          {/* Cancellation Trigger */}
-          {order.status !== 'delivered' && order.status !== 'cancelled' ? (
-            <Button
-              variant="ghost"
-              size="md"
-              disabled={busy || !canCancel}
-              onClick={onOpenCancelModal}
-              title={canCancel ? 'Hủy đơn hàng này' : 'Không thể hủy đơn'}
-              className={`font-medium ${
-                canCancel
-                  ? 'text-danger hover:bg-danger/10'
-                  : 'text-graphite/60 cursor-not-allowed opacity-60'
-              }`}
-            >
-              <span className="material-symbols-outlined text-[18px] mr-1" aria-hidden="true">
-                cancel
-              </span>
-              Hủy đơn
-            </Button>
-          ) : null}
-        </div>
       </div>
 
-      {/* 4 Status Dimensions Grid */}
-      <div className="border-t border-outline-variant/60 pt-4">
-        <span className="block font-body text-[11px] font-bold uppercase tracking-wider text-graphite mb-2.5">
-          Trạng thái 4 chiều nghiệp vụ
+      <div className="border-t border-outline-variant/60 pt-3">
+        <span className="mb-2 block font-body text-[11px] font-semibold uppercase tracking-wider text-graphite">
+          Trạng thái đơn hàng
         </span>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="order-detail-statuses grid grid-cols-2 gap-2 lg:grid-cols-4">
           {/* 1. Core Order Lifecycle */}
           <div className="flex flex-col gap-1 rounded-control bg-pure-white/90 p-3 border border-outline-variant/50">
             <span className="font-body text-caption text-graphite">1. Xử lý đơn (Core)</span>

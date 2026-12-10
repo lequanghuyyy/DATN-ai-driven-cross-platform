@@ -225,6 +225,11 @@ func buildProductAttributes(input publishBuildInput) (map[string]string, error) 
 			attributes[name] = value
 		}
 	}
+	if value, valid := normalizeDeliveryOption(attributes["delivery_option_sof"]); !valid {
+		return nil, fmt.Errorf("%w: delivery_option_sof", ErrPublishPayload)
+	} else if value != "" {
+		attributes["delivery_option_sof"] = value
+	}
 	if strings.TrimSpace(core.Name) == "" {
 		return nil, fmt.Errorf("%w: CORE_PRODUCT_NAME_REQUIRED", ErrPublishPayload)
 	}
@@ -250,7 +255,7 @@ func buildProductAttributes(input publishBuildInput) (map[string]string, error) 
 			continue
 		}
 		name := attribute.Name
-		if name == "brand" || name == "brand_id" {
+		if name == "brand" || name == "brand_id" || name == "delivery_option_sof" {
 			continue
 		}
 		value := strings.TrimSpace(attributes[name])

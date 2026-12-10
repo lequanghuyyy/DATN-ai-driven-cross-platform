@@ -148,17 +148,19 @@ export const getLazadaOrders = (channelId: string, signal?: AbortSignal) => requ
 export const retryLazadaOrder = (channelId: string, orderId: string) => request<{ status: string }>(`/api/v1/channels/${encodeURIComponent(channelId)}/lazada/orders/${encodeURIComponent(orderId)}/retry`, 'POST');
 export type LazadaFulfillment = {
   write_enabled: boolean;
+  seller_delivery: boolean;
   items: Array<{ order_item_id: string; native_status: string; package_id: string; tracking_number: string }>;
   platform_default: boolean;
   providers: Array<{ code: string; name: string }>;
   pack_attempt: string;
   ready_attempt: string;
+  delivery_attempt: string;
 };
 export const getLazadaFulfillment = (channelId: string, orderId: string, signal?: AbortSignal) =>
   request<LazadaFulfillment>(`/api/v1/channels/${encodeURIComponent(channelId)}/lazada/orders/${encodeURIComponent(orderId)}/fulfillment`, 'GET', signal);
-export async function submitLazadaFulfillment(channelId: string, orderId: string, action: 'pack' | 'ready_to_ship', providerCode = ''): Promise<void> {
+export async function submitLazadaFulfillment(channelId: string, orderId: string, action: 'pack' | 'ready_to_ship' | 'confirm_delivery', providerCode = '', deliveryConfirmed = false): Promise<void> {
   const response = await apiFetch(`/api/v1/channels/${encodeURIComponent(channelId)}/lazada/orders/${encodeURIComponent(orderId)}/fulfillment/${action}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider_code: providerCode }), cache: 'no-store',
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider_code: providerCode, delivery_confirmed: deliveryConfirmed }), cache: 'no-store',
   });
   if (!response.ok) { const body: unknown = await response.json().catch(() => null); throw new ApiRequestError(parseApiError(body), response.status); }
 }

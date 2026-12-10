@@ -18,7 +18,9 @@ func WithOctoflowDefaults(spec *PublicationSpec) *PublicationSpec {
 	next.Attributes["Organization_name"] = "octoflow"
 	next.Attributes["Organization_address"] = "Octoflow"
 	next.Attributes["origin"] = "Việt Nam"
-	next.OperationModel = "dropship"
+	if next.OperationModel == "" {
+		next.OperationModel = "dropship"
+	}
 	next.WarehouseIDs = []string{"425372"}
 	next.InitialState = "inactive"
 	return &next

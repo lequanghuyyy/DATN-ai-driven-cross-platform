@@ -43,7 +43,11 @@ Required legal documents remain seller inputs. FBT/instock creation remains bloc
 
 Category attributes preserve case-sensitive Tiki codes such as `Organization_name` and `Organization_address`, and support
 textarea values. Name/description requirements resolve directly from the current Core projection rather than duplicate form fields.
-All recognized registered delivery models are selectable; FBT displays its local automation limitation. Dropship creation uses
+The delivery selector reads the current channel's registered models from `publication-options?resource=setup`.
+Unregistered models remain visible and disabled; FBT displays its local creation limitation and remains blocked.
+The selected `operation_model` survives form edits, configuration saves, reloads and queued delivery payloads; only a missing
+choice defaults to `dropship`. Seller delivery uses `seller_backorder`, distinct from the order's `seller_delivery` fulfillment type.
+Worker validation rechecks seller registration before sending. Dropship creation uses
 the registered `dropship` product-request value described in the [creation inventory contract](https://open.tiki.vn/docs/docs/current/guides/tiki-theory/inventory-type/).
 Stock read-back retains its separate inventory-type checks; registering a model does not grant stock-write access.
 

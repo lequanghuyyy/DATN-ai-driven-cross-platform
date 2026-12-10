@@ -146,6 +146,11 @@ func (r *Repository) SaveSpecification(ctx context.Context, channelID, productID
 	// Manual image URLs are not a trusted source. The field stays accepted for older clients
 	// but is always cleared; product media is prepared through the image pipeline instead.
 	spec.Images = []string{}
+	if value, valid := normalizeDeliveryOption(spec.Attributes["delivery_option_sof"]); !valid {
+		return SpecificationState{}, ErrInvalidProductSpec
+	} else if value != "" {
+		spec.Attributes["delivery_option_sof"] = value
+	}
 	state, err := r.Specification(ctx, channelID, productID)
 	if err != nil {
 		return state, err

@@ -19,6 +19,18 @@ var numericAttribute = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?$`)
 var channelPricePattern = regexp.MustCompile(`^(0|[1-9][0-9]{0,13})(\.[0-9]{1,4})?$`)
 var ErrInvalidProductSpec = errors.New("invalid Lazada product specification")
 
+func normalizeDeliveryOption(value string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "":
+		return "", true
+	case "yes", "1":
+		return "Yes", true
+	case "no", "0":
+		return "No", true
+	}
+	return "", false
+}
+
 // ProductSpec is the seller-selected Lazada configuration. Images is retained only so an
 // older client can still send the field; the connector never persists or trusts manual image
 // URLs. Lazada images always come from private Core media through lazada_image_mappings.
@@ -698,6 +710,9 @@ func evaluatePreflight(input preflightInput) ProductPreflight {
 	}
 
 	if input.Category.AttributesChecked {
+		if _, valid := normalizeDeliveryOption(spec.Attributes["delivery_option_sof"]); !valid {
+			add("CATEGORY_ATTRIBUTE_INVALID", "delivery_option_sof", "")
+		}
 		attrs := input.Category.Attributes
 		knownNormal, knownSKU := map[string]bool{}, map[string]bool{}
 		for _, attribute := range attrs {
@@ -709,7 +724,7 @@ func evaluatePreflight(input preflightInput) ProductPreflight {
 			}
 		}
 		for name := range spec.Attributes {
-			if !knownNormal[name] && name != "name" && name != "description" && name != "short_description" && name != "brand" && name != "brand_id" {
+			if !knownNormal[name] && name != "name" && name != "description" && name != "short_description" && name != "brand" && name != "brand_id" && name != "delivery_option_sof" {
 				add("CATEGORY_ATTRIBUTE_UNKNOWN", name, "")
 			}
 		}
@@ -725,7 +740,7 @@ func evaluatePreflight(input preflightInput) ProductPreflight {
 				continue
 			}
 			if attribute.Type == "normal" {
-				if attribute.Name == "brand" || attribute.Name == "brand_id" {
+				if attribute.Name == "brand" || attribute.Name == "brand_id" || attribute.Name == "delivery_option_sof" {
 					continue // The selected brand_id is validated above and sent without a deprecated brand name.
 				}
 				value := normalizeAttributeOption(attribute, effectiveNormalValue(core, spec, attribute.Name))

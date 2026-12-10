@@ -1,7 +1,6 @@
 export type PosSimMode = 'normal' | 'conflict' | 'network' | 'success';
 export type PosStockStatus = 'instock' | 'low' | 'out' | 'pos-empty' | 'transitioning' | 'unavailable';
 export type PosInventoryMode = 'shared' | 'dedicated' | 'unknown';
-export type PosCategory = 'shoes' | 'bags' | 'apparel' | 'accessories';
 
 export interface PosProductFixture {
   id: string;
@@ -11,7 +10,7 @@ export interface PosProductFixture {
   name: string;
   variant: string;
   sku: string;
-  category: PosCategory;
+  category: string;
   color: string;
   size: string;
   priceDisplay: string;

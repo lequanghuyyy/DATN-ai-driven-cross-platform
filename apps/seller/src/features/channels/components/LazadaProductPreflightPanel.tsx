@@ -23,6 +23,7 @@ import { newIdempotencyKey } from '../../products/product.write';
 import { Button } from '../../../components/ui/Button';
 import { Card } from '../../../components/ui/Card';
 import { Input } from '../../../components/ui/Input';
+import { Select } from '../../../components/ui/Select';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { ChannelProductImage } from './ChannelProductImage';
 import { LazadaCategoryPanel } from './LazadaCategoryPanel';
@@ -31,6 +32,7 @@ import { lazadaErrorText, lazadaIssueText, lazadaPriceText } from './lazada-publ
 export type LazadaSetupSummary = {
   categoryPath: string;
   brandName: string;
+  deliveryMode: string;
   skuCount: number;
   imageReady: number;
   imageTotal: number;
@@ -46,7 +48,7 @@ export type LazadaSetupSummary = {
 type Readiness = { ready: boolean; blocker: string };
 
 const required = (value: LazadaCategoryAttribute['is_mandatory'] | undefined) => value === 1 || value === '1' || value === true;
-const derived = new Set(['name', 'description', 'short_description', 'brand', 'brand_id', 'price', 'SellerSku', 'seller_sku', 'quantity', 'package_length', 'package_width', 'package_height', 'package_weight', 'package_content']);
+const derived = new Set(['name', 'description', 'short_description', 'brand', 'brand_id', 'delivery_option_sof', 'price', 'SellerSku', 'seller_sku', 'quantity', 'package_length', 'package_width', 'package_height', 'package_weight', 'package_content']);
 const imageStatusText: Record<LazadaImageAsset['status'], string> = {
   ready: 'Đã tải lên Lazada',
   missing: 'Chưa chuẩn bị',
@@ -57,7 +59,7 @@ const imageStatusText: Record<LazadaImageAsset['status'], string> = {
 
 function emptySpec(product: ProductApiDetail): LazadaProductSpec {
   return {
-    category_id: '', brand_id: '', attributes: {}, expected_core_version: product.productVersion, metadata_version: 0,
+    category_id: '', brand_id: '', attributes: { delivery_option_sof: 'No' }, expected_core_version: product.productVersion, metadata_version: 0,
     skus: product.variants.map((variant) => ({ variant_id: variant.id, attributes: {}, package_length: '', package_width: '', package_height: '', package_weight: '', package_content: '' })),
   };
 }
@@ -211,6 +213,7 @@ export function LazadaProductPreflightPanel({
       const byId = new Map(state.spec.skus.map((sku) => [sku.variant_id, sku]));
       const next = {
         ...state.spec,
+        attributes: { ...(!state.spec.metadata_version ? { delivery_option_sof: 'No' } : {}), ...state.spec.attributes },
         skus: product.variants.map((variant) => byId.get(variant.id) ?? emptySpec(product).skus.find((sku) => sku.variant_id === variant.id)!),
       };
       setSpec(next);
@@ -319,6 +322,7 @@ export function LazadaProductPreflightPanel({
     return {
       categoryPath: spec.category_path ?? '',
       brandName: spec.brand_name ?? '',
+      deliveryMode: ['Yes', '1'].includes(spec.attributes.delivery_option_sof ?? '') ? 'Người bán tự giao (DBS/SOF)' : ['No', '0'].includes(spec.attributes.delivery_option_sof ?? '') ? 'Vận chuyển qua Lazada' : 'Giữ cấu hình hiện tại trên Lazada',
       skuCount: spec.skus.length,
       imageReady: images?.accepted ?? 0,
       imageTotal: images?.items.length ?? 0,
@@ -494,7 +498,7 @@ export function LazadaProductPreflightPanel({
         setAttributes(values);
         update(id === specRef.current.category_id
           ? { ...specRef.current, category_path: path }
-          : { ...specRef.current, category_id: id, category_path: path, attributes: {}, skus: specRef.current.skus.map((sku) => ({ ...sku, attributes: {} })) });
+          : { ...specRef.current, category_id: id, category_path: path, attributes: specRef.current.attributes.delivery_option_sof ? { delivery_option_sof: specRef.current.attributes.delivery_option_sof } : {}, skus: specRef.current.skus.map((sku) => ({ ...sku, attributes: {} })) });
       }}
     />
 
@@ -522,6 +526,15 @@ export function LazadaProductPreflightPanel({
         </div> : null}
         {!spec.brand_id && brandHasMore ? <Button size="sm" variant="secondary" className="justify-self-start" loading={brandsLoading} onClick={() => void loadBrands(nextBrandOffset)}>Tải thêm thương hiệu Lazada</Button> : null}
         {!spec.brand_id ? <p role="status" className="text-xs leading-5 text-badge-blocked-text">Cần chọn thương hiệu trước khi gửi Lazada.</p> : null}
+      </div>
+
+      <div className="grid gap-2">
+        <Select label="Hình thức vận chuyển Lazada" value={['Yes', '1'].includes(spec.attributes.delivery_option_sof ?? '') ? 'Yes' : ['No', '0'].includes(spec.attributes.delivery_option_sof ?? '') ? 'No' : ''} disabled={!canWrite || !loaded || Boolean(loadError)} onChange={(event) => update({ ...specRef.current, attributes: { ...specRef.current.attributes, delivery_option_sof: event.target.value } })}>
+          <option value="" disabled>Chọn hình thức vận chuyển</option>
+          <option value="No">Vận chuyển qua Lazada</option>
+          <option value="Yes">Người bán tự giao (DBS/SOF)</option>
+        </Select>
+        <p className="text-xs leading-5 text-graphite">DBS/SOF cần được Lazada cho phép trên gian hàng. Lựa chọn được gửi khi đăng hoặc cập nhật sản phẩm và không đổi hình thức vận chuyển của các đơn đã tạo.</p>
       </div>
 
       {normalFields.length ? <div className="grid gap-3 sm:grid-cols-2">

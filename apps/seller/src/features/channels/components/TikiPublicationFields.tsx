@@ -17,6 +17,13 @@ const measurementsFromCore = (core?: ProductDetail): Record<string, string | und
   product_weight_kg: core?.weight_grams ? String(core.weight_grams / 1000) : core?.attributes?.product_weight_kg,
 });
 const editableInputs = new Set(['text', 'textarea', 'boolean', 'select', 'multiselect']);
+const deliveryModels = [
+  { value: 'dropship', label: 'Tiki lấy hàng tại kho người bán (Dropship)' },
+  { value: 'seller_backorder', label: 'Người bán tự giao (Seller Delivery)' },
+  { value: 'backorder', label: 'Người bán gửi hàng qua kho Tiki (ODF)' },
+  { value: 'instock', label: 'Lưu kho và giao bởi Tiki (FBT)' },
+  { value: 'cross_border', label: 'Giao hàng xuyên biên giới' },
+] as const;
 const sameName = (a: string, b: string) => a.trim().toLocaleLowerCase('vi') === b.trim().toLocaleLowerCase('vi');
 const matchingChoices = (choices: TikiPublicationChoice[], value: string) => {
   const exact = choices.filter((choice) => choice.name === value);
@@ -29,6 +36,8 @@ export function TikiPublicationFields({ productId, channelId, spec, onChange, di
   onDocumentsReadyChange?: (ready: boolean) => void;
 }) {
   const [core, setCore] = useState<ProductDetail>();
+  const [setup, setSetup] = useState<{ channelId: string; models: string[] }>();
+  const [setupError, setSetupError] = useState<unknown>();
   const [metadata, setMetadata] = useState<TikiPublicationOptions>();
   const [documents, setDocuments] = useState<TikiPublicationOptions>();
   const [brandInfo, setBrandInfo] = useState<TikiPublicationOptions['brand']>();
@@ -45,6 +54,18 @@ export function TikiPublicationFields({ productId, channelId, spec, onChange, di
   const [documentsRevision, setDocumentsRevision] = useState(0);
   const latest = useRef({ spec, onChange, disabled });
   latest.current = { spec, onChange, disabled };
+  const models = connected && setup?.channelId === channelId ? setup.models : undefined;
+  const deliveryReady = Boolean(models?.includes(spec.operation_model) && spec.operation_model !== 'instock');
+
+  useEffect(() => {
+    setSetup(undefined); setSetupError(undefined);
+    if (!connected) return;
+    const controller = new AbortController();
+    void getTikiPublicationOptions(channelId, { resource: 'setup' }, controller.signal).then((options) => {
+      if (!controller.signal.aborted) setSetup({ channelId, models: options.models ?? [] });
+    }).catch((cause: unknown) => { if (!controller.signal.aborted) setSetupError(cause); });
+    return () => controller.abort();
+  }, [channelId, revision, connected]);
 
   useEffect(() => {
     if (!connected) return;
@@ -147,8 +168,8 @@ export function TikiPublicationFields({ productId, channelId, spec, onChange, di
       const value = spec.attributes[field.code] ?? '';
       return field.input_type === 'boolean' ? value === '0' || value === '1' : Boolean(value.trim());
     }) ?? Boolean(metadata);
-    onDocumentsReadyChange?.(connected && Boolean(metadata && spec.category_id && documentsReady && brandReady && attributesReady) && !documentsError && !brandError);
-  }, [connected, spec.category_id, spec.brand_id, spec.attributes, spec.certificates, brandInfo, metadata, documents, documentsError, brandError, onDocumentsReadyChange]);
+    onDocumentsReadyChange?.(connected && deliveryReady && Boolean(metadata && spec.category_id && documentsReady && brandReady && attributesReady) && !documentsError && !brandError);
+  }, [connected, deliveryReady, spec.category_id, spec.brand_id, spec.attributes, spec.certificates, brandInfo, metadata, documents, documentsError, brandError, onDocumentsReadyChange]);
 
   const fields = (metadata?.attributes ?? []).filter((field) => !tikiManagedAttributes.has(field.code) && !noExpiryAttribute(field));
   const measurements = measurementsFromCore(core);
@@ -160,8 +181,19 @@ export function TikiPublicationFields({ productId, channelId, spec, onChange, di
 
   return <div className="grid min-w-0 gap-4">
     {error ? <ErrorState error={error} retry={() => setRevision((value) => value + 1)} /> : null}
+    {setupError ? <div className="grid gap-2"><p className="text-sm text-graphite">Chưa xác minh được hình thức giao hàng gian hàng đã đăng ký với Tiki.</p><ErrorState error={setupError} retry={() => setRevision((value) => value + 1)} /></div> : null}
     <fieldset disabled={disabled || !connected} className="grid min-w-0 gap-3 sm:grid-cols-2">
       <legend className="sr-only">Thông tin đăng sản phẩm Tiki</legend>
+      <div className="min-w-0 sm:col-span-2">
+        <Select label="Hình thức giao hàng Tiki" value={spec.operation_model} disabled={!models} aria-busy={connected && !models && !setupError} onChange={(event) => {
+          const model = deliveryModels.find((choice) => choice.value === event.target.value);
+          if (model && models?.includes(model.value) && model.value !== 'instock') onChange({ ...spec, operation_model: model.value });
+        }}
+          hint={!connected ? 'Kết nối gian hàng Tiki để kiểm tra hình thức giao hàng.' : setupError ? 'Hãy thử tải lại quyền giao hàng trước khi gửi sản phẩm.' : !models ? 'Đang kiểm tra hình thức giao hàng của gian hàng…' : !models.includes(spec.operation_model) ? 'Gian hàng chưa đăng ký hình thức này với Tiki. Chọn hình thức khác hoặc đăng ký tại Tiki Seller Center.' : spec.operation_model === 'instock' ? 'OctoFlow chưa hỗ trợ đăng sản phẩm theo mô hình FBT.' : 'Áp dụng cho sản phẩm đăng lên Tiki. Chỉ chọn được hình thức gian hàng đã đăng ký.'}>
+          {!deliveryModels.some((model) => model.value === spec.operation_model) ? <option value={spec.operation_model} disabled>{spec.operation_model || 'Chọn hình thức giao hàng'}</option> : null}
+          {deliveryModels.map((model) => <option key={model.value} value={model.value} disabled={!models?.includes(model.value) || model.value === 'instock'}>{model.label}{models ? !models.includes(model.value) ? ' — Gian hàng chưa đăng ký' : model.value === 'instock' ? ' — OctoFlow chưa hỗ trợ đăng FBT' : '' : ''}</option>)}
+        </Select>
+      </div>
       <Input label="Tìm danh mục Tiki" value={query} maxLength={100} onChange={(event) => setQuery(event.target.value)} placeholder="Nhập tên danh mục" />
       <Select label="Danh mục Tiki" value={spec.category_id} onChange={(event) => onChange({ ...spec, category_id: event.target.value, attributes: {}, brand_id: '', certificates: [] })}>
         <option value="">{searching ? 'Đang tìm danh mục…' : 'Chọn danh mục phù hợp'}</option>

@@ -1,0 +1,39 @@
+/* Scope type sizing here because the app's unlayered h1/button rules override utilities. */
+.order-detail-reference {
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 1.125rem;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.order-detail-header button {
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.order-detail-actions button {
+  min-height: 2.5rem;
+  white-space: nowrap;
+}
+
+.order-detail-actions .material-symbols-outlined {
+  font-size: 1rem;
+}
+
+.order-detail-statuses > div {
+  min-width: 0;
+  padding: 0.625rem;
+}
+
+.order-detail-statuses > div > div > span {
+  min-height: 1.5rem;
+  padding: 0.125rem 0.5rem;
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+@media (min-width: 640px) {
+  .order-detail-reference { font-size: 1.25rem; }
+}

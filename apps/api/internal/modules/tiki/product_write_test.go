@@ -47,11 +47,13 @@ func TestDraftDocumentReviewKeepsOtherValidationAndRecordsUnknownRequirements(t 
 		status  int
 		body    string
 		allowed bool
+		model   string
 	}{
-		{"reference_permission_denied", 403, ``, true},
-		{"missing_known_document", 200, `{"category":[{"id":8,"name":"Required document"}],"brand_is_required":false}`, false},
-		{"invalid_token", 401, `{}`, false},
-		{"server_failure", 500, `{}`, false},
+		{"reference_permission_denied", 403, ``, true, "dropship"},
+		{"seller_delivery", 403, ``, true, "seller_backorder"},
+		{"missing_known_document", 200, `{"category":[{"id":8,"name":"Required document"}],"brand_is_required":false}`, false, "dropship"},
+		{"invalid_token", 401, `{}`, false, "dropship"},
+		{"server_failure", 500, `{}`, false, "dropship"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := fixtureClient(func(req *http.Request) (*http.Response, error) {
@@ -60,7 +62,7 @@ func TestDraftDocumentReviewKeepsOtherValidationAndRecordsUnknownRequirements(t 
 				}
 				switch req.URL.Path {
 				case "/integration/v2/sellers/me":
-					return response(200, `{"id":5678,"name":"Seller","active":1,"operation_models":["dropship"]}`), nil
+					return response(200, `{"id":5678,"name":"Seller","active":1,"operation_models":["dropship","seller_backorder"]}`), nil
 				case "/integration/v2/sellers/me/warehouses":
 					return response(200, `{"data":[{"id":42,"status":1,"type":1}],"paging":{"total":1,"per_page":20,"current_page":1,"last_page":1}}`), nil
 				case "/integration/v2/categories/9":
@@ -83,7 +85,7 @@ func TestDraftDocumentReviewKeepsOtherValidationAndRecordsUnknownRequirements(t 
 			c.mediaHTTP = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 				return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(imageBody.Bytes()))}, nil
 			})}
-			payload := DeliveryPayload{Operation: "draft", Spec: &PublicationSpec{CategoryID: "9", Attributes: map[string]string{"expiry_flag": "1"}, Certificates: []Certificate{}, ImageURLs: []string{"https://media.example.org/image.png"}, OperationModel: "dropship", WarehouseIDs: []string{"42"}, OptionAttributes: []string{}, InitialState: "inactive"}, Core: PublicationProjection{Name: "Core", Description: "Content", Currency: "VND", Variants: []PublicationVariant{{SKU: "CORE-A", Price: "100000"}}}}
+			payload := DeliveryPayload{Operation: "draft", Spec: &PublicationSpec{CategoryID: "9", Attributes: map[string]string{"expiry_flag": "1"}, Certificates: []Certificate{}, ImageURLs: []string{"https://media.example.org/image.png"}, OperationModel: tc.model, WarehouseIDs: []string{"42"}, OptionAttributes: []string{}, InitialState: "inactive"}, Core: PublicationProjection{Name: "Core", Description: "Content", Currency: "VND", Variants: []PublicationVariant{{SKU: "CORE-A", Price: "100000"}}}}
 			body, err := c.validateCreate(context.Background(), "fixture", &payload)
 			if (err == nil) != tc.allowed {
 				t.Fatalf("allowed=%v, error=%v", tc.allowed, err)
@@ -97,15 +99,31 @@ func TestDraftDocumentReviewKeepsOtherValidationAndRecordsUnknownRequirements(t 
 					Auto bool `json:"is_auto_turn_on"`
 				} `json:"meta_data"`
 				Variants []struct {
-					Stocks []struct {
+					InventoryType string `json:"inventory_type"`
+					Stocks        []struct {
 						Quantity int `json:"qtyAvailable"`
 					} `json:"warehouse_stocks"`
 				} `json:"variants"`
 			}
-			if json.Unmarshal(body, &sent) != nil || payload.DocumentsStatus != "permission_denied" || sent.Attributes["expiry_flag"] != float64(0) || sent.Meta.Auto || len(sent.Variants) != 1 || len(sent.Variants[0].Stocks) != 1 || sent.Variants[0].Stocks[0].Quantity != 0 {
+			if json.Unmarshal(body, &sent) != nil || payload.DocumentsStatus != "permission_denied" || sent.Attributes["expiry_flag"] != float64(0) || sent.Meta.Auto || len(sent.Variants) != 1 || sent.Variants[0].InventoryType != tc.model || len(sent.Variants[0].Stocks) != 1 || sent.Variants[0].Stocks[0].Quantity != 0 {
 				t.Fatalf("unsafe or misleading draft: %s", body)
 			}
 		})
+	}
+}
+
+func TestCreateRejectsUnregisteredSellerDeliveryBeforeAnyMutation(t *testing.T) {
+	c := fixtureClient(func(req *http.Request) (*http.Response, error) {
+		if req.Method != http.MethodGet || req.URL.Path != "/integration/v2/sellers/me" {
+			t.Fatalf("unregistered delivery model reached %s %s", req.Method, req.URL.Path)
+		}
+		return response(200, `{"id":5678,"name":"Seller","active":1,"operation_models":["dropship","instock"]}`), nil
+	})
+	spec := completePublicationSpec()
+	spec.OperationModel = "seller_backorder"
+	_, err := c.validateCreate(context.Background(), "fixture", &DeliveryPayload{Operation: "draft", Spec: spec, Core: PublicationProjection{Currency: "VND", Variants: []PublicationVariant{{SKU: "CORE-A", Price: "100000"}}}})
+	if err == nil || err.Error() != "TIKI_MODEL_NOT_REGISTERED" {
+		t.Fatalf("unregistered seller delivery accepted: %v", err)
 	}
 }
 

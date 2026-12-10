@@ -903,6 +903,15 @@ WHERE order_external_snapshots.external_updated_at IS NULL OR EXCLUDED.external_
 	if err != nil {
 		return err
 	}
+	// Lazada placement is the seller's original order time, including delayed imports.
+	if order.ChannelCode == "lazada" {
+		if _, err := tx.Exec(ctx, `UPDATE orders o SET placed_at=x.external_created_at
+			FROM order_external_snapshots x WHERE x.order_id=o.id AND o.id=$1::uuid
+			AND x.external_created_at IS NOT NULL AND x.external_created_at<=o.updated_at
+			AND o.placed_at IS DISTINCT FROM x.external_created_at`, order.ID); err != nil {
+			return err
+		}
+	}
 	for i, line := range event.Lines {
 		lineID := line.ExternalLineID
 		if lineID == "" {

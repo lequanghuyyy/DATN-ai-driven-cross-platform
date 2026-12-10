@@ -90,7 +90,7 @@ export function OrderApiLedger(props: OrderApiLedgerProps) {
                     </td>
                     <td className="px-3 py-3"><strong className="block whitespace-nowrap tabular-nums text-on-surface">{order.totalFormatted}</strong><span className="mt-1 block text-caption text-graphite">{paymentLabel(order.paymentStatus)}</span></td>
                     <td className="px-3 py-3"><StatusCell order={order} /></td>
-                    <td className="px-3 py-3"><FulfillmentCell order={order} /><time className="mt-1 block whitespace-nowrap text-[10px] text-graphite">{formatOrderTime(order.updatedAt)}</time></td>
+                    <td className="px-3 py-3"><FulfillmentCell order={order} /><time dateTime={order.updatedAt} className="mt-1 block whitespace-nowrap text-[10px] text-graphite">Cập nhật OctoFlow: {formatOrderTime(order.updatedAt)}</time></td>
                     <td className="px-4 py-3 text-right">
                       <div className="flex justify-end gap-1">
                         <Button variant="ghost" size="sm" onClick={toggle} aria-expanded={expanded} aria-controls={previewId} aria-label={`${expanded ? 'Thu gọn xem nhanh' : 'Xem nhanh'} ${order.reference}`} className="px-2"><span className="material-symbols-outlined text-base" aria-hidden="true">{expanded ? 'expand_less' : 'preview'}</span></Button>

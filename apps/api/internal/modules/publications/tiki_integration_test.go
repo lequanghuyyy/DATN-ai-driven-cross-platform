@@ -125,12 +125,16 @@ func TestTikiSharedPublicationPreflightAuditPricingAndWorkflowGate(t *testing.T)
 	// The same shared service now queues only explicitly enabled, locally valid create intents.
 	cfg.WriteEnabled, cfg.ProductWriteEnabled = true, true
 	svc.WithTikiConfig(cfg)
-	spec.OperationModel = "backorder"
+	spec.OperationModel = "seller_backorder"
 	spec.ImageURLs = []string{"https://media.example.org/product.png"}
 	input.ConfigurationOnly = true
 	local, err := svc.Create(ctx, product, "tiki-local-only-enabled", input)
 	if err != nil || local.State != "preflight_failed" {
 		t.Fatalf("local save dispatched: %+v %v", local, err)
+	}
+	list, err = svc.List(ctx, product)
+	if err != nil || len(list.Channels) != 1 || list.Channels[0].TikiSpec == nil || list.Channels[0].TikiSpec.OperationModel != "seller_backorder" {
+		t.Fatalf("saved delivery choice lost on reload: %+v %v", list, err)
 	}
 	var deliveries int
 	if err = db.Pool.QueryRow(ctx, `SELECT count(*) FROM tiki_publication_deliveries`).Scan(&deliveries); err != nil || deliveries != 0 {
@@ -149,8 +153,8 @@ func TestTikiSharedPublicationPreflightAuditPricingAndWorkflowGate(t *testing.T)
 		t.Fatal("missing immutable Tiki intent", err)
 	}
 	var fixedSellerSettings bool
-	if err = db.Pool.QueryRow(ctx, `SELECT payload->'spec'->>'operation_model'='dropship' AND payload->'spec'->'warehouse_ids'->>0='425372' AND payload->'spec'->'attributes'->>'origin'='Việt Nam' AND payload->'spec'->'attributes'->>'Organization_name'='octoflow' AND payload->'spec'->'attributes'->>'Organization_address'='Octoflow' FROM tiki_publication_deliveries WHERE request_id=$1::uuid`, queued.ID).Scan(&fixedSellerSettings); err != nil || !fixedSellerSettings {
-		t.Fatal("hidden seller defaults were not enforced by backend", err)
+	if err = db.Pool.QueryRow(ctx, `SELECT payload->'spec'->>'operation_model'='seller_backorder' AND payload->'spec'->'warehouse_ids'->>0='425372' AND payload->'spec'->'attributes'->>'origin'='Việt Nam' AND payload->'spec'->'attributes'->>'Organization_name'='octoflow' AND payload->'spec'->'attributes'->>'Organization_address'='Octoflow' FROM tiki_publication_deliveries WHERE request_id=$1::uuid`, queued.ID).Scan(&fixedSellerSettings); err != nil || !fixedSellerSettings {
+		t.Fatal("delivery choice or seller defaults were not preserved by backend", err)
 	}
 	replay, err = svc.Create(ctx, product, "tiki-create-enabled", input)
 	if err != nil || replay.ID != queued.ID || !replay.IdempotentReplay {
