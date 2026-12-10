@@ -18,6 +18,7 @@ import type { ChannelFilters } from './channel.types';
 import { filterChannels, initialChannelFilters } from './channel.utils';
 import type { SalesChannel } from './channel.types';
 import { TikiConnectionControl } from './components/TikiConnectionControl';
+import { ShopifyConnectionControl } from './components/ShopifyConnectionControl';
 
 export function ChannelsPage({ mode }: { mode: DemoMode }) {
   const auth = useContext(AuthContext);
@@ -191,7 +192,12 @@ export function ChannelsPage({ mode }: { mode: DemoMode }) {
   const resetFilters = () => setFilters(initialChannelFilters);
 
   return <section className="mx-auto flex w-full max-w-[1240px] flex-col gap-6 py-8">
-    <ChannelsHeader onRefresh={page.refresh} refreshing={page.loading || page.loadingMore} canManage={auth?.user?.role === 'ADMIN'} ebayEnabled={ebayEnabled} ebayConnections={ebayConnections} ebayConnecting={ebayConnecting} onConnectEbay={() => void connectEbay()} woocommerceStatus={mode === 'default' ? woocommerceStatus : null} woocommerceStatusError={woocommerceStatusError} woocommerceConnecting={woocommerceConnecting} onConnectWooCommerce={() => void connectWooCommerce()} onOpenWooCommerce={() => woocommerceStatus?.channel_id && navigate(href({ name: 'channel-detail', id: woocommerceStatus.channel_id }))} lazadaStatus={mode === 'default' ? lazadaStatus : null} lazadaConnecting={lazadaConnecting} onConnectLazada={() => void connectLazada()} onOpenLazada={() => lazadaStatus?.connection?.channel_id && navigate(href({ name: 'channel-detail', id: lazadaStatus.connection.channel_id }))} />
+    <ChannelsHeader onRefresh={page.refresh} refreshing={page.loading || page.loadingMore} canManage={auth?.user?.role === 'ADMIN'} ebayEnabled={ebayEnabled} ebayConnections={ebayConnections} ebayConnecting={ebayConnecting} onConnectEbay={() => void connectEbay()} woocommerceStatus={mode === 'default' ? woocommerceStatus : null} woocommerceStatusError={woocommerceStatusError} woocommerceConnecting={woocommerceConnecting} onConnectWooCommerce={() => void connectWooCommerce()} onOpenWooCommerce={() => woocommerceStatus?.channel_id && navigate(href({ name: 'channel-detail', id: woocommerceStatus.channel_id }))} lazadaStatus={mode === 'default' ? lazadaStatus : null} lazadaConnecting={lazadaConnecting} onConnectLazada={() => void connectLazada()} onOpenLazada={() => lazadaStatus?.connection?.channel_id && navigate(href({ name: 'channel-detail', id: lazadaStatus.connection.channel_id }))}>
+      {mode === 'default' ? <>
+        <ShopifyConnectionControl canManage={auth?.user?.role === 'ADMIN'} onUpdated={() => void page.refresh()} />
+        <TikiConnectionControl canManage={auth?.user?.role === 'ADMIN'} onUpdated={() => void page.refresh()} />
+      </> : null}
+    </ChannelsHeader>
     {lazadaOAuthResult ? <Card role="status" className="border border-outline-variant/50 p-3 text-sm text-on-surface">{lazadaOAuthResult === 'connected' ? 'Lazada VN đã ủy quyền. Hãy mở kênh để xác minh quyền đọc sản phẩm.' : `Kết nối Lazada chưa hoàn tất (${lazadaOAuthResult}). Kiểm tra seller whitelist, callback và quyền ứng dụng.`}</Card> : null}
     {lazadaError ? <p role="alert" className="rounded-control border border-error/40 bg-error/5 p-3 text-sm text-error">{lazadaError}</p> : null}
     {mode === 'default' && auth?.user?.role === 'ADMIN' && lazadaStatus?.enabled ? <details className="rounded-lg border border-outline-variant bg-pure-white p-4 sm:p-5">
@@ -214,7 +220,6 @@ export function ChannelsPage({ mode }: { mode: DemoMode }) {
     {woocommerceStatusError && mode === 'default' ? <p role="status" className="text-caption text-graphite">Chưa đọc được trạng thái WooCommerce: {woocommerceStatusError}</p> : null}
     {woocommerceConnectError ? <p role="alert" className="rounded-control border border-error/40 bg-error/5 p-3 text-sm text-error">{woocommerceConnectError}</p> : null}
     {isFixture ? <Card className="border border-apricot/40 p-3 text-sm text-on-surface" variant="muted" role="status">Đang xem dữ liệu demo. Trạng thái này không chứng minh Shopify đã kết nối.</Card> : null}
-    {mode === 'default' ? <TikiConnectionControl canManage={auth?.user?.role === 'ADMIN'} onUpdated={() => void page.refresh()} /> : null}
     <ChannelFiltersPanel filters={filters} onChange={setFilters} />
     <div className="flex flex-wrap items-center justify-between gap-3">
       <p className="font-body text-body-sm text-graphite"><strong className="text-on-surface">{shown.length}</strong> {isApi && (page.hasMore || page.loadingMore) ? 'kênh đã tải phù hợp' : 'kênh phù hợp'}</p>

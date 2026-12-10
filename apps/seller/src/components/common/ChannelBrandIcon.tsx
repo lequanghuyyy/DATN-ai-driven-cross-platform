@@ -22,12 +22,7 @@ export function ChannelBrandIcon({ code, simulated = false }: { code: string; si
     <path d="M14 15v-2a6 6 0 0 1 12 0v2" fill="none" stroke="#EE4D2D" strokeWidth="2.5" strokeLinecap="round" />
     <text x="20" y="29" textAnchor="middle" fill="white" fontSize="17" fontWeight="700" fontFamily="Arial, sans-serif">S</text>
   </svg>;
-  if (normalized.includes('lazada')) return <svg viewBox="0 0 40 40" className="size-8" role="img" aria-label="Lazada">
-    <path d="m20 4 16 16-16 16L4 20 20 4Z" fill="#6C1D9C" />
-    <path d="m20 4 9 9-9 9-9-9 9-9Z" fill="#F36F21" />
-    <path d="m11 22 9-9 9 9-9 9-9-9Z" fill="#F7B600" />
-    <path d="m20 13 9 9-9 9-9-9 9-9Z" fill="#1A9DCE" />
-  </svg>;
+  if (normalized.includes('lazada')) return <img src="/brands/lazada.svg" alt="Lazada" width={32} height={32} className="size-8 shrink-0 object-contain" />;
   if (normalized.includes('tiktok')) return <svg viewBox="0 0 36 36" className="size-8" role="img" aria-label="TikTok">
     <rect x="2" y="2" width="32" height="32" rx="9" fill="#111" />
     <path d="M20 7v14.2a4.2 4.2 0 1 1-3.1-4.05V13.8a8.4 8.4 0 1 0 6.6 8.2V14a10.6 10.6 0 0 0 5 1.3V11a6.3 6.3 0 0 1-5-4H20Z" fill="#25F4EE" transform="translate(-1 1)" />

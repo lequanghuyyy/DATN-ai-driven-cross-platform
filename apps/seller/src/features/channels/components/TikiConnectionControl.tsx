@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { connectTiki, getTikiStatus, type TikiStatus } from '../../../api/tiki';
 import { Button } from '../../../components/ui/Button';
-import { Card } from '../../../components/ui/Card';
+import { ChannelConnectionCard } from './ChannelConnectionCard';
 import { href, navigate } from '../../../app/routes';
 
 export function TikiConnectionControl({ canManage, onUpdated }: { canManage: boolean; onUpdated: () => void }) {
@@ -28,15 +28,14 @@ export function TikiConnectionControl({ canManage, onUpdated }: { canManage: boo
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Không xác minh được gian hàng Tiki.'); }
     finally { setBusy(false); }
   };
-  return <Card className="grid min-w-0 gap-3 p-4 sm:p-5">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div><h2 className="font-display text-lg font-bold text-on-surface">Tiki Marketplace</h2>
-        <p className="mt-1 text-sm text-graphite">{status ? `${status.configured ? 'Đã cấu hình' : 'Chưa cấu hình'} credentials tại máy chủ · Môi trường thật` : error ? 'Trạng thái chưa khả dụng' : 'Đang đọc cấu hình kết nối…'}</p></div>
-      <div className="flex flex-wrap gap-2">
-        {canManage ? <Button size="sm" disabled={!status?.enabled || !status.configured} loading={busy} loadingLabel="Đang xác minh Tiki…" onClick={() => void connect()}>{status?.connection?.status === 'connected' ? 'Kết nối lại Tiki' : 'Kết nối Tiki'}</Button> : null}
-        {status?.connection ? <Button variant="secondary" size="sm" onClick={() => navigate(href({ name: 'channel-detail', id: status.connection!.channel_id }))}>Mở Tiki</Button> : null}
-      </div>
-    </div>
+  const linked = !!status?.connection;
+  const connected = status?.connection?.status === 'connected';
+  const label = error ? 'Cần kiểm tra' : !status ? 'Đang kiểm tra…' : connected ? 'Đã kết nối' : linked ? 'Cần kiểm tra' : !status.enabled ? 'Chưa bật' : !status.configured ? 'Chưa cấu hình' : 'Sẵn sàng kết nối';
+  return <ChannelConnectionCard platform="tiki" status={label} tone={error ? 'warning' : connected ? 'success' : linked ? 'warning' : 'neutral'} actions={<>
+    {linked ? <Button size="sm" className="connection-primary" onClick={() => navigate(href({ name: 'channel-detail', id: status!.connection!.channel_id }))}>Mở Tiki</Button> : canManage ? <Button size="sm" className="connection-primary" disabled={!status?.enabled || !status.configured} loading={busy} loadingLabel="Đang xác minh Tiki…" onClick={() => void connect()}>Kết nối Tiki</Button> : <p className="channel-connection-readonly">Chỉ quản trị viên có thể kết nối kênh.</p>}
+    {linked && canManage ? <Button variant="ghost" size="sm" className="connection-secondary" aria-label="Kết nối lại Tiki" disabled={!status?.enabled || !status.configured} loading={busy} loadingLabel="Đang xác minh Tiki…" onClick={() => void connect()}>Kết nối lại</Button> : null}
+  </>}>
+    {status && (!status.enabled || !status.configured) ? <p>Hoàn tất cấu hình kết nối Tiki tại máy chủ để bắt đầu.</p> : null}
     {error ? <div role="alert" className="text-sm text-error"><p>{error}</p><Button variant="ghost" size="sm" onClick={() => setAttempt((value) => value + 1)}>Đọc lại trạng thái Tiki</Button></div> : null}
-  </Card>;
+  </ChannelConnectionCard>;
 }
