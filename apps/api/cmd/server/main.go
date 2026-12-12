@@ -466,8 +466,8 @@ func run(logger *slog.Logger) error {
 			deps.Simulator = simulator
 		}
 	}
-	var delivery syncing.Deliverer = simulator
-	var stockReader syncing.StockReader = simulator
+	var delivery syncing.Deliverer
+	var stockReader syncing.StockReader
 	ebayInventoryAdapter := ebay.NewInventoryAdapter(cfg.Ebay, ebayClient, pool)
 	channelAdapters := make(map[string]syncing.AdapterPair, 3)
 	if cfg.Shopify.Enabled {
@@ -582,14 +582,6 @@ func run(logger *slog.Logger) error {
 	// Reconciliation is independent from EDA/polling. It can read configured Sandbox adapters;
 	// eBay observations never enter the mutation path, and this worker is not exposed in production.
 	if cfg.ReconciliationEnabled && cfg.Env != "production" {
-		if simulator == nil {
-			simulator = syncing.NewSimulator(pool)
-			delivery = simulator
-			stockReader = simulator
-			if resolver := newAdapterRouter(simulator); resolver != nil {
-				delivery, stockReader = resolver, resolver
-			}
-		}
 		if deps.Simulator == nil {
 			deps.Simulator = simulator
 		}

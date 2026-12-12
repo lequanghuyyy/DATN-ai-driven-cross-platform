@@ -239,7 +239,7 @@ func TestTikiCreateTrackPublishAndSharedAllocation(t *testing.T) {
 	if _, err = db.Pool.Exec(ctx, `INSERT INTO tiki_order_queues(channel_id,queue_code,generation,credential_fingerprint,seller_sid,enabled,consume_events,approved_by,last_pull_at,orders_read_verified_at) SELECT channel_id,gen_random_uuid(),generation,credential_fingerprint,sid,true,true,$2::uuid,clock_timestamp(),clock_timestamp() FROM tiki_connections WHERE channel_id=$1::uuid`, channel, actor); err != nil {
 		t.Fatal(err)
 	}
-	service := syncing.NewInventoryResyncService(db.Pool, router)
+	service := syncing.NewInventoryResyncService(db.Pool, router).WithAllocationReader(router)
 	preview, err := service.PreviewAllocation(ctx, syncing.AllocationPreviewRequest{VariantID: variant, ListingIDs: []string{listing}, ActorUserID: actor, Interactive: true})
 	if err != nil || !preview.CanExecute {
 		t.Fatalf("shared allocation blocked %+v %v", preview, err)
