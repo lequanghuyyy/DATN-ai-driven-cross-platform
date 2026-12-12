@@ -17698,7 +17698,7 @@ export interface operations {
                     state_or_province?: string;
                     postal_code?: string;
                     country: string;
-                    /** @constant */
+                    /** @enum {boolean} */
                     confirm: true;
                 };
             };
@@ -17743,7 +17743,7 @@ export interface operations {
             content: {
                 "application/json": {
                     enabled: boolean;
-                    /** @constant */
+                    /** @enum {boolean} */
                     confirm: true;
                 };
             };

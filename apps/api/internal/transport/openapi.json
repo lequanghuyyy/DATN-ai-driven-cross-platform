@@ -10218,7 +10218,31 @@
         "operationId": "createEbayInventoryLocation",
         "summary": "Create a confirmed eBay Sandbox inventory location",
         "parameters": [{"name":"channelId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"X-CSRF-Token","in":"header","required":true,"schema":{"type":"string"}}],
-        "requestBody": {"required":true,"content":{"application/json":{"schema":{"type":"object","required":["merchant_location_key","name","country","confirm"],"properties":{"merchant_location_key":{"type":"string","maxLength":50},"name":{"type":"string","maxLength":100},"city":{"type":"string"},"state_or_province":{"type":"string"},"postal_code":{"type":"string"},"country":{"type":"string","minLength":2,"maxLength":2},"confirm":{"type":"boolean","const":true}}}}}},
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["merchant_location_key","name","country","confirm"],
+                "properties": {
+                  "merchant_location_key": {"type":"string","maxLength":50},
+                  "name": {"type":"string","maxLength":100},
+                  "city": {"type":"string"},
+                  "state_or_province": {"type":"string"},
+                  "postal_code": {"type":"string"},
+                  "country": {"type":"string","minLength":2,"maxLength":2},
+                  "confirm": {
+                    "type": "boolean",
+                    "enum": [
+                      true
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {"200":{"description":"Created or reconciled location"},"409":{"description":"Product writes disabled or key belongs to a different location"},"502":{"description":"Location readback failed"}}
       }
     },
@@ -10227,7 +10251,26 @@
         "operationId": "setEbayInventoryLocationEnabled",
         "summary": "Enable or disable a confirmed eBay Sandbox inventory location",
         "parameters": [{"name":"channelId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"merchantLocationKey","in":"path","required":true,"schema":{"type":"string","maxLength":50}},{"name":"X-CSRF-Token","in":"header","required":true,"schema":{"type":"string"}}],
-        "requestBody": {"required":true,"content":{"application/json":{"schema":{"type":"object","required":["enabled","confirm"],"properties":{"enabled":{"type":"boolean"},"confirm":{"type":"boolean","const":true}}}}}},
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["enabled","confirm"],
+                "properties": {
+                  "enabled": {"type":"boolean"},
+                  "confirm": {
+                    "type": "boolean",
+                    "enum": [
+                      true
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {"200":{"description":"Location state confirmed by readback"},"409":{"description":"Product writes disabled"},"502":{"description":"Location state readback failed"}}
       }
     },
