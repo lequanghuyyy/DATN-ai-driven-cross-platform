@@ -33,6 +33,7 @@ apps/ai/**/__pycache__/
 apps/ai/data/
 apps/ai/models/
 apps/ai/results/
+apps/ai/.venv*/
 # Ảnh sản phẩm H&M (thuộc H&M / điều khoản cuộc thi Kaggle): sinh lại bằng scripts/catalog-hm, không commit
 apps/seller/public/catalog/
 octoflow_hm_products/

@@ -78,9 +78,7 @@ Sources: [Create product request](https://open.tiki.vn/docs/docs/current/guides/
 [Seller API](https://open.tiki.vn/docs/docs/current/api-references/seller-api/).
 These document contracts do not constitute live seller acceptance.
 
-> Latest implementation (2026-12-02): [`tiki-phase-status.md`](../../tiki-phase-status.md) records the guarded single-SKU create/tracking/activation path, verified seller-warehouse scope and stock delivery through common allocation (migration 118), following the price-only worker (migration 117). Write operations remain separately gated and require seller-specific acceptance. Earlier Phase 1/6 entries below are historical evidence, not current rollout instructions.
-
-> Phase 6 configuration/preflight follow-up (2026-11-30): see [`tiki-phase-status.md`](../../tiki-phase-status.md) for shared publications/workflow/wizard integration, local-only shared pricing, migration 116, checks and acceptance blockers. Remote create/tracking recovery, price/active writes and Phase 5 inventory participation remain gated; neither phase is complete end-to-end. Starting HEAD is `036e5d1`; this follow-up is uncommitted. The entries below describe the earlier Phase 1 implementation and rollout; they are not the latest status.
+> As of 2026-12-02, Tiki supports guarded single-SKU creation, tracking and activation, verified seller-warehouse scope and stock delivery through common allocation. See the migrations for [shared publication settings](../../apps/api/db/migrations/00116_shared_publication_configuration.sql), [price synchronization](../../apps/api/db/migrations/00117_channel_price_sync_jobs.sql) and [Tiki inventory delivery](../../apps/api/db/migrations/00118_tiki_product_inventory_delivery.sql). Write operations remain separately gated and require seller-specific acceptance. The Phase 1 and Phase 6 entries below describe earlier rollout stages.
 
 ## Status: partial integration, not marketplace acceptance
 
