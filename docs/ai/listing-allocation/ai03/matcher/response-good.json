@@ -1,0 +1,49 @@
+{
+  "automatic_approval": false,
+  "high_enabled": false,
+  "input_digest": "7c0bdebe471241419cbfdb66bd601436256a3973aed00c735b63e677e7178d74",
+  "model_registry_sha256": "19f57df088f5045f2449103be0e21e89c798e5999ecb71c0f14e1a85643c3f7d",
+  "model_version": "M2b/1.0.0",
+  "request_id": "fixture-request-1",
+  "results": [
+    {
+      "blocked_candidates": [
+        {
+          "candidate_id": "tmp-target-L",
+          "candidate_snapshot_digest": "386a317ca8de1da70bea77c16e5b55085f9ac680ae08f23e5086cf18a820afaa",
+          "reason_codes": [
+            "BRAND_UNVERIFIED",
+            "SIZE_CONFLICT"
+          ]
+        }
+      ],
+      "candidate_scope_digest": "977d1aa2e398aa3ff2cd30523a4f44312a39fbadda5c71b37b9fca29f67a6008",
+      "candidates": [
+        {
+          "candidate_id": "tmp-target-M",
+          "candidate_snapshot_digest": "7d25bd11d0afb2bbdd8e6d45d85da4d2fd819fdad077b62b3f442f6c805f9ac9",
+          "method": "M2b",
+          "model_version": "M2b/1.0.0",
+          "rank": 1,
+          "reason_codes": [
+            "BRAND_UNVERIFIED",
+            "CALIBRATED_SAMPLED_PAIRS_ONLY",
+            "IMAGE_UNAVAILABLE_TEXT_ONLY",
+            "SELLER_CONFIRMATION_REQUIRED"
+          ],
+          "requires_review": true,
+          "score": 0.1697343929699008,
+          "score_kind": "calibrated_sampled_pair_probability"
+        }
+      ],
+      "outcome": "CANDIDATES",
+      "reason_codes": [],
+      "requires_review": true,
+      "review_state": "MANUAL_REQUIRED",
+      "source_snapshot_digest": "e5debab0901af95558b745adbe598395324a5604ed6f02049974a9a691a18882",
+      "source_snapshot_id": "tmp-source-M"
+    }
+  ],
+  "schema_version": "1.0.0",
+  "status": "ok"
+}

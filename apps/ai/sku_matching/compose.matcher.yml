@@ -1,0 +1,29 @@
+services:
+  sku-matcher:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      SKU_MATCHER_API_KEY: ${SKU_MATCHER_API_KEY:?set a dedicated internal key}
+      SKU_MATCHER_MODEL_ROOT: /models/m2
+      SKU_MATCHER_INDEX_ROOT: /models/index
+      SKU_MATCHER_TEXT_MODEL_ROOT: /models/text
+      SKU_MATCHER_TIMEOUT_SECONDS: "2"
+      SKU_MATCHER_WORKER_MEMORY_MIB: "768"
+    volumes:
+      - ${SKU_MATCHER_MODEL_ROOT:?set frozen model directory}:/models/m2:ro
+      - ${SKU_MATCHER_INDEX_ROOT:?set frozen index directory}:/models/index:ro
+      - ${SKU_MATCHER_TEXT_MODEL_ROOT:?set pinned text encoder directory}:/models/text:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    mem_limit: 1024m
+    cpus: 2
+    pids_limit: 64
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [matcher-internal]
+    # No ports mapping. Future Go consumer must join this internal network.
+networks:
+  matcher-internal:
+    internal: true

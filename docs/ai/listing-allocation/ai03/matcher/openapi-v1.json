@@ -1,0 +1,993 @@
+{
+  "components": {
+    "schemas": {
+      "BlockedCandidate": {
+        "additionalProperties": false,
+        "properties": {
+          "candidate_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+            "title": "Candidate Id",
+            "type": "string"
+          },
+          "candidate_snapshot_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Candidate Snapshot Digest",
+            "type": "string"
+          },
+          "reason_codes": {
+            "items": {
+              "maxLength": 128,
+              "type": "string"
+            },
+            "maxItems": 32,
+            "minItems": 1,
+            "title": "Reason Codes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "candidate_id",
+          "candidate_snapshot_digest",
+          "reason_codes"
+        ],
+        "title": "BlockedCandidate",
+        "type": "object"
+      },
+      "Candidate": {
+        "additionalProperties": false,
+        "properties": {
+          "candidate_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+            "title": "Candidate Id",
+            "type": "string"
+          },
+          "candidate_snapshot_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Candidate Snapshot Digest",
+            "type": "string"
+          },
+          "method": {
+            "enum": [
+              "M2b",
+              "EXACT_SKU_RULES"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "model_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Version"
+          },
+          "rank": {
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Rank",
+            "type": "integer"
+          },
+          "reason_codes": {
+            "items": {
+              "maxLength": 128,
+              "type": "string"
+            },
+            "maxItems": 32,
+            "title": "Reason Codes",
+            "type": "array"
+          },
+          "requires_review": {
+            "const": true,
+            "title": "Requires Review",
+            "type": "boolean"
+          },
+          "score": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Score",
+            "type": "number"
+          },
+          "score_kind": {
+            "enum": [
+              "calibrated_sampled_pair_probability",
+              "similarity_not_probability"
+            ],
+            "title": "Score Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "candidate_id",
+          "candidate_snapshot_digest",
+          "rank",
+          "method",
+          "score",
+          "score_kind",
+          "reason_codes",
+          "model_version",
+          "requires_review"
+        ],
+        "title": "Candidate",
+        "type": "object"
+      },
+      "CandidateScope": {
+        "additionalProperties": false,
+        "properties": {
+          "candidate_ids": {
+            "items": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "maxItems": 128,
+            "title": "Candidate Ids",
+            "type": "array"
+          },
+          "source_snapshot_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+            "title": "Source Snapshot Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_snapshot_id",
+          "candidate_ids"
+        ],
+        "title": "CandidateScope",
+        "type": "object"
+      },
+      "Connection": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "enum": [
+              "core",
+              "shopify",
+              "woocommerce",
+              "lazada",
+              "tiki"
+            ],
+            "title": "Channel",
+            "type": "string"
+          },
+          "connection_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+            "title": "Connection Id",
+            "type": "string"
+          },
+          "generation": {
+            "maxLength": 20,
+            "minLength": 1,
+            "pattern": "^[1-9][0-9]*$",
+            "title": "Generation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connection_id",
+          "channel",
+          "generation"
+        ],
+        "title": "Connection",
+        "type": "object"
+      },
+      "ErrorDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "maxLength": 128,
+            "title": "Code",
+            "type": "string"
+          },
+          "manual_required": {
+            "const": true,
+            "title": "Manual Required",
+            "type": "boolean"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "retryable",
+          "manual_required"
+        ],
+        "title": "ErrorDetail",
+        "type": "object"
+      },
+      "ErrorResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ErrorDetail"
+          },
+          "schema_version": {
+            "const": "1.0.0",
+            "default": "1.0.0",
+            "title": "Schema Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "title": "ErrorResponse",
+        "type": "object"
+      },
+      "Evidence": {
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "enum": [
+              "manual",
+              "option",
+              "catalog",
+              "title",
+              "description"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "verified": {
+            "title": "Verified",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "source",
+          "verified"
+        ],
+        "title": "Evidence",
+        "type": "object"
+      },
+      "Features": {
+        "additionalProperties": false,
+        "properties": {
+          "brand": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "gtin": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gtin"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "pack": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pack"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size"
+          },
+          "size_state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "verified",
+                  "synthetic",
+                  "unknown",
+                  "missing",
+                  "convention",
+                  "source",
+                  "free_convention"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size State"
+          },
+          "size_system": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size System"
+          },
+          "sku": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sku"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "title",
+          "description",
+          "brand",
+          "category",
+          "color",
+          "size",
+          "size_state",
+          "size_system",
+          "sku",
+          "model",
+          "pack",
+          "gtin"
+        ],
+        "title": "Features",
+        "type": "object"
+      },
+      "MatchRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "candidate_scopes": {
+            "items": {
+              "$ref": "#/components/schemas/CandidateScope"
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Candidate Scopes",
+            "type": "array"
+          },
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/Connection"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Connections",
+            "type": "array"
+          },
+          "mode": {
+            "enum": [
+              "cross_channel",
+              "to_core"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "request_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": "1.0.0",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "session_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "session_revision": {
+            "maxLength": 20,
+            "minLength": 1,
+            "pattern": "^[1-9][0-9]*$",
+            "title": "Session Revision",
+            "type": "string"
+          },
+          "shop_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+            "title": "Shop Id",
+            "type": "string"
+          },
+          "snapshots": {
+            "items": {
+              "$ref": "#/components/schemas/Snapshot"
+            },
+            "maxItems": 256,
+            "minItems": 1,
+            "title": "Snapshots",
+            "type": "array"
+          },
+          "top_k": {
+            "default": 5,
+            "maximum": 5.0,
+            "minimum": 3.0,
+            "title": "Top K",
+            "type": "integer"
+          },
+          "verified_snapshot_ids": {
+            "items": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "maxItems": 256,
+            "title": "Verified Snapshot Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "schema_version",
+          "request_id",
+          "shop_id",
+          "session_id",
+          "session_revision",
+          "mode",
+          "connections",
+          "snapshots",
+          "candidate_scopes",
+          "verified_snapshot_ids"
+        ],
+        "title": "MatchRequest",
+        "type": "object"
+      },
+      "MatchResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "automatic_approval": {
+            "const": false,
+            "title": "Automatic Approval",
+            "type": "boolean"
+          },
+          "high_enabled": {
+            "const": false,
+            "title": "High Enabled",
+            "type": "boolean"
+          },
+          "input_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Input Digest",
+            "type": "string"
+          },
+          "model_registry_sha256": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Registry Sha256"
+          },
+          "model_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Version"
+          },
+          "request_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/MatchResult"
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Results",
+            "type": "array"
+          },
+          "schema_version": {
+            "const": "1.0.0",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "degraded"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "schema_version",
+          "request_id",
+          "input_digest",
+          "status",
+          "model_version",
+          "model_registry_sha256",
+          "high_enabled",
+          "automatic_approval",
+          "results"
+        ],
+        "title": "MatchResponse",
+        "type": "object"
+      },
+      "MatchResult": {
+        "additionalProperties": false,
+        "properties": {
+          "blocked_candidates": {
+            "items": {
+              "$ref": "#/components/schemas/BlockedCandidate"
+            },
+            "maxItems": 128,
+            "title": "Blocked Candidates",
+            "type": "array"
+          },
+          "candidate_scope_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Candidate Scope Digest",
+            "type": "string"
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/Candidate"
+            },
+            "maxItems": 5,
+            "title": "Candidates",
+            "type": "array"
+          },
+          "outcome": {
+            "enum": [
+              "CANDIDATES",
+              "NO_CANDIDATES",
+              "AI_UNAVAILABLE"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "reason_codes": {
+            "items": {
+              "maxLength": 128,
+              "type": "string"
+            },
+            "maxItems": 32,
+            "title": "Reason Codes",
+            "type": "array"
+          },
+          "requires_review": {
+            "const": true,
+            "title": "Requires Review",
+            "type": "boolean"
+          },
+          "review_state": {
+            "enum": [
+              "REVIEW_REQUIRED",
+              "MANUAL_REQUIRED"
+            ],
+            "title": "Review State",
+            "type": "string"
+          },
+          "source_snapshot_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Source Snapshot Digest",
+            "type": "string"
+          },
+          "source_snapshot_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+            "title": "Source Snapshot Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_snapshot_id",
+          "source_snapshot_digest",
+          "candidate_scope_digest",
+          "outcome",
+          "review_state",
+          "requires_review",
+          "candidates",
+          "blocked_candidates",
+          "reason_codes"
+        ],
+        "title": "MatchResult",
+        "type": "object"
+      },
+      "ProcessedImage": {
+        "additionalProperties": false,
+        "properties": {
+          "content_sha256": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Sha256"
+          },
+          "level": {
+            "enum": [
+              "parent",
+              "variant",
+              "unknown"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "processed",
+              "missing",
+              "error"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "level"
+        ],
+        "title": "ProcessedImage",
+        "type": "object"
+      },
+      "Snapshot": {
+        "additionalProperties": false,
+        "properties": {
+          "attribute_sources": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Evidence"
+            },
+            "propertyNames": {
+              "enum": [
+                "brand",
+                "model",
+                "color",
+                "size",
+                "pack",
+                "gtin"
+              ]
+            },
+            "title": "Attribute Sources",
+            "type": "object"
+          },
+          "channel": {
+            "enum": [
+              "core",
+              "shopify",
+              "woocommerce",
+              "lazada",
+              "tiki"
+            ],
+            "title": "Channel",
+            "type": "string"
+          },
+          "connection_generation": {
+            "maxLength": 20,
+            "minLength": 1,
+            "pattern": "^[1-9][0-9]*$",
+            "title": "Connection Generation",
+            "type": "string"
+          },
+          "connection_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+            "title": "Connection Id",
+            "type": "string"
+          },
+          "features": {
+            "$ref": "#/components/schemas/Features"
+          },
+          "image": {
+            "$ref": "#/components/schemas/ProcessedImage"
+          },
+          "listing_kind": {
+            "enum": [
+              "single",
+              "combo",
+              "bundle",
+              "unknown"
+            ],
+            "title": "Listing Kind",
+            "type": "string"
+          },
+          "snapshot_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Snapshot Digest",
+            "type": "string"
+          },
+          "snapshot_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+            "title": "Snapshot Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "snapshot_id",
+          "snapshot_digest",
+          "connection_id",
+          "connection_generation",
+          "channel",
+          "listing_kind",
+          "features",
+          "attribute_sources"
+        ],
+        "title": "Snapshot",
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "MatcherInternalKey": {
+        "in": "header",
+        "name": "X-Matcher-Key",
+        "type": "apiKey"
+      }
+    }
+  },
+  "info": {
+    "title": "OctoFlow internal SKU matcher",
+    "version": "1.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health"
+      }
+    },
+    "/internal/sku-matching/match": {
+      "post": {
+        "operationId": "match_internal_sku_matching_match_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Timeout"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          }
+        },
+        "security": [
+          {
+            "MatcherInternalKey": []
+          }
+        ],
+        "summary": "Match"
+      }
+    },
+    "/ready": {
+      "get": {
+        "operationId": "ready_ready_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Ready"
+      }
+    }
+  }
+}

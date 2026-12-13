@@ -1,0 +1,11 @@
+{
+  "body": {
+    "error": {
+      "code": "MEMORY_LIMIT_EXCEEDED",
+      "manual_required": true,
+      "retryable": true
+    },
+    "schema_version": "1.0.0"
+  },
+  "http_status": 503
+}
