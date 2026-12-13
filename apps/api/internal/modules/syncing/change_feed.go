@@ -25,6 +25,11 @@ type ChangeFeed struct {
 	hub      *Hub
 	logger   *slog.Logger
 	Interval time.Duration
+	// Window bounds how far back each pass looks. Without it every pass re-read every
+	// sync_events and orders row ever written, so cost and the two in-memory maps grew without
+	// bound. A row that commits later than Window after it was stamped can be missed; a
+	// reconnecting client re-reads its snapshot, which is what makes that loss safe.
+	Window time.Duration
 
 	primed bool
 	// PostgreSQL sequences and row timestamps are assigned before commit, so neither can
@@ -33,6 +38,10 @@ type ChangeFeed struct {
 	seenInventory map[int64]string
 	knownOrders   map[string]orderFeedState
 }
+
+// defaultFeedWindow is long enough to absorb a transaction that stays open for minutes
+// between stamping a row and committing it, and short enough to keep each pass cheap.
+const defaultFeedWindow = 15 * time.Minute
 
 type orderFeedState struct {
 	status    string
@@ -89,53 +98,57 @@ func (f *ChangeFeed) Step(ctx context.Context) (int, error) {
 	return inventory + orders, err
 }
 
+// prime records what already exists inside the window without announcing it.
 func (f *ChangeFeed) prime(ctx context.Context) error {
-	rows, err := f.pool.Query(ctx, `SELECT id, state FROM sync_events`)
-	if err != nil {
+	if _, err := f.scanInventory(ctx, false); err != nil {
 		return err
 	}
-	for rows.Next() {
-		var id int64
-		var state string
-		if err := rows.Scan(&id, &state); err != nil {
-			rows.Close()
-			return err
-		}
-		f.seenInventory[id] = state
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return err
-	}
-	rows.Close()
-	orders, err := f.pool.Query(ctx, `SELECT id::text, status, updated_at FROM orders`)
-	if err != nil {
-		return err
-	}
-	defer orders.Close()
-	for orders.Next() {
-		var id, status string
-		var at time.Time
-		if err := orders.Scan(&id, &status, &at); err != nil {
-			return err
-		}
-		f.knownOrders[id] = orderFeedState{status: status, updatedAt: at}
-	}
-	return orders.Err()
+	_, err := f.scanOrders(ctx, false)
+	return err
 }
 
 func (f *ChangeFeed) publishInventory(ctx context.Context) (int, error) {
+	return f.scanInventory(ctx, true)
+}
+
+func (f *ChangeFeed) publishOrders(ctx context.Context) (int, error) {
+	return f.scanOrders(ctx, true)
+}
+
+func (f *ChangeFeed) window() time.Duration {
+	if f.Window <= 0 {
+		return defaultFeedWindow
+	}
+	return f.Window
+}
+
+// scanInventory reads the rows that can still change from a screen's point of view: anything
+// stamped or delivered inside the window, anything still waiting, and anything this feed last
+// saw waiting (so a pending -> dead transition on an old row is still announced once). The
+// seen map is rebuilt from the result, so it can only hold rows from that set.
+func (f *ChangeFeed) scanInventory(ctx context.Context, announce bool) (int, error) {
+	open := make([]int64, 0)
+	for id, state := range f.seenInventory {
+		if state == "pending" || state == "failed" {
+			open = append(open, id)
+		}
+	}
 	rows, err := f.pool.Query(ctx, `
 		SELECT id, event_id::text, variant_id::text, sku, operation, source, version,
 		       state,
 		       COALESCE(correlation_id::text, ''), occurred_at
 		FROM sync_events
-		ORDER BY id`)
+		WHERE occurred_at >= clock_timestamp() - make_interval(secs => $1::double precision)
+		   OR delivered_at >= clock_timestamp() - make_interval(secs => $1::double precision)
+		   OR state IN ('pending','failed')
+		   OR id = ANY($2::bigint[])
+		ORDER BY id`, f.window().Seconds(), open)
 	if err != nil {
 		return 0, err
 	}
 	defer rows.Close()
 
+	next := make(map[int64]string, len(f.seenInventory))
 	var published int
 	for rows.Next() {
 		var id, version int64
@@ -144,7 +157,12 @@ func (f *ChangeFeed) publishInventory(ctx context.Context) (int, error) {
 		if err := rows.Scan(&id, &eventID, &variantID, &sku, &operation, &source, &version, &state, &correlation, &occurredAt); err != nil {
 			return published, err
 		}
-		if previous, seen := f.seenInventory[id]; seen && previous == state {
+		previous, seen := f.seenInventory[id]
+		next[id] = state
+		if seen && previous == state {
+			continue
+		}
+		if !announce {
 			continue
 		}
 		domains := []string{"inventory", "sync"}
@@ -156,21 +174,26 @@ func (f *ChangeFeed) publishInventory(ctx context.Context) (int, error) {
 			OrderID: correlation, EventID: eventID, Operation: operation, Version: version,
 			At: occurredAt.UTC().Format(time.RFC3339Nano),
 		})
-		f.seenInventory[id] = state
 		published++
 	}
-	return published, rows.Err()
+	if err := rows.Err(); err != nil {
+		return published, err
+	}
+	f.seenInventory = next
+	return published, nil
 }
 
-func (f *ChangeFeed) publishOrders(ctx context.Context) (int, error) {
+func (f *ChangeFeed) scanOrders(ctx context.Context, announce bool) (int, error) {
 	rows, err := f.pool.Query(ctx, `
 		SELECT id::text, status, updated_at
-		FROM orders`)
+		FROM orders
+		WHERE updated_at >= clock_timestamp() - make_interval(secs => $1::double precision)`, f.window().Seconds())
 	if err != nil {
 		return 0, err
 	}
 	defer rows.Close()
 
+	next := make(map[string]orderFeedState, len(f.knownOrders))
 	var published int
 	for rows.Next() {
 		var id, status string
@@ -179,15 +202,23 @@ func (f *ChangeFeed) publishOrders(ctx context.Context) (int, error) {
 			return published, err
 		}
 		state := orderFeedState{status: status, updatedAt: updatedAt}
-		if previous, known := f.knownOrders[id]; known && previous == state {
+		previous, known := f.knownOrders[id]
+		next[id] = state
+		if known && previous == state {
+			continue
+		}
+		if !announce {
 			continue
 		}
 		f.hub.PublishChange(Change{
 			Entity: "orders", Domains: []string{"orders", "sync"}, OrderID: id,
 			Operation: status, At: updatedAt.UTC().Format(time.RFC3339Nano),
 		})
-		f.knownOrders[id] = state
 		published++
 	}
-	return published, rows.Err()
+	if err := rows.Err(); err != nil {
+		return published, err
+	}
+	f.knownOrders = next
+	return published, nil
 }

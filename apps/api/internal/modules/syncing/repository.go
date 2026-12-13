@@ -343,7 +343,7 @@ func (r *Repository) Metrics(ctx context.Context, channelID string) (Metrics, er
 	if err != nil {
 		return Metrics{}, err
 	}
-	jobStates, err := r.queries.CountSyncJobsByStatus(ctx)
+	jobStates, err := r.queries.CountSyncJobsByStatus(ctx, filter)
 	if err != nil {
 		return Metrics{}, err
 	}

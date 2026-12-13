@@ -219,6 +219,14 @@ func (p *OrderPoller) pollChannel(ctx context.Context, target OrderPollTarget) (
 		}
 		for _, order := range page.Orders {
 			if err := p.ingestOrder(ctx, target, order); err != nil {
+				// A malformed order is already stored as an open poll failure (see
+				// SaveMalformedOrder) that an operator recovers, and an open failure blocks
+				// every stock increase on this channel (inventory_adapter.go). Stopping the
+				// whole poll here left the cursor unsaved, so each cycle restarted at the same
+				// order and every later order on the channel was never ingested.
+				if errors.Is(err, errMalformedRemoteOrder) {
+					continue
+				}
 				return count, err
 			}
 			count++
