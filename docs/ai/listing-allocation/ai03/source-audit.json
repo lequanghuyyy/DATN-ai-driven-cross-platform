@@ -1,0 +1,359 @@
+{
+  "source_commit": "4a7b2febb01d5fda3a9277060ca74fb2e06ba118",
+  "method": "Static pattern locations plus manually reviewed entry points; not a runtime proof or exhaustive dynamic call graph.",
+  "patterns": [
+    "external_sku\\s*=\\s*v\\.sku",
+    "externalSKU\\s*!=\\s*item\\.canonicalSKU",
+    "item\\.externalSKU\\s*!=\\s*item\\.canonicalSKU",
+    "ExternalSKU\\s*==\\s*\\w+\\.CoreSKU",
+    "\\.SKU\\s*!=\\s*req\\.ExternalSKU",
+    "seller_sku\\s*=\\s*v\\.sku",
+    "WHERE v\\.sku=\\$1",
+    "cores\\[row\\.SKU\\]",
+    "variants\\[p\\.OriginalSKU\\]",
+    "core\\.SKU\\s*!=\\s*remote\\.SKU",
+    "remote\\.SKU\\s*!=\\s*core\\.SKU",
+    "parent\\.SKU\\s*!=\\s*variant\\.SKU",
+    "mappedSKU\\s*!=\\s*line\\.SKU",
+    "l\\.external_sku=\\$3 AND m\\.seller_sku=\\$3"
+  ],
+  "files": [
+    {
+      "path": "apps/api/cmd/server/main.go",
+      "sha256": "bbb18580a82ab5f2a393cfea0ef573f86e14c31b40544fe9fab42a7961378ce6"
+    },
+    {
+      "path": "apps/api/db/migrations/00001_inventory.sql",
+      "sha256": "e874e49e59abbc71067d6f57558ce9e1f356a9757f303fd9defaa1c989068957"
+    },
+    {
+      "path": "apps/api/db/migrations/00005_orders.sql",
+      "sha256": "c29c15bb299cf9017639d1b5974d5b201f61334e08a481f7c781b4d78f0036b0"
+    },
+    {
+      "path": "apps/api/db/migrations/00016_channels_and_listings.sql",
+      "sha256": "3feddaa37c5f9c6dd602075126e47fd6a51b7cd20d9d46015005108a1ee83e75"
+    },
+    {
+      "path": "apps/api/db/migrations/00024_inbound_order_events.sql",
+      "sha256": "ec72925a8714e43d6c00b206f181b2bff74b1818b0fdfe4808e96145508f784b"
+    },
+    {
+      "path": "apps/api/db/migrations/00025_inbound_mapping_and_reason_codes.sql",
+      "sha256": "1961ab4f18e0b29e8da5f8930123ac39c834150bd4d7e0426393f9fd7ca6d8d1"
+    },
+    {
+      "path": "apps/api/db/migrations/00065_order_commercial_snapshots.sql",
+      "sha256": "b73359eaee204197cfd4e2bc7614a9799077c5f6098e1e25e476ba42a3e9d1d1"
+    },
+    {
+      "path": "apps/api/db/migrations/00102_allocation_membership_outbox.sql",
+      "sha256": "47de5945c958dd6aa11a01df27dc519cef6a4c2073cefcf56bd172baec940499"
+    },
+    {
+      "path": "apps/api/db/migrations/00103_lazada_multiple_sellers.sql",
+      "sha256": "bb3b82c5bc2aada85a87665c7f71c759955e7d0484318ad2e64a3bf8987c69ce"
+    },
+    {
+      "path": "apps/api/db/migrations/00113_tiki_connection.sql",
+      "sha256": "21a9fdc35568f2afd97246b8038fc1d3ee2fb7d02181c3e263b9ef1915ebe055"
+    },
+    {
+      "path": "apps/api/db/queries/inbound.sql",
+      "sha256": "e11180e3cc8f78784af5423f67281ef3ec0e61e05808b9679558c87db26acfa5"
+    },
+    {
+      "path": "apps/api/db/queries/inventory.sql",
+      "sha256": "910664a41944634a7edb613526410d24e97ee464ad0ef294fd8dada34b9b0894"
+    },
+    {
+      "path": "apps/api/db/queries/products.sql",
+      "sha256": "4235ce9b26c1511a9cfc4ba31ed7216e17aab7f9b0f517c139f9c18542fd0e30"
+    },
+    {
+      "path": "apps/api/db/queries/reservations.sql",
+      "sha256": "592c89d7ce2012b6995b59b2aa9bb41b6e0a4cfe49c4d43abe32750f0381de32"
+    },
+    {
+      "path": "apps/api/internal/modules/lazada/inventory.go",
+      "sha256": "74ec12218da024709dc714ce9bfca45cee2645069ff136fa97f0405631334cde"
+    },
+    {
+      "path": "apps/api/internal/modules/lazada/mapping.go",
+      "sha256": "56fb433167cb03b9ac6a611c5042241ac6d64ad5b5335571ff7f7ffa88ea2d28"
+    },
+    {
+      "path": "apps/api/internal/modules/lazada/orders.go",
+      "sha256": "3995e7624b18607abcb1d6d0839781e7abffa5728505259e326d2806ab6e3454"
+    },
+    {
+      "path": "apps/api/internal/modules/lazada/repository.go",
+      "sha256": "fb05d85f22cb3446e5b2eaabaa8bbe7e9669f8ba45280576b3c2a556acebeb1c"
+    },
+    {
+      "path": "apps/api/internal/modules/orders/inbound.go",
+      "sha256": "657a7b5f33d9a39141f2d94b23cfb8de34f637ede84fbb9386d054580991afa0"
+    },
+    {
+      "path": "apps/api/internal/modules/orders/service.go",
+      "sha256": "fa6c0973a43a00c3daaaa2d49df12a3d4f372fe19b32f9158c35a433fc1b567d"
+    },
+    {
+      "path": "apps/api/internal/modules/posquota/repository.go",
+      "sha256": "c0291e11d80909b0517d9336e32a7415ceccdef6aed821e845ba3d8820e99315"
+    },
+    {
+      "path": "apps/api/internal/modules/pricing/service.go",
+      "sha256": "17cd0c845fda6ef535ef01ffc8351b5eeb8fdcd2132ca1f94b1eb571f0f09656"
+    },
+    {
+      "path": "apps/api/internal/modules/publications/service.go",
+      "sha256": "b52d32619d1e2f8367706c1db79cadccaa12d2bde7ed48f0d8f36ad1a044d0f8"
+    },
+    {
+      "path": "apps/api/internal/modules/shopify/capabilities.go",
+      "sha256": "e69d08a624946f1db4b0246c40c7b1955574d201e955d99cfafb970c9df3e031"
+    },
+    {
+      "path": "apps/api/internal/modules/shopify/mapping.go",
+      "sha256": "cc927358573d5a54aa3789c7126a884cf80ca2e5e9e076cdbfd5daf1763141ca"
+    },
+    {
+      "path": "apps/api/internal/modules/shopify/pending_inventory.go",
+      "sha256": "9976deb18063ee75600c368e156238ed8231bc7508a19ff8e744bbdf5007e56a"
+    },
+    {
+      "path": "apps/api/internal/modules/shopify/publication_worker.go",
+      "sha256": "8b6c6590e13e48d000e4e78293e516c2d35bab9e12be348028916921c7d681d5"
+    },
+    {
+      "path": "apps/api/internal/modules/syncing/allocation_orchestrator.go",
+      "sha256": "630be1e05c2a65cc0267d3094e0ee5f4a1f768d1fa3936983ca46f8faefde37e"
+    },
+    {
+      "path": "apps/api/internal/modules/syncing/allocation_plan.go",
+      "sha256": "f7ce921ed54955070b53d8914482916378a65f81d32c65ded89292515e7d2f5f"
+    },
+    {
+      "path": "apps/api/internal/modules/syncing/manual_resync.go",
+      "sha256": "0090ebc7b652ff45e166c419836594ab4cd4fca3385b57c6df148816c09fa373"
+    },
+    {
+      "path": "apps/api/internal/modules/syncing/reconciler.go",
+      "sha256": "912fa3800bb22a5c2ebda1b3a1c9108af618f4cb1a520f2f177e32d08fba8c62"
+    },
+    {
+      "path": "apps/api/internal/modules/tiki/inventory_delivery.go",
+      "sha256": "0ca12fe6429cb93556bed7cc897292bd37480cfb333fb8c7960d093a0e9aa7e6"
+    },
+    {
+      "path": "apps/api/internal/modules/tiki/inventory_scope.go",
+      "sha256": "91b912d4a1b4a4e701eeb01a5de44dfbd54fdeb4c2b9e7a02fe626f6dd37492b"
+    },
+    {
+      "path": "apps/api/internal/modules/tiki/mapping.go",
+      "sha256": "8d6e0249e20eced7fe943a6aa8335bdbe5ccc196ee89e735515b97774af2fc43"
+    },
+    {
+      "path": "apps/api/internal/modules/tiki/price_worker.go",
+      "sha256": "2c451d4925899278d8c6f33f6045ae22c93bbde9934f46047ff8b2a573fffea0"
+    },
+    {
+      "path": "apps/api/internal/modules/tiki/repository.go",
+      "sha256": "60e51bf3e523c44093f495e8b29f7c8a6fd06060b2742c7ec8368036b673ab59"
+    },
+    {
+      "path": "apps/api/internal/modules/woocommerce/catalog.go",
+      "sha256": "e845ff5c5f91a796b34214b046c0faf0fc1ba79f1e6f4a67a72f04e5509c6e62"
+    },
+    {
+      "path": "apps/api/internal/modules/woocommerce/product_sync_worker.go",
+      "sha256": "d476db44baaa8b637f205644a0527a423a54fde205234b01128db11ba6cf6d50"
+    },
+    {
+      "path": "apps/api/internal/platform/outbox/outbox.go",
+      "sha256": "ea43360a2628b8d6985dbd51fbacd57e1be1bb1998036bdbf20fabf9077a08c7"
+    },
+    {
+      "path": "apps/api/internal/transport/router.go",
+      "sha256": "4afd6ca9ddcfd97b413129a23497b13e31b227992a87b5ed512eca01a62bad25"
+    }
+  ],
+  "sku_checks": [
+    {
+      "path": "apps/api/internal/modules/lazada/inventory.go",
+      "line": 101,
+      "text": "s.QuantityBasis == \"ats\" && s.CoreSKU != \"\" && s.ExternalSKU == s.CoreSKU &&"
+    },
+    {
+      "path": "apps/api/internal/modules/lazada/mapping.go",
+      "line": 201,
+      "text": "coreSQL := `SELECT v.id::text,p.id::text,p.status,p.currency,v.is_active,v.price_minor FROM product_variants v JOIN products p ON p.id=v.product_id WHERE v.sku=$1`"
+    },
+    {
+      "path": "apps/api/internal/modules/orders/inbound.go",
+      "line": 821,
+      "text": "AND m.seller_sku=v.sku AND l.external_sku=v.sku AND v.sku=$3 AND p.is_active"
+    },
+    {
+      "path": "apps/api/internal/modules/pricing/service.go",
+      "line": 333,
+      "text": "AND l.external_sku=$3 AND m.seller_sku=$3 AND NOT EXISTS ("
+    },
+    {
+      "path": "apps/api/internal/modules/publications/service.go",
+      "line": 177,
+      "text": "WHEN 'lazada' THEN COALESCE(l.external_verified_at IS NOT NULL AND l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL AND l.external_sku=v.sku AND l.quantity_basis='ats',false)"
+    },
+    {
+      "path": "apps/api/internal/modules/shopify/capabilities.go",
+      "line": 784,
+      "text": "FROM product_variants v JOIN products p ON p.id=v.product_id WHERE v.sku=$1`, sku)."
+    },
+    {
+      "path": "apps/api/internal/modules/shopify/mapping.go",
+      "line": 90,
+      "text": "JOIN products p ON p.id=v.product_id WHERE v.sku=$1 ORDER BY v.id LIMIT 2`, variant.SKU)"
+    },
+    {
+      "path": "apps/api/internal/modules/shopify/pending_inventory.go",
+      "line": 95,
+      "text": "if count != 1 || mappedSKU != line.SKU {"
+    },
+    {
+      "path": "apps/api/internal/modules/shopify/publication_worker.go",
+      "line": 254,
+      "text": "AND l.external_product_id=$3 AND l.external_sku=v.sku,false))`, job.ChannelID, job.ProductID, remoteProductID)"
+    },
+    {
+      "path": "apps/api/internal/modules/shopify/publication_worker.go",
+      "line": 431,
+      "text": "err = w.Pool.QueryRow(ctx, `SELECT count(*),count(*) FILTER (WHERE l.external_sku=v.sku AND"
+    },
+    {
+      "path": "apps/api/internal/modules/shopify/publication_worker.go",
+      "line": 462,
+      "text": "AND l.external_product_id=$3 AND l.inventory_tracking_enabled=true AND l.external_location_id=$4 AND l.external_sku=v.sku"
+    },
+    {
+      "path": "apps/api/internal/modules/shopify/publication_worker.go",
+      "line": 489,
+      "text": "AND l.external_product_id=$3 AND l.inventory_tracking_enabled=true AND l.external_location_id=$4 AND l.external_sku=v.sku`,"
+    },
+    {
+      "path": "apps/api/internal/modules/syncing/allocation_orchestrator.go",
+      "line": 724,
+      "text": "AND l.external_verified_at IS NOT NULL AND l.external_sku=v.sku"
+    },
+    {
+      "path": "apps/api/internal/modules/syncing/allocation_orchestrator.go",
+      "line": 840,
+      "text": "WHEN 'lazada' THEN COALESCE(l.external_verified_at IS NOT NULL AND l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL AND l.external_sku=v.sku AND l.quantity_basis='ats',false) ELSE false END,"
+    },
+    {
+      "path": "apps/api/internal/modules/syncing/allocation_orchestrator.go",
+      "line": 841,
+      "text": "(l.external_verified_at IS NOT NULL AND l.external_sku=v.sku"
+    },
+    {
+      "path": "apps/api/internal/modules/syncing/allocation_orchestrator.go",
+      "line": 873,
+      "text": "if item.channelCode == \"\" || item.externalSKU == \"\" || item.canonicalSKU == \"\" || item.externalSKU != item.canonicalSKU ||"
+    },
+    {
+      "path": "apps/api/internal/modules/syncing/allocation_plan.go",
+      "line": 232,
+      "text": "WHEN 'lazada' THEN COALESCE(l.external_verified_at IS NOT NULL AND l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL AND l.external_sku=v.sku AND l.quantity_basis='ats',false)"
+    },
+    {
+      "path": "apps/api/internal/modules/syncing/allocation_plan.go",
+      "line": 235,
+      "text": "(l.external_verified_at IS NOT NULL AND l.external_sku=v.sku"
+    },
+    {
+      "path": "apps/api/internal/modules/syncing/manual_resync.go",
+      "line": 108,
+      "text": "CASE c.code WHEN 'tiki' THEN EXISTS(SELECT 1 FROM tiki_listing_metadata tm JOIN tiki_connections tc ON tc.channel_id=tm.channel_id WHERE tm.listing_id=l.id AND tm.scope_generation=tc.generation AND tm.scope_verified_at IS NOT NULL AND tm.warehouse_id IS NOT NULL) WHEN 'lazada' THEN COALESCE(l.external_verified_at IS NOT NULL AND l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL AND l.external_sku=v.sku AND l.quantity_basis='ats',false)"
+    },
+    {
+      "path": "apps/api/internal/modules/syncing/manual_resync.go",
+      "line": 113,
+      "text": "((c.code='lazada' AND l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL AND l.external_sku=v.sku) OR"
+    },
+    {
+      "path": "apps/api/internal/modules/syncing/manual_resync.go",
+      "line": 114,
+      "text": "(c.code='woocommerce' AND l.woocommerce_stock_managed AND NULLIF(l.external_product_id,'') IS NOT NULL AND NULLIF(l.external_variant_id,'') IS NOT NULL AND l.external_sku=v.sku) OR"
+    },
+    {
+      "path": "apps/api/internal/modules/syncing/reconciler.go",
+      "line": 461,
+      "text": "AND l.external_verified_at IS NOT NULL AND l.external_sku=v.sku"
+    },
+    {
+      "path": "apps/api/internal/modules/tiki/inventory_delivery.go",
+      "line": 63,
+      "text": "AND l.external_verified_at IS NOT NULL AND l.external_sku=v.sku AND m.seller_sku=v.sku"
+    },
+    {
+      "path": "apps/api/internal/modules/tiki/inventory_delivery.go",
+      "line": 104,
+      "text": "if err != nil || m.Channel != req.ChannelID || m.SKU != req.SKU || m.SKU != req.ExternalSKU {"
+    },
+    {
+      "path": "apps/api/internal/modules/tiki/inventory_scope.go",
+      "line": 25,
+      "text": "WHERE l.id=$1::uuid AND l.channel_id=$2::uuid AND l.external_sku=v.sku AND m.seller_sku=v.sku AND l.external_product_id=m.remote_product_id"
+    },
+    {
+      "path": "apps/api/internal/modules/tiki/mapping.go",
+      "line": 93,
+      "text": "case len(variants[p.OriginalSKU]) == 0:"
+    },
+    {
+      "path": "apps/api/internal/modules/tiki/mapping.go",
+      "line": 95,
+      "text": "case len(variants[p.OriginalSKU]) != 1:"
+    },
+    {
+      "path": "apps/api/internal/modules/tiki/mapping.go",
+      "line": 98,
+      "text": "v := variants[p.OriginalSKU][0]"
+    },
+    {
+      "path": "apps/api/internal/modules/tiki/price_worker.go",
+      "line": 104,
+      "text": "AND l.external_sku=v.sku AND m.seller_sku=v.sku AND v.is_active AND p.is_active AND p.currency='VND'"
+    },
+    {
+      "path": "apps/api/internal/modules/woocommerce/catalog.go",
+      "line": 274,
+      "text": "issue = validateRemoteMapping(row, remoteSKUs[row.SKU], identities[row.Identity], cores[row.SKU])"
+    },
+    {
+      "path": "apps/api/internal/modules/woocommerce/catalog.go",
+      "line": 281,
+      "text": "channelID, cores[row.SKU][0].variantID, row.SKU, strconv.FormatInt(row.ProductID, 10), row.Identity)"
+    },
+    {
+      "path": "apps/api/internal/modules/woocommerce/catalog.go",
+      "line": 290,
+      "text": "if errors.Is(err, pgx.ErrNoRows) || err == nil && (listing.variantID != cores[row.SKU][0].variantID || listing.externalSKU != row.SKU || listing.externalProductID != strconv.FormatInt(row.ProductID, 10)) {"
+    },
+    {
+      "path": "apps/api/internal/modules/woocommerce/product_sync_worker.go",
+      "line": 571,
+      "text": "if parent.SKU != variant.SKU || !wooMetaEquals(parent.MetaData, wooCoreVariantMarker, variant.ID) || !wooPriceEquals(parent.RegularPrice, variant.Price) {"
+    },
+    {
+      "path": "apps/api/internal/modules/woocommerce/product_sync_worker.go",
+      "line": 1015,
+      "text": "if remote.ID < 1 || remote.ParentID != parentID || remote.SKU != core.SKU || !wooMetaEquals(remote.MetaData, wooCoreVariantMarker, core.ID) || !wooPriceEquals(remote.RegularPrice, core.Price) {"
+    },
+    {
+      "path": "apps/api/internal/modules/woocommerce/product_sync_worker.go",
+      "line": 1336,
+      "text": "if !exists || core.SKU != remote.SKU || remote.ProductID != result.Parent.ID || !strings.HasPrefix(remote.Identity, \"wc:\") {"
+    }
+  ]
+}

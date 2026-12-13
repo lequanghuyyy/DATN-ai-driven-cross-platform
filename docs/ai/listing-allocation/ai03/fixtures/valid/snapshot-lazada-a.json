@@ -1,0 +1,58 @@
+{
+  "schema_version": "2.0.0",
+  "kind": "ExternalVariantSnapshot",
+  "scope": {
+    "shop_id": "10000000-0000-4000-8000-000000000001",
+    "channel_id": "10000000-0000-4000-8000-000000000102",
+    "seller_id": "seller-lz-a",
+    "platform": "lazada",
+    "connection_generation": "1",
+    "environment": "fixture"
+  },
+  "session_id": "10000000-0000-4000-8000-000000000002",
+  "snapshot_id": "10000000-0000-4000-8000-000000000202",
+  "entity_kind": "listing",
+  "external_product_id": "7000",
+  "external_variant_id": "7001",
+  "external_request_id": null,
+  "external_sku": "LZ-SYN-M",
+  "title": "Synthetic navy tee M",
+  "status": "active",
+  "attributes": [
+    {
+      "name": "color",
+      "raw": "xanh navy",
+      "normalized": "navy",
+      "source": "synthetic",
+      "state": "known"
+    },
+    {
+      "name": "size",
+      "raw": "M",
+      "normalized": "M",
+      "source": "synthetic",
+      "state": "known"
+    }
+  ],
+  "images": [
+    {
+      "uri": "urn:fixture:image:navy-tee",
+      "level": "parent"
+    }
+  ],
+  "commercial": {
+    "currency": "VND",
+    "unit_price": "99000"
+  },
+  "stock": {
+    "observed_quantity": 20,
+    "warehouse_ownership": "core",
+    "warehouse_id": "fixture-main"
+  },
+  "revision": {
+    "external_revision": "synthetic-rev-3",
+    "fingerprint": "0000000000000000000000000000000000000000000000000000000000000003"
+  },
+  "observed_at": "2026-12-13T03:00:00Z",
+  "session_revision": "1"
+}

@@ -1,0 +1,60 @@
+{
+  "schema_version": "2.0.0",
+  "kind": "OrderObservation",
+  "scope": {
+    "shop_id": "10000000-0000-4000-8000-000000000001",
+    "channel_id": "10000000-0000-4000-8000-000000000102",
+    "seller_id": "seller-lz-a",
+    "platform": "lazada",
+    "connection_generation": "1",
+    "environment": "fixture"
+  },
+  "session_id": "10000000-0000-4000-8000-000000000002",
+  "observation_id": "10000000-0000-4000-8000-000000000403",
+  "external_order_id": "synthetic-open-001",
+  "external_event_id": "poll-open-001",
+  "source": "polling",
+  "order_state": "open",
+  "external_status": "pending",
+  "external_created_at": "2026-12-13T02:59:00Z",
+  "external_updated_at": "2026-12-13T02:59:30Z",
+  "observed_at": "2026-12-13T03:00:00Z",
+  "revision": {
+    "external_revision": "source-open-r1",
+    "fingerprint": "0000000000000000000000000000000000000000000000000000000000000029"
+  },
+  "disposition": "staged_open",
+  "lines_complete": true,
+  "expected_line_count": 1,
+  "currency": "VND",
+  "amounts": {
+    "subtotal": "297000",
+    "discount": "0",
+    "shipping": "0",
+    "tax": "0",
+    "total": "297000"
+  },
+  "lines": [
+    {
+      "external_line_id": "line-4",
+      "external_product_id": "7000",
+      "external_variant_id": "7001",
+      "external_sku": "LZ-SYN-M",
+      "title": "Synthetic order line",
+      "quantity": 3,
+      "fulfilled_quantity": 0,
+      "cancelled_quantity": 0,
+      "accounted_quantity": 0,
+      "core_effect_ids": [],
+      "obligation_evidence": "verified",
+      "mapped_variant_id": "10000000-0000-4000-8000-000000000010",
+      "unit_price": "99000",
+      "discount": "0",
+      "line_total": "297000",
+      "external_status": "delivered",
+      "status_state": "known"
+    }
+  ],
+  "core_order_id": null,
+  "takeover_eligible": true
+}
