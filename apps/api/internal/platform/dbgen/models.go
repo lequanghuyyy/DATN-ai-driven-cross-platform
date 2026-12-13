@@ -98,6 +98,49 @@ type AiLlmSetting struct {
 	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
 }
 
+type AiSKUForecast struct {
+	ID                pgtype.UUID        `json:"id"`
+	VariantID         pgtype.UUID        `json:"variant_id"`
+	PeriodStart       pgtype.Timestamptz `json:"period_start"`
+	PeriodEnd         pgtype.Timestamptz `json:"period_end"`
+	Strategy          string             `json:"strategy"`
+	Status            string             `json:"status"`
+	Method            pgtype.Text        `json:"method"`
+	Expected          pgtype.Float8      `json:"expected"`
+	P10               pgtype.Float8      `json:"p10"`
+	P50               pgtype.Float8      `json:"p50"`
+	P90               pgtype.Float8      `json:"p90"`
+	PeriodsUsable     int32              `json:"periods_usable"`
+	LowConfidence     bool               `json:"low_confidence"`
+	ListingIds        []string           `json:"listing_ids"`
+	ChannelCodes      []string           `json:"channel_codes"`
+	Shadow            []byte             `json:"shadow"`
+	CatchUp           bool               `json:"catch_up"`
+	ActualProvisional pgtype.Int8        `json:"actual_provisional"`
+	ActualUnits       pgtype.Int8        `json:"actual_units"`
+	LabeledAt         pgtype.Timestamptz `json:"labeled_at"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+}
+
+type AiSKUTransferDecision struct {
+	ProposalID      pgtype.UUID        `json:"proposal_id"`
+	ForecastID      pgtype.UUID        `json:"forecast_id"`
+	VariantID       pgtype.UUID        `json:"variant_id"`
+	PeriodStart     pgtype.Timestamptz `json:"period_start"`
+	Action          string             `json:"action"`
+	Reason          pgtype.Text        `json:"reason"`
+	SourceListingID pgtype.UUID        `json:"source_listing_id"`
+	DestListingID   pgtype.UUID        `json:"dest_listing_id"`
+	Units           int64              `json:"units"`
+	ReferenceOnly   bool               `json:"reference_only"`
+	Status          string             `json:"status"`
+	PlanID          pgtype.UUID        `json:"plan_id"`
+	RejectedBy      pgtype.UUID        `json:"rejected_by"`
+	RejectedAt      pgtype.Timestamptz `json:"rejected_at"`
+	RejectReason    pgtype.Text        `json:"reject_reason"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
 type AllocationExecutionStep struct {
 	ID                     pgtype.UUID        `json:"id"`
 	PlanID                 pgtype.UUID        `json:"plan_id"`

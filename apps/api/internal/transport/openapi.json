@@ -6199,6 +6199,88 @@
         }
       }
     },
+    "/api/v1/ai/sku-transfer/proposals": {
+      "get": {
+        "summary": "List recent SKU transfer advice",
+        "operationId": "listAiSkuTransfers",
+        "tags": ["ai"],
+        "parameters": [{"name": "variant_id", "in": "query", "schema": {"type": "string", "format": "uuid"}}, {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}, {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0, "default": 0}}],
+        "responses": {
+          "200": {"description": "Newest first.", "content": {"application/json": {"schema": {"type": "object", "required": ["items"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/AISkuTransferSummary"}}}}}}},
+          "400": {"description": "Invalid query.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      },
+      "post": {
+        "summary": "Advise whether one pair of listings should exchange quota for the next 24 hours",
+        "description": "Advice only. Forecasts the SKU's online total for the 24-hour period that starts at 08:00 Asia/Ho_Chi_Minh (Mean7 unless the Poisson model has been shown better on this shop), splits it by recency-weighted channel shares, and returns one outcome: transfer (exactly one source, one destination, at most 2 units), keep_current, or blocked with a reason code. A SKU with fewer than 7 usable periods is blocked as insufficient_history; with 7 to 27 it gets a forecast but never a transfer (new_sku_reference_only). reference_only is true once the period has sold anything or the approval window has closed. Writes one audit row (ai_allocation_proposals, strategy sku_rw_24h_v1) and nothing else; it changes no stock and no channel quantity.",
+        "operationId": "proposeAiSkuTransfer",
+        "tags": ["ai"],
+        "parameters": [{"$ref": "#/components/parameters/CSRFToken"}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object", "required": ["variant_id"], "properties": {"variant_id": {"type": "string", "format": "uuid"}}}}}
+        },
+        "responses": {
+          "200": {"description": "The advice.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AISkuTransferProposal"}}}},
+          "400": {"description": "Invalid variant id.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"description": "Variant not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "Storage is unavailable.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/ai/sku-transfer/proposals/{id}": {
+      "get": {
+        "summary": "Read one stored SKU transfer advice and where it is in its life",
+        "operationId": "getAiSkuTransfer",
+        "tags": ["ai"],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
+        "responses": {
+          "200": {"description": "The advice exactly as it was shown, with status.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AISkuTransferProposal"}}}},
+          "400": {"description": "Invalid id.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"description": "Proposal not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/ai/sku-transfer/proposals/{id}/reject": {
+      "post": {
+        "summary": "Reject a SKU transfer advice before it is executed",
+        "description": "Records who rejected it and why. Allowed only while the advice is proposed or previewed; once its plan is applying or completed it conflicts.",
+        "operationId": "rejectAiSkuTransfer",
+        "tags": ["ai"],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"$ref": "#/components/parameters/CSRFToken"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {"reason": {"type": "string", "maxLength": 500}}}}}},
+        "responses": {
+          "200": {"description": "The proposal, now rejected.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AISkuTransferProposal"}}}},
+          "400": {"description": "Invalid request.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"description": "Proposal not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {"description": "The proposal can no longer be rejected.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/ai/sku-transfer/proposals/{id}/preview": {
+      "post": {
+        "summary": "Project an approved SKU transfer as an inventory allocation plan",
+        "description": "The server supplies the listing pair and the quantity from the stored advice; the client sends nothing. Refused (409) when the advice is rejected, reference-only, past its approval window, stale (quotas, budget or sales changed), or another transfer for the same variant and period already holds a preview. The returned plan is executed through the existing administrator-only allocation execute endpoint.",
+        "operationId": "previewAiSkuTransfer",
+        "tags": ["ai"],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"$ref": "#/components/parameters/CSRFToken"}],
+        "responses": {
+          "200": {"description": "The projected allocation plan.", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": true}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"description": "Proposal not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {"description": "Stale, rejected, reference-only or already used.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
     "/api/v1/ai/allocation/proposals": {
       "post": {
         "summary": "Propose how to split one variant's stock between its online channels",
@@ -18853,7 +18935,89 @@
           }
         }
       },
-      "AIAllocationProposal": {
+      "AISkuTransferProposal": {
+      "type": "object",
+      "required": ["variant_id", "sku", "period_start", "period_end", "approval_until", "reference_only", "available_to_sell", "pos_dedicated_quota", "online_budget", "quota_total", "decision", "channels", "advisory"],
+      "properties": {
+        "id": {"type": "string", "format": "uuid"},
+        "created_at": {"type": "string", "format": "date-time"},
+        "variant_id": {"type": "string", "format": "uuid"},
+        "sku": {"type": "string"},
+        "period_start": {"type": "string", "format": "date-time"},
+        "period_end": {"type": "string", "format": "date-time"},
+        "approval_until": {"type": "string", "format": "date-time"},
+        "reference_only": {"type": "boolean"},
+        "reference_reason": {"type": "string"},
+        "available_to_sell": {"type": "integer", "format": "int64"},
+        "pos_dedicated_quota": {"type": "integer", "format": "int64"},
+        "online_budget": {"type": "integer", "format": "int64"},
+        "quota_total": {"type": "integer", "format": "int64"},
+        "forecast": {"type": "object", "additionalProperties": true, "description": "Forecast of the SKU's online total: status, method, expected, p10, p50, p90, periods_usable, low_confidence and the Mean7 and Poisson shadows."},
+        "decision": {
+          "type": "object",
+          "required": ["action", "strategy", "mu", "units", "gain", "best_gain", "threshold", "periods_used"],
+          "properties": {
+            "action": {"type": "string", "enum": ["transfer", "keep_current", "blocked"]},
+            "reason": {"type": "string"},
+            "strategy": {"type": "string"},
+            "mu": {"type": "number"},
+            "weights": {"type": "object", "additionalProperties": {"type": "number"}},
+            "lambda": {"type": "object", "additionalProperties": {"type": "number"}},
+            "source": {"type": "string"},
+            "dest": {"type": "string"},
+            "units": {"type": "integer", "format": "int64"},
+            "gain": {"type": "number"},
+            "best_gain": {"type": "number"},
+            "threshold": {"type": "number"},
+            "risk_before": {"type": "object", "additionalProperties": {"type": "number"}},
+            "risk_after": {"type": "object", "additionalProperties": {"type": "number"}},
+            "periods_used": {"type": "integer"}
+          }
+        },
+        "channels": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["listing_id", "channel", "quota", "quota_after", "share", "expected_units", "short_risk", "healthy"],
+            "properties": {
+              "listing_id": {"type": "string", "format": "uuid"},
+              "channel": {"type": "string"},
+              "quota": {"type": "integer", "format": "int64"},
+              "quota_after": {"type": "integer", "format": "int64"},
+              "share": {"type": "number"},
+              "expected_units": {"type": "number"},
+              "short_risk": {"type": "number"},
+              "healthy": {"type": "boolean"}
+            }
+          }
+        },
+        "advisory": {"type": "string"},
+        "forecast_id": {"type": "string", "format": "uuid"},
+        "status": {"type": "string", "enum": ["proposed", "previewed", "rejected", "executing", "completed", "plan_failed", "plan_blocked"], "description": "Where a stored proposal is in its life. Present when the proposal was read back."},
+        "plan_id": {"type": "string", "format": "uuid"},
+        "plan_status": {"type": "string"},
+        "rejected_at": {"type": "string", "format": "date-time"},
+        "reject_reason": {"type": "string"}
+      }
+    },
+    "AISkuTransferSummary": {
+      "type": "object",
+      "required": ["id", "variant_id", "sku", "period_start", "action", "units", "reference_only", "status", "created_at"],
+      "properties": {
+        "id": {"type": "string", "format": "uuid"},
+        "variant_id": {"type": "string", "format": "uuid"},
+        "sku": {"type": "string"},
+        "period_start": {"type": "string", "format": "date-time"},
+        "action": {"type": "string", "enum": ["transfer", "keep_current", "blocked"]},
+        "reason": {"type": "string"},
+        "units": {"type": "integer", "format": "int64"},
+        "reference_only": {"type": "boolean"},
+        "status": {"type": "string"},
+        "plan_id": {"type": "string", "format": "uuid"},
+        "created_at": {"type": "string", "format": "date-time"}
+      }
+    },
+    "AIAllocationProposal": {
         "type": "object",
         "required": [
           "variant_id",

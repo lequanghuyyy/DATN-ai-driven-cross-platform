@@ -517,6 +517,28 @@ func run(logger *slog.Logger) error {
 		}
 	}
 	deps.SyncInventoryResync = resyncService.WithAllocationReader(stockReader)
+	if previewer, ok := deps.SyncInventoryResync.(syncing.AllocationPreviewer); ok && deps.AI != nil {
+		// An approved AI quota transfer is projected through the same preview as a manual one. The server supplies
+		// the pair and the quantity; executing the resulting plan still needs an administrator.
+		deps.AI.WithTransferPreviewer(func(ctx context.Context, variantID string, listingIDs []string, source, dest string, quantity int64, actor string) (string, any, error) {
+			plan, err := previewer.PreviewAllocation(ctx, syncing.AllocationPreviewRequest{VariantID: variantID, ListingIDs: listingIDs,
+				Adjustment:  &syncing.AllocationAdjustment{Type: "transfer", SourceListingID: source, DestinationListingID: dest, Quantity: quantity},
+				ActorUserID: actor, Interactive: true})
+			if errors.Is(err, syncing.ErrAllocationPlanConflict) || errors.Is(err, syncing.ErrValidation) {
+				return "", nil, aimod.ErrSKUStale
+			}
+			if err != nil {
+				return "", nil, err
+			}
+			return plan.ID, plan, nil
+		})
+	}
+	if deps.AI != nil && os.Getenv("AI_SKU_FORECAST_WORKER") != "off" {
+		skuCtx, cancelSKU := context.WithCancel(context.Background())
+		skuDone := make(chan struct{})
+		go func() { defer close(skuDone); deps.AI.RunSKUForecastWorker(skuCtx, 10*time.Minute) }()
+		defer func() { cancelSKU(); <-skuDone }()
+	}
 	var allocationOrchestrator *syncing.AllocationOrchestrator
 	if delivery != nil && stockReader != nil {
 		allocationOrchestrator = syncing.NewAllocationOrchestrator(pool, delivery, stockReader, allocation, logger).

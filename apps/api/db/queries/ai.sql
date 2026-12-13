@@ -209,3 +209,173 @@ WHERE i.variant_id = sqlc.arg(variant_id)::uuid
   AND r.created_at >= sqlc.arg(not_before)::timestamptz
 ORDER BY r.created_at DESC
 LIMIT 1;
+
+-- name: VariantSKUTransferListings :many
+-- The online listings that share one variant's stock, with each listing's current Core target quantity (its quota).
+-- quota is -1 when neither is known; the caller must not guess it. in_sync is true when that target was computed
+-- against the stock and the allocation revision as they are now: only then can the inventory preview adjust it.
+SELECT l.id::text AS listing_id, c.code AS channel_code, c.status AS channel_status,
+       COALESCE(l.target_quantity, -1)::bigint AS quota,
+       (l.target_quantity IS NOT NULL
+        AND COALESCE(l.target_version, 0) = COALESCE(b.version, 0)
+        AND COALESCE(l.target_allocation_revision, 0) = COALESCE(vas.current_revision, 0))::boolean AS in_sync
+FROM channel_listings l
+JOIN channels c ON c.id = l.channel_id
+LEFT JOIN inventory_balances b ON b.variant_id = l.variant_id
+LEFT JOIN variant_allocation_state vas ON vas.variant_id = l.variant_id
+WHERE l.variant_id = sqlc.arg(variant_id)::uuid
+  AND l.allocation_state IN ('participating', 'joining')
+ORDER BY l.id;
+
+-- name: VariantChannelPeriodUnits :many
+-- Units sold of one variant per channel per 24-hour period that starts at 08:00 Asia/Ho_Chi_Minh. The period is
+-- labelled by the calendar day it starts on. Cancelled orders are not demand.
+SELECT o.channel_code,
+       (((o.placed_at AT TIME ZONE 'Asia/Ho_Chi_Minh') - interval '8 hours')::date) AS period,
+       sum(oi.quantity)::bigint AS units
+FROM order_items oi
+JOIN orders o ON o.id = oi.order_id
+WHERE oi.variant_id = sqlc.arg(variant_id)::uuid
+  AND o.placed_at >= sqlc.arg(since)::timestamptz
+  AND o.placed_at < sqlc.arg(until)::timestamptz
+  AND o.status <> 'cancelled'
+GROUP BY o.channel_code, (((o.placed_at AT TIME ZONE 'Asia/Ho_Chi_Minh') - interval '8 hours')::date)
+ORDER BY o.channel_code, period;
+
+-- name: VariantFirstOrderAt :one
+-- When this variant first sold. NULL for a product nobody has bought: there is no history, which is not the same
+-- as a history of zeros.
+SELECT min(o.placed_at)::timestamptz AS first_order_at
+FROM order_items oi
+JOIN orders o ON o.id = oi.order_id
+WHERE oi.variant_id = sqlc.arg(variant_id)::uuid
+  AND o.status <> 'cancelled';
+
+-- name: VariantUnitsSince :one
+-- Units of one variant sold since a moment (the period start). Used to refuse advice built on a stale start.
+SELECT COALESCE(sum(oi.quantity), 0)::bigint AS units
+FROM order_items oi
+JOIN orders o ON o.id = oi.order_id
+WHERE oi.variant_id = sqlc.arg(variant_id)::uuid
+  AND o.placed_at >= sqlc.arg(since)::timestamptz
+  AND o.status <> 'cancelled';
+
+-- name: InsertSKUForecast :one
+-- One published forecast per variant and period. A second insert for the same key changes nothing and returns no row;
+-- the caller then reads the existing one, so a re-run never replaces a forecast somebody already acted on.
+INSERT INTO ai_sku_forecasts (variant_id, period_start, period_end, strategy, status, method, expected, p10, p50, p90,
+                              periods_usable, low_confidence, listing_ids, channel_codes, shadow, catch_up)
+VALUES (sqlc.arg(variant_id)::uuid, sqlc.arg(period_start)::timestamptz, sqlc.arg(period_start)::timestamptz + interval '24 hours',
+        sqlc.arg(strategy), sqlc.arg(status), sqlc.narg(method)::text, sqlc.narg(expected)::double precision,
+        sqlc.narg(p10)::double precision, sqlc.narg(p50)::double precision, sqlc.narg(p90)::double precision,
+        sqlc.arg(periods_usable)::int, sqlc.arg(low_confidence), sqlc.arg(listing_ids)::text[], sqlc.arg(channel_codes)::text[],
+        sqlc.arg(shadow)::jsonb, sqlc.arg(catch_up))
+ON CONFLICT (variant_id, period_start) DO NOTHING
+RETURNING id::text AS id;
+
+-- name: GetSKUForecastByPeriod :one
+SELECT id::text AS id, variant_id::text AS variant_id, period_start, period_end, strategy, status, COALESCE(method, '')::text AS method,
+       expected, p10, p50, p90, periods_usable, low_confidence, listing_ids, channel_codes, shadow, catch_up,
+       actual_provisional, actual_units, labeled_at, created_at
+FROM ai_sku_forecasts
+WHERE variant_id = sqlc.arg(variant_id)::uuid AND period_start = sqlc.arg(period_start)::timestamptz;
+
+-- name: GetSKUForecast :one
+SELECT id::text AS id, variant_id::text AS variant_id, period_start, period_end, strategy, status, COALESCE(method, '')::text AS method,
+       expected, p10, p50, p90, periods_usable, low_confidence, listing_ids, channel_codes, shadow, catch_up,
+       actual_provisional, actual_units, labeled_at, created_at
+FROM ai_sku_forecasts
+WHERE id = sqlc.arg(id)::uuid;
+
+-- name: ListSKUForecasts :many
+SELECT f.id::text AS id, f.variant_id::text AS variant_id, v.sku, f.period_start, f.period_end, f.status, COALESCE(f.method, '')::text AS method,
+       f.expected, f.p10, f.p50, f.p90, f.periods_usable, f.low_confidence, f.catch_up, f.actual_provisional, f.actual_units, f.labeled_at
+FROM ai_sku_forecasts f
+JOIN product_variants v ON v.id = f.variant_id
+WHERE (sqlc.narg(variant_id)::uuid IS NULL OR f.variant_id = sqlc.narg(variant_id)::uuid)
+  AND (sqlc.narg(period_start)::timestamptz IS NULL OR f.period_start = sqlc.narg(period_start)::timestamptz)
+ORDER BY f.period_start DESC, v.sku
+LIMIT sqlc.arg(row_limit)::int OFFSET sqlc.arg(row_offset)::int;
+
+-- name: SKUForecastCandidates :many
+-- Variants that share stock across at least two participating listings: the only ones a transfer can involve.
+SELECT l.variant_id::text AS variant_id
+FROM channel_listings l
+WHERE l.allocation_state IN ('participating', 'joining')
+GROUP BY l.variant_id
+HAVING count(*) >= 2
+ORDER BY l.variant_id;
+
+-- name: SKUForecastsToLabel :many
+-- Forecasts whose period ended: provisional until 48 hours after the period start + 24h... frozen exactly once.
+SELECT id::text AS id, variant_id::text AS variant_id, period_start, period_end, channel_codes, (period_end + interval '24 hours' <= sqlc.arg(now)::timestamptz)::boolean AS freeze
+FROM ai_sku_forecasts
+WHERE labeled_at IS NULL AND period_end <= sqlc.arg(now)::timestamptz
+ORDER BY period_start
+LIMIT sqlc.arg(row_limit)::int;
+
+-- name: SKUUnitsInPeriod :one
+SELECT COALESCE(sum(oi.quantity), 0)::bigint AS units
+FROM order_items oi
+JOIN orders o ON o.id = oi.order_id
+WHERE oi.variant_id = sqlc.arg(variant_id)::uuid
+  AND o.channel_code = ANY(sqlc.arg(channel_codes)::text[])
+  AND o.placed_at >= sqlc.arg(period_start)::timestamptz
+  AND o.placed_at < sqlc.arg(period_end)::timestamptz
+  AND o.status <> 'cancelled';
+
+-- name: SetSKUForecastProvisional :exec
+UPDATE ai_sku_forecasts SET actual_provisional = sqlc.arg(units)::bigint WHERE id = sqlc.arg(id)::uuid AND labeled_at IS NULL;
+
+-- name: FreezeSKUForecastLabel :exec
+UPDATE ai_sku_forecasts SET actual_units = sqlc.arg(units)::bigint, actual_provisional = sqlc.arg(units)::bigint, labeled_at = clock_timestamp()
+WHERE id = sqlc.arg(id)::uuid AND labeled_at IS NULL;
+
+-- name: InsertSKUTransferDecision :exec
+INSERT INTO ai_sku_transfer_decisions (proposal_id, forecast_id, variant_id, period_start, action, reason, source_listing_id, dest_listing_id, units, reference_only)
+VALUES (sqlc.arg(proposal_id)::uuid, sqlc.narg(forecast_id)::uuid, sqlc.arg(variant_id)::uuid, sqlc.arg(period_start)::timestamptz, sqlc.arg(action),
+        sqlc.narg(reason)::text, sqlc.narg(source_listing_id)::uuid, sqlc.narg(dest_listing_id)::uuid, sqlc.arg(units)::bigint, sqlc.arg(reference_only));
+
+-- name: GetSKUTransferDecision :one
+SELECT d.proposal_id::text AS proposal_id, COALESCE(d.forecast_id::text, '')::text AS forecast_id, d.variant_id::text AS variant_id, d.period_start,
+       d.action, COALESCE(d.reason, '')::text AS reason, COALESCE(d.source_listing_id::text, '')::text AS source_listing_id,
+       COALESCE(d.dest_listing_id::text, '')::text AS dest_listing_id, d.units, d.reference_only, d.status,
+       COALESCE(d.plan_id::text, '')::text AS plan_id, COALESCE(p.status, '')::text AS plan_status,
+       d.rejected_at, COALESCE(d.rejected_by::text, '')::text AS rejected_by, COALESCE(d.reject_reason, '')::text AS reject_reason,
+       d.created_at, pr.detail AS detail
+FROM ai_sku_transfer_decisions d
+JOIN ai_allocation_proposals pr ON pr.id = d.proposal_id
+LEFT JOIN allocation_plans p ON p.id = d.plan_id
+WHERE d.proposal_id = sqlc.arg(proposal_id)::uuid;
+
+-- name: ListSKUTransferDecisions :many
+SELECT d.proposal_id::text AS proposal_id, d.variant_id::text AS variant_id, v.sku, d.period_start, d.action, COALESCE(d.reason, '')::text AS reason,
+       d.units, d.reference_only, d.status, COALESCE(d.plan_id::text, '')::text AS plan_id, COALESCE(p.status, '')::text AS plan_status, d.created_at
+FROM ai_sku_transfer_decisions d
+JOIN product_variants v ON v.id = d.variant_id
+LEFT JOIN allocation_plans p ON p.id = d.plan_id
+WHERE (sqlc.narg(variant_id)::uuid IS NULL OR d.variant_id = sqlc.narg(variant_id)::uuid)
+ORDER BY d.created_at DESC
+LIMIT sqlc.arg(row_limit)::int OFFSET sqlc.arg(row_offset)::int;
+
+-- name: RejectSKUTransferDecision :one
+-- Allowed only before execution has started: a decision whose plan is applying or completed cannot be rejected.
+UPDATE ai_sku_transfer_decisions d
+SET status = 'rejected', rejected_by = sqlc.narg(actor)::uuid, rejected_at = clock_timestamp(), reject_reason = sqlc.narg(reason)::text
+WHERE d.proposal_id = sqlc.arg(proposal_id)::uuid
+  AND d.action = 'transfer' AND d.status IN ('proposed', 'previewed')
+  AND NOT EXISTS (SELECT 1 FROM allocation_plans p WHERE p.id = d.plan_id AND p.status IN ('applying', 'completed'))
+RETURNING d.proposal_id::text AS proposal_id;
+
+-- name: MarkSKUTransferPreviewed :one
+UPDATE ai_sku_transfer_decisions d SET status = 'previewed', plan_id = sqlc.arg(plan_id)::uuid
+WHERE d.proposal_id = sqlc.arg(proposal_id)::uuid AND d.action = 'transfer' AND d.status IN ('proposed', 'previewed')
+RETURNING d.proposal_id::text AS proposal_id;
+
+-- name: SKUTransferUsedInPeriod :one
+-- True when a transfer for this variant and period has already started executing or finished.
+SELECT EXISTS (
+  SELECT 1 FROM ai_sku_transfer_decisions d JOIN allocation_plans p ON p.id = d.plan_id
+  WHERE d.variant_id = sqlc.arg(variant_id)::uuid AND d.period_start = sqlc.arg(period_start)::timestamptz
+    AND d.action = 'transfer' AND d.status <> 'rejected' AND p.status IN ('applying', 'completed')
+)::boolean AS used;

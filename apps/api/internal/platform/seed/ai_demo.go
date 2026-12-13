@@ -136,6 +136,24 @@ func ApplyAIDemo(ctx context.Context, pool *pgxpool.Pool, environment string, op
 			report.Listings += int(tag.RowsAffected())
 		}
 	}
+	// A listing needs a quota before the 24-hour transfer advice can say anything about it. Where none is recorded the
+	// demo splits the online budget evenly (remainder to the lowest listing ids). Existing quotas are never overwritten.
+	if _, err := tx.Exec(ctx, `
+WITH ats AS (
+    SELECT variant_id, GREATEST(0, sum(on_hand) - sum(reserved) - sum(safety_buffer))::bigint AS a
+    FROM inventory_balances GROUP BY variant_id),
+ranked AS (
+    SELECT l.id, l.variant_id,
+           row_number() OVER (PARTITION BY l.variant_id ORDER BY l.id) AS rn,
+           count(*) OVER (PARTITION BY l.variant_id) AS n
+    FROM channel_listings l
+    WHERE l.variant_id = ANY($1::uuid[]) AND l.allocation_state = 'participating')
+UPDATE channel_listings l
+SET target_quantity = (a.a / r.n) + CASE WHEN r.rn <= a.a % r.n THEN 1 ELSE 0 END, target_at = clock_timestamp()
+FROM ranked r JOIN ats a ON a.variant_id = r.variant_id
+WHERE l.id = r.id AND l.target_quantity IS NULL`, variants); err != nil {
+		return AIDemoReport{}, fmt.Errorf("demo quotas: %w", err)
+	}
 	relabelled, err := relabelOrders(ctx, tx, demo, variants, len(options.Channels) > 0)
 	if err != nil {
 		return AIDemoReport{}, err

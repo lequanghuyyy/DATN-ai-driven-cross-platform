@@ -6,6 +6,7 @@ import { presentApiError } from '../../../core/api-error';
 import { previewAllocation, type AllocationPlanPreview } from '../../../api/allocations';
 import { getAiSettings, proposeAiAllocation, type AiAllocationProposal, type AiAllocationStrategy, type AiObservation, type AiProposalItem } from '../../../api/ai';
 import { href, navigate } from '../../../app/routes';
+import { SkuTransferAdvice } from './SkuTransferAdvice';
 
 /** The ways to split shown in the list. The first is what the AI recommends, so it is what the screen starts on. */
 const strategyChoices: { key: AiAllocationStrategy; label: string }[] = [
@@ -91,7 +92,7 @@ function ItemsTable({ items, fixed }: { items: AiProposalItem[]; fixed: boolean 
   );
 }
 
-function PlanTable({ plan }: { plan: AllocationPlanPreview }) {
+export function PlanTable({ plan }: { plan: AllocationPlanPreview }) {
   const blockers = Array.from(new Set(plan.items.flatMap((item) => item.issues)));
   return (
     <div className="grid gap-3">
@@ -211,25 +212,28 @@ export function AllocationProposalPanel({ variants }: { variants: AiObservation[
       </header>
       <Card className="grid gap-3 p-5">
         <div className="flex flex-wrap items-end gap-3">
-          <div className="grid gap-1">
+          <div className="grid w-full min-w-0 gap-1 sm:w-auto sm:max-w-full">
             <label className="font-body text-body-sm text-graphite" htmlFor="alloc-variant">Sản phẩm</label>
-            <select id="alloc-variant" className="rounded-control border border-line px-3 py-2 font-body text-body-sm" value={variantId} onChange={(event) => setVariantId(event.target.value)}>
+            <select id="alloc-variant" className="w-full rounded-control border border-line px-3 py-2 font-body text-body-sm" value={variantId} onChange={(event) => setVariantId(event.target.value)}>
               <option value="">Chọn SKU…</option>
               {variants.map((row) => <option key={row.variant_id} value={row.variant_id}>{row.sku} · còn bán được {count(row.on_hand - row.reserved - row.safety_buffer)}</option>)}
             </select>
           </div>
-          <div className="grid gap-1">
+          <div className="grid w-full min-w-0 gap-1 sm:w-auto sm:max-w-full">
             <label className="font-body text-body-sm text-graphite" htmlFor="alloc-strategy">Cách chia</label>
-            <select id="alloc-strategy" className="rounded-control border border-line px-3 py-2 font-body text-body-sm" value={strategy} onChange={(event) => setStrategy(event.target.value as '' | AiAllocationStrategy)}>
+            <select id="alloc-strategy" className="w-full rounded-control border border-line px-3 py-2 font-body text-body-sm" value={strategy} onChange={(event) => setStrategy(event.target.value as '' | AiAllocationStrategy)}>
               {strategyChoices.map((choice) => <option key={choice.key} value={choice.key}>{choice.label}</option>)}
               <option value="">Theo lựa chọn đã lưu ở tab Chọn mô hình ({savedLabel})</option>
             </select>
           </div>
           <Button onClick={() => void propose()} disabled={!variantId} loading={loading} loadingLabel="Đang tính…">Tạo đề xuất</Button>
         </div>
+        <p className="font-body text-caption text-graphite">Sản phẩm đã chọn dùng cho cả hai phần bên dưới: "Gợi ý chuyển quota 24 giờ" (chuyển vài cái giữa hai kênh, cho hôm nay) và "Tạo đề xuất" (tỉ lệ chia hàng giữa các kênh).</p>
         {variants.length === 0 ? <p className="font-body text-caption text-graphite">Chưa có sản phẩm nào để chọn. Cần kết nối máy chủ và có biến thể đang bán.</p> : null}
         {error ? <p role="alert" className="font-body text-caption text-badge-blocked-text">{error}</p> : null}
       </Card>
+
+      <SkuTransferAdvice variantId={variantId} />
 
       {proposal ? (
         <Card className="grid gap-4 p-5">

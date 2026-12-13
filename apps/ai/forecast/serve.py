@@ -19,6 +19,8 @@ from typing import Literal
 import numpy as np
 import pandas as pd
 from fastapi import FastAPI, HTTPException
+
+from .sku24h.serve24 import router as sku24h_router
 from pydantic import BaseModel, Field, model_validator
 
 from .baselines import ses_levels
@@ -95,6 +97,7 @@ class ForecastRequest(BaseModel):
 
 
 app = FastAPI(title="Octoflow shop demand forecast", version="5.0.0")
+app.include_router(sku24h_router)  # dự báo tổng SKU cho kỳ 24 giờ (AI-01); /forecast tuần giữ nguyên
 state: dict = {}
 
 

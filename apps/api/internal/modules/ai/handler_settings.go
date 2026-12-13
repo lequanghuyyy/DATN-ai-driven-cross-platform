@@ -171,3 +171,156 @@ func (h Handler) ChannelProfiles(w http.ResponseWriter, r *http.Request) {
 		"note": "Measured on the delivery log of the channels in this deployment; latency covers delivered updates only.",
 	})
 }
+
+// ProposeSKUTransfer answers POST /api/v1/ai/sku-transfer/proposals: one SKU, one 24-hour period, at most one pair
+// of listings exchanging quota. Advice only; nothing here writes stock or a channel.
+func (h Handler) ProposeSKUTransfer(w http.ResponseWriter, r *http.Request) {
+	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
+	if h.Service == nil {
+		fail(http.StatusServiceUnavailable, "AI_UNAVAILABLE", "AI storage is unavailable")
+		return
+	}
+	var request struct {
+		VariantID string `json:"variant_id"`
+	}
+	if !httpjson.Object(w, r, &request, map[string]bool{"variant_id": true}, fail) {
+		return
+	}
+	principal, _ := auth.PrincipalFromContext(r.Context())
+	ctx, cancel := h.context(r)
+	defer cancel()
+	result, err := h.Service.ProposeSKUTransfer(ctx, request.VariantID, principal.User.ID)
+	switch {
+	case errors.Is(err, ErrValidation):
+		fail(http.StatusBadRequest, "VALIDATION_ERROR", "variant_id must be a valid variant id")
+	case errors.Is(err, ErrVariantNotFound):
+		fail(http.StatusNotFound, "VARIANT_NOT_FOUND", "The variant was not found")
+	case errors.Is(err, context.DeadlineExceeded):
+		fail(http.StatusGatewayTimeout, "AI_TIMEOUT", "The advice took too long")
+	case errors.Is(err, ErrInconsistent):
+		fail(http.StatusServiceUnavailable, "AI_UNAVAILABLE", "AI storage is unavailable")
+	case err != nil:
+		fail(http.StatusInternalServerError, "AI_FAILED", "The advice could not be produced")
+	default:
+		w.Header().Set("Cache-Control", "no-store")
+		_ = httpjson.Encode(w, result)
+	}
+}
+
+func (h Handler) skuFail(w http.ResponseWriter, err error) {
+	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
+	switch {
+	case errors.Is(err, ErrValidation):
+		fail(http.StatusBadRequest, "VALIDATION_ERROR", "The request is not valid")
+	case errors.Is(err, ErrSKUNotFound), errors.Is(err, ErrVariantNotFound):
+		fail(http.StatusNotFound, "SKU_TRANSFER_NOT_FOUND", "The proposal was not found")
+	case errors.Is(err, ErrSKUStale):
+		fail(http.StatusConflict, "SKU_TRANSFER_STALE", "Stock, quotas or sales changed since this advice; ask for new advice")
+	case errors.Is(err, ErrSKUConflict):
+		fail(http.StatusConflict, "SKU_TRANSFER_CONFLICT", "This proposal can no longer be changed this way")
+	case errors.Is(err, context.DeadlineExceeded):
+		fail(http.StatusGatewayTimeout, "AI_TIMEOUT", "The request took too long")
+	case errors.Is(err, ErrInconsistent):
+		fail(http.StatusServiceUnavailable, "AI_UNAVAILABLE", "AI storage is unavailable")
+	default:
+		fail(http.StatusInternalServerError, "AI_FAILED", "The request could not be completed")
+	}
+}
+
+// GetSKUTransfer answers GET /api/v1/ai/sku-transfer/proposals/{id}: the advice exactly as it was shown, plus its status.
+func (h Handler) GetSKUTransfer(w http.ResponseWriter, r *http.Request) {
+	if h.Service == nil {
+		h.skuFail(w, ErrInconsistent)
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	result, err := h.Service.GetSKUTransfer(ctx, chi.URLParam(r, "id"))
+	if err != nil {
+		h.skuFail(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	_ = httpjson.Encode(w, result)
+}
+
+// ListSKUTransfers answers GET /api/v1/ai/sku-transfer/proposals?variant_id=&limit=&offset=.
+func (h Handler) ListSKUTransfers(w http.ResponseWriter, r *http.Request) {
+	if h.Service == nil {
+		h.skuFail(w, ErrInconsistent)
+		return
+	}
+	limit, offset := 20, 0
+	if v := r.URL.Query().Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			h.skuFail(w, ErrValidation)
+			return
+		}
+		limit = n
+	}
+	if v := r.URL.Query().Get("offset"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			h.skuFail(w, ErrValidation)
+			return
+		}
+		offset = n
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	items, err := h.Service.ListSKUTransfers(ctx, r.URL.Query().Get("variant_id"), limit, offset)
+	if err != nil {
+		h.skuFail(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	_ = httpjson.Encode(w, map[string]any{"items": items})
+}
+
+// RejectSKUTransfer answers POST /api/v1/ai/sku-transfer/proposals/{id}/reject.
+func (h Handler) RejectSKUTransfer(w http.ResponseWriter, r *http.Request) {
+	if h.Service == nil {
+		h.skuFail(w, ErrInconsistent)
+		return
+	}
+	var request struct {
+		Reason string `json:"reason"`
+	}
+	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
+	if !httpjson.Object(w, r, &request, map[string]bool{"reason": true}, fail) {
+		return
+	}
+	principal, _ := auth.PrincipalFromContext(r.Context())
+	ctx, cancel := h.context(r)
+	defer cancel()
+	if err := h.Service.RejectSKUTransfer(ctx, chi.URLParam(r, "id"), principal.User.ID, request.Reason); err != nil {
+		h.skuFail(w, err)
+		return
+	}
+	result, err := h.Service.GetSKUTransfer(ctx, chi.URLParam(r, "id"))
+	if err != nil {
+		h.skuFail(w, err)
+		return
+	}
+	_ = httpjson.Encode(w, result)
+}
+
+// PreviewSKUTransfer answers POST /api/v1/ai/sku-transfer/proposals/{id}/preview. It returns the same allocation plan
+// the inventory screen shows; executing it still goes through the administrator-only allocation execute endpoint.
+func (h Handler) PreviewSKUTransfer(w http.ResponseWriter, r *http.Request) {
+	if h.Service == nil {
+		h.skuFail(w, ErrInconsistent)
+		return
+	}
+	principal, _ := auth.PrincipalFromContext(r.Context())
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	plan, err := h.Service.PreviewSKUTransfer(ctx, chi.URLParam(r, "id"), principal.User.ID)
+	if err != nil {
+		h.skuFail(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	_ = httpjson.Encode(w, plan)
+}

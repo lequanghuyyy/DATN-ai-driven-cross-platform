@@ -2175,6 +2175,84 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/sku-transfer/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List recent SKU transfer advice */
+        get: operations["listAiSkuTransfers"];
+        put?: never;
+        /**
+         * Advise whether one pair of listings should exchange quota for the next 24 hours
+         * @description Advice only. Forecasts the SKU's online total for the 24-hour period that starts at 08:00 Asia/Ho_Chi_Minh (Mean7 unless the Poisson model has been shown better on this shop), splits it by recency-weighted channel shares, and returns one outcome: transfer (exactly one source, one destination, at most 2 units), keep_current, or blocked with a reason code. A SKU with fewer than 7 usable periods is blocked as insufficient_history; with 7 to 27 it gets a forecast but never a transfer (new_sku_reference_only). reference_only is true once the period has sold anything or the approval window has closed. Writes one audit row (ai_allocation_proposals, strategy sku_rw_24h_v1) and nothing else; it changes no stock and no channel quantity.
+         */
+        post: operations["proposeAiSkuTransfer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/sku-transfer/proposals/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one stored SKU transfer advice and where it is in its life */
+        get: operations["getAiSkuTransfer"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/sku-transfer/proposals/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reject a SKU transfer advice before it is executed
+         * @description Records who rejected it and why. Allowed only while the advice is proposed or previewed; once its plan is applying or completed it conflicts.
+         */
+        post: operations["rejectAiSkuTransfer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/sku-transfer/proposals/{id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Project an approved SKU transfer as an inventory allocation plan
+         * @description The server supplies the listing pair and the quantity from the stored advice; the client sends nothing. Refused (409) when the advice is rejected, reference-only, past its approval window, stale (quotas, budget or sales changed), or another transfer for the same variant and period already holds a preview. The returned plan is executed through the existing administrator-only allocation execute endpoint.
+         */
+        post: operations["previewAiSkuTransfer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai/allocation/proposals": {
         parameters: {
             query?: never;
@@ -7411,6 +7489,109 @@ export interface components {
             excluded: boolean;
             reason: string;
             delay_p95_seconds?: number;
+        };
+        AISkuTransferProposal: {
+            /** Format: uuid */
+            id?: string;
+            /** Format: date-time */
+            created_at?: string;
+            /** Format: uuid */
+            variant_id: string;
+            sku: string;
+            /** Format: date-time */
+            period_start: string;
+            /** Format: date-time */
+            period_end: string;
+            /** Format: date-time */
+            approval_until: string;
+            reference_only: boolean;
+            reference_reason?: string;
+            /** Format: int64 */
+            available_to_sell: number;
+            /** Format: int64 */
+            pos_dedicated_quota: number;
+            /** Format: int64 */
+            online_budget: number;
+            /** Format: int64 */
+            quota_total: number;
+            /** @description Forecast of the SKU's online total: status, method, expected, p10, p50, p90, periods_usable, low_confidence and the Mean7 and Poisson shadows. */
+            forecast?: {
+                [key: string]: unknown;
+            };
+            decision: {
+                /** @enum {string} */
+                action: "transfer" | "keep_current" | "blocked";
+                reason?: string;
+                strategy: string;
+                mu: number;
+                weights?: {
+                    [key: string]: number;
+                };
+                lambda?: {
+                    [key: string]: number;
+                };
+                source?: string;
+                dest?: string;
+                /** Format: int64 */
+                units: number;
+                gain: number;
+                best_gain: number;
+                threshold: number;
+                risk_before?: {
+                    [key: string]: number;
+                };
+                risk_after?: {
+                    [key: string]: number;
+                };
+                periods_used: number;
+            };
+            channels: {
+                /** Format: uuid */
+                listing_id: string;
+                channel: string;
+                /** Format: int64 */
+                quota: number;
+                /** Format: int64 */
+                quota_after: number;
+                share: number;
+                expected_units: number;
+                short_risk: number;
+                healthy: boolean;
+            }[];
+            advisory: string;
+            /** Format: uuid */
+            forecast_id?: string;
+            /**
+             * @description Where a stored proposal is in its life. Present when the proposal was read back.
+             * @enum {string}
+             */
+            status?: "proposed" | "previewed" | "rejected" | "executing" | "completed" | "plan_failed" | "plan_blocked";
+            /** Format: uuid */
+            plan_id?: string;
+            plan_status?: string;
+            /** Format: date-time */
+            rejected_at?: string;
+            reject_reason?: string;
+        };
+        AISkuTransferSummary: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            variant_id: string;
+            sku: string;
+            /** Format: date-time */
+            period_start: string;
+            /** @enum {string} */
+            action: "transfer" | "keep_current" | "blocked";
+            reason?: string;
+            /** Format: int64 */
+            units: number;
+            reference_only: boolean;
+            status: string;
+            /** Format: uuid */
+            plan_id?: string;
+            /** Format: date-time */
+            created_at: string;
         };
         AIAllocationProposal: {
             id?: string;
@@ -14370,6 +14551,251 @@ export interface operations {
             };
             /** @description Storage is unavailable. */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listAiSkuTransfers: {
+        parameters: {
+            query?: {
+                variant_id?: string;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["AISkuTransferSummary"][];
+                    };
+                };
+            };
+            /** @description Invalid query. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    proposeAiSkuTransfer: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    variant_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The advice. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AISkuTransferProposal"];
+                };
+            };
+            /** @description Invalid variant id. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Variant not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Storage is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getAiSkuTransfer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The advice exactly as it was shown, with status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AISkuTransferProposal"];
+                };
+            };
+            /** @description Invalid id. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Proposal not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    rejectAiSkuTransfer: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The proposal, now rejected. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AISkuTransferProposal"];
+                };
+            };
+            /** @description Invalid request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Proposal not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The proposal can no longer be rejected. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    previewAiSkuTransfer: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The projected allocation plan. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Proposal not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Stale, rejected, reference-only or already used. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

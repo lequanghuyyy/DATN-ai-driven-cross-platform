@@ -1,3 +1,4 @@
+import type { AllocationPlanPreview } from './allocations';
 import { apiFetch, createApiClient } from './client';
 import { ApiRequestError, parseApiError } from '../core/api-error';
 
@@ -342,4 +343,77 @@ export async function proposeAiAllocation(variantId: string, strategy?: AiAlloca
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(strategy ? { variant_id: variantId, strategy } : { variant_id: variantId }),
   }, 'Không tạo được đề xuất chia hàng. Hãy thử lại sau.');
+}
+
+/** Advice for the next 24 hours of one SKU: at most one pair of listings exchanging quota. Changes nothing. */
+export type AiSkuTransfer = {
+  id?: string;
+  variant_id: string;
+  sku: string;
+  period_start: string;
+  period_end: string;
+  approval_until: string;
+  reference_only: boolean;
+  reference_reason?: string;
+  available_to_sell: number;
+  pos_dedicated_quota: number;
+  online_budget: number;
+  quota_total: number;
+  forecast?: {
+    status: string;
+    method?: string;
+    expected?: number;
+    p10?: number;
+    p50?: number;
+    p90?: number;
+    periods_usable: number;
+    low_confidence: boolean;
+    needed?: number;
+    shadow?: { mean7?: { expected: number } | null; poisson?: { expected: number } | null };
+  };
+  decision: {
+    action: 'transfer' | 'keep_current' | 'blocked';
+    reason?: string;
+    mu: number;
+    source?: string;
+    dest?: string;
+    units: number;
+    gain: number;
+    best_gain: number;
+    threshold: number;
+    risk_after?: Record<string, number>;
+    periods_used: number;
+  };
+  channels: { listing_id: string; channel: string; quota: number; quota_after: number; share: number; expected_units: number; short_risk: number; healthy: boolean }[];
+  advisory: string;
+  /** Present once the proposal is stored; tells where it is in its life. */
+  forecast_id?: string;
+  status?: 'proposed' | 'previewed' | 'rejected' | 'executing' | 'completed' | 'plan_failed' | 'plan_blocked';
+  plan_id?: string;
+  plan_status?: string;
+  rejected_at?: string;
+  reject_reason?: string;
+};
+
+export async function proposeAiSkuTransfer(variantId: string): Promise<AiSkuTransfer> {
+  return aiJson<AiSkuTransfer>('/api/v1/ai/sku-transfer/proposals', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ variant_id: variantId }),
+  }, 'Không tạo được gợi ý 24 giờ. Hãy thử lại sau.');
+}
+
+/** Projects the stored pair as an allocation plan. The server supplies the pair and quantity; nothing is executed. */
+export async function previewAiSkuTransfer(proposalId: string): Promise<AllocationPlanPreview> {
+  return aiJson<AllocationPlanPreview>(`/api/v1/ai/sku-transfer/proposals/${encodeURIComponent(proposalId)}/preview`, {
+    method: 'POST',
+  }, 'Không xem trước được phân bổ. Hãy tạo gợi ý mới rồi thử lại.');
+}
+
+export async function rejectAiSkuTransfer(proposalId: string, reason: string): Promise<AiSkuTransfer> {
+  return aiJson<AiSkuTransfer>(`/api/v1/ai/sku-transfer/proposals/${encodeURIComponent(proposalId)}/reject`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reason }),
+  }, 'Không từ chối được gợi ý này. Hãy làm mới rồi thử lại.');
 }

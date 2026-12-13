@@ -157,17 +157,17 @@ func ApplyHMHistory(ctx context.Context, pool *pgxpool.Pool, environment string,
 	}
 
 	var existing int64
-	if err = tx.QueryRow(ctx, `SELECT count(*) FROM orders WHERE channel_code = $1`, HistoryChannel).Scan(&existing); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT count(*) FROM orders WHERE channel_code = $1 OR reference LIKE 'hmhist:%'`, HistoryChannel).Scan(&existing); err != nil {
 		return report, err
 	}
 	if existing > 0 {
 		if !options.Replace {
 			return report, fmt.Errorf("%d imported history orders already exist; pass --replace to import again", existing)
 		}
-		if _, err = tx.Exec(ctx, `DELETE FROM order_items WHERE order_id IN (SELECT id FROM orders WHERE channel_code = $1)`, HistoryChannel); err != nil {
+		if _, err = tx.Exec(ctx, `DELETE FROM order_items WHERE order_id IN (SELECT id FROM orders WHERE channel_code = $1 OR reference LIKE 'hmhist:%')`, HistoryChannel); err != nil {
 			return report, err
 		}
-		if _, err = tx.Exec(ctx, `DELETE FROM orders WHERE channel_code = $1`, HistoryChannel); err != nil {
+		if _, err = tx.Exec(ctx, `DELETE FROM orders WHERE channel_code = $1 OR reference LIKE 'hmhist:%'`, HistoryChannel); err != nil {
 			return report, err
 		}
 		report.ReplacedRows = existing
