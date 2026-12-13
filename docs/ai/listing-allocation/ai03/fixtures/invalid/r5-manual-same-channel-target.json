@@ -1,0 +1,42 @@
+{
+  "schema_version": "2.0.0",
+  "kind": "Decision",
+  "scope": {
+    "shop_id": "10000000-0000-4000-8000-000000000001",
+    "channel_id": "10000000-0000-4000-8000-000000000101",
+    "seller_id": "seller-wc",
+    "platform": "woocommerce",
+    "connection_generation": "1",
+    "environment": "fixture"
+  },
+  "session_id": "10000000-0000-4000-8000-000000000002",
+  "decision_id": "10000000-0000-4000-8000-000000000903",
+  "actor_id": "10000000-0000-4000-8000-000000000003",
+  "idempotency_key": "fixture-r5-manual-same-channel-target",
+  "expected_session_revision": "1",
+  "action": "link",
+  "approval": "catalog_only",
+  "members": [
+    {
+      "snapshot_id": "10000000-0000-4000-8000-000000000201",
+      "fingerprint": "0000000000000000000000000000000000000000000000000000000000000002"
+    },
+    {
+      "snapshot_id": "10000000-0000-4000-8000-000000000200",
+      "fingerprint": "0000000000000000000000000000000000000000000000000000000000000001"
+    }
+  ],
+  "candidate_set_id": null,
+  "candidate_id": null,
+  "target": {
+    "type": "external_snapshot",
+    "id": "10000000-0000-4000-8000-000000000220",
+    "fingerprint": "00000000000000000000000000000000000000000000000000000000000000dc"
+  },
+  "proposed_family_id": null,
+  "proposed_variant_id": null,
+  "reason_codes": [
+    "SYNTHETIC_SELLER_CONFIRMATION"
+  ],
+  "decided_at": "2026-12-13T03:00:00Z"
+}

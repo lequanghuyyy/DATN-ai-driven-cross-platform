@@ -101,6 +101,19 @@ class Examples:
                       if a["name"] == name and a["state"] == "known"}
             require(len(values) <= 1, "HARD_ATTRIBUTE_CONFLICT", f"group or target conflicts on {name}")
 
+    def check_catalog_group(self, members, target=None):
+        # Only the target may already be present. Original members are never deduplicated.
+        group = list(members)
+        if target is not None and target["snapshot_id"] not in {m["snapshot_id"] for m in members}:
+            group.append(target)
+        require(target is None or len(group) > 1, "DECISION_INVALID", "an external self-link needs another distinct snapshot")
+        require(all(snapshot["entity_kind"] == "listing" and snapshot["external_sku"]
+                    and snapshot["external_sku"].strip() for snapshot in group),
+                "MAPPING_SCHEMA_LIMIT", "draft or missing SKU cannot commit mapping")
+        channels = [snapshot["scope"]["channel_id"] for snapshot in group]
+        require(len(channels) == len(set(channels)), "MAPPING_SCHEMA_LIMIT", "effective group has multiple listings per channel/variant")
+        self.check_group_conflicts(group)
+
     def check_candidate(self, document, overrides):
         source = self.check_snapshot_ref(document["snapshot"], overrides)
         require(document["scope"] == source["scope"], "SCOPE_MISMATCH", "candidate source scope differs")
@@ -154,18 +167,14 @@ class Examples:
             self.check_candidate(document, overrides)
         elif kind == "Decision":
             members = [self.check_snapshot_ref(r, overrides) for r in document["members"]]
+            require(len({m["snapshot_id"] for m in members}) == len(members), "MAPPING_SCHEMA_LIMIT", "duplicate original member")
             channels = [m["scope"]["channel_id"] for m in members]
             require(len(channels) == len(set(channels)), "MAPPING_SCHEMA_LIMIT", "multiple listings per channel/variant")
             require(document["scope"] in [m["scope"] for m in members], "SCOPE_MISMATCH", "decision source missing from group")
-            if document["action"] != "skip":
-                require(all(m["entity_kind"] == "listing" and m["external_sku"] for m in members),
-                        "MAPPING_SCHEMA_LIMIT", "draft or missing SKU cannot commit mapping")
-                self.check_group_conflicts(members)
+            target = None
             if document["action"] == "link":
                 require(document["target"] is not None, "DECISION_INVALID", "link requires target")
                 target = self.check_target(document["target"], overrides)
-                if target is not None:
-                    self.check_group_conflicts(members + [target])
                 require(document["proposed_variant_id"] is None and document["proposed_family_id"] is None,
                         "DECISION_INVALID", "link cannot create a variant")
             elif document["action"] == "create":
@@ -176,6 +185,8 @@ class Examples:
             else:
                 require(all(document[k] is None for k in ("target", "candidate_id", "candidate_set_id", "proposed_variant_id", "proposed_family_id")),
                         "DECISION_INVALID", "skip must not include a write target")
+            if document["action"] != "skip":
+                self.check_catalog_group(members, target)
             require((document["candidate_id"] is None) == (document["candidate_set_id"] is None),
                     "CANDIDATE_OUT_OF_SET", "candidate ID and set must be supplied together")
             if document["candidate_id"] is not None:
@@ -421,7 +432,7 @@ class Examples:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--review", action="store_true", help="show each R1-R4 counterexample and reason")
+    parser.add_argument("--review", action="store_true", help="show each review counterexample and reason")
     args = parser.parse_args()
     try:
         Examples().run(show_review=args.review)

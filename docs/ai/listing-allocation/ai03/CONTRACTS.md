@@ -1,6 +1,6 @@
 # Hợp đồng v2.0.0
 
-Bản sửa R1–R4 của AI03-01. Tăng major từ 1.0.0 vì thêm trường bắt buộc và thay ngữ nghĩa budget/candidate/status; chưa có consumer runtime của v1 cần migration. Biên bản lần đầu được giữ trong progress.
+Bản sửa R1–R5 của AI03-01. Tăng major từ 1.0.0 ở R1–R4 vì thêm trường bắt buộc và thay ngữ nghĩa budget/candidate/status; chưa có consumer runtime của v1 cần migration. R5 thực thi đầy đủ quy tắc nhóm ghi danh mục đã chọn, không thêm field hoặc đổi wire schema v2. Biên bản các lần bàn giao được giữ trong progress.
 
 ## Phạm vi và cách đọc
 
@@ -47,6 +47,14 @@ Mỗi snapshot và coverage có `session_revision`. Dùng bất cứ tham chiế
 Set lưu `(session_id, session_revision, source snapshot ID, source fingerprint, source scope)` và tập `(candidate_id, frozen target)`. Candidate phải khớp đúng tuple đó. Decision dùng candidate phải chứa đúng source snapshot/fingerprint trong members, có scope nguồn và session revision tương ứng; cùng candidate ID/target không đủ. Không thể thay decision Woo M bằng Lazada B L rồi giữ candidate cũ. Target external giữ fingerprint riêng, được kiểm current scope và mọi hard conflict với toàn group. Target Core dùng allowlist do Go cấp cho phiên; runtime còn phải kiểm thuộc tính Core.
 
 Manual link hợp lệ có cả `candidate_id` và `candidate_set_id` bằng null, target vẫn phải qua allowlist/scope/revision/attribute checks. Không bỏ checks chỉ vì không qua matcher. Fixture có cả manual link Core và manual link snapshot M hợp lệ; target L bị chặn.
+
+### Nhóm hiệu lực khi ghi danh mục (R5 · AT06)
+
+Với Decision `link/create`, mọi điều kiện ghi phải áp dụng cho nhóm hiệu lực gồm **members và external target**, không chỉ kiểm hard conflicts của target. Trước hết từ chối member gốc lặp snapshot ID hoặc channel; không tự dedup members để che bản ghi trùng. Sau khi resolve và kiểm scope/revision/fingerprint, nếu external target chưa thuộc members thì thêm vào nhóm; nếu đã có đúng snapshot ID trong nhóm nhiều member hợp lệ thì chỉ tính target một lần. Cùng channel nhưng khác snapshot ID (ví dụ Shopify 200 và 220) vẫn phải chặn, không tự coi chúng là cùng một member dù ID ngoài giống nhau.
+
+Toàn nhóm hiệu lực phải là `entity_kind=listing`, có external SKU không rỗng/không chỉ gồm khoảng trắng và tối đa một listing cho mỗi channel; mọi cặp còn phải qua hard attribute conflicts. Target Tiki draft 205 hoặc target listing thiếu SKU đều bị `MAPPING_SCHEMA_LIMIT`, kể cả khi đến từ candidate/set hợp lệ. Kiểm tra không tự sửa mã SKU gốc. Candidate chỉ là kết quả xếp hạng, không cấp quyền bỏ điều kiện ghi. Manual và candidate-backed Decision dùng cùng một phép kiểm nhóm.
+
+External self-link khi chỉ có một snapshot Woo và target chính nó không tạo liên kết có ý nghĩa, trả `DECISION_INVALID`. Nhóm Woo + Shopify có target đã nằm trong nhóm vẫn hợp lệ; link một member Woo tới Core variant hợp lệ vẫn được phép. `skip` không ghi mapping nên được bỏ qua draft, nhưng không được chứa write target hoặc member gốc trùng. Các guard source binding/session/generation ở R2/R3 vẫn áp dụng trước khi lưu quyết định được chấp nhận.
 
 ### Trạng thái item và khả năng tiếp quản (R4)
 

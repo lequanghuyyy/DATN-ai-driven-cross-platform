@@ -1,0 +1,275 @@
+{
+  "version": "1.0.0",
+  "shop_id": "sample-shop",
+  "session_id": "sample-session",
+  "session_revision": "7",
+  "connection_ids": [
+    "connection-core",
+    "connection-woocommerce"
+  ],
+  "mode": "to_core",
+  "allowed_ids": [
+    "query-a",
+    "target-a",
+    "target-b",
+    "target-c",
+    "target-d"
+  ],
+  "query_ids": [
+    "query-a"
+  ],
+  "candidate_ids": [
+    "target-a",
+    "target-b",
+    "target-c",
+    "target-d"
+  ],
+  "verified_ids": [],
+  "records": [
+    {
+      "listing_id": "query-a",
+      "shop_id": "sample-shop",
+      "session_id": "sample-session",
+      "session_revision": "7",
+      "connection_id": "connection-woocommerce",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "features": {
+        "title": "White trainer EU40",
+        "description": "Independent synthetic catalog card",
+        "brand": "Orchard",
+        "category": "Shoes",
+        "color": "white",
+        "size": "EU40",
+        "size_state": "verified",
+        "size_system": "EU",
+        "model": "Trail-9",
+        "pack": 1,
+        "gtin": "4006381333931",
+        "sku": "RAW-Code"
+      },
+      "attribute_sources": {
+        "brand": {
+          "source": "option",
+          "verified": true
+        },
+        "model": {
+          "source": "option",
+          "verified": true
+        },
+        "color": {
+          "source": "option",
+          "verified": true
+        },
+        "size": {
+          "source": "option",
+          "verified": true
+        },
+        "pack": {
+          "source": "option",
+          "verified": true
+        },
+        "gtin": {
+          "source": "option",
+          "verified": true
+        }
+      }
+    },
+    {
+      "listing_id": "target-a",
+      "shop_id": "sample-shop",
+      "session_id": "sample-session",
+      "session_revision": "7",
+      "connection_id": "connection-core",
+      "channel": "core",
+      "listing_kind": "single",
+      "features": {
+        "title": "Giày trắng EU40",
+        "description": "Independent synthetic catalog card",
+        "brand": "Orchard",
+        "category": "Shoes",
+        "color": "white",
+        "size": "EU40",
+        "size_state": "verified",
+        "size_system": "EU",
+        "model": "Trail-9",
+        "pack": 1,
+        "gtin": "4006381333931",
+        "sku": "RAW-Code"
+      },
+      "attribute_sources": {
+        "brand": {
+          "source": "option",
+          "verified": true
+        },
+        "model": {
+          "source": "option",
+          "verified": true
+        },
+        "color": {
+          "source": "option",
+          "verified": true
+        },
+        "size": {
+          "source": "option",
+          "verified": true
+        },
+        "pack": {
+          "source": "option",
+          "verified": true
+        },
+        "gtin": {
+          "source": "option",
+          "verified": true
+        }
+      }
+    },
+    {
+      "listing_id": "target-b",
+      "shop_id": "sample-shop",
+      "session_id": "sample-session",
+      "session_revision": "7",
+      "connection_id": "connection-core",
+      "channel": "core",
+      "listing_kind": "single",
+      "features": {
+        "title": "White trainer EU39",
+        "description": "Independent synthetic catalog card",
+        "brand": "Orchard",
+        "category": "Shoes",
+        "color": "white",
+        "size": "EU39",
+        "size_state": "verified",
+        "size_system": "EU",
+        "model": "Trail-9",
+        "pack": 1,
+        "gtin": "4006381333931",
+        "sku": "RAW-Code"
+      },
+      "attribute_sources": {
+        "brand": {
+          "source": "option",
+          "verified": true
+        },
+        "model": {
+          "source": "option",
+          "verified": true
+        },
+        "color": {
+          "source": "option",
+          "verified": true
+        },
+        "size": {
+          "source": "option",
+          "verified": true
+        },
+        "pack": {
+          "source": "option",
+          "verified": true
+        },
+        "gtin": {
+          "source": "option",
+          "verified": true
+        }
+      }
+    },
+    {
+      "listing_id": "target-c",
+      "shop_id": "sample-shop",
+      "session_id": "sample-session",
+      "session_revision": "7",
+      "connection_id": "connection-core",
+      "channel": "core",
+      "listing_kind": "single",
+      "features": {
+        "title": "White trainer EU40",
+        "description": "Independent synthetic catalog card",
+        "brand": "Orchard",
+        "category": "Shoes",
+        "color": "white",
+        "size": "EU40",
+        "size_state": "verified",
+        "size_system": "EU",
+        "model": "Trail-9+",
+        "pack": 1,
+        "gtin": "4006381333931",
+        "sku": "OTHER"
+      },
+      "attribute_sources": {
+        "brand": {
+          "source": "option",
+          "verified": true
+        },
+        "model": {
+          "source": "option",
+          "verified": true
+        },
+        "color": {
+          "source": "option",
+          "verified": true
+        },
+        "size": {
+          "source": "option",
+          "verified": true
+        },
+        "pack": {
+          "source": "option",
+          "verified": true
+        },
+        "gtin": {
+          "source": "option",
+          "verified": true
+        }
+      }
+    },
+    {
+      "listing_id": "target-d",
+      "shop_id": "sample-shop",
+      "session_id": "sample-session",
+      "session_revision": "7",
+      "connection_id": "connection-core",
+      "channel": "core",
+      "listing_kind": "single",
+      "features": {
+        "title": "White trainer EU40",
+        "description": "Independent synthetic catalog card",
+        "brand": "Orchard",
+        "category": "Shoes",
+        "color": "black",
+        "size": "EU40",
+        "size_state": "verified",
+        "size_system": "EU",
+        "model": "Trail-9",
+        "pack": 1,
+        "gtin": "4006381333931",
+        "sku": "OTHER-2"
+      },
+      "attribute_sources": {
+        "brand": {
+          "source": "option",
+          "verified": true
+        },
+        "model": {
+          "source": "option",
+          "verified": true
+        },
+        "color": {
+          "source": "option",
+          "verified": true
+        },
+        "size": {
+          "source": "option",
+          "verified": true
+        },
+        "pack": {
+          "source": "option",
+          "verified": true
+        },
+        "gtin": {
+          "source": "option",
+          "verified": true
+        }
+      }
+    }
+  ]
+}

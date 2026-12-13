@@ -1,0 +1,356 @@
+[
+  {
+    "id": "20000000-0000-4000-8000-000000000001",
+    "master_sku": "FX-910000",
+    "name": "Harbor tee",
+    "brand": "Orchard Studio",
+    "category": "APPAREL",
+    "product_type": "T-shirt",
+    "product_group": "Garment Upper body",
+    "description": "Soft woven fabric with a simple everyday cut.",
+    "source": "synthetic fixture written for AI03-02",
+    "images": [
+      "picture-0.ppm"
+    ],
+    "variants": [
+      {
+        "id": "30000000-0000-4000-8000-000000000001",
+        "sku": "FX-910000-NAVY",
+        "color": "NAVY",
+        "color_description": "Navy",
+        "size": "FREE",
+        "price_minor": 99000,
+        "article_id": "0091000000"
+      },
+      {
+        "id": "30000000-0000-4000-8000-000000000002",
+        "sku": "FX-910000-WHITE",
+        "color": "WHITE",
+        "color_description": "White",
+        "size": "FREE",
+        "price_minor": 99000,
+        "article_id": "0091000001"
+      }
+    ]
+  },
+  {
+    "id": "20000000-0000-4000-8000-000000000002",
+    "master_sku": "FX-910001",
+    "name": "Meadow shirt",
+    "brand": "Orchard Studio",
+    "category": "APPAREL",
+    "product_type": "T-shirt",
+    "product_group": "Garment Upper body",
+    "description": "Soft woven fabric with a simple everyday cut.",
+    "source": "synthetic fixture written for AI03-02",
+    "images": [
+      "picture-1.ppm"
+    ],
+    "variants": [
+      {
+        "id": "30000000-0000-4000-8000-000000000003",
+        "sku": "FX-910001-RED",
+        "color": "RED",
+        "color_description": "Red",
+        "size": "FREE",
+        "price_minor": 99000,
+        "article_id": "0091000100"
+      }
+    ]
+  },
+  {
+    "id": "20000000-0000-4000-8000-000000000003",
+    "master_sku": "FX-910002",
+    "name": "River skirt",
+    "brand": "Orchard Studio",
+    "category": "APPAREL",
+    "product_type": "T-shirt",
+    "product_group": "Garment Upper body",
+    "description": "Soft woven fabric with a simple everyday cut.",
+    "source": "synthetic fixture written for AI03-02",
+    "images": [
+      "picture-2.ppm"
+    ],
+    "variants": [
+      {
+        "id": "30000000-0000-4000-8000-000000000005",
+        "sku": "FX-910002-NAVY",
+        "color": "NAVY",
+        "color_description": "Navy",
+        "size": "FREE",
+        "price_minor": 99000,
+        "article_id": "0091000200"
+      },
+      {
+        "id": "30000000-0000-4000-8000-000000000006",
+        "sku": "FX-910002-WHITE",
+        "color": "WHITE",
+        "color_description": "White",
+        "size": "FREE",
+        "price_minor": 99000,
+        "article_id": "0091000201"
+      }
+    ]
+  },
+  {
+    "id": "20000000-0000-4000-8000-000000000004",
+    "master_sku": "FX-910003",
+    "name": "Cedar sweater",
+    "brand": "Orchard Studio",
+    "category": "APPAREL",
+    "product_type": "T-shirt",
+    "product_group": "Garment Upper body",
+    "description": "Soft woven fabric with a simple everyday cut.",
+    "source": "synthetic fixture written for AI03-02",
+    "images": [
+      "picture-3.ppm"
+    ],
+    "variants": [
+      {
+        "id": "30000000-0000-4000-8000-000000000007",
+        "sku": "FX-910003-RED",
+        "color": "RED",
+        "color_description": "Red",
+        "size": "FREE",
+        "price_minor": 99000,
+        "article_id": "0091000300"
+      }
+    ]
+  },
+  {
+    "id": "20000000-0000-4000-8000-000000000005",
+    "master_sku": "FX-910004",
+    "name": "Harbor tee",
+    "brand": "Orchard Studio",
+    "category": "APPAREL",
+    "product_type": "T-shirt",
+    "product_group": "Garment Upper body",
+    "description": "Soft woven fabric with a simple everyday cut.",
+    "source": "synthetic fixture written for AI03-02",
+    "images": [
+      "picture-4.ppm"
+    ],
+    "variants": [
+      {
+        "id": "30000000-0000-4000-8000-000000000009",
+        "sku": "FX-910004-NAVY",
+        "color": "NAVY",
+        "color_description": "Navy",
+        "size": "FREE",
+        "price_minor": 99000,
+        "article_id": "0091000400"
+      },
+      {
+        "id": "30000000-0000-4000-8000-000000000010",
+        "sku": "FX-910004-WHITE",
+        "color": "WHITE",
+        "color_description": "White",
+        "size": "FREE",
+        "price_minor": 99000,
+        "article_id": "0091000401"
+      }
+    ]
+  },
+  {
+    "id": "20000000-0000-4000-8000-000000000006",
+    "master_sku": "FX-910005",
+    "name": "Meadow shirt",
+    "brand": "Orchard Studio",
+    "category": "APPAREL",
+    "product_type": "T-shirt",
+    "product_group": "Garment Upper body",
+    "description": "Soft woven fabric with a simple everyday cut.",
+    "source": "synthetic fixture written for AI03-02",
+    "images": [
+      "picture-5.ppm"
+    ],
+    "variants": [
+      {
+        "id": "30000000-0000-4000-8000-000000000011",
+        "sku": "FX-910005-RED",
+        "color": "RED",
+        "color_description": "Red",
+        "size": "FREE",
+        "price_minor": 99000,
+        "article_id": "0091000500"
+      }
+    ]
+  },
+  {
+    "id": "20000000-0000-4000-8000-000000000007",
+    "master_sku": "FX-910006",
+    "name": "River skirt",
+    "brand": "Orchard Studio",
+    "category": "APPAREL",
+    "product_type": "T-shirt",
+    "product_group": "Garment Upper body",
+    "description": "Soft woven fabric with a simple everyday cut.",
+    "source": "synthetic fixture written for AI03-02",
+    "images": [
+      "picture-6.ppm"
+    ],
+    "variants": [
+      {
+        "id": "30000000-0000-4000-8000-000000000013",
+        "sku": "FX-910006-NAVY",
+        "color": "NAVY",
+        "color_description": "Navy",
+        "size": "FREE",
+        "price_minor": 99000,
+        "article_id": "0091000600"
+      },
+      {
+        "id": "30000000-0000-4000-8000-000000000014",
+        "sku": "FX-910006-WHITE",
+        "color": "WHITE",
+        "color_description": "White",
+        "size": "FREE",
+        "price_minor": 99000,
+        "article_id": "0091000601"
+      }
+    ]
+  },
+  {
+    "id": "20000000-0000-4000-8000-000000000008",
+    "master_sku": "FX-910007",
+    "name": "Cedar sweater",
+    "brand": "Orchard Studio",
+    "category": "APPAREL",
+    "product_type": "T-shirt",
+    "product_group": "Garment Upper body",
+    "description": "Soft woven fabric with a simple everyday cut.",
+    "source": "synthetic fixture written for AI03-02",
+    "images": [
+      "picture-7.ppm"
+    ],
+    "variants": [
+      {
+        "id": "30000000-0000-4000-8000-000000000015",
+        "sku": "FX-910007-RED",
+        "color": "RED",
+        "color_description": "Red",
+        "size": "FREE",
+        "price_minor": 99000,
+        "article_id": "0091000700"
+      }
+    ]
+  },
+  {
+    "id": "20000000-0000-4000-8000-000000000009",
+    "master_sku": "FX-910008",
+    "name": "Harbor tee",
+    "brand": "Orchard Studio",
+    "category": "APPAREL",
+    "product_type": "T-shirt",
+    "product_group": "Garment Upper body",
+    "description": "Soft woven fabric with a simple everyday cut.",
+    "source": "synthetic fixture written for AI03-02",
+    "images": [
+      "picture-8.ppm"
+    ],
+    "variants": [
+      {
+        "id": "30000000-0000-4000-8000-000000000017",
+        "sku": "FX-910008-NAVY",
+        "color": "NAVY",
+        "color_description": "Navy",
+        "size": "FREE",
+        "price_minor": 99000,
+        "article_id": "0091000800"
+      },
+      {
+        "id": "30000000-0000-4000-8000-000000000018",
+        "sku": "FX-910008-WHITE",
+        "color": "WHITE",
+        "color_description": "White",
+        "size": "FREE",
+        "price_minor": 99000,
+        "article_id": "0091000801"
+      }
+    ]
+  },
+  {
+    "id": "20000000-0000-4000-8000-000000000010",
+    "master_sku": "FX-910009",
+    "name": "Meadow shirt",
+    "brand": "Orchard Studio",
+    "category": "ACCESSORIES",
+    "product_type": "Bag",
+    "product_group": "Accessories",
+    "description": "Soft woven fabric with a simple everyday cut.",
+    "source": "synthetic fixture written for AI03-02",
+    "images": [
+      "picture-9.ppm"
+    ],
+    "variants": [
+      {
+        "id": "30000000-0000-4000-8000-000000000019",
+        "sku": "FX-910009-RED",
+        "color": "RED",
+        "color_description": "Red",
+        "size": "FREE",
+        "price_minor": 99000,
+        "article_id": "0091000900"
+      }
+    ]
+  },
+  {
+    "id": "20000000-0000-4000-8000-000000000011",
+    "master_sku": "FX-910010",
+    "name": "River skirt",
+    "brand": "Orchard Studio",
+    "category": "ACCESSORIES",
+    "product_type": "Bag",
+    "product_group": "Accessories",
+    "description": "Soft woven fabric with a simple everyday cut.",
+    "source": "synthetic fixture written for AI03-02",
+    "images": [
+      "picture-10.ppm"
+    ],
+    "variants": [
+      {
+        "id": "30000000-0000-4000-8000-000000000021",
+        "sku": "FX-910010-NAVY",
+        "color": "NAVY",
+        "color_description": "Navy",
+        "size": "FREE",
+        "price_minor": 99000,
+        "article_id": "0091001000"
+      },
+      {
+        "id": "30000000-0000-4000-8000-000000000022",
+        "sku": "FX-910010-WHITE",
+        "color": "WHITE",
+        "color_description": "White",
+        "size": "FREE",
+        "price_minor": 99000,
+        "article_id": "0091001001"
+      }
+    ]
+  },
+  {
+    "id": "20000000-0000-4000-8000-000000000012",
+    "master_sku": "FX-910011",
+    "name": "Cedar sweater",
+    "brand": "Orchard Studio",
+    "category": "ACCESSORIES",
+    "product_type": "Bag",
+    "product_group": "Accessories",
+    "description": "Soft woven fabric with a simple everyday cut.",
+    "source": "synthetic fixture written for AI03-02",
+    "images": [
+      "picture-11.ppm"
+    ],
+    "variants": [
+      {
+        "id": "30000000-0000-4000-8000-000000000023",
+        "sku": "FX-910011-RED",
+        "color": "RED",
+        "color_description": "Red",
+        "size": "FREE",
+        "price_minor": 99000,
+        "article_id": "0091001100"
+      }
+    ]
+  }
+]

@@ -1205,12 +1205,234 @@
       "path": "fixtures/invalid/r4-header-cannot-reopen-delivered-item.json",
       "expect": "OPEN_OBLIGATION_UNPROVEN",
       "review": "R4"
+    },
+    {
+      "path": "fixtures/invalid/r5-manual-draft-target.json",
+      "expect": "MAPPING_SCHEMA_LIMIT",
+      "review": "R5"
+    },
+    {
+      "path": "fixtures/invalid/r5-candidate-draft-target.json",
+      "expect": "MAPPING_SCHEMA_LIMIT",
+      "review": "R5",
+      "reference_overrides": {
+        "candidates": {
+          "10000000-0000-4000-8000-000000000303": {
+            "target": {
+              "type": "external_snapshot",
+              "id": "10000000-0000-4000-8000-000000000205",
+              "fingerprint": "0000000000000000000000000000000000000000000000000000000000000004"
+            }
+          }
+        },
+        "candidate_sets": {
+          "10000000-0000-4000-8000-000000000300": {
+            "candidates": [
+              {
+                "candidate_id": "10000000-0000-4000-8000-000000000301",
+                "target": {
+                  "type": "core_variant",
+                  "id": "10000000-0000-4000-8000-000000000010",
+                  "fingerprint": null
+                }
+              },
+              {
+                "candidate_id": "10000000-0000-4000-8000-000000000303",
+                "target": {
+                  "type": "external_snapshot",
+                  "id": "10000000-0000-4000-8000-000000000205",
+                  "fingerprint": "0000000000000000000000000000000000000000000000000000000000000004"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "path": "fixtures/invalid/r5-manual-same-channel-target.json",
+      "expect": "MAPPING_SCHEMA_LIMIT",
+      "review": "R5"
+    },
+    {
+      "path": "fixtures/invalid/r5-candidate-same-channel-target.json",
+      "expect": "MAPPING_SCHEMA_LIMIT",
+      "review": "R5",
+      "reference_overrides": {
+        "candidates": {
+          "10000000-0000-4000-8000-000000000303": {
+            "target": {
+              "type": "external_snapshot",
+              "id": "10000000-0000-4000-8000-000000000220",
+              "fingerprint": "00000000000000000000000000000000000000000000000000000000000000dc"
+            }
+          }
+        },
+        "candidate_sets": {
+          "10000000-0000-4000-8000-000000000300": {
+            "candidates": [
+              {
+                "candidate_id": "10000000-0000-4000-8000-000000000301",
+                "target": {
+                  "type": "core_variant",
+                  "id": "10000000-0000-4000-8000-000000000010",
+                  "fingerprint": null
+                }
+              },
+              {
+                "candidate_id": "10000000-0000-4000-8000-000000000303",
+                "target": {
+                  "type": "external_snapshot",
+                  "id": "10000000-0000-4000-8000-000000000220",
+                  "fingerprint": "00000000000000000000000000000000000000000000000000000000000000dc"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "path": "fixtures/invalid/r5-manual-self-only.json",
+      "expect": "DECISION_INVALID",
+      "review": "R5"
+    },
+    {
+      "path": "fixtures/invalid/r5-candidate-self-only.json",
+      "expect": "DECISION_INVALID",
+      "review": "R5",
+      "reference_overrides": {
+        "candidates": {
+          "10000000-0000-4000-8000-000000000303": {
+            "target": {
+              "type": "external_snapshot",
+              "id": "10000000-0000-4000-8000-000000000201",
+              "fingerprint": "0000000000000000000000000000000000000000000000000000000000000002"
+            }
+          }
+        },
+        "candidate_sets": {
+          "10000000-0000-4000-8000-000000000300": {
+            "candidates": [
+              {
+                "candidate_id": "10000000-0000-4000-8000-000000000301",
+                "target": {
+                  "type": "core_variant",
+                  "id": "10000000-0000-4000-8000-000000000010",
+                  "fingerprint": null
+                }
+              },
+              {
+                "candidate_id": "10000000-0000-4000-8000-000000000303",
+                "target": {
+                  "type": "external_snapshot",
+                  "id": "10000000-0000-4000-8000-000000000201",
+                  "fingerprint": "0000000000000000000000000000000000000000000000000000000000000002"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "path": "fixtures/invalid/r5-target-missing-sku.json",
+      "expect": "MAPPING_SCHEMA_LIMIT",
+      "review": "R5",
+      "reference_overrides": {
+        "snapshots": {
+          "10000000-0000-4000-8000-000000000203": {
+            "external_sku": null
+          }
+        }
+      }
+    },
+    {
+      "path": "fixtures/invalid/r5-manual-duplicate-original-member.json",
+      "expect": "MAPPING_SCHEMA_LIMIT",
+      "review": "R5"
+    },
+    {
+      "path": "fixtures/invalid/r5-candidate-duplicate-original-member.json",
+      "expect": "MAPPING_SCHEMA_LIMIT",
+      "review": "R5",
+      "reference_overrides": {
+        "candidates": {
+          "10000000-0000-4000-8000-000000000303": {
+            "target": {
+              "type": "external_snapshot",
+              "id": "10000000-0000-4000-8000-000000000200",
+              "fingerprint": "0000000000000000000000000000000000000000000000000000000000000001"
+            }
+          }
+        },
+        "candidate_sets": {
+          "10000000-0000-4000-8000-000000000300": {
+            "candidates": [
+              {
+                "candidate_id": "10000000-0000-4000-8000-000000000301",
+                "target": {
+                  "type": "core_variant",
+                  "id": "10000000-0000-4000-8000-000000000010",
+                  "fingerprint": null
+                }
+              },
+              {
+                "candidate_id": "10000000-0000-4000-8000-000000000303",
+                "target": {
+                  "type": "external_snapshot",
+                  "id": "10000000-0000-4000-8000-000000000200",
+                  "fingerprint": "0000000000000000000000000000000000000000000000000000000000000001"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "path": "fixtures/valid/r5-manual-target-already-in-group.json",
+      "expect": "VALID",
+      "review": "R5"
+    },
+    {
+      "path": "fixtures/valid/r5-manual-source-target-in-multi-group.json",
+      "expect": "VALID",
+      "review": "R5"
+    },
+    {
+      "path": "fixtures/valid/r5-candidate-target-already-in-group.json",
+      "expect": "VALID",
+      "review": "R5"
+    },
+    {
+      "path": "fixtures/valid/r5-single-member-core-link.json",
+      "expect": "VALID",
+      "review": "R5"
+    },
+    {
+      "path": "fixtures/valid/r5-skip-draft-member.json",
+      "expect": "VALID",
+      "review": "R5"
+    },
+    {
+      "path": "fixtures/invalid/r5-target-blank-sku.json",
+      "expect": "MAPPING_SCHEMA_LIMIT",
+      "review": "R5",
+      "reference_overrides": {
+        "snapshots": {
+          "10000000-0000-4000-8000-000000000203": {
+            "external_sku": "   "
+          }
+        }
+      }
     }
   ],
   "review_revisions": [
     "R1",
     "R2",
     "R3",
-    "R4"
+    "R4",
+    "R5"
   ]
 }

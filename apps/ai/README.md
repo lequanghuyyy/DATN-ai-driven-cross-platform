@@ -7,6 +7,7 @@ Mọi bộ dữ liệu ở đây là **mô phỏng** trừ khi ghi khác; số l
 |---|---|---|
 | `sync_health/` | Sync Health Monitor: luật tay, Isolation Forest, LOF, bộ kết hợp | Xong, xem `docs/ai/sync-health-monitor/` |
 | `forecast/` | Dịch vụ dự báo nhu cầu 7 ngày (SES + cổng chọn mô hình), `ex02.py` so sánh naive/ARIMA/LSTM | Dịch vụ xong, EX02 đã chạy (LSTM là ứng viên của cổng), xem `docs/ai/forecast/` |
+| `sku_matching/` | AI03-02: chuẩn bị dataset listing, chia family/ảnh trước sinh cặp, manifest và kiểm rò rỉ | Pipeline offline v0.1.2; xem [hướng dẫn](sku_matching/README.md), dữ liệu H&M dẫn xuất chỉ lưu local trong đường dẫn gitignored |
 | `buffer/` | Policy Dynamic Safety Buffer (tham chiếu) và mô phỏng EX03 | Xong, xem `docs/ai/buffer/` |
 | `reservation_lock/` | Reservation Lock: phát hiện sóng đơn (Poisson / IF) và vòng đời session lock | Xong, xem `docs/ai/reservation-lock/` |
 

@@ -1,0 +1,7 @@
+# CPU image inference; pair/text dependencies remain in requirements-pairs.txt.
+onnxruntime==1.20.1
+Pillow==10.1.0
+numpy==1.26.2
+matplotlib==3.8.2
+jupyter_client==8.6.3
+ipykernel==6.29.5

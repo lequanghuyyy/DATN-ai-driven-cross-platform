@@ -1,0 +1,82 @@
+[
+  {
+    "card_id": "hand-a",
+    "source": "independently handwritten synthetic example; not reviewed",
+    "features": {
+      "description": "Fictional independent annotation card.",
+      "brand": "Orchard Studio",
+      "category": "APPAREL",
+      "color": "navy",
+      "size": "M",
+      "size_state": "synthetic",
+      "size_system": "INT",
+      "model": "Harbor",
+      "pack": 1,
+      "gtin": null,
+      "sku": null,
+      "title": "Áo polo Harbor xanh navy M"
+    },
+    "image_evidence": "No verified variant image is supplied.",
+    "label": null
+  },
+  {
+    "card_id": "hand-b",
+    "source": "independently handwritten synthetic example; not reviewed",
+    "features": {
+      "description": "Fictional independent annotation card.",
+      "brand": "Orchard Studio",
+      "category": "APPAREL",
+      "color": "navy",
+      "size": "M",
+      "size_state": "synthetic",
+      "size_system": "INT",
+      "model": "Harbor",
+      "pack": 1,
+      "gtin": null,
+      "sku": null,
+      "title": "Orchard Harbor navy polo size M"
+    },
+    "image_evidence": "No verified variant image is supplied.",
+    "label": null
+  },
+  {
+    "card_id": "hand-c",
+    "source": "independently handwritten synthetic example; not reviewed",
+    "features": {
+      "description": "Fictional independent annotation card.",
+      "brand": "Orchard Studio",
+      "category": "APPAREL",
+      "color": "navy",
+      "size": "L",
+      "size_state": "synthetic",
+      "size_system": "INT",
+      "model": "Harbor",
+      "pack": 1,
+      "gtin": null,
+      "sku": null,
+      "title": "Orchard Harbor navy polo size L"
+    },
+    "image_evidence": "No verified variant image is supplied.",
+    "label": null
+  },
+  {
+    "card_id": "hand-d",
+    "source": "independently handwritten synthetic example; not reviewed",
+    "features": {
+      "description": "Fictional independent annotation card.",
+      "brand": "Orchard Studio",
+      "category": "APPAREL",
+      "color": "navy",
+      "size": null,
+      "size_state": "missing",
+      "size_system": "INT",
+      "model": "Harbor",
+      "pack": 1,
+      "gtin": null,
+      "sku": null,
+      "title": "Polo xanh navy Harbor chưa ghi size"
+    },
+    "image_evidence": "No verified variant image is supplied.",
+    "label": null
+  }
+]

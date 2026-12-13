@@ -4,6 +4,8 @@ Nguồn kỳ vọng: ma trận cuối `AI03-PROMPTS.md`. Tất cả kết quả 
 
 Sau review R1–R4, `V --review` kiểm từng phản ví dụ ở schema v2: AT14/22 bảo toàn 35 quota ngoài scope và chỉ cho Woo 12 khi ATS 47; AT07/18 kiểm generation/session/scope của mọi tham chiếu lồng và full coverage scope; AT18/19 kiểm source binding của candidate và manual target conflicts; AT09/12/13 giữ mixed item statuses, missing/unknown khác evidence tiếp quản. Kết quả theo case ở [AI03-01-review-results.txt](progress/AI03-01-review-results.txt). Đây vẫn là kiểm hợp đồng offline; end-to-end chưa chạy.
 
+R5 bổ sung AT06: điều kiện ghi catalog áp dụng cho toàn bộ members + external target. Cấm target draft/missing SKU, hai snapshot cùng channel, member gốc trùng và self-only; giữ target đã có trong nhóm nhiều member hợp lệ, manual Woo → Shopify, một member → Core và skip. Chạy `python validate_contracts.py --review` trong thư mục này để kiểm tra R1–R5.
+
 Lệnh dự kiến: `V = py -3 docs/ai/listing-allocation/ai03/validate_contracts.py` tại root; `G = go test -p 1 -tags=integration -count=1` tại apps/api, chỉ DB test được cấu hình/cô lập; `P = py -3 -m pytest -q` tại apps/ai; `U = npm test --` và `E = npm run test:e2e --` tại apps/seller. Path `onboarding`, `sku_matching`, `ai03` dưới đây là **test cần tạo trong task tương ứng**, không phải kiểm tra đã tồn tại. Test E2E phải chạy fake/test transport, không production.
 
 | AT | Expected chính / component | Task thực hiện | Fixture/lệnh kiểm thử dự kiến và evidence cần giữ |
