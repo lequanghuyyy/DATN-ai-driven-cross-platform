@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AiSkuTransfer } from '../../../api/ai';
 import { SkuTransferAdvice } from './SkuTransferAdvice';
@@ -28,13 +28,27 @@ async function ask(data: AiSkuTransfer) {
 }
 
 describe('SkuTransferAdvice', () => {
-  it('says which pair moves and how many, and shows quota before and after', async () => {
-    await ask(base);
+  it('says which pair moves and how many, and shows what each channel holds before and after', async () => {
+    await ask({ ...base, decision: { ...base.decision, risk_after: { l1: 0.4, l2: 0.3 } } });
     expect(await screen.findByText(/Đề xuất chuyển 2 cái/)).toBeTruthy();
     expect(screen.getByText('woocommerce', { selector: 'strong' })).toBeTruthy();
     expect(screen.getByText('shopify', { selector: 'strong' })).toBeTruthy();
-    expect(screen.getByText(/5 \(\+2\)/)).toBeTruthy();
-    expect(screen.getByText(/1 \(−2\)/)).toBeTruthy();
+    // The chart is the default view: one row per channel, its stock now and after, the AI's expected sales on top.
+    const chart = screen.getByRole('list', { name: 'Hàng mở bán và dự kiến bán của từng kênh' });
+    const rows = within(chart).getAllByRole('listitem');
+    expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual([
+      'shopify: Đang mở bán 3 cái, Sau khi chuyển 5 cái (+2), AI dự kiến bán hôm nay 6 cái',
+      'woocommerce: Đang mở bán 3 cái, Sau khi chuyển 1 cái (−2), AI dự kiến bán hôm nay 1,2 cái',
+    ]);
+    expect(rows[0]).toHaveTextContent('90% → 40%');
+    expect(rows[1]).toHaveTextContent('10% → 30%');
+    expect(screen.getByLabelText('Dự báo hôm nay')).toHaveTextContent('12 cái');
+    expect(screen.getByLabelText('Dự báo hôm nay')).toHaveTextContent('8–16');
+    // The same numbers in the table twin.
+    fireEvent.click(screen.getByRole('button', { name: 'Bảng' }));
+    const table = screen.getByRole('table', { name: 'Hàng mở bán từng kênh trước và sau đề xuất' });
+    expect(within(table).getByText(/5 \(\+2\)/)).toBeTruthy();
+    expect(within(table).getByText(/1 \(−2\)/)).toBeTruthy();
   });
 
   it('marks stale advice as reference only', async () => {
@@ -45,8 +59,9 @@ describe('SkuTransferAdvice', () => {
   it('a new product shows no number instead of zero', async () => {
     await ask({ ...base, forecast: { status: 'insufficient_history', periods_usable: 3, low_confidence: false, needed: 7 },
       decision: { action: 'blocked', reason: 'insufficient_history', mu: 0, units: 0, gain: 0, best_gain: 0, threshold: 0.25, periods_used: 3 }, channels: [] });
-    expect(await screen.findByText(/mới có 3 kỳ dữ liệu, cần ít nhất 7/)).toBeTruthy();
-    expect(screen.queryByText(/Dự báo kỳ này/)).toBeNull();
+    expect(await screen.findByText(/mới có 3 ngày dữ liệu, cần ít nhất 7/)).toBeTruthy();
+    expect(screen.queryByLabelText('Dự báo hôm nay')).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Hàng mở bán và dự kiến bán của từng kênh' })).toBeNull();
     expect(screen.getByText(/Chưa đề xuất được/)).toBeTruthy();
   });
 
@@ -54,7 +69,8 @@ describe('SkuTransferAdvice', () => {
     await ask({ ...base, forecast: { ...base.forecast!, periods_usable: 14, low_confidence: true },
       decision: { ...base.decision, action: 'keep_current', reason: 'new_sku_reference_only', units: 0, gain: 0, periods_used: 14 } });
     expect(await screen.findByText(/Sản phẩm mới, độ tin cậy thấp/)).toBeTruthy();
-    expect(screen.getByText(/dưới 28 kỳ có dữ liệu/)).toBeTruthy();
+    expect(screen.getByText(/có dữ liệu dưới 28 ngày/)).toBeTruthy();
+    expect(screen.getByText(/Giữ nguyên, không cần chuyển/)).toBeTruthy();
   });
 
   it('drops the old answer when another SKU is chosen', async () => {

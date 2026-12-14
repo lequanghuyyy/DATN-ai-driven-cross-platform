@@ -1,13 +1,12 @@
 import { Tabs, type TabItem } from '../../../components/ui/Tabs';
 
-export type AISectionTab = 'recommendations' | 'allocation' | 'models' | 'sync-health' | 'failures';
+export type AISectionTab = 'recommendations' | 'allocation' | 'sync-health' | 'models';
 
 const tabs: TabItem<AISectionTab>[] = [
-  { value: 'recommendations', label: 'Dự báo' },
-  { value: 'allocation', label: 'Chia hàng' },
-  { value: 'models', label: 'Chọn mô hình' },
-  { value: 'sync-health', label: 'Giám sát đồng bộ' },
-  { value: 'failures', label: 'Khi AI gặp sự cố' },
+  { value: 'recommendations', label: <span className="flex items-center gap-1.5"><span className="material-symbols-outlined text-base" aria-hidden="true">insights</span>Dự báo bán hàng</span> },
+  { value: 'allocation', label: <span className="flex items-center gap-1.5"><span className="material-symbols-outlined text-base" aria-hidden="true">swap_horiz</span>Chia hàng giữa kênh</span> },
+  { value: 'sync-health', label: <span className="flex items-center gap-1.5"><span className="material-symbols-outlined text-base" aria-hidden="true">monitor_heart</span>Theo dõi đồng bộ</span> },
+  { value: 'models', label: <span className="flex items-center gap-1.5"><span className="material-symbols-outlined text-base" aria-hidden="true">tune</span>Cài đặt AI</span> },
 ];
 
 export function AISectionTabs({ value, onChange }: { value: AISectionTab; onChange: (value: AISectionTab) => void }) {

@@ -38,7 +38,7 @@ afterEach(() => {
 
 async function renderPanel(canChange: boolean) {
   render(<AiSettingsPanel mode="default" canChange={canChange} />);
-  await waitFor(() => expect(screen.getByRole('heading', { name: 'Chọn mô hình cho từng tính năng' })).toBeInTheDocument());
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'Chọn cách AI làm việc' })).toBeInTheDocument());
 }
 
 describe('AiSettingsPanel', () => {
@@ -63,7 +63,9 @@ describe('AiSettingsPanel', () => {
     })]));
     await renderPanel(true);
     expect(screen.getByRole('radio', { name: /Cách A/ })).toBeDisabled();
-    expect(screen.getByText(/Chưa dùng được: Chưa kết nối dịch vụ giám sát/)).toBeInTheDocument();
+    expect(screen.getByText(/Chưa dùng được: Chưa kết nối dịch vụ theo dõi đồng bộ/)).toBeInTheDocument();
+    // The server setting to fix it stays out of the sentence, in the tooltip.
+    expect(screen.getByText(/Chưa dùng được:/)).toHaveAttribute('title', 'Cấu hình máy chủ: AI_SYNC_HEALTH_URL');
     // The SELECTED choice cannot run: the screen says so rather than looking configured.
     expect(screen.getByText('chưa chạy được')).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Lựa chọn đang dùng chưa chạy được');
@@ -79,7 +81,25 @@ describe('AiSettingsPanel', () => {
     })]));
     await renderPanel(true);
     expect(screen.getByRole('radio', { name: /LSTM nhỏ/ })).toBeDisabled();
-    expect(screen.getByText(/Chưa dùng được: Dịch vụ dự báo chưa nạp trọng số LSTM/)).toBeInTheDocument();
+    expect(screen.getByText(/Chưa dùng được: Dịch vụ dự báo chưa nạp mô hình LSTM/)).toBeInTheDocument();
+  });
+
+  it('shows the first sentence of a description and keeps the rest one click away', async () => {
+    getAiSettings.mockResolvedValue(settings([feature({
+      key: 'daily_sku_forecast', label: 'Dự báo bán trong ngày (24 giờ)', default: 'poisson', selected: 'poisson',
+      options: [
+        { key: 'poisson', label: 'Mô hình học máy (Poisson)', description: 'Học từ lịch sử bán. Sai số ngang trung bình 7 ngày (0,373 so với 0,369).', available: true },
+        { key: 'mean7', label: 'Trung bình 7 ngày', description: 'Đơn giản, dùng để so sánh', available: true },
+      ],
+    })]));
+    await renderPanel(true);
+    const poisson = screen.getByRole('radio', { name: /Mô hình học máy \(Poisson\)/ });
+    expect(poisson).toBeChecked();
+    expect(poisson).toHaveAccessibleName(/Học từ lịch sử bán\./);
+    expect(poisson).not.toHaveAccessibleName(/0,373/);
+    const details = screen.getByText('Chi tiết').closest('details')!;
+    expect(details).toHaveTextContent('Sai số ngang trung bình 7 ngày (0,373 so với 0,369).');
+    expect(screen.getAllByText('Chi tiết')).toHaveLength(1); // a one-sentence description has nothing to open
   });
 
   it('leaves everything read-only for someone who is not an administrator', async () => {
@@ -106,7 +126,7 @@ describe('AiSettingsPanel', () => {
     setAiSetting.mockResolvedValue(feature({ key: 'allocation', selected: 'b', saved: true }));
     const onChanged = vi.fn();
     render(<AiSettingsPanel mode="default" canChange onChanged={onChanged} />);
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Chọn mô hình cho từng tính năng' })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Chọn cách AI làm việc' })).toBeInTheDocument());
     fireEvent.click(screen.getByRole('radio', { name: /Cách B/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Lưu lựa chọn' }));
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));

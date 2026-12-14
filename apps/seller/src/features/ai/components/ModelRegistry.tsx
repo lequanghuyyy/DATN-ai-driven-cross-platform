@@ -38,7 +38,7 @@ export function ModelRegistry({ registry, loading, error, retry }: ModelRegistry
         <div>
           <h2 className="font-display text-xl font-bold text-on-surface">Mô hình bên ngoài (tuỳ chọn)</h2>
           <p className="mt-1 font-body text-body-sm text-graphite">
-            {ready} trên {registry.features.length} tính năng đã có mô hình. Tính năng chưa có mô hình thì không có gì để chọn.
+            {ready}/{registry.features.length} tính năng đã nối với dịch vụ AI bên ngoài. Phần này không bắt buộc; tính năng chưa nối thì không có gì để chọn.
           </p>
         </div>
       </header>
@@ -51,18 +51,18 @@ export function ModelRegistry({ registry, loading, error, retry }: ModelRegistry
                 <p className="mt-1 font-body text-caption text-graphite">
                   {feature.ready ? (
                     <>{feature.provider} · <span className="font-mono text-on-surface">{feature.model}</span></>
-                  ) : 'Chưa có mô hình'}
+                  ) : 'Chưa nối dịch vụ nào'}
                 </p>
               </div>
-              <StatusBadge tone={feature.ready ? 'success' : 'danger'}>{feature.ready ? 'Sẵn sàng' : 'Chưa kết nối'}</StatusBadge>
+              <StatusBadge tone={feature.ready ? 'success' : 'neutral'}>{feature.ready ? 'Sẵn sàng' : 'Chưa kết nối'}</StatusBadge>
             </div>
             {!feature.ready ? (
               <p className="border-t border-outline-variant/50 pt-3 font-body text-caption text-graphite">
-                Tính năng này chưa được kết nối với mô hình nào nên chưa có gì để chọn.
+                Chưa nối dịch vụ bên ngoài nào cho tính năng này.
               </p>
             ) : feature.candidates.length === 0 ? (
               <p className="border-t border-outline-variant/50 pt-3 font-body text-caption text-graphite">
-                Chưa có mô hình thay thế nào.
+                Không có mô hình nào khác để chọn.
               </p>
             ) : (
               <>
@@ -73,7 +73,7 @@ export function ModelRegistry({ registry, loading, error, retry }: ModelRegistry
                     aria-expanded={expanded === feature.key}
                     onClick={() => setExpanded((current) => (current === feature.key ? null : feature.key))}
                   >
-                    {expanded === feature.key ? 'Ẩn' : `Xem ${feature.candidates.length} mô hình có thể dùng`}
+                    {expanded === feature.key ? 'Ẩn danh sách' : `Xem ${feature.candidates.length} mô hình có thể dùng`}
                   </button>
                   {expanded === feature.key ? (
                     <ul className="mt-2 grid gap-1 font-mono text-caption text-graphite">
@@ -84,7 +84,7 @@ export function ModelRegistry({ registry, loading, error, retry }: ModelRegistry
                   ) : null}
                 </div>
                 <p className="font-body text-caption text-graphite">
-                  Việc đổi mô hình do quản trị hệ thống thực hiện, không đổi được tại đây.
+                  Trang này chỉ để xem; muốn đổi mô hình, nhờ người quản trị máy chủ.
                 </p>
               </>
             )}
