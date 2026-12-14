@@ -5965,7 +5965,7 @@
     "/api/v1/ai/settings": {
       "get": {
         "summary": "Which method each AI feature uses, and the other methods it could use",
-        "description": "One entry per AI feature (demand_forecast, allocation, sync_monitor, buffer) with its catalogue of options, the saved choice and whether the chosen option can run in this deployment. An option this deployment cannot run is listed with available=false and a reason code; it cannot be saved. A feature nobody has configured reports saved=false and uses its default. Selecting a method never writes stock.",
+        "description": "One entry per AI feature (demand_forecast, daily_sku_forecast, allocation, sync_monitor, buffer) with its catalogue of options, the saved choice and whether the chosen option can run in this deployment. An option this deployment cannot run is listed with available=false and a reason code; it cannot be saved. A feature nobody has configured reports saved=false and uses its default. Selecting a method never writes stock.",
         "operationId": "getAiSettings",
         "tags": [
           "ai"
@@ -6110,6 +6110,7 @@
               "type": "string",
               "enum": [
                 "demand_forecast",
+                "daily_sku_forecast",
                 "allocation",
                 "sync_monitor",
                 "buffer"
@@ -6199,6 +6200,162 @@
         }
       }
     },
+    "/api/v1/ai/sku-forecasts": {
+      "get": {
+        "summary": "List the stored 24-hour SKU forecasts of one period",
+        "description": "Read-only. A period runs from 08:00 to 08:00 Asia/Ho_Chi_Minh; date names the day it opens, and an omitted date means the period running now. Each row is the forecast exactly as it was published before the period (expected and P10/P50/P90 from the method saved for daily_sku_forecast, Poisson by default), the other method's figure kept beside it in shadow for comparison, and the units sold: actual_provisional while the period is closing, actual_units once frozen at period end + 24 hours. Nothing is forecast on request, so a past day without stored forecasts stays empty.",
+        "operationId": "listAiSkuForecasts",
+        "tags": [
+          "ai"
+        ],
+        "parameters": [
+          {
+            "name": "date",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Calendar day in Asia/Ho_Chi_Minh on which the period opens at 08:00. A future period is rejected."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 500
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The period and its forecasts, by SKU.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AISkuForecastPeriod"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or future date, or invalid paging.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "description": "Storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/sku-forecasts/history": {
+      "get": {
+        "summary": "Read the sales history behind one SKU's 24-hour forecast",
+        "description": "Read-only. Returns the periods the 24-hour forecast of the requested period was computed from (up to 28, never before the variant's first order, because those days are unknown rather than zero), each with the units sold on the participating listings and any forecast stored for it, followed by the requested period itself. Nothing is forecast or stored on request.",
+        "operationId": "getAiSkuForecastHistory",
+        "tags": [
+          "ai"
+        ],
+        "parameters": [
+          {
+            "name": "variant_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Calendar day in Asia/Ho_Chi_Minh on which the period opens at 08:00; omitted means the period running now. A future period is rejected."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "History and stored forecasts, oldest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AISkuForecastHistory"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing or invalid variant_id, or invalid or future date.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No such variant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/ai/sku-transfer/proposals": {
       "get": {
         "summary": "List recent SKU transfer advice",
@@ -6214,7 +6371,7 @@
       },
       "post": {
         "summary": "Advise whether one pair of listings should exchange quota for the next 24 hours",
-        "description": "Advice only. Forecasts the SKU's online total for the 24-hour period that starts at 08:00 Asia/Ho_Chi_Minh (Mean7 unless the Poisson model has been shown better on this shop), splits it by recency-weighted channel shares, and returns one outcome: transfer (exactly one source, one destination, at most 2 units), keep_current, or blocked with a reason code. A SKU with fewer than 7 usable periods is blocked as insufficient_history; with 7 to 27 it gets a forecast but never a transfer (new_sku_reference_only). reference_only is true once the period has sold anything or the approval window has closed. Writes one audit row (ai_allocation_proposals, strategy sku_rw_24h_v1) and nothing else; it changes no stock and no channel quantity.",
+        "description": "Advice only. Forecasts the SKU's online total for the 24-hour period that starts at 08:00 Asia/Ho_Chi_Minh (the method saved for the daily_sku_forecast setting: Poisson by default, Mean7 on request), splits it by recency-weighted channel shares, and returns one outcome: transfer (exactly one source, one destination, at most 2 units), keep_current, or blocked with a reason code. A SKU with fewer than 7 usable periods is blocked as insufficient_history; with 7 to 27 it gets a forecast but never a transfer (new_sku_reference_only). reference_only is true once the period has sold anything or the approval window has closed. Writes one audit row (ai_allocation_proposals, strategy sku_rw_24h_v1) and nothing else; it changes no stock and no channel quantity.",
         "operationId": "proposeAiSkuTransfer",
         "tags": ["ai"],
         "parameters": [{"$ref": "#/components/parameters/CSRFToken"}],
@@ -18932,6 +19089,351 @@
           },
           "delay_p95_seconds": {
             "type": "number"
+          }
+        }
+      },
+      "AISkuForecastDistribution": {
+        "type": "object",
+        "required": [
+          "expected",
+          "p10",
+          "p50",
+          "p90"
+        ],
+        "properties": {
+          "expected": {
+            "type": "number"
+          },
+          "p10": {
+            "type": "number"
+          },
+          "p50": {
+            "type": "number"
+          },
+          "p90": {
+            "type": "number"
+          }
+        }
+      },
+      "AISkuForecastRow": {
+        "type": "object",
+        "required": [
+          "variant_id",
+          "sku",
+          "key",
+          "status",
+          "periods_usable",
+          "low_confidence",
+          "expected",
+          "p10",
+          "p50",
+          "p90",
+          "shadow"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "insufficient_history"
+            ]
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "mean7",
+              "poisson"
+            ]
+          },
+          "expected": {
+            "type": "number",
+            "description": "Meaningful only when status is ok."
+          },
+          "p10": {
+            "type": "number"
+          },
+          "p50": {
+            "type": "number"
+          },
+          "p90": {
+            "type": "number"
+          },
+          "periods_usable": {
+            "type": "integer"
+          },
+          "needed": {
+            "type": "integer",
+            "description": "Usable periods required before a forecast is published."
+          },
+          "low_confidence": {
+            "type": "boolean"
+          },
+          "catch_up": {
+            "type": "boolean",
+            "description": "Stored after the approval window had closed, so it was never usable for a decision."
+          },
+          "shadow": {
+            "type": "object",
+            "properties": {
+              "mean7": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/AISkuForecastDistribution"
+                  }
+                ],
+                "nullable": true
+              },
+              "poisson": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/AISkuForecastDistribution"
+                  }
+                ],
+                "nullable": true
+              }
+            }
+          },
+          "actual_provisional": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Units sold so far; may still change."
+          },
+          "actual_units": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Units sold, frozen once at period end + 24 hours."
+          },
+          "labeled_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AISkuForecastPeriod": {
+        "type": "object",
+        "required": [
+          "date",
+          "period_start",
+          "period_end",
+          "current",
+          "previous_date",
+          "items"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "current": {
+            "type": "boolean"
+          },
+          "previous_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "next_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Absent for the period running now."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AISkuForecastRow"
+            }
+          }
+        }
+      },
+      "AISkuStoredForecast": {
+        "type": "object",
+        "required": [
+          "key",
+          "status",
+          "periods_usable",
+          "low_confidence",
+          "expected",
+          "p10",
+          "p50",
+          "p90",
+          "shadow"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "key": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "insufficient_history"
+            ]
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "mean7",
+              "poisson"
+            ]
+          },
+          "expected": {
+            "type": "number",
+            "description": "Meaningful only when status is ok."
+          },
+          "p10": {
+            "type": "number"
+          },
+          "p50": {
+            "type": "number"
+          },
+          "p90": {
+            "type": "number"
+          },
+          "periods_usable": {
+            "type": "integer"
+          },
+          "needed": {
+            "type": "integer",
+            "description": "Usable periods required before a forecast is published."
+          },
+          "low_confidence": {
+            "type": "boolean"
+          },
+          "catch_up": {
+            "type": "boolean",
+            "description": "Stored after the approval window had closed, so it was never usable for a decision."
+          },
+          "shadow": {
+            "type": "object",
+            "properties": {
+              "mean7": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/AISkuForecastDistribution"
+                  }
+                ],
+                "nullable": true
+              },
+              "poisson": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/AISkuForecastDistribution"
+                  }
+                ],
+                "nullable": true
+              }
+            }
+          },
+          "actual_provisional": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Units sold so far; may still change."
+          },
+          "actual_units": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Units sold, frozen once at period end + 24 hours."
+          },
+          "labeled_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AISkuHistoryPoint": {
+        "type": "object",
+        "required": [
+          "date",
+          "sold"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "description": "Day (Asia/Ho_Chi_Minh) on which the period opens at 08:00."
+          },
+          "sold": {
+            "type": "number",
+            "description": "Units of non-cancelled orders on the participating listings. For the running period, the count so far."
+          },
+          "partial": {
+            "type": "boolean",
+            "description": "True for the period still running."
+          },
+          "target": {
+            "type": "boolean",
+            "description": "True for the requested period, always the last point."
+          },
+          "forecast": {
+            "$ref": "#/components/schemas/AISkuStoredForecast"
+          }
+        }
+      },
+      "AISkuForecastHistory": {
+        "type": "object",
+        "required": [
+          "variant_id",
+          "sku",
+          "date",
+          "period_start",
+          "period_end",
+          "current",
+          "points"
+        ],
+        "properties": {
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "current": {
+            "type": "boolean"
+          },
+          "points": {
+            "type": "array",
+            "description": "Oldest first: up to 28 periods since the variant's first order, then the requested period.",
+            "items": {
+              "$ref": "#/components/schemas/AISkuHistoryPoint"
+            }
           }
         }
       },

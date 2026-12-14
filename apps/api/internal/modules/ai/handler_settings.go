@@ -278,6 +278,59 @@ func (h Handler) ListSKUTransfers(w http.ResponseWriter, r *http.Request) {
 	_ = httpjson.Encode(w, map[string]any{"items": items})
 }
 
+// ListSKUForecasts answers GET /api/v1/ai/sku-forecasts: the stored 24-hour forecasts of one period, with the units
+// sold once known. Read-only; a past day with no stored forecast stays empty rather than being forecast after the fact.
+func (h Handler) ListSKUForecasts(w http.ResponseWriter, r *http.Request) {
+	if h.Service == nil {
+		h.skuFail(w, ErrInconsistent)
+		return
+	}
+	query := r.URL.Query()
+	limit, offset := skuMaxListedForecasts, 0
+	for name, target := range map[string]*int{"limit": &limit, "offset": &offset} {
+		if v := query.Get(name); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil {
+				h.skuFail(w, ErrValidation)
+				return
+			}
+			*target = n
+		}
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	period, err := h.Service.ListSKUForecasts(ctx, query.Get("date"), limit, offset)
+	if err != nil {
+		h.skuFail(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	_ = httpjson.Encode(w, period)
+}
+
+// SKUForecastHistory answers GET /api/v1/ai/sku-forecasts/history?variant_id=&date=: the sales history one 24-hour
+// forecast was computed from, with the forecasts stored over it. Read-only.
+func (h Handler) SKUForecastHistory(w http.ResponseWriter, r *http.Request) {
+	if h.Service == nil {
+		h.skuFail(w, ErrInconsistent)
+		return
+	}
+	query := r.URL.Query()
+	if strings.TrimSpace(query.Get("variant_id")) == "" {
+		h.skuFail(w, ErrValidation)
+		return
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	history, err := h.Service.SKUForecastHistory(ctx, query.Get("variant_id"), query.Get("date"))
+	if err != nil {
+		h.skuFail(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	_ = httpjson.Encode(w, history)
+}
+
 // RejectSKUTransfer answers POST /api/v1/ai/sku-transfer/proposals/{id}/reject.
 func (h Handler) RejectSKUTransfer(w http.ResponseWriter, r *http.Request) {
 	if h.Service == nil {

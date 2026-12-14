@@ -614,7 +614,8 @@ func (q *Queries) ListAIFeatureSettings(ctx context.Context) ([]ListAIFeatureSet
 
 const listSKUForecasts = `-- name: ListSKUForecasts :many
 SELECT f.id::text AS id, f.variant_id::text AS variant_id, v.sku, f.period_start, f.period_end, f.status, COALESCE(f.method, '')::text AS method,
-       f.expected, f.p10, f.p50, f.p90, f.periods_usable, f.low_confidence, f.catch_up, f.actual_provisional, f.actual_units, f.labeled_at
+       f.expected, f.p10, f.p50, f.p90, f.periods_usable, f.low_confidence, f.catch_up, f.actual_provisional, f.actual_units, f.labeled_at,
+       f.shadow
 FROM ai_sku_forecasts f
 JOIN product_variants v ON v.id = f.variant_id
 WHERE ($1::uuid IS NULL OR f.variant_id = $1::uuid)
@@ -648,6 +649,7 @@ type ListSKUForecastsRow struct {
 	ActualProvisional pgtype.Int8        `json:"actual_provisional"`
 	ActualUnits       pgtype.Int8        `json:"actual_units"`
 	LabeledAt         pgtype.Timestamptz `json:"labeled_at"`
+	Shadow            []byte             `json:"shadow"`
 }
 
 func (q *Queries) ListSKUForecasts(ctx context.Context, arg ListSKUForecastsParams) ([]ListSKUForecastsRow, error) {
@@ -682,6 +684,83 @@ func (q *Queries) ListSKUForecasts(ctx context.Context, arg ListSKUForecastsPara
 			&i.ActualProvisional,
 			&i.ActualUnits,
 			&i.LabeledAt,
+			&i.Shadow,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSKUForecastsForVariant = `-- name: ListSKUForecastsForVariant :many
+SELECT f.id::text AS id, f.variant_id::text AS variant_id, f.period_start, f.period_end, f.status, COALESCE(f.method, '')::text AS method,
+       f.expected, f.p10, f.p50, f.p90, f.periods_usable, f.low_confidence, f.catch_up, f.actual_provisional, f.actual_units, f.labeled_at,
+       f.shadow
+FROM ai_sku_forecasts f
+WHERE f.variant_id = $1::uuid
+  AND f.period_start >= $2::timestamptz
+  AND f.period_start <= $3::timestamptz
+ORDER BY f.period_start
+`
+
+type ListSKUForecastsForVariantParams struct {
+	VariantID pgtype.UUID        `json:"variant_id"`
+	Since     pgtype.Timestamptz `json:"since"`
+	Until     pgtype.Timestamptz `json:"until"`
+}
+
+type ListSKUForecastsForVariantRow struct {
+	ID                string             `json:"id"`
+	VariantID         string             `json:"variant_id"`
+	PeriodStart       pgtype.Timestamptz `json:"period_start"`
+	PeriodEnd         pgtype.Timestamptz `json:"period_end"`
+	Status            string             `json:"status"`
+	Method            string             `json:"method"`
+	Expected          pgtype.Float8      `json:"expected"`
+	P10               pgtype.Float8      `json:"p10"`
+	P50               pgtype.Float8      `json:"p50"`
+	P90               pgtype.Float8      `json:"p90"`
+	PeriodsUsable     int32              `json:"periods_usable"`
+	LowConfidence     bool               `json:"low_confidence"`
+	CatchUp           bool               `json:"catch_up"`
+	ActualProvisional pgtype.Int8        `json:"actual_provisional"`
+	ActualUnits       pgtype.Int8        `json:"actual_units"`
+	LabeledAt         pgtype.Timestamptz `json:"labeled_at"`
+	Shadow            []byte             `json:"shadow"`
+}
+
+// Every stored 24-hour forecast of one variant whose period opens in [since, until], oldest first.
+func (q *Queries) ListSKUForecastsForVariant(ctx context.Context, arg ListSKUForecastsForVariantParams) ([]ListSKUForecastsForVariantRow, error) {
+	rows, err := q.db.Query(ctx, listSKUForecastsForVariant, arg.VariantID, arg.Since, arg.Until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSKUForecastsForVariantRow{}
+	for rows.Next() {
+		var i ListSKUForecastsForVariantRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.VariantID,
+			&i.PeriodStart,
+			&i.PeriodEnd,
+			&i.Status,
+			&i.Method,
+			&i.Expected,
+			&i.P10,
+			&i.P50,
+			&i.P90,
+			&i.PeriodsUsable,
+			&i.LowConfidence,
+			&i.CatchUp,
+			&i.ActualProvisional,
+			&i.ActualUnits,
+			&i.LabeledAt,
+			&i.Shadow,
 		); err != nil {
 			return nil, err
 		}

@@ -21,6 +21,7 @@ var skuInWindow = time.Date(2026, 10, 26, 1, 20, 0, 0, time.UTC)
 type fakeForecast struct {
 	expected atomic.Value // float64
 	calls    atomic.Int32
+	method   atomic.Value // string: the method the API asked for last
 }
 
 func (f *fakeForecast) server(t *testing.T) *LocalProvider {
@@ -28,13 +29,20 @@ func (f *fakeForecast) server(t *testing.T) *LocalProvider {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.calls.Add(1)
 		var req struct {
-			Items []SKUForecastItem `json:"items"`
+			Method string            `json:"method"`
+			Items  []SKUForecastItem `json:"items"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
+		f.method.Store(req.Method)
 		e := f.expected.Load().(float64)
+		// Like the real service: it answers with the method it was asked for, and Mean7 for anything else.
+		answered := "mean7"
+		if req.Method == "poisson" {
+			answered = "poisson"
+		}
 		results := []SKUForecastResult{}
 		for _, it := range req.Items {
-			res := SKUForecastResult{Key: it.Key, Status: "ok", Method: "mean7", PeriodsUsable: len(it.History)}
+			res := SKUForecastResult{Key: it.Key, Status: "ok", Method: answered, PeriodsUsable: len(it.History)}
 			if len(it.History) < 7 {
 				res.Status = "insufficient_history"
 			} else {
@@ -332,4 +340,57 @@ func TestSKUQuotaBehindTheStockIsReferenceOnly(t *testing.T) {
 	if _, err := s.PreviewSKUTransfer(ctx, p.ID, ""); !errors.Is(err, ErrSKUConflict) && !errors.Is(err, ErrInconsistent) {
 		t.Fatalf("preview = %v", err)
 	}
+}
+
+// Poisson is the published 24-hour figure by default; an administrator can switch back to Mean7, and a forecast already
+// published for a period keeps the method it was published with.
+func TestDailySKUForecastPublishesTheChosenMethod(t *testing.T) {
+	w := newSKUWorld(t, 30)
+	now := skuInWindow
+	fc := &fakeForecast{}
+	fc.expected.Store(8.0)
+	s := skuService(w.d, fc, t, &now)
+	ctx := context.Background()
+
+	if f := featureByKey(t, mustSettings(t, s), FeatureDailySKUForecast); f.Selected != SKUForecastPoisson || !f.Ready {
+		t.Fatalf("daily forecast setting = %+v, want Poisson by default and ready with a local service", f)
+	}
+	first, err := s.ProposeSKUTransfer(ctx, w.variant, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fc.method.Load(); got != SKUForecastPoisson || first.Forecast == nil || first.Forecast.Method != SKUForecastPoisson {
+		t.Fatalf("asked the service for %v and published %+v, want poisson", got, first.Forecast)
+	}
+
+	if _, err := s.SetSelection(ctx, FeatureDailySKUForecast, SKUForecastMean7, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	again, err := s.ProposeSKUTransfer(ctx, w.variant, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.ForecastID != first.ForecastID || again.Forecast.Method != SKUForecastPoisson {
+		t.Fatalf("switching the setting rewrote a published forecast: %+v", again.Forecast)
+	}
+	now = now.Add(24 * time.Hour) // the next period is forecast with the new choice
+	next, err := s.ProposeSKUTransfer(ctx, w.variant, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fc.method.Load(); got != SKUForecastMean7 || next.Forecast == nil || next.Forecast.Method != SKUForecastMean7 {
+		t.Fatalf("after choosing Mean7 the service was asked for %v and published %+v", got, next.Forecast)
+	}
+	if _, err := s.SetSelection(ctx, FeatureDailySKUForecast, "lstm", nil, ""); !errors.Is(err, ErrUnknownOption) {
+		t.Fatalf("an option outside the catalogue was accepted: %v", err)
+	}
+}
+
+func mustSettings(t *testing.T, s *Service) Settings {
+	t.Helper()
+	out, err := s.Settings(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }

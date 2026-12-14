@@ -465,6 +465,8 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, adminOnly, security.CSRF).Put("/api/v1/ai/settings/{feature}", handler.SetSetting)
 		// A proposal is advice. It is a POST only because it writes an audit row; it never writes stock.
 		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/ai/allocation/proposals", handler.ProposeAllocation)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/ai/sku-forecasts", handler.ListSKUForecasts)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/ai/sku-forecasts/history", handler.SKUForecastHistory)
 		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/ai/sku-transfer/proposals", handler.ProposeSKUTransfer)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/ai/sku-transfer/proposals", handler.ListSKUTransfers)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/ai/sku-transfer/proposals/{id}", handler.GetSKUTransfer)

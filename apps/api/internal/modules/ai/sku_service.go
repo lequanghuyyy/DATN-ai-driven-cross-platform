@@ -236,7 +236,9 @@ func (s *Service) ensureSKUForecast(ctx context.Context, in *skuInputs, catchUp 
 			return dbgen.GetSKUForecastByPeriodRow{}, errSKUForecastUnavailable
 		}
 		wd := (int(in.cutoff.Weekday()) + 6) % 7
-		out, err := local.ForecastSKUs(ctx, in.cutoff.Format("2006-01-02"), "auto", []SKUForecastItem{{Key: in.variantID, History: in.total, Weekday: wd}})
+		// The saved choice decides which figure is published; the service computes both and returns the other as a shadow.
+		method, _ := s.selection(ctx, FeatureDailySKUForecast)
+		out, err := local.ForecastSKUs(ctx, in.cutoff.Format("2006-01-02"), method, []SKUForecastItem{{Key: in.variantID, History: in.total, Weekday: wd}})
 		if err != nil {
 			slog.Warn("sku forecast failed", "error", err.Error())
 			return dbgen.GetSKUForecastByPeriodRow{}, errSKUForecastUnavailable

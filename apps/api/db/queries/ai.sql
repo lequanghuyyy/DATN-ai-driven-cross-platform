@@ -289,13 +289,25 @@ WHERE id = sqlc.arg(id)::uuid;
 
 -- name: ListSKUForecasts :many
 SELECT f.id::text AS id, f.variant_id::text AS variant_id, v.sku, f.period_start, f.period_end, f.status, COALESCE(f.method, '')::text AS method,
-       f.expected, f.p10, f.p50, f.p90, f.periods_usable, f.low_confidence, f.catch_up, f.actual_provisional, f.actual_units, f.labeled_at
+       f.expected, f.p10, f.p50, f.p90, f.periods_usable, f.low_confidence, f.catch_up, f.actual_provisional, f.actual_units, f.labeled_at,
+       f.shadow
 FROM ai_sku_forecasts f
 JOIN product_variants v ON v.id = f.variant_id
 WHERE (sqlc.narg(variant_id)::uuid IS NULL OR f.variant_id = sqlc.narg(variant_id)::uuid)
   AND (sqlc.narg(period_start)::timestamptz IS NULL OR f.period_start = sqlc.narg(period_start)::timestamptz)
 ORDER BY f.period_start DESC, v.sku
 LIMIT sqlc.arg(row_limit)::int OFFSET sqlc.arg(row_offset)::int;
+
+-- name: ListSKUForecastsForVariant :many
+-- Every stored 24-hour forecast of one variant whose period opens in [since, until], oldest first.
+SELECT f.id::text AS id, f.variant_id::text AS variant_id, f.period_start, f.period_end, f.status, COALESCE(f.method, '')::text AS method,
+       f.expected, f.p10, f.p50, f.p90, f.periods_usable, f.low_confidence, f.catch_up, f.actual_provisional, f.actual_units, f.labeled_at,
+       f.shadow
+FROM ai_sku_forecasts f
+WHERE f.variant_id = sqlc.arg(variant_id)::uuid
+  AND f.period_start >= sqlc.arg(since)::timestamptz
+  AND f.period_start <= sqlc.arg(until)::timestamptz
+ORDER BY f.period_start;
 
 -- name: SKUForecastCandidates :many
 -- Variants that share stock across at least two participating listings: the only ones a transfer can involve.

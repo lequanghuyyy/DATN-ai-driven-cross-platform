@@ -222,7 +222,7 @@ export type AiChannelProfile = {
   latency_p95_ms: number | null;
 };
 
-export type AiSettingKey = 'demand_forecast' | 'allocation' | 'sync_monitor' | 'buffer';
+export type AiSettingKey = 'demand_forecast' | 'daily_sku_forecast' | 'allocation' | 'sync_monitor' | 'buffer';
 
 /** One choice of a feature. `available` is false when this deployment cannot run it; `reason` is a code. */
 export type AiOption = { key: string; label: string; description: string; available: boolean; reason?: string };
@@ -343,6 +343,74 @@ export async function proposeAiAllocation(variantId: string, strategy?: AiAlloca
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(strategy ? { variant_id: variantId, strategy } : { variant_id: variantId }),
   }, 'Không tạo được đề xuất chia hàng. Hãy thử lại sau.');
+}
+
+export type AiSkuForecastDistribution = { expected: number; p10: number; p50: number; p90: number };
+
+/** One stored 24-hour forecast, exactly as published before its period, with the units sold once known. */
+export type AiSkuForecastRow = {
+  id?: string;
+  variant_id: string;
+  sku: string;
+  status: 'ok' | 'insufficient_history';
+  method?: 'mean7' | 'poisson';
+  expected: number;
+  p10: number;
+  p50: number;
+  p90: number;
+  periods_usable: number;
+  needed?: number;
+  low_confidence: boolean;
+  catch_up?: boolean;
+  shadow: { mean7?: AiSkuForecastDistribution | null; poisson?: AiSkuForecastDistribution | null };
+  actual_provisional?: number;
+  actual_units?: number;
+  labeled_at?: string;
+};
+
+/** Every stored forecast of one 08:00 → 08:00 period (Asia/Ho_Chi_Minh). */
+export type AiSkuForecastPeriod = {
+  date: string;
+  period_start: string;
+  period_end: string;
+  current: boolean;
+  previous_date: string;
+  next_date?: string;
+  items: AiSkuForecastRow[];
+};
+
+/** Reads stored forecasts only; omitting `date` asks for the period running now. */
+export async function getAiSkuForecasts(date?: string, signal?: AbortSignal): Promise<AiSkuForecastPeriod> {
+  const query = date ? `?date=${encodeURIComponent(date)}` : '';
+  return aiJson<AiSkuForecastPeriod>(`/api/v1/ai/sku-forecasts${query}`, { method: 'GET', signal }, 'Không tải được dự báo 24 giờ. Hãy thử lại sau.');
+}
+
+/** One 08:00 → 08:00 period of a SKU: units sold on its participating listings and the forecast stored for it, if any. */
+export type AiSkuHistoryPoint = {
+  date: string;
+  sold: number;
+  /** The period still running: sold is the count so far. */
+  partial?: boolean;
+  /** The requested period, always the last point. */
+  target?: boolean;
+  forecast?: Omit<AiSkuForecastRow, 'variant_id' | 'sku'>;
+};
+
+/** The history one 24-hour forecast was computed from, then the period itself. Oldest first. */
+export type AiSkuForecastHistory = {
+  variant_id: string;
+  sku: string;
+  date: string;
+  period_start: string;
+  period_end: string;
+  current: boolean;
+  points: AiSkuHistoryPoint[];
+};
+
+export async function getAiSkuForecastHistory(variantId: string, date?: string, signal?: AbortSignal): Promise<AiSkuForecastHistory> {
+  const query = new URLSearchParams({ variant_id: variantId });
+  if (date) query.set('date', date);
+  return aiJson<AiSkuForecastHistory>(`/api/v1/ai/sku-forecasts/history?${query.toString()}`, { method: 'GET', signal }, 'Không tải được lịch sử bán. Hãy thử lại sau.');
 }
 
 /** Advice for the next 24 hours of one SKU: at most one pair of listings exchanging quota. Changes nothing. */
