@@ -113,6 +113,13 @@ func (o *AllocationOrchestrator) StartAllocation(ctx context.Context, planID str
 		return AllocationExecution{}, err
 	}
 	var startErr error
+	allowed, gateErr := planWriteAllowed(ctx, o.pool, planID)
+	if gateErr != nil {
+		return AllocationExecution{}, gateErr
+	}
+	if !allowed {
+		return AllocationExecution{}, ErrAllocationPlanBlocked
+	}
 	err := withAllocationVariantLease(ctx, o.pool, variantID, func(verify func(context.Context) error) error {
 		if err := verify(ctx); err != nil {
 			return err
@@ -1085,7 +1092,7 @@ func (o *AllocationOrchestrator) processAllocationStep(ctx context.Context, veri
 		if code != item.channelCode {
 			return &RefusedError{Channel: item.channelCode, Reason: "adapter identity does not match the planned channel"}
 		}
-		pushResult, pushErr = o.deliverer.Push(ctx, request)
+		pushResult, pushErr = pushWithPermission(ctx, o.pool, o.deliverer, request)
 		return nil
 	})
 	if err != nil {

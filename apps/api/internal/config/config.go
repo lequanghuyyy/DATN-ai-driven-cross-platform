@@ -63,11 +63,14 @@ type Config struct {
 	WebViewOrigins   []string
 	AuthSessionTTL   time.Duration
 	OrderLoadEnabled bool
-	Shopify          ShopifyConfig
-	Ebay             EbayConfig
-	WooCommerce      WooCommerceConfig
-	Lazada           LazadaConfig
-	Tiki             TikiConfig
+	// Default-off session/staging coordinator. No connector is enabled by this flag.
+	OnboardingEnabled    bool
+	OnboardingImageHosts []string
+	Shopify              ShopifyConfig
+	Ebay                 EbayConfig
+	WooCommerce          WooCommerceConfig
+	Lazada               LazadaConfig
+	Tiki                 TikiConfig
 	// LLMEncryptionKey encrypts the language-model API key an administrator saves in Settings (32 bytes, base64url in
 	// LLM_ENCRYPTION_KEY). Without it the assistant can still be configured for a keyless local model, but a key cannot be stored.
 	LLMEncryptionKey []byte
@@ -281,6 +284,15 @@ func From(get func(string) string) (Config, error) {
 		return c, fmt.Errorf("ORDER_LOAD_ENABLED is forbidden in production")
 	}
 	c.OrderLoadEnabled = loadEnabled
+	c.OnboardingEnabled, err = parseBool(value("ONBOARDING_ENABLED", "false"))
+	if err != nil {
+		return c, fmt.Errorf("ONBOARDING_ENABLED must be true or false")
+	}
+	for _, host := range strings.Split(value("ONBOARDING_IMAGE_HOSTS", ""), ",") {
+		if trimmed := strings.TrimSpace(host); trimmed != "" {
+			c.OnboardingImageHosts = append(c.OnboardingImageHosts, strings.ToLower(trimmed))
+		}
+	}
 	webDefault := "http://localhost:5173,http://127.0.0.1:5173"
 	webViewDefault := "capacitor://localhost,https://localhost"
 	if c.Env == "production" && (value("WEB_ORIGINS", "") == "" || value("WEBVIEW_ORIGINS", "") == "") {

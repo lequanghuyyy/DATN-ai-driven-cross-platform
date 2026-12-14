@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 const maxShopifyProductVariants = 2048
@@ -22,6 +23,7 @@ var productUUIDPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9
 
 type coreProductExport struct {
 	ID              string
+	CoreID          string // Database identity; sandbox ID is a separate remote custom identifier.
 	Title           string
 	Description     string
 	CatalogMetadata string
@@ -236,6 +238,10 @@ func (a *ShopifyAdapter) PushProductVersion(ctx context.Context, productID strin
 		return ProductPushResult{}, err
 	}
 	if _, err := a.Channel(ctx, connection.ChannelID); err != nil {
+		return ProductPushResult{}, err
+	}
+	ctx = writegate.Bind(ctx, a.repo.pool, writegate.Target{ChannelID: connection.ChannelID, ProductID: productID})
+	if err := writegate.CheckContext(ctx); err != nil {
 		return ProductPushResult{}, err
 	}
 	product, err := a.repo.productForExport(ctx, connection.ChannelID, productID)

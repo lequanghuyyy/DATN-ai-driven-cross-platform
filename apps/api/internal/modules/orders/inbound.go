@@ -169,6 +169,26 @@ type InboundService struct {
 	events          func(*dbgen.Queries) outbox.Recorder
 	tikiOrderImport bool
 	tikiFingerprint string
+	intake          OrderIntakeGate
+}
+
+// Optional, default-off durable onboarding boundary. Prepare commits normalized
+// inbox evidence before a normal delivery can be acknowledged or cursor moved.
+// Transactional callers already own durable raw receipts and CaptureTx commits
+// atomically with their receipt/checkpoint transaction.
+type OrderIntakeGate interface {
+	Prepare(context.Context, CanonicalOrderEvent) error
+	CaptureTx(context.Context, pgx.Tx, CanonicalOrderEvent) (bool, string, error)
+	LinkCoreTx(context.Context, pgx.Tx, CanonicalOrderEvent, string) error
+}
+
+func (s *InboundService) WithOrderIntake(gate OrderIntakeGate) *InboundService {
+	if s == nil {
+		return nil
+	}
+	copied := *s
+	copied.intake = gate
+	return &copied
 }
 
 func (s *InboundService) WithTikiOrderImport(enabled bool, credentialFingerprint string) *InboundService {
@@ -315,6 +335,11 @@ func (s *InboundService) Receive(ctx context.Context, adapter ChannelAdapter, ra
 }
 
 func (s *InboundService) receiveCanonical(ctx context.Context, event CanonicalOrderEvent) (InboundResult, error) {
+	if s.intake != nil {
+		if err := s.intake.Prepare(ctx, event); err != nil {
+			return InboundResult{}, err
+		}
+	}
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return InboundResult{}, err
@@ -386,6 +411,17 @@ func (s *InboundService) receiveCanonicalTx(ctx context.Context, tx pgx.Tx, even
 			return InboundResult{}, ErrInboundConflict
 		}
 		if existing.Status == InboundProcessed {
+			if s.intake != nil {
+				allowed, reason, gateErr := s.intake.CaptureTx(ctx, tx, event)
+				if gateErr != nil {
+					return InboundResult{}, gateErr
+				}
+				if !allowed && (reason == "CORE_ACCOUNT_UNVERIFIED" || reason == "CORE_ACCOUNT_MISMATCH") {
+					return InboundResult{EventRecordID: existing.ID, EventID: event.EventID, Status: InboundQuarantined, Reason: reason}, nil
+				}
+				// A verified historical replay has no new lifecycle effect. Its
+				// original processed receipt stays valid even after newer observations.
+			}
 			return inboundResult(existing.ID, existing.ExternalEventID, existing.Status, existing.InternalOrderID, existing.MissingListings, existing.RejectionReason), nil
 		}
 	} else if err != nil {
@@ -410,6 +446,23 @@ func (s *InboundService) receiveCanonicalTx(ctx context.Context, tx pgx.Tx, even
 }
 
 func (s *InboundService) processInboundTx(ctx context.Context, tx pgx.Tx, q *dbgen.Queries, event CanonicalOrderEvent, eventRowID string) (InboundResult, error) {
+	if s.intake != nil {
+		allowed, reason, err := s.intake.CaptureTx(ctx, tx, event)
+		if err != nil {
+			return InboundResult{}, err
+		}
+		if !allowed {
+			return s.updateInbound(ctx, q, eventRowID, InboundQuarantined, reason, reason, nil, nil)
+		}
+	}
+	result, err := s.applyInboundTx(ctx, tx, q, event, eventRowID)
+	if err == nil && s.intake != nil && result.OrderID != "" {
+		err = s.intake.LinkCoreTx(ctx, tx, event, result.OrderID)
+	}
+	return result, err
+}
+
+func (s *InboundService) applyInboundTx(ctx context.Context, tx pgx.Tx, q *dbgen.Queries, event CanonicalOrderEvent, eventRowID string) (InboundResult, error) {
 	channel, err := q.GetInboundChannel(ctx, dbgen.GetInboundChannelParams{ShopID: event.ShopID, ChannelID: event.ChannelID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s.updateInbound(ctx, q, eventRowID, InboundRejected, reasonChannelOwnership, "channel does not belong to shop", nil, nil)
@@ -511,6 +564,15 @@ func (s *InboundService) processInboundTx(ctx context.Context, tx pgx.Tx, q *dbg
 			// Queue notices are not authoritative snapshots. The durable receipt retry
 			// must refetch latest detail instead of applying a cached pre-create cancel.
 			continue
+		}
+		if s.intake != nil {
+			allowed, _, gateErr := s.intake.CaptureTx(ctx, tx, cancel)
+			if gateErr != nil {
+				return InboundResult{}, gateErr
+			}
+			if !allowed {
+				continue
+			}
 		}
 		order, err = s.cancelInboundOrder(ctx, tx, q, cancel, pendingRow.ID, order.ID)
 		if err != nil {

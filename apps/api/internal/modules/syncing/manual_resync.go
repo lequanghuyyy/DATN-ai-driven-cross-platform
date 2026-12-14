@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 // InventoryWriteCapability is deliberately separate from the stock reader: comparing remote
@@ -322,6 +323,9 @@ func (s *InventoryResyncService) RequestInventoryResync(ctx context.Context, cha
 	}
 	if !s.capability.InventoryWriteEnabled(ctx, channelID) {
 		return InventoryResyncRequest{}, ErrResyncUnavailable
+	}
+	if e := writegate.Check(ctx, tx, writegate.Target{ChannelID: channelID, ListingID: listingID}); e != nil {
+		return InventoryResyncRequest{}, ErrResyncConflict
 	}
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, listingID); err != nil {
 		return InventoryResyncRequest{}, err

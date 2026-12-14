@@ -387,6 +387,14 @@ func (o *AllocationOrchestrator) planCoreSyncVariantWithEligibility(ctx context.
 		if !eligible {
 			return nil
 		}
+		var forbidden bool
+		if err := o.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM channel_listings WHERE variant_id=$1::uuid AND listed AND allocation_state IN ('participating','joining','leaving')
+ AND NOT onboarding_variant_write_allowed(channel_id,variant_id))`, variantID).Scan(&forbidden); err != nil {
+			return err
+		}
+		if forbidden {
+			return nil
+		}
 		listings, err := dbgen.New(o.pool).ListListingsForVariant(ctx, variantID)
 		if err != nil {
 			return err

@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 const maxResponseBody = 2 << 20
@@ -178,14 +179,21 @@ func (c *APIClient) postPath(ctx context.Context, segments []string, body []byte
 }
 
 func (c *APIClient) requestJSON(ctx context.Context, method string, segments []string, query url.Values, body []byte, target any) (*http.Response, error) {
+	return c.requestJSONAt(ctx, method, segments, query, body, target, false)
+}
+
+func (c *APIClient) requestJSONAt(ctx context.Context, method string, segments []string, query url.Values, body []byte, target any, siteIndex bool) (*http.Response, error) {
 	if c == nil || c.origin == nil {
 		return nil, &ClientError{Code: "NOT_CONFIGURED"}
 	}
-	if !validPathSegments(segments) {
+	if !siteIndex && !validPathSegments(segments) || siteIndex && (method != http.MethodGet || len(segments) != 0) {
 		return nil, &ClientError{Code: "INVALID_ENDPOINT"}
 	}
 	canonicalURL := *c.origin
 	canonicalURL.Path = "/wp-json/wc/v3/" + strings.Join(segments, "/")
+	if siteIndex {
+		canonicalURL.Path = "/wp-json/"
+	}
 	canonicalURL.RawPath = ""
 	if query != nil {
 		canonicalURL.RawQuery = query.Encode()
@@ -247,6 +255,11 @@ func (c *APIClient) requestJSON(ctx context.Context, method string, segments []s
 		clone := *httpClient
 		clone.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 		client = &clone
+	}
+	if method != http.MethodGet && method != http.MethodHead {
+		if err := writegate.CheckContext(ctx); err != nil {
+			return nil, err
+		}
 	}
 	response, err := client.Do(request)
 	if err != nil {

@@ -127,6 +127,14 @@ func (r *Repository) RequestRetry(ctx context.Context, eventID, idempotencyKey, 
 	if eligible == 0 {
 		return RetryRequest{}, ErrRetryConflict
 	}
+	var forbidden bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sync_jobs j JOIN sync_events e ON e.event_id=j.event_id
+ WHERE e.event_id=$1::uuid AND j.status IN ('failed','dead','running') AND NOT onboarding_variant_write_allowed(j.channel_id,e.variant_id))`, strings.ToLower(eventID)).Scan(&forbidden); err != nil {
+		return RetryRequest{}, err
+	}
+	if forbidden {
+		return RetryRequest{}, ErrRetryConflict
+	}
 	var request RetryRequest
 	err = tx.QueryRow(ctx, `INSERT INTO sync_manual_retry_requests
 		(event_id, idempotency_key, requested_by, reason, correlation_id, previous_state, previous_attempts, previous_error, status)

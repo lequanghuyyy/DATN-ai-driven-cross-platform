@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 type InventoryAdapter struct {
@@ -66,6 +67,9 @@ func (a *InventoryAdapter) Channel(ctx context.Context, channelID string) (strin
 }
 
 func (a *InventoryAdapter) Push(ctx context.Context, req syncing.PushRequest) (syncing.PushResult, error) {
+	if a != nil {
+		ctx = writegate.Bind(ctx, a.pool, writegate.Target{ChannelID: req.ChannelID, ListingID: req.ListingID, VariantID: req.VariantID})
+	}
 	result := syncing.PushResult{EvidenceAvailable: true, VerificationStatus: "BLOCKED", EvidenceErrorCode: "WRITE_DISABLED"}
 	if a == nil || !a.config.Enabled || !a.config.InventoryWriteEnabled || a.config.AppEnvironment == "production" || a.client == nil || a.pool == nil {
 		return result, &syncing.RefusedError{Channel: "woocommerce", Reason: "WooCommerce inventory writes are disabled or unavailable"}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 const (
@@ -288,6 +289,13 @@ func (r *Repository) ProductImageState(ctx context.Context, channelID, productID
 }
 
 func (r *Repository) PrepareProductImages(ctx context.Context, channelID, productID string, client *Client) (ProductImageState, error) {
+	if r == nil || r.pool == nil {
+		return ProductImageState{}, ErrNotConnected
+	}
+	ctx = writegate.Bind(ctx, r.pool, writegate.Target{ChannelID: channelID, ProductID: productID})
+	if e := writegate.CheckContext(ctx); e != nil {
+		return ProductImageState{}, e
+	}
 	if !productUUID.MatchString(channelID) || !productUUID.MatchString(productID) {
 		return ProductImageState{}, ErrInvalidProductSpec
 	}

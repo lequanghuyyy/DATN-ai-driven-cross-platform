@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 type ShopifyAdapter struct {
@@ -356,6 +357,9 @@ func (a *ShopifyAdapter) Channel(ctx context.Context, channelID string) (string,
 }
 
 func (a *ShopifyAdapter) Push(ctx context.Context, req syncing.PushRequest) (syncing.PushResult, error) {
+	if a != nil && a.repo != nil {
+		ctx = writegate.Bind(ctx, a.repo.pool, writegate.Target{ChannelID: req.ChannelID, ListingID: req.ListingID, VariantID: req.VariantID})
+	}
 	if _, err := a.Channel(ctx, req.ChannelID); err != nil {
 		return blockedEvidenceResult("CHANNEL_UNAVAILABLE"), err
 	}

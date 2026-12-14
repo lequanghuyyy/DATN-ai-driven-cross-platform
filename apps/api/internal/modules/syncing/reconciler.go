@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 // Reconciler periodically compares fresh Core allocations with independent adapter read-backs.
@@ -169,6 +170,14 @@ func (r *Reconciler) listCandidates(ctx context.Context) ([]reconciliationCandid
 }
 
 func (r *Reconciler) reconcileOne(ctx context.Context, runID string, old reconciliationCandidate, target int64, readOnly bool) (bool, error) {
+	if !readOnly {
+		if e := writegate.Check(ctx, r.pool, writegate.Target{ChannelID: old.channelID, VariantID: old.variantID, ListingID: old.listingID}); e != nil {
+			if errors.Is(e, writegate.ErrBlocked) {
+				return false, nil
+			}
+			return false, e
+		}
+	}
 	var repaired bool
 	err := withAllocationVariantLease(ctx, r.pool, old.variantID, func(verifyVariant func(context.Context) error) error {
 		open, err := allocationVariantOpen(ctx, r.pool, old.variantID)
@@ -360,7 +369,7 @@ func (r *Reconciler) reconcileOne(ctx context.Context, runID string, old reconci
 				_ = r.finishAttempt(ctx, attemptID, staleReconciliationState(capability), nil, err.Error())
 				return err
 			}
-			result, pushErr := r.deliverer.Push(ctx, request)
+			result, pushErr := pushWithPermission(ctx, r.pool, r.deliverer, request)
 			if pushErr != nil || !result.Accepted {
 				if evidenceErr := recordAttemptEvidence(ctx, r.pool, request, result, pushErr); evidenceErr != nil {
 					return evidenceErr

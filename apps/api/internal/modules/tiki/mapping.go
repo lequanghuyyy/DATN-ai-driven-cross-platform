@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 const mappingPreviewTTL = 5 * time.Minute
@@ -559,15 +560,23 @@ func invalidateMapping(ctx context.Context, tx pgx.Tx, channel, listing string) 
 	if err != nil {
 		return err
 	}
+	if listed {
+		if err := writegate.Check(ctx, tx, writegate.Target{ChannelID: channel, VariantID: variant, ListingID: listing}); err != nil {
+			return err
+		}
+	}
+
+	if listed && state != "excluded" {
+		if err := outbox.RecordMembershipChange(ctx, tx, outbox.MembershipChange{
+			ChannelID: channel, VariantID: variant, ListingID: listing, SKU: sku, Operation: outbox.OpDelisted, Source: outbox.SourceChannel,
+		}); err != nil {
+			return err
+		}
+	}
 	if _, err = tx.Exec(ctx, `UPDATE channel_listings SET listed=false,external_verified_at=NULL,pushed_on_hand=NULL,reported_on_hand=NULL,
 		pushed_quantity=NULL,reported_quantity=NULL,target_quantity=NULL,target_at=NULL,updated_at=clock_timestamp()
 		WHERE id=$1::uuid`, listing); err != nil {
 		return err
-	}
-	if listed && state != "excluded" {
-		return outbox.RecordMembershipChange(ctx, tx, outbox.MembershipChange{
-			ChannelID: channel, VariantID: variant, SKU: sku, Operation: outbox.OpDelisted, Source: outbox.SourceChannel,
-		})
 	}
 	return nil
 }

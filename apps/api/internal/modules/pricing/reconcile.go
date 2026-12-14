@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 // Reconcile only schedules readback of an ambiguous immutable intent. It cannot resend it.
@@ -20,6 +21,9 @@ func (s *Service) Reconcile(ctx context.Context, productID, channelID, variantID
 		return ErrForbidden
 	}
 	if !s.writeEnabled["tiki"] {
+		return ErrDisabled
+	}
+	if e := writegate.Check(ctx, s.pool, writegate.Target{ChannelID: channelID, VariantID: variantID, ProductID: productID}); e != nil {
 		return ErrDisabled
 	}
 	tag, err := s.pool.Exec(ctx, `UPDATE channel_price_sync_jobs j SET state='sending',updated_at=clock_timestamp()-interval '3 minutes',

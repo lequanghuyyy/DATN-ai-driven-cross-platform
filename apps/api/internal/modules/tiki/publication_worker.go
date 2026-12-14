@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 type PublicationWorker struct {
@@ -58,6 +59,14 @@ func (w *PublicationWorker) Step(ctx context.Context) (bool, error) {
 	}
 	if err != nil {
 		return false, err
+	}
+	ctx = writegate.Bind(ctx, w.Repo.pool, writegate.Target{ChannelID: channel, ProductID: product})
+	if err := writegate.CheckContext(ctx); err != nil {
+		if !writegate.IsBlocked(err) {
+			return true, err
+		}
+		_, saveErr := conn.Exec(ctx, `UPDATE tiki_publication_deliveries SET state=CASE WHEN state='queued' THEN 'failed' ELSE 'unknown' END,safe_error_code='ONBOARDING_WRITE_BLOCKED',next_poll_at=clock_timestamp()+interval '1 hour',updated_at=clock_timestamp() WHERE request_id=$1::uuid`, id)
+		return true, errors.Join(err, saveErr)
 	}
 	var locked bool
 	if err = conn.QueryRow(ctx, `SELECT pg_try_advisory_lock(hashtextextended($1,118))`, "tiki-publication:"+id).Scan(&locked); err != nil || !locked {

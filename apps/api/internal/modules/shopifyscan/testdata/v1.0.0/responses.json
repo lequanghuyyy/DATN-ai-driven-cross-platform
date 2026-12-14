@@ -1,0 +1,398 @@
+{
+  "fixture_version": "1.0.0",
+  "provenance": "Authored synthetic responses; no merchant credentials or buyer data",
+  "identity": {
+    "shop": {
+      "id": "gid://shopify/Shop/900",
+      "myshopifyDomain": "scan-fixture.myshopify.com",
+      "currencyCode": "VND",
+      "plan": {
+        "partnerDevelopment": true
+      }
+    },
+    "currentAppInstallation": {
+      "accessScopes": [
+        {
+          "handle": "read_products"
+        },
+        {
+          "handle": "read_inventory"
+        },
+        {
+          "handle": "read_locations"
+        },
+        {
+          "handle": "read_orders"
+        },
+        {
+          "handle": "read_all_orders"
+        }
+      ]
+    }
+  },
+  "location": {
+    "node": {
+      "id": "gid://shopify/Location/1",
+      "name": "Authored warehouse",
+      "isActive": true
+    }
+  },
+  "catalog": [
+    {
+      "id": "gid://shopify/ProductVariant/101",
+      "sku": "SH-AUTH-M",
+      "barcode": "8938505974190",
+      "price": "10000.00",
+      "updatedAt": "2026-12-01T12:00:00Z",
+      "selectedOptions": [
+        {
+          "name": "Size",
+          "value": "M"
+        }
+      ],
+      "image": {
+        "url": "https://cdn.shopify.com/fixture/variant.png"
+      },
+      "product": {
+        "id": "gid://shopify/Product/10",
+        "title": "Authored navy tee",
+        "status": "ACTIVE",
+        "vendor": "Authored Brand",
+        "description": "Cotton fixture",
+        "updatedAt": "2026-12-01T12:00:00Z",
+        "variantsCount": {
+          "count": 2,
+          "precision": "EXACT"
+        },
+        "featuredImage": {
+          "url": "https://cdn.shopify.com/fixture/parent.png"
+        }
+      },
+      "inventoryItem": {
+        "id": "gid://shopify/InventoryItem/101",
+        "tracked": true,
+        "inventoryLevels": {
+          "pageInfo": {
+            "hasNextPage": true,
+            "endCursor": "levels-2"
+          },
+          "nodes": [
+            {
+              "location": {
+                "id": "gid://shopify/Location/1",
+                "name": "Authored warehouse",
+                "isActive": true
+              },
+              "quantities": [
+                {
+                  "name": "available",
+                  "quantity": 3
+                },
+                {
+                  "name": "on_hand",
+                  "quantity": 5
+                },
+                {
+                  "name": "committed",
+                  "quantity": 2
+                }
+              ]
+            },
+            {
+              "location": {
+                "id": "gid://shopify/Location/2",
+                "name": "Authored warehouse",
+                "isActive": true
+              },
+              "quantities": [
+                {
+                  "name": "available",
+                  "quantity": 99
+                },
+                {
+                  "name": "on_hand",
+                  "quantity": 101
+                },
+                {
+                  "name": "committed",
+                  "quantity": 2
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "gid://shopify/ProductVariant/201",
+      "sku": "",
+      "barcode": "8938505974190",
+      "price": "10000.00",
+      "updatedAt": "2026-12-01T12:00:00Z",
+      "selectedOptions": [
+        {
+          "name": "Size",
+          "value": "M"
+        }
+      ],
+      "image": {
+        "url": "https://cdn.shopify.com/fixture/variant.png"
+      },
+      "product": {
+        "id": "gid://shopify/Product/20",
+        "title": "Authored navy tee",
+        "status": "DRAFT",
+        "vendor": "Authored Brand",
+        "description": "Cotton fixture",
+        "updatedAt": "2026-12-01T12:00:00Z",
+        "variantsCount": {
+          "count": 1,
+          "precision": "EXACT"
+        },
+        "featuredImage": {
+          "url": "https://cdn.shopify.com/fixture/parent.png"
+        }
+      },
+      "inventoryItem": {
+        "id": "gid://shopify/InventoryItem/201",
+        "tracked": true,
+        "inventoryLevels": {
+          "pageInfo": {
+            "hasNextPage": true,
+            "endCursor": "levels-2"
+          },
+          "nodes": [
+            {
+              "location": {
+                "id": "gid://shopify/Location/1",
+                "name": "Authored warehouse",
+                "isActive": true
+              },
+              "quantities": [
+                {
+                  "name": "available",
+                  "quantity": 3
+                },
+                {
+                  "name": "on_hand",
+                  "quantity": 5
+                },
+                {
+                  "name": "committed",
+                  "quantity": 2
+                }
+              ]
+            },
+            {
+              "location": {
+                "id": "gid://shopify/Location/2",
+                "name": "Authored warehouse",
+                "isActive": true
+              },
+              "quantities": [
+                {
+                  "name": "available",
+                  "quantity": 99
+                },
+                {
+                  "name": "on_hand",
+                  "quantity": 101
+                },
+                {
+                  "name": "committed",
+                  "quantity": 2
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "gid://shopify/ProductVariant/102",
+      "sku": "SH-AUTH-L",
+      "barcode": "8938505974190",
+      "price": "10000.00",
+      "updatedAt": "2026-12-01T12:00:00Z",
+      "selectedOptions": [
+        {
+          "name": "Size",
+          "value": "L"
+        }
+      ],
+      "image": {
+        "url": "https://cdn.shopify.com/fixture/variant.png"
+      },
+      "product": {
+        "id": "gid://shopify/Product/10",
+        "title": "Authored navy tee",
+        "status": "ACTIVE",
+        "vendor": "Authored Brand",
+        "description": "Cotton fixture",
+        "updatedAt": "2026-12-01T12:00:00Z",
+        "variantsCount": {
+          "count": 2,
+          "precision": "EXACT"
+        },
+        "featuredImage": {
+          "url": "https://cdn.shopify.com/fixture/parent.png"
+        }
+      },
+      "inventoryItem": {
+        "id": "gid://shopify/InventoryItem/102",
+        "tracked": true,
+        "inventoryLevels": {
+          "pageInfo": {
+            "hasNextPage": true,
+            "endCursor": "levels-2"
+          },
+          "nodes": [
+            {
+              "location": {
+                "id": "gid://shopify/Location/1",
+                "name": "Authored warehouse",
+                "isActive": true
+              },
+              "quantities": [
+                {
+                  "name": "available",
+                  "quantity": 3
+                },
+                {
+                  "name": "on_hand",
+                  "quantity": 5
+                },
+                {
+                  "name": "committed",
+                  "quantity": 2
+                }
+              ]
+            },
+            {
+              "location": {
+                "id": "gid://shopify/Location/2",
+                "name": "Authored warehouse",
+                "isActive": true
+              },
+              "quantities": [
+                {
+                  "name": "available",
+                  "quantity": 99
+                },
+                {
+                  "name": "on_hand",
+                  "quantity": 101
+                },
+                {
+                  "name": "committed",
+                  "quantity": 2
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "extra_level": {
+    "location": {
+      "id": "gid://shopify/Location/3",
+      "name": "Authored warehouse",
+      "isActive": true
+    },
+    "quantities": [
+      {
+        "name": "available",
+        "quantity": 15
+      },
+      {
+        "name": "on_hand",
+        "quantity": 17
+      },
+      {
+        "name": "committed",
+        "quantity": 2
+      }
+    ]
+  },
+  "orders": [
+    {
+      "id": "gid://shopify/Order/9007199254740993001",
+      "name": "OF-9007199254740993001",
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T13:00:00Z",
+      "cancelledAt": null,
+      "closed": false,
+      "test": true,
+      "currencyCode": "VND",
+      "displayFinancialStatus": "PAID",
+      "displayFulfillmentStatus": "UNFULFILLED",
+      "totalPriceSet": {
+        "shopMoney": {
+          "amount": "20000.00",
+          "currencyCode": "VND"
+        }
+      }
+    },
+    {
+      "id": "gid://shopify/Order/9007199254740993002",
+      "name": "OF-9007199254740993002",
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-03T13:00:00Z",
+      "cancelledAt": null,
+      "closed": false,
+      "test": true,
+      "currencyCode": "VND",
+      "displayFinancialStatus": "PAID",
+      "displayFulfillmentStatus": "UNFULFILLED",
+      "totalPriceSet": {
+        "shopMoney": {
+          "amount": "20000.00",
+          "currencyCode": "VND"
+        }
+      }
+    }
+  ],
+  "lines": [
+    {
+      "id": "gid://shopify/LineItem/501",
+      "sku": "SH-AUTH-M",
+      "quantity": 1,
+      "currentQuantity": 1,
+      "unfulfilledQuantity": 1,
+      "originalUnitPriceSet": {
+        "shopMoney": {
+          "amount": "10000.00",
+          "currencyCode": "VND"
+        }
+      },
+      "variant": {
+        "id": "gid://shopify/ProductVariant/101",
+        "product": {
+          "id": "gid://shopify/Product/10"
+        }
+      },
+      "fulfillmentStatus": "unfulfilled"
+    },
+    {
+      "id": "gid://shopify/LineItem/502",
+      "sku": "SH-AUTH-M",
+      "quantity": 1,
+      "currentQuantity": 1,
+      "unfulfilledQuantity": 1,
+      "originalUnitPriceSet": {
+        "shopMoney": {
+          "amount": "10000.00",
+          "currencyCode": "VND"
+        }
+      },
+      "variant": {
+        "id": "gid://shopify/ProductVariant/102",
+        "product": {
+          "id": "gid://shopify/Product/10"
+        }
+      },
+      "fulfillmentStatus": "unfulfilled"
+    }
+  ]
+}

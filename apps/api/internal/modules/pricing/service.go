@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 var (
@@ -132,6 +133,9 @@ func (s *Service) Set(ctx context.Context, productID, channelID, variantID, requ
 	principal, ok := auth.PrincipalFromContext(ctx)
 	if !ok || principal.Role != auth.RoleAdmin || !uuidPattern.MatchString(principal.ID) {
 		return ChannelVariantPrice{}, ErrForbidden
+	}
+	if e := writegate.Check(ctx, s.pool, writegate.Target{ChannelID: channelID, VariantID: variantID, ProductID: productID}); e != nil {
+		return ChannelVariantPrice{}, ErrDisabled
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {

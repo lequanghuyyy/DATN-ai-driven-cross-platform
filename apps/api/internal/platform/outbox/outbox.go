@@ -23,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 // ErrInvalidEvent is returned for an event that could not be written and should never have
@@ -96,6 +97,7 @@ type Event struct {
 type MembershipChange struct {
 	ChannelID     string
 	VariantID     string
+	ListingID     string // Optional exact listing; callers invalidating mappings set this before changing it.
 	SKU           string
 	Operation     string
 	Source        string
@@ -115,6 +117,9 @@ func RecordMembershipChange(ctx context.Context, q membershipEventQuerier, chang
 	if q == nil || change.ChannelID == "" || change.VariantID == "" || change.SKU == "" ||
 		(change.Operation != OpListed && change.Operation != OpDelisted) || !validMembershipSource(change.Source) {
 		return ErrInvalidEvent
+	}
+	if err := writegate.Check(ctx, q, writegate.Target{ChannelID: change.ChannelID, VariantID: change.VariantID, ListingID: change.ListingID}); err != nil {
+		return err
 	}
 	if _, err := q.Exec(ctx, `INSERT INTO variant_allocation_state(variant_id)
 		VALUES($1::uuid) ON CONFLICT(variant_id) DO NOTHING`, change.VariantID); err != nil {

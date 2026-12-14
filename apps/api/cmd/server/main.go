@@ -20,6 +20,8 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/ebay"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/lazada"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/lazadascan"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/onboarding"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orderload"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/pricing"
@@ -30,12 +32,16 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reports"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/shopify"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/shopifyscan"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/tiki"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/tikiscan"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/woocommerce"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/wooscan"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/database"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/safeimage"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/transport"
 )
 
@@ -78,7 +84,43 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	defer pool.Close()
+	// This worker owns only session/staging/audit state. Register reviewed read-only
+	// adapters here; sources without an adapter retain ADAPTER_NOT_READY.
+	var onboardingService *onboarding.SessionService
+	var orderIntake orders.OrderIntakeGate
+	if cfg.OnboardingEnabled {
+		onboardingService = onboarding.NewScanSessionService(pool)
+		orderIntake = onboarding.NewOrderIntake(pool)
+	}
 	deps := transport.Dependencies{Inventory: inventory.NewRepository(pool)}
+	if onboardingService != nil {
+		deps.Onboarding = onboardingService
+		readers := map[string]onboarding.NativeReader{}
+		if cfg.Tiki.Enabled {
+			readers["tiki"] = tikiscan.New(cfg.Tiki, pool, tiki.NewRepository(pool, cfg.Tiki), tiki.NewClient(cfg.Tiki))
+		}
+		if cfg.Lazada.Enabled {
+			readers["lazada"] = lazadascan.New(cfg.Lazada, pool, lazada.NewRepository(pool, cfg.Lazada.TokenEncryptionKey), lazada.NewClient(cfg.Lazada))
+		}
+		if cfg.Shopify.Enabled {
+			readers["shopify"] = shopifyscan.New(cfg.Shopify, pool, shopify.NewAPIClientWithCoordinator(cfg.Shopify, shopify.NewPostgresRateCoordinator(pool)))
+		}
+		if cfg.WooCommerce.Enabled {
+			client, e := woocommerce.NewAPIClient(cfg.WooCommerce)
+			if e != nil {
+				return e
+			}
+			readers["woocommerce"] = wooscan.New(cfg.WooCommerce, pool, client)
+		}
+		scanner := onboarding.NewScanCoordinator(onboardingService, onboarding.NewOrderIntake(pool), readers)
+		scanner.Images = onboarding.ControlledImages{Fetcher: safeimage.New(cfg.OnboardingImageHosts)}
+		worker := onboarding.NewSessionWorker(onboardingService, map[string]onboarding.PageReader{"shopify": scanner, "woocommerce": scanner, "lazada": scanner, "tiki": scanner})
+		worker.Logger = logger
+		workerCtx, stopWorker := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() { defer close(done); worker.Run(workerCtx) }()
+		defer func() { stopWorker(); <-done }()
+	}
 	deps.InventoryList = inventory.NewRepository(pool)
 	// The adjustment ledger reads the same rows as the inventory reader, so it shares that
 	// repository rather than opening a second pool for them.
@@ -155,7 +197,7 @@ func run(logger *slog.Logger) error {
 	if fallback != nil {
 		deps.AI.WithFallback(fallback)
 	}
-	// The language model behind the "Gợi ý bằng AI" buttons. Its address, model and key are saved in Settings, not here;
+	// The language model behind the "Gá»£i Ã½ báº±ng AI" buttons. Its address, model and key are saved in Settings, not here;
 	// only the key that encrypts the saved API key comes from the environment. A model server on this machine is allowed
 	// outside production so a developer can use a local model.
 	deps.LLM = aimod.NewLLMService(pool, cfg.LLMEncryptionKey, cfg.Env != "production")
@@ -179,8 +221,8 @@ func run(logger *slog.Logger) error {
 		<-feedDone
 	}()
 	// Write routes remain development/test-only until authentication is implemented.
-	// Order creation and stock adjustments are wider than a single hold — they move
-	// on_hand with no reservation to trace back to — so they share the same gate.
+	// Order creation and stock adjustments are wider than a single hold â€” they move
+	// on_hand with no reservation to trace back to â€” so they share the same gate.
 	if cfg.Env != "production" {
 		// The outbox recorder is installed on every stock writer, not on some of them. A
 		// partial install is worse than none: the Sync Center would show a partial history
@@ -197,7 +239,7 @@ func run(logger *slog.Logger) error {
 		deps.BulkAdjust = inventory.NewBulkAdjustService(pool).WithEvents(recorder)
 		deps.InventoryExport = inventory.NewExportService(pool)
 		deps.Orders = orders.NewService(pool).WithEvents(recorder)
-		deps.Inbound = orders.NewInboundService(pool).WithEvents(recorder).WithTikiOrderImport(cfg.Tiki.OrderImportEnabled, tiki.CredentialFingerprint(cfg.Tiki))
+		deps.Inbound = orders.NewInboundService(pool).WithEvents(recorder).WithTikiOrderImport(cfg.Tiki.OrderImportEnabled, tiki.CredentialFingerprint(cfg.Tiki)).WithOrderIntake(orderIntake)
 		deps.Receiving = receiving.NewService(pool).WithEvents(recorder)
 		// The catalogue lifecycle writer sits in the same gate. It moves no stock, but
 		// archiving a product removes it from LookupReservableVariant and there is no
@@ -310,7 +352,7 @@ func run(logger *slog.Logger) error {
 		// Production generic Core write routes stay closed. This authenticated connector
 		// still uses the same lifecycle and transactional outbox, never a stock shortcut.
 		tikiInbound := orders.NewInboundService(pool).WithTikiOrderImport(true, tiki.CredentialFingerprint(cfg.Tiki)).
-			WithEvents(func(q *dbgen.Queries) outbox.Recorder { return outbox.NewSQLRecorder(q) })
+			WithEvents(func(q *dbgen.Queries) outbox.Recorder { return outbox.NewSQLRecorder(q) }).WithOrderIntake(orderIntake)
 		tikiOrders := &tiki.OrderWorker{Repo: deps.Tiki.Repo, Client: deps.Tiki.Client, Inbound: tikiInbound, Interval: cfg.OrderPollInterval}
 		deps.Tiki.Orders = tikiOrders
 		if deps.OrderPollers == nil {
@@ -331,7 +373,7 @@ func run(logger *slog.Logger) error {
 		if lazadaInbound == nil {
 			// Production keeps generic Core write routes closed; the authenticated
 			// connector worker still needs the shared transactional inbound service.
-			lazadaInbound = orders.NewInboundService(pool)
+			lazadaInbound = orders.NewInboundService(pool).WithOrderIntake(orderIntake)
 		}
 		lazadaPoller := &lazada.OrderPoller{Pool: pool, Repo: deps.Lazada.Repo, Client: deps.Lazada.Client, Inbound: lazadaInbound, Interval: cfg.OrderPollInterval}
 		deps.Lazada.OrderPoller = lazadaPoller
@@ -602,7 +644,7 @@ func run(logger *slog.Logger) error {
 	// Passed as a pointer, deliberately. It makes "no modules at all" a single explicit nil
 	// rather than something a caller has to express by omitting a variadic argument.
 	//
-	// The 503s that once followed this line were not caused by the wiring — a module that is
+	// The 503s that once followed this line were not caused by the wiring â€” a module that is
 	// wired and has no storage answers 503 with a typed code, which is correct. They came
 	// from a replay-ledger CHECK constraint that a deployed database was narrower than its
 	// migration file promised; see db/migrations/00007.
@@ -642,8 +684,8 @@ func run(logger *slog.Logger) error {
 		}()
 	}
 	// The replay-ledger pruner runs on the same reasoning as the sweeper and is NOT behind
-	// the APP_ENV gate. Pruning deletes no live state — only completed idempotency claims
-	// older than the retention window — and inventory_commands is on the write path of every
+	// the APP_ENV gate. Pruning deletes no live state â€” only completed idempotency claims
+	// older than the retention window â€” and inventory_commands is on the write path of every
 	// mutation in this API. A table that grows without bound eventually stops accepting
 	// writes, which would take the whole API down; that is a worse failure than the disk
 	// pressure it prevents, and it is not something a deployment without auth can afford to

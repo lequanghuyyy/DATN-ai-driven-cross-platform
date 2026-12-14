@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 const apiOrigin = "https://api.tiki.vn"
@@ -94,6 +95,11 @@ func (c *Client) requestWithResponse(ctx context.Context, method, path, token st
 			req.Header.Set("Authorization", "Bearer "+token)
 			if method == http.MethodPost || method == http.MethodPut {
 				req.Header.Set("Content-Type", "application/json")
+			}
+		}
+		if method != http.MethodGet && method != http.MethodHead && path != "/sc/oauth2/token" {
+			if err := writegate.CheckContext(ctx); err != nil {
+				return err
 			}
 		}
 		response, err := c.http.Do(req)

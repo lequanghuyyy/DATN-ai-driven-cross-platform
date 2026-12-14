@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
+
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 const stagedUploadsCreateMutation = `mutation OctoFlowStageProductImages($input: [StagedUploadInput!]!) {
@@ -419,6 +421,9 @@ func (c *APIClient) uploadStagedProductMedia(ctx context.Context, target stagedU
 		return &ClientError{Code: "PRODUCT_MEDIA_TARGET_INVALID"}
 	}
 	request.Header.Set("Content-Type", writer.FormDataContentType())
+	if err := writegate.CheckContext(ctx); err != nil {
+		return err
+	}
 	response, err := c.http.Do(request)
 	if err != nil {
 		if ctx.Err() != nil {

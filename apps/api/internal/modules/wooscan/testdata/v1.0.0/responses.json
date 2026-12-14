@@ -1,0 +1,443 @@
+{
+  "site": {
+    "url": "http://woo-fixture.test",
+    "home": "http://woo-fixture.test",
+    "namespaces": [
+      "wc/v3"
+    ],
+    "timezone_string": "Asia/Ho_Chi_Minh",
+    "gmt_offset": 7,
+    "routes": {
+      "/wc/v3/orders": {
+        "endpoints": [
+          {
+            "methods": [
+              "GET"
+            ],
+            "args": {
+              "after": {},
+              "before": {},
+              "dates_are_gmt": {},
+              "modified_after": {},
+              "modified_before": {}
+            }
+          }
+        ]
+      }
+    }
+  },
+  "system": {
+    "environment": {
+      "home_url": "http://woo-fixture.test",
+      "site_url": "http://woo-fixture.test",
+      "version": "9.5.2"
+    },
+    "settings": {
+      "currency": "VND"
+    }
+  },
+  "products": [
+    {
+      "parent_id": 0,
+      "type": "simple",
+      "status": "publish",
+      "sku": "SKU-100",
+      "name": "Áo Authored",
+      "description": "<p>Mô tả fixture</p>",
+      "price": "100000",
+      "regular_price": "120000",
+      "global_unique_id": "8930000000001",
+      "date_modified_gmt": "2026-12-01T01:00:00",
+      "date_modified": "2026-12-01T08:00:00",
+      "manage_stock": true,
+      "stock_quantity": 7,
+      "backorders": "no",
+      "variations": [],
+      "attributes": [
+        {
+          "name": "Màu sắc",
+          "options": [
+            "Xanh"
+          ]
+        },
+        {
+          "name": "Color",
+          "options": [
+            "Navy"
+          ]
+        },
+        {
+          "name": "stock_mode",
+          "options": [
+            "option-preserved"
+          ]
+        }
+      ],
+      "images": [
+        {
+          "src": "https://images.fixture.invalid/parent.jpg"
+        }
+      ],
+      "id": 100
+    },
+    {
+      "parent_id": 0,
+      "type": "variable",
+      "status": "publish",
+      "sku": "SKU-200",
+      "name": "Áo Authored",
+      "description": "<p>Mô tả fixture</p>",
+      "price": "100000",
+      "regular_price": "120000",
+      "global_unique_id": "8930000000001",
+      "date_modified_gmt": "2026-12-01T01:00:00",
+      "date_modified": "2026-12-01T08:00:00",
+      "manage_stock": false,
+      "stock_quantity": null,
+      "backorders": "no",
+      "variations": [
+        201,
+        202
+      ],
+      "attributes": [
+        {
+          "name": "Màu sắc",
+          "options": [
+            "Xanh"
+          ]
+        },
+        {
+          "name": "Color",
+          "options": [
+            "Navy"
+          ]
+        },
+        {
+          "name": "stock_mode",
+          "options": [
+            "option-preserved"
+          ]
+        }
+      ],
+      "images": [
+        {
+          "src": "https://images.fixture.invalid/parent.jpg"
+        }
+      ],
+      "id": 200
+    },
+    {
+      "parent_id": 0,
+      "type": "simple",
+      "status": "draft",
+      "sku": "",
+      "name": "Áo Authored",
+      "description": "<p>Mô tả fixture</p>",
+      "price": "100000",
+      "regular_price": "120000",
+      "global_unique_id": "8930000000001",
+      "date_modified_gmt": "2026-12-01T01:00:00",
+      "date_modified": "2026-12-01T08:00:00",
+      "manage_stock": false,
+      "stock_quantity": null,
+      "backorders": "no",
+      "variations": [],
+      "attributes": [
+        {
+          "name": "Màu sắc",
+          "options": [
+            "Xanh"
+          ]
+        },
+        {
+          "name": "Color",
+          "options": [
+            "Navy"
+          ]
+        },
+        {
+          "name": "stock_mode",
+          "options": [
+            "option-preserved"
+          ]
+        }
+      ],
+      "images": [
+        {
+          "src": "https://images.fixture.invalid/parent.jpg"
+        }
+      ],
+      "id": 300
+    },
+    {
+      "parent_id": 0,
+      "type": "variable",
+      "status": "publish",
+      "sku": "SKU-400",
+      "name": "Áo Authored",
+      "description": "<p>Mô tả fixture</p>",
+      "price": "100000",
+      "regular_price": "120000",
+      "global_unique_id": "8930000000001",
+      "date_modified_gmt": "2026-12-01T01:00:00",
+      "date_modified": "2026-12-01T08:00:00",
+      "manage_stock": true,
+      "stock_quantity": 40,
+      "backorders": "no",
+      "variations": [
+        401
+      ],
+      "attributes": [
+        {
+          "name": "Màu sắc",
+          "options": [
+            "Xanh"
+          ]
+        },
+        {
+          "name": "Color",
+          "options": [
+            "Navy"
+          ]
+        },
+        {
+          "name": "stock_mode",
+          "options": [
+            "option-preserved"
+          ]
+        }
+      ],
+      "images": [
+        {
+          "src": "https://images.fixture.invalid/parent.jpg"
+        }
+      ],
+      "id": 400
+    }
+  ],
+  "variations": [
+    {
+      "parent_id": 200,
+      "type": "variation",
+      "status": "publish",
+      "sku": "VAR-201",
+      "name": "Áo Authored",
+      "description": "<p>Mô tả fixture</p>",
+      "price": "100000",
+      "regular_price": "120000",
+      "global_unique_id": "8930000000001",
+      "date_modified_gmt": "2026-12-01T01:00:00",
+      "date_modified": "2026-12-01T08:00:00",
+      "manage_stock": true,
+      "stock_quantity": 3,
+      "backorders": "no",
+      "variations": [],
+      "attributes": [
+        {
+          "name": "Size",
+          "option": "M"
+        },
+        {
+          "name": "vendor",
+          "option": "option vendor"
+        }
+      ],
+      "images": [],
+      "id": 201,
+      "image": {
+        "src": "https://images.fixture.invalid/child.jpg"
+      },
+      "_links": {
+        "up": [
+          {
+            "href": "http://woo-fixture.test/wp-json/wc/v3/products/200"
+          }
+        ]
+      }
+    },
+    {
+      "parent_id": 200,
+      "type": "variation",
+      "status": "publish",
+      "sku": "VAR-201",
+      "name": "Áo Authored",
+      "description": "<p>Mô tả fixture</p>",
+      "price": "100000",
+      "regular_price": "120000",
+      "global_unique_id": "8930000000001",
+      "date_modified_gmt": "2026-12-01T01:00:00",
+      "date_modified": "2026-12-01T08:00:00",
+      "manage_stock": true,
+      "stock_quantity": 3,
+      "backorders": "no",
+      "variations": [],
+      "attributes": [
+        {
+          "name": "Size",
+          "option": "L"
+        },
+        {
+          "name": "vendor",
+          "option": "option vendor"
+        }
+      ],
+      "images": [],
+      "id": 202,
+      "image": {
+        "src": "https://images.fixture.invalid/child.jpg"
+      },
+      "_links": {
+        "up": [
+          {
+            "href": "http://woo-fixture.test/wp-json/wc/v3/products/200"
+          }
+        ]
+      }
+    },
+    {
+      "parent_id": 400,
+      "type": "variation",
+      "status": "publish",
+      "sku": "VAR-401",
+      "name": "Áo Authored",
+      "description": "<p>Mô tả fixture</p>",
+      "price": "100000",
+      "regular_price": "120000",
+      "global_unique_id": "8930000000001",
+      "date_modified_gmt": "2026-12-01T01:00:00",
+      "date_modified": "2026-12-01T08:00:00",
+      "manage_stock": "parent",
+      "stock_quantity": null,
+      "backorders": "notify",
+      "variations": [],
+      "attributes": [
+        {
+          "name": "Size",
+          "option": "M"
+        },
+        {
+          "name": "vendor",
+          "option": "option vendor"
+        }
+      ],
+      "images": [],
+      "id": 401,
+      "image": {
+        "src": "https://images.fixture.invalid/child.jpg"
+      },
+      "_links": {
+        "up": [
+          {
+            "href": "http://woo-fixture.test/wp-json/wc/v3/products/400"
+          }
+        ]
+      }
+    }
+  ],
+  "orders": [
+    {
+      "id": 8800001,
+      "number": "AUTH-OLD-1",
+      "status": "on-hold",
+      "currency": "VND",
+      "date_created_gmt": "2026-12-01T00:00:00",
+      "date_created": "2026-12-01T07:00:00",
+      "date_modified_gmt": "2026-12-01T02:00:00",
+      "date_modified": "2026-12-01T09:00:00",
+      "date_paid_gmt": "",
+      "date_completed_gmt": "",
+      "total": "166100",
+      "total_tax": "15100",
+      "cart_tax": "14100",
+      "discount_total": "10000",
+      "discount_tax": "1000",
+      "shipping_total": "10000",
+      "shipping_tax": "1000",
+      "line_items": [
+        {
+          "id": 901,
+          "product_id": 100,
+          "variation_id": 0,
+          "sku": "HISTORIC-SKU",
+          "quantity": 2,
+          "price": 75000,
+          "subtotal": "150000",
+          "subtotal_tax": "15000",
+          "total": "140000",
+          "total_tax": "14000",
+          "taxes": [
+            {
+              "id": 1,
+              "subtotal": "15000",
+              "total": "14000"
+            }
+          ]
+        },
+        {
+          "id": 903,
+          "product_id": 200,
+          "variation_id": 201,
+          "sku": "HISTORIC-VARIANT",
+          "quantity": 1,
+          "price": 1000,
+          "subtotal": "1000",
+          "subtotal_tax": "100",
+          "total": "1000",
+          "total_tax": "100",
+          "taxes": [
+            {
+              "id": 1,
+              "subtotal": "100",
+              "total": "100"
+            }
+          ]
+        }
+      ],
+      "tax_lines": [
+        {
+          "id": 1,
+          "rate_id": 1,
+          "tax_total": "14100",
+          "shipping_tax_total": "1000"
+        }
+      ],
+      "fee_lines": [
+        {
+          "id": 2,
+          "total": "0",
+          "total_tax": "0"
+        }
+      ],
+      "shipping_lines": [
+        {
+          "id": 3,
+          "total": "10000",
+          "total_tax": "1000"
+        }
+      ],
+      "refunds": [
+        {
+          "id": 77,
+          "total": "-20000"
+        }
+      ]
+    }
+  ],
+  "refunds": [
+    {
+      "id": 77,
+      "amount": "20000",
+      "date_created_gmt": "2026-12-01T01:30:00",
+      "line_items": [
+        {
+          "id": 902,
+          "product_id": 100,
+          "variation_id": 0,
+          "quantity": -1,
+          "total": "-20000",
+          "total_tax": "0"
+        }
+      ]
+    }
+  ]
+}

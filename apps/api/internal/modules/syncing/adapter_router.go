@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 // AdapterPair binds a delivery adapter to its independent remote reader and one exact channel
@@ -131,6 +132,12 @@ func (r *AdapterRouter) Push(ctx context.Context, request PushRequest) (PushResu
 	}
 	if resolved != code {
 		return PushResult{}, &RefusedError{Channel: code, Reason: "adapter identity does not match the registered channel"}
+	}
+	if lookup, ok := r.lookup.(databaseAdapterLookup); ok {
+		ctx = writegate.Bind(ctx, lookup.pool, writegate.Target{ChannelID: request.ChannelID, VariantID: request.VariantID, ListingID: request.ListingID})
+		if err := writegate.CheckContext(ctx); err != nil {
+			return PushResult{}, &RefusedError{Channel: code, Reason: err.Error()}
+		}
 	}
 	result, err := pair.Deliverer.Push(ctx, request)
 	if err != nil {

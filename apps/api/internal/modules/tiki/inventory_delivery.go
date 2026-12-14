@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 func (a *InventoryAdapter) RepairEnabled(ctx context.Context, id string) bool {
@@ -94,6 +95,9 @@ func (a *InventoryAdapter) ReadStock(ctx context.Context, id string) (syncing.Ch
 }
 
 func (a *InventoryAdapter) Push(ctx context.Context, req syncing.PushRequest) (syncing.PushResult, error) {
+	if a != nil && a.repo != nil {
+		ctx = writegate.Bind(ctx, a.repo.pool, writegate.Target{ChannelID: req.ChannelID, ListingID: req.ListingID, VariantID: req.VariantID})
+	}
 	if a == nil || a.repo == nil || !a.RepairEnabled(ctx, req.ChannelID) {
 		return inventoryBlocked(inventoryWriteBlockReason)
 	}

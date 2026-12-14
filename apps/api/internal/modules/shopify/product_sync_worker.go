@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 const (
@@ -200,6 +201,14 @@ func (w *ShopifyProductSyncWorker) claim(ctx context.Context) (shopifyProductSyn
 }
 
 func (w *ShopifyProductSyncWorker) process(ctx context.Context, job shopifyProductSyncJob) error {
+	ctx = writegate.Bind(ctx, w.Pool, writegate.Target{ChannelID: job.ChannelID, ProductID: job.ProductID})
+	if err := writegate.CheckContext(ctx); err != nil {
+		if !writegate.IsBlocked(err) {
+			return err
+		}
+		_, saveErr := w.Pool.Exec(ctx, `UPDATE shopify_product_sync_jobs SET state='blocked',safe_error_code='ONBOARDING_WRITE_BLOCKED',lease_until=NULL,finished_at=clock_timestamp(),updated_at=clock_timestamp() WHERE id=$1::uuid`, job.ID)
+		return errors.Join(err, saveErr)
+	}
 	lockConn, err := w.Pool.Acquire(ctx)
 	if err != nil {
 		return err
@@ -585,6 +594,9 @@ func publicationAttemptState(requestState string) string {
 }
 
 func productSyncOutcome(err error, attempt int) (state, code string, retryAfter time.Duration) {
+	if writegate.IsBlocked(err) {
+		return "blocked", "ONBOARDING_WRITE_BLOCKED", 0
+	}
 	if err == nil {
 		return "succeeded", "", 0
 	}

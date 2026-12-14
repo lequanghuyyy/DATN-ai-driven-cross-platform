@@ -23,6 +23,7 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 const (
@@ -211,6 +212,13 @@ func (w *WooProductSyncWorker) claim(ctx context.Context) (wooProductJob, error)
 }
 
 func (w *WooProductSyncWorker) process(ctx context.Context, job wooProductJob) error {
+	ctx = writegate.Bind(ctx, w.Pool, writegate.Target{ChannelID: job.ChannelID, ProductID: job.ProductID})
+	if err := writegate.CheckContext(ctx); err != nil {
+		if writegate.IsBlocked(err) {
+			return w.finishError(ctx, job, err, "blocked")
+		}
+		return err
+	}
 	locked, unlock, err := acquireWooProductLock(ctx, w.Pool, job.ProductID)
 	if err != nil {
 		return err
@@ -1525,6 +1533,9 @@ func wooProductErrorIsTransient(err error, code string) bool {
 }
 
 func wooProductErrorCode(err error) string {
+	if writegate.IsBlocked(err) {
+		return "ONBOARDING_WRITE_BLOCKED"
+	}
 	var clientErr *ClientError
 	if errors.As(err, &clientErr) && safeErrorCode(clientErr.Code) {
 		return clientErr.Code

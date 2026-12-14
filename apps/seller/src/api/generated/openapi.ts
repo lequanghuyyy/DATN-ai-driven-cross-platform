@@ -3714,6 +3714,141 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/onboarding/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read sessions in current authorized single-shop scope */
+        get: operations["listOnboardingSessions"];
+        put?: never;
+        /**
+         * Stage a bounded session for explicitly selected channel connections
+         * @description Default-off ONBOARDING_ENABLED. ADMIN + explicit current shop manage grant + CSRF. No implicit legacy ADMIN grant. One Core shop required. Only staging/audit/jobs; adapters are not registered in AI03-08. Order window is requested evidence, not a claim of history coverage.
+         */
+        post: operations["createOnboardingSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read bounded progress and last 100 safe audit events; no raw cursor/credentials */
+        get: operations["getOnboardingSession"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resume session with revision and idempotency fence
+         * @description ADMIN + current manage grant and web CSRF. Check rights and generation on every action. Cancel keeps committed staging/history and never reverses catalog/inventory effects. Resume/retry never recaptures changed connection identity; start a fresh session instead.
+         */
+        post: operations["resumeOnboardingSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry session with revision and idempotency fence
+         * @description ADMIN + current manage grant and web CSRF. Check rights and generation on every action. Cancel keeps committed staging/history and never reverses catalog/inventory effects. Resume/retry never recaptures changed connection identity; start a fresh session instead.
+         */
+        post: operations["retryOnboardingSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel session with revision and idempotency fence
+         * @description ADMIN + current manage grant and web CSRF. Check rights and generation on every action. Cancel keeps committed staging/history and never reverses catalog/inventory effects. Resume/retry never recaptures changed connection identity; start a fresh session instead.
+         */
+        post: operations["cancelOnboardingSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}/sources/{scopeID}/snapshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read immutable staging for one authorized source; source stock never becomes Core stock */
+        get: operations["getOnboardingSnapshots"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}/sources/{scopeID}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry one blocked source and preserve successful siblings and previous staging evidence
+         * @description ADMIN/manage grant, CSRF and idempotency key required. Retry preserves old runs, resets only this source cursor, and rechecks current connection/generation. A replay never restarts completed work.
+         */
+        post: operations["retryOnboardingSource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -8054,6 +8189,145 @@ export interface components {
             issues: components["schemas"]["WooCommerceMappingIssue"][];
             /** Format: date-time */
             refreshed_at: string;
+        };
+        OnboardingSessionCreate: {
+            /** Format: uuid */
+            shop_id: string;
+            channel_ids: string[];
+            /** Format: date-time */
+            orders_from: string;
+            /** Format: date-time */
+            orders_to: string;
+        };
+        OnboardingSessionCommand: {
+            /** Format: uuid */
+            shop_id: string;
+            expected_revision: string;
+        };
+        OnboardingScope: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            channel_id: string;
+            /** @enum {string} */
+            platform: "shopify" | "woocommerce" | "lazada" | "tiki";
+            environment: string;
+            connection_generation: string;
+            identity_hash: string;
+            /** @enum {string} */
+            status: "QUEUED" | "RUNNING" | "DONE" | "PAUSED" | "BLOCKED" | "CANCELLED";
+            processed_count: string;
+            page_count: string;
+            attempt_count: number;
+            retry_count: number;
+            /** Format: date-time */
+            heartbeat_at: string | null;
+            /** Format: date-time */
+            lease_until: string | null;
+            safe_error_code: string | null;
+        };
+        OnboardingSessionEvent: {
+            id: string;
+            /** Format: uuid */
+            actor_id: string | null;
+            /** Format: uuid */
+            scope_id: string | null;
+            action: string;
+            session_revision: string;
+            safe_error_code: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        OnboardingSession: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            shop_id: string;
+            /** Format: uuid */
+            created_by: string;
+            /** Format: uuid */
+            run_actor_id: string;
+            /** @enum {string} */
+            status: "CREATED" | "SCANNING" | "PAUSED" | "BLOCKED" | "REVIEW_READY" | "CANCELLED";
+            /** @enum {string} */
+            phase: "SCANNING";
+            revision: string;
+            /** Format: date-time */
+            orders_from: string;
+            /** Format: date-time */
+            orders_to: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            safe_error_code: string | null;
+            scopes: components["schemas"]["OnboardingScope"][];
+            events: components["schemas"]["OnboardingSessionEvent"][];
+            repeated: boolean;
+        };
+        OnboardingSessionPage: {
+            sessions: components["schemas"]["OnboardingSession"][];
+            /** Format: uuid */
+            next_after?: string;
+        };
+        OnboardingSnapshot: {
+            /** Format: uuid */
+            snapshot_id: string;
+            /** Format: uuid */
+            run_id: string;
+            external_product_id: string;
+            external_variant_id: string;
+            original_sku: string;
+            title: string;
+            description?: string;
+            listing_status: string;
+            attributes?: {
+                [key: string]: string;
+            };
+            image_urls?: string[];
+            observed_stock?: number | null;
+            observed_price?: string | null;
+            /** Format: date-time */
+            source_at: string;
+            fingerprint: string;
+            /** Format: date-time */
+            last_seen_at: string;
+            raw_allowed?: {
+                [key: string]: unknown;
+            };
+            images: {
+                url_hash: string;
+                content_hash?: string;
+                mime?: string;
+                /** @enum {string} */
+                status: "OK" | "FALLBACK";
+                reason?: string;
+                width: number;
+                height: number;
+                bytes: number;
+            }[];
+            currency?: string;
+            requires_review?: boolean;
+            reason_codes?: string[];
+        };
+        OnboardingSnapshotPage: {
+            /** @description Empty until this source starts; UUID afterwards */
+            run_id: string;
+            /** Format: uuid */
+            scope_id: string;
+            connection_generation: string;
+            session_revision: string;
+            identity_hash: string;
+            complete: boolean;
+            orders_complete: boolean;
+            orders_ready: boolean;
+            /** @enum {string} */
+            status: "SCANNING" | "PARTIAL" | "COMPLETE" | "BLOCKED" | "STALE";
+            items: components["schemas"]["OnboardingSnapshot"][];
+            /** Format: uuid */
+            next_after?: string;
         };
     };
     responses: {
@@ -19225,6 +19499,820 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    listOnboardingSessions: {
+        parameters: {
+            query: {
+                shop_id: string;
+                limit?: number;
+                after?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current state or idempotent replay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingSessionPage"];
+                };
+            };
+            /** @description Invalid/duplicate/null field or invalid window/UUID/revision */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Current shop membership and ADMIN/manage for commands required; CSRF for web */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Session not found in authorized scope; feature-off routes are not registered */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Idempotency payload conflict, stale revision, active channel scope, single-shop guard, expiry or connection changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Body exceeds 16 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description application/json without content encoding required */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Onboarding storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    createOnboardingSession: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                /** @description Required for browser cookie sessions; native bearer sessions use existing policy. */
+                "X-CSRF-Token"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnboardingSessionCreate"];
+            };
+        };
+        responses: {
+            /** @description Current state or idempotent replay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingSession"];
+                };
+            };
+            /** @description Session staged; no adapter or business mutation */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingSession"];
+                };
+            };
+            /** @description Invalid/duplicate/null field or invalid window/UUID/revision */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Current shop membership and ADMIN/manage for commands required; CSRF for web */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Session not found in authorized scope; feature-off routes are not registered */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Idempotency payload conflict, stale revision, active channel scope, single-shop guard, expiry or connection changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Body exceeds 16 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description application/json without content encoding required */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Onboarding storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getOnboardingSession: {
+        parameters: {
+            query: {
+                shop_id: string;
+            };
+            header?: never;
+            path: {
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current state or idempotent replay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingSession"];
+                };
+            };
+            /** @description Invalid/duplicate/null field or invalid window/UUID/revision */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Current shop membership and ADMIN/manage for commands required; CSRF for web */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Session not found in authorized scope; feature-off routes are not registered */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Idempotency payload conflict, stale revision, active channel scope, single-shop guard, expiry or connection changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Body exceeds 16 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description application/json without content encoding required */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Onboarding storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    resumeOnboardingSession: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                /** @description Required for browser cookie sessions; native bearer sessions use existing policy. */
+                "X-CSRF-Token"?: string;
+            };
+            path: {
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnboardingSessionCommand"];
+            };
+        };
+        responses: {
+            /** @description Current state or idempotent replay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingSession"];
+                };
+            };
+            /** @description Invalid/duplicate/null field or invalid window/UUID/revision */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Current shop membership and ADMIN/manage for commands required; CSRF for web */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Session not found in authorized scope; feature-off routes are not registered */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Idempotency payload conflict, stale revision, active channel scope, single-shop guard, expiry or connection changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Body exceeds 16 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description application/json without content encoding required */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Onboarding storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    retryOnboardingSession: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                /** @description Required for browser cookie sessions; native bearer sessions use existing policy. */
+                "X-CSRF-Token"?: string;
+            };
+            path: {
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnboardingSessionCommand"];
+            };
+        };
+        responses: {
+            /** @description Current state or idempotent replay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingSession"];
+                };
+            };
+            /** @description Invalid/duplicate/null field or invalid window/UUID/revision */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Current shop membership and ADMIN/manage for commands required; CSRF for web */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Session not found in authorized scope; feature-off routes are not registered */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Idempotency payload conflict, stale revision, active channel scope, single-shop guard, expiry or connection changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Body exceeds 16 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description application/json without content encoding required */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Onboarding storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    cancelOnboardingSession: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                /** @description Required for browser cookie sessions; native bearer sessions use existing policy. */
+                "X-CSRF-Token"?: string;
+            };
+            path: {
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnboardingSessionCommand"];
+            };
+        };
+        responses: {
+            /** @description Current state or idempotent replay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingSession"];
+                };
+            };
+            /** @description Invalid/duplicate/null field or invalid window/UUID/revision */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Current shop membership and ADMIN/manage for commands required; CSRF for web */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Session not found in authorized scope; feature-off routes are not registered */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Idempotency payload conflict, stale revision, active channel scope, single-shop guard, expiry or connection changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Body exceeds 16 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description application/json without content encoding required */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Onboarding storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getOnboardingSnapshots: {
+        parameters: {
+            query: {
+                shop_id: string;
+                after?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                sessionID: string;
+                scopeID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current state or idempotent replay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingSnapshotPage"];
+                };
+            };
+            /** @description Invalid/duplicate/null field or invalid window/UUID/revision */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Current shop membership and ADMIN/manage for commands required; CSRF for web */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Session not found in authorized scope; feature-off routes are not registered */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Idempotency payload conflict, stale revision, active channel scope, single-shop guard, expiry or connection changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Body exceeds 16 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description application/json without content encoding required */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Onboarding storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    retryOnboardingSource: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                /** @description Required for browser cookie sessions; native bearer sessions use existing policy. */
+                "X-CSRF-Token"?: string;
+            };
+            path: {
+                sessionID: string;
+                scopeID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnboardingSessionCommand"];
+            };
+        };
+        responses: {
+            /** @description Current state or idempotent replay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        scope_id: string;
+                        /** @enum {string} */
+                        status: "QUEUED";
+                    };
+                };
+            };
+            /** @description Invalid/duplicate/null field or invalid window/UUID/revision */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Current shop membership and ADMIN/manage for commands required; CSRF for web */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Session not found in authorized scope; feature-off routes are not registered */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Idempotency payload conflict, stale revision, active channel scope, single-shop guard, expiry or connection changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Body exceeds 16 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description application/json without content encoding required */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Onboarding storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
             };
         };
     };

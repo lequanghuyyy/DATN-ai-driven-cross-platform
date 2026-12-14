@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 // PriceWorker consumes immutable shared price intents. A sending intent is only reconciled,
@@ -56,6 +57,14 @@ func (w *PriceWorker) Step(ctx context.Context) (bool, error) {
 	}
 	if err != nil {
 		return false, err
+	}
+	ctx = writegate.Bind(ctx, w.Repo.pool, writegate.Target{ChannelID: channel, VariantID: variant})
+	if err := writegate.CheckContext(ctx); err != nil {
+		if !writegate.IsBlocked(err) {
+			return true, err
+		}
+		_, saveErr := conn.Exec(ctx, `UPDATE channel_price_sync_jobs SET state=CASE WHEN state='queued' THEN 'failed' ELSE 'unknown' END,safe_error_code='ONBOARDING_WRITE_BLOCKED',updated_at=clock_timestamp() WHERE id=$1::uuid`, id)
+		return true, errors.Join(err, saveErr)
 	}
 	var locked bool
 	if err = conn.QueryRow(ctx, `SELECT pg_try_advisory_lock(hashtextextended($1,117))`, id).Scan(&locked); err != nil || !locked {

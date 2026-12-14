@@ -19,6 +19,7 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/ebay"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/lazada"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/onboarding"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orderload"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/pricing"
@@ -119,6 +120,7 @@ type Dependencies struct {
 	AI                  *ai.Service
 	LLM                 *ai.LLMService
 	Reports             *reports.Service
+	Onboarding          onboarding.Sessions
 }
 
 type RouterConfig struct {
@@ -161,6 +163,17 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 	}
 	if deps.Inventory != nil {
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/inventory/{sku}", inventory.Handler{Reader: deps.Inventory, Timeout: h.Timeout}.Read)
+	}
+	if deps.Onboarding != nil {
+		h := onboarding.SessionHandler{Service: deps.Onboarding, Timeout: h.Timeout}
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/onboarding/sessions", h.List)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/onboarding/sessions/{sessionID}", h.Get)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/onboarding/sessions/{sessionID}/sources/{scopeID}/snapshots", h.Snapshots)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/onboarding/sessions/{sessionID}/sources/{scopeID}/retry", h.RetrySource)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/onboarding/sessions", h.Create)
+		for _, action := range []string{"resume", "retry", "cancel"} {
+			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/onboarding/sessions/{sessionID}/"+action, h.Action(action))
+		}
 	}
 	if deps.InventoryLedger != nil {
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/inventory/{sku}/ledger", inventory.LedgerHandler{Reader: deps.InventoryLedger, Timeout: h.Timeout}.List)

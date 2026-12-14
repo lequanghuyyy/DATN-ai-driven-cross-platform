@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 const (
@@ -114,6 +115,13 @@ func (p *ProductPublisher) queuePendingVariant(ctx context.Context) (int, error)
 	}
 	if err != nil {
 		return 0, err
+	}
+	if e := writegate.Check(ctx, p.Pool, writegate.Target{ChannelID: channelID, ProductID: productID, VariantID: variantID, WholeProduct: true}); e != nil {
+		if !writegate.IsBlocked(e) {
+			return 0, e
+		}
+		_, saveErr := p.Pool.Exec(ctx, `UPDATE lazada_variant_sync_requests SET state='blocked',lease_until=NULL,last_error_code='ONBOARDING_WRITE_BLOCKED',updated_at=clock_timestamp() WHERE channel_id=$1::uuid AND variant_id=$2::uuid`, channelID, variantID)
+		return 1, saveErr
 	}
 	var mapped bool
 	var coreVersion, metadataVersion int64
@@ -263,6 +271,13 @@ func (p *ProductPublisher) claim(ctx context.Context) (PublishJob, error) {
 }
 
 func (p *ProductPublisher) process(ctx context.Context, job PublishJob) error {
+	ctx = writegate.Bind(ctx, p.Pool, writegate.Target{ChannelID: job.ChannelID, ProductID: job.ProductID})
+	if err := writegate.CheckContext(ctx); err != nil {
+		if writegate.IsBlocked(err) {
+			return p.failJob(ctx, job, "blocked", "ONBOARDING_WRITE_BLOCKED", "ONBOARDING_WRITE_BLOCKED")
+		}
+		return err
+	}
 	if job.AttemptCount > publishMaxAttempts {
 		return p.failJob(ctx, job, "blocked", "RETRY_EXHAUSTED", "RETRY_EXHAUSTED")
 	}
@@ -1328,6 +1343,9 @@ func publishRetryDelay(attempt int) time.Duration {
 func PublishErrorCode(err error) string { return publishAPIErrorCode(err) }
 
 func publishAPIErrorCode(err error) string {
+	if writegate.IsBlocked(err) {
+		return "ONBOARDING_WRITE_BLOCKED"
+	}
 	if err == nil {
 		return ""
 	}

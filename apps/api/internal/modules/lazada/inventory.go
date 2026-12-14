@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 // InventoryAdapter reads Lazada's independently reported sellable quantity and writes only
@@ -448,6 +449,9 @@ func (c *Client) AdjustSellableQuantity(ctx context.Context, token, skuID string
 }
 
 func (a *InventoryAdapter) Push(ctx context.Context, req syncing.PushRequest) (syncing.PushResult, error) {
+	if a != nil {
+		ctx = writegate.Bind(ctx, a.Pool, writegate.Target{ChannelID: req.ChannelID, ListingID: req.ListingID, VariantID: req.VariantID})
+	}
 	result := syncing.PushResult{EvidenceAvailable: true}
 	if !a.RepairEnabled(ctx, req.ChannelID) {
 		result.VerificationStatus, result.EvidenceErrorCode = "BLOCKED", "INVENTORY_WRITE_DISABLED"

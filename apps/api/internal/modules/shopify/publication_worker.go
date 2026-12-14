@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 const shopifyLifecycleLease = 2 * time.Minute
@@ -152,6 +153,13 @@ func (w *ShopifyLifecycleWorker) claim(ctx context.Context) (shopifyLifecycleJob
 }
 
 func (w *ShopifyLifecycleWorker) process(ctx context.Context, job shopifyLifecycleJob) error {
+	ctx = writegate.Bind(ctx, w.Pool, writegate.Target{ChannelID: job.ChannelID, ProductID: job.ProductID})
+	if err := writegate.CheckContext(ctx); err != nil {
+		if writegate.IsBlocked(err) {
+			return w.finish(ctx, job, "blocked", "ONBOARDING_WRITE_BLOCKED", "", "")
+		}
+		return err
+	}
 	var currentVersion int64
 	err := w.Pool.QueryRow(ctx, `SELECT shopify_sync_version FROM products WHERE id=$1::uuid`, job.ProductID).Scan(&currentVersion)
 	if errors.Is(err, pgx.ErrNoRows) {
