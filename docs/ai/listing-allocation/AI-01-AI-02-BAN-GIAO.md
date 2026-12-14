@@ -111,7 +111,12 @@ Quota hiện tại lấy từ `channel_listings.target_quantity`. Nếu chưa c�
 
 ```bash
 # Python (apps/ai). Cần pandas, scipy, scikit-learn, fastapi.
-python -m forecast.sku24h.run_hm --hm-root <octoflow_hm_products> --out results/sku24h --model models/sku24h_hm.json
+# Model Poisson đang dùng (từ 14/12): học trên bộ H&M gốc của Kaggle, 200 mẫu bán chạy + 1.000 mẫu ngẫu nhiên,
+# chọn bằng số bán 02/07/2019–30/06/2020 (trước kỳ validation/test).
+python -m forecast.sku24h.prepare_hm --transactions transactions_train.csv.zip --articles articles.csv.zip --out <hm_mix1200> --top 200 --sample-rest 1000
+python -m forecast.sku24h.run_hm --hm-root <hm_mix1200> --out results/sku24h_hm_mix1200 --model models/sku24h_hm.json
+# Model cũ (học trên 183 SKU bán thưa của shop demo), giữ để so sánh:
+python -m forecast.sku24h.run_hm --hm-root <octoflow_hm_products> --out results/sku24h --model models/sku24h_hm_v1_thua.json
 python -m forecast.sku24h.simulate_hm --hm-root <octoflow_hm_products> --model models/sku24h_hm.json --out results/sku24h
 python -m pytest tests            # 126 test
 
