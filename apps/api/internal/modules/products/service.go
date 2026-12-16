@@ -25,6 +25,12 @@ var (
 	ErrReasonRequired      = errors.New("a reason is required for this change")
 )
 
+type liveChannelsError string
+
+func (e liveChannelsError) Error() string {
+	return "Hãy chờ xử lý xong và ẩn sản phẩm trên các kênh sau trước khi dừng bán: " + string(e)
+}
+
 // Service owns the only writer of products.status and products.is_active.
 //
 // Until this existed, both columns were set by whoever inserted the row and by nobody since:
@@ -38,11 +44,7 @@ func NewService(pool *pgxpool.Pool) *Service { return &Service{pool: pool} }
 
 // Transition moves one product along its lifecycle.
 //
-// Lock order: this writer takes NO inventory_balances lock, so it cannot deadlock with a
-// reservation or an order. It reads products and the variant balances for a stock check,
-// both without FOR UPDATE, and then decides and writes in one conditional UPDATE. That
-// UPDATE is the only thing that moves the status, so two concurrent transitions cannot
-// both succeed — the loser's WHERE clause no longer matches.
+// Lock only the product before checking channel state. Balances are read without locks.
 //
 // The nil UUID is rejected by validUUID rather than reaching the database, because this is
 // the path where a caller's string becomes a UUID written into product_status_audit.
@@ -115,6 +117,34 @@ func (s *Service) Transition(ctx context.Context, productID, key string, input T
 		// the caller asked a real question about a real product. The sentence names what the
 		// product is actually doing, which is the half of the answer the SQL guard cannot give.
 		return Detail{}, ErrStateConflict
+	}
+
+	if input.Status == StatusPaused || input.Status == StatusArchived {
+		// Keep the product sellable while connectors drain quota and verify withdrawal.
+		// GetProductStatus holds the product row lock throughout this check.
+		var channels string
+		err := tx.QueryRow(ctx, `SELECT COALESCE(string_agg(c.name, ', ' ORDER BY c.name), '')
+			FROM channels c WHERE c.id IN (
+				SELECT l.channel_id FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id
+				WHERE v.product_id=$1::uuid AND l.listed
+				UNION ALL SELECT channel_id FROM channel_product_publications WHERE product_id=$1 AND publication_state='published'
+				UNION ALL SELECT channel_id FROM channel_publication_requests WHERE product_id=$1 AND operation='publish'
+					AND state IN ('queued','publishing','sync_pending','verification_pending')
+				UNION ALL SELECT channel_id FROM woocommerce_product_publications WHERE product_id=$1 AND publication_state='published'
+				UNION ALL SELECT channel_id FROM ebay_product_publications WHERE product_id=$1 AND publication_state='published'
+				UNION ALL SELECT channel_id FROM woocommerce_product_sync_jobs WHERE product_id=$1 AND operation='publish' AND state IN ('pending','processing','retrying')
+				UNION ALL SELECT channel_id FROM ebay_product_sync_jobs WHERE product_id=$1 AND operation='publish' AND state IN ('pending','processing','retrying')
+				UNION ALL SELECT channel_id FROM lazada_product_publications WHERE product_id=$1
+					AND state IN ('live','queued','creating','create_submitted','mapping_verification_pending','qc_pending','qc_approved','needs_reconciliation')
+				UNION ALL SELECT wc.channel_id FROM channel_publication_workflows w JOIN channel_publication_workflow_channels wc ON wc.workflow_id=w.id
+					WHERE w.product_id=$1 AND w.state IN ('queued','preparing','publishing','allocating')
+			)`, id).Scan(&channels)
+		if err != nil {
+			return Detail{}, err
+		}
+		if channels != "" {
+			return Detail{}, liveChannelsError(channels)
+		}
 	}
 
 	moved, err := q.WriteProductStatus(ctx, dbgen.WriteProductStatusParams{

@@ -346,7 +346,7 @@ func (q *Queries) GetProduct(ctx context.Context, productID string) (GetProductR
 
 const getProductStatus = `-- name: GetProductStatus :one
 SELECT status, is_active::boolean AS is_active FROM products
-WHERE id = $1::text::uuid
+WHERE id = $1::text::uuid FOR UPDATE
 `
 
 type GetProductStatusRow struct {
@@ -1247,7 +1247,9 @@ WHERE p.id = $2::text::uuid
   AND (p.status, $1::text) IN (
         ('draft', 'active'),
         ('active', 'archived'), ('active', 'out_of_stock'),
-        ('out_of_stock', 'active'))
+        ('out_of_stock', 'active'), ('out_of_stock', 'archived'),
+        ('active', 'paused'), ('out_of_stock', 'paused'),
+        ('paused', 'active'), ('paused', 'archived'))
   AND (
         $1::text <> 'out_of_stock'
         OR NOT EXISTS (
@@ -1288,7 +1290,7 @@ type WriteProductStatusRow struct {
 //
 //	active, out_of_stock  -> is_active = true  (the product is on sale; 'out_of_stock' is
 //	                                                about the stock, not about the listing)
-//	draft, archived       -> is_active = false
+//	draft, paused, archived -> is_active = false
 //
 // 'out_of_stock' is not a free choice. It is a claim that every variant is at zero
 // available-to-sell, so this statement verifies that claim against the same expression the

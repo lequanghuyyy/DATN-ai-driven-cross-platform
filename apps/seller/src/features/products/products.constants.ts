@@ -24,7 +24,8 @@ export const statusOptions: readonly { value: ProductStatus | 'all'; label: stri
   { value: 'active', label: 'Đang bán' },
   { value: 'draft', label: 'Bản nháp' },
   { value: 'under_review', label: 'Đang duyệt' },
-  { value: 'archived', label: 'Đã lưu trữ' },
+  { value: 'paused', label: 'Tạm ngừng bán' },
+  { value: 'archived', label: 'Đã rút bán' },
   { value: 'out_of_stock', label: 'Hết hàng' },
 ];
 

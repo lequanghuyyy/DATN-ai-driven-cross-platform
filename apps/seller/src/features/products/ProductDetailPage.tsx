@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { navigate } from '../../app/routes';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { PageHeader } from '../../components/common/PageHeader';
@@ -6,7 +6,7 @@ import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { useSuccessToast } from '../../components/ui/SuccessToast';
 import { PortalVisibilityProvider } from '../../components/ui/PortalVisibilityContext';
-import { getProduct as getProductFromApi, type ProductDetail } from '../../api/products';
+import { getProduct as getProductFromApi, listProductPublications, type ProductDetail } from '../../api/products';
 import { getProduct, type DemoMode } from '../../mocks/mock-api';
 import { useApiPage } from '../shared/useApiPage';
 import { useSystemSnapshot } from '../shared/useSystemSnapshot';
@@ -85,6 +85,23 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
     setOperationTab(tab);
     setVisitedOperationTabs((current) => current.includes(tab) ? current : [...current, tab]);
   };
+  const [channelRequest, setChannelRequest] = useState(0);
+  const [liveChannels, setLiveChannels] = useState<Record<string, number>>({});
+  const openChannels = () => {
+    selectOperationTab('presence');
+    selectApiTab('operations');
+    setChannelRequest((value) => value + 1);
+  };
+  useEffect(() => {
+    if (!channelRequest || activeApiTab !== 'operations' || operationTab !== 'presence') return;
+    const controller = new AbortController();
+    void listProductPublications(id, controller.signal).then(({ channels }) => {
+      if (!controller.signal.aborted) setLiveChannels(Object.fromEntries(channels
+        .filter((channel) => channel.publication_state === 'published')
+        .map((channel) => [channel.channel_code, channelRequest])));
+    }).catch(() => { /* Each disclosure can still load its own connector state. */ });
+    return () => controller.abort();
+  }, [id, channelRequest, activeApiTab, operationTab]);
   const [editingVariantId, setEditingVariantId] = useState<string | null>(null);
   const [channelPriceRevision, setChannelPriceRevision] = useState(0);
   useChannelChanges(undefined, (change) => {
@@ -121,16 +138,16 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
     const operationPanels: Record<OperationTab, ReactNode> = {
       prices: <ChannelPriceManager productId={id} canWrite={canManageCatalog} channelCodes={['shopify', 'woocommerce', 'lazada', 'tiki']} onSaved={() => setChannelPriceRevision((revision) => revision + 1)} />,
       presence: <>
-        <OperationDisclosure title="Shopify" defaultOpen>
+        <OperationDisclosure title="Shopify" reveal={liveChannels.shopify} description="Chọn nơi đăng bán rồi chọn Ẩn khỏi kênh.">
           <ProductPublicationPanel productId={id} productVersion={apiProduct.productVersion} canWrite={canManageCatalog} channelCodeFilter="shopify" />
         </OperationDisclosure>
-        <OperationDisclosure title="WooCommerce">
+        <OperationDisclosure title="WooCommerce" reveal={liveChannels.woocommerce} description="Ẩn khỏi kênh sẽ chuyển sản phẩm về bản nháp.">
           <WooCommerceProductPanel product={apiProduct} canWrite={canManageCatalog} priceRefreshKey={channelPriceRevision} />
         </OperationDisclosure>
-        <OperationDisclosure title="Lazada">
+        <OperationDisclosure title="Lazada" reveal={liveChannels.lazada} description="Ẩn tại Lazada Seller Center rồi kiểm tra lại trạng thái tại đây.">
           <LazadaProductDetailPanel product={apiProduct} canWrite={canManageCatalog} />
         </OperationDisclosure>
-        <OperationDisclosure title="Tiki">
+        <OperationDisclosure title="Tiki" reveal={liveChannels.tiki} description="Rút phân bổ tồn trước khi ẩn trên Tiki.">
           <TikiProductPanel product={apiProduct} canWrite={canManageCatalog} />
         </OperationDisclosure>
       </>,
@@ -140,12 +157,15 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
           <p className="font-body text-caption font-semibold uppercase tracking-[0.12em] text-octo-ember">VÒNG ĐỜI & DANH MỤC</p>
           <h2 className="mt-1 font-display text-xl font-bold text-on-surface">Quản lý vòng đời sản phẩm</h2>
         </header>
-        <ProductLifecycle productId={id} status={apiProduct.status} availableToSell={apiProduct.availableToSell} canWrite={canWrite} disabledReason={disabledReason} onTransitioned={() => { showSuccess('Cập nhật trạng thái sản phẩm thành công.'); page.revalidate(); }} />
         <AddProductVariantPanel productId={id} canWrite={canWrite} disabledReason={disabledReason} onAdded={() => { showSuccess('Thêm SKU thành công.'); page.revalidate(); }} assist={{ name: apiProduct.name, masterSku: apiProduct.masterSku, category: apiProduct.category, variants: apiProduct.variants.map((variant) => ({ sku: variant.sku, color: variant.color, size: variant.size })) }} />
         <ProductImportPanel canWrite={canWrite} disabledReason={disabledReason} onCommitted={page.refresh} />
       </>,
     };
     return shell(<>
+      <ProductLifecycle key={id + apiProduct.status} productId={id} name={apiProduct.name} status={apiProduct.status}
+        availableToSell={apiProduct.availableToSell} canWrite={canWrite} disabledReason={disabledReason}
+        onChannels={openChannels}
+        onTransitioned={() => { showSuccess('Đã cập nhật trạng thái bán.'); page.revalidate(); }} />
       <Tabs items={apiProductTabs} value={activeApiTab} onValueChange={selectApiTab} ariaLabel="Khu vực chi tiết sản phẩm" idPrefix="api-product" />
       {visitedApiTabs.includes('product') ? <PortalVisibilityProvider active={activeApiTab === 'product'}><div id="api-product-panel-product" role="tabpanel" aria-labelledby="api-product-tab-product" hidden={activeApiTab !== 'product'} className={activeApiTab === 'product' ? 'grid gap-5' : undefined}>
         <Button variant="secondary" className="justify-self-start" onClick={() => { selectOperationTab('allocation'); selectApiTab('operations'); }}>Điều chỉnh tồn theo kênh</Button>
@@ -190,9 +210,12 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
   </>);
 }
 
-function OperationDisclosure({ title, description, defaultOpen = false, children }: { title: string; description?: string; defaultOpen?: boolean; children: ReactNode }) {
-  const [open, setOpen] = useState(defaultOpen);
-  const [visited, setVisited] = useState(defaultOpen);
+function OperationDisclosure({ title, description, reveal, children }: { title: string; description?: string; reveal?: number; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const [visited, setVisited] = useState(false);
+  useEffect(() => {
+    if (reveal) { setOpen(true); setVisited(true); }
+  }, [reveal]);
   return <details open={open} onToggle={(event) => { const next = event.currentTarget.open; setOpen(next); if (next) setVisited(true); }} className="rounded-card border border-outline-variant bg-pure-white p-4 open:bg-surface-container-low">
     <summary className="flex cursor-pointer flex-wrap items-baseline gap-x-3 gap-y-1 rounded-control font-display text-lg font-bold text-on-surface focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
       {title}{description ? <span className="font-body text-caption font-normal text-graphite">{description}</span> : null}

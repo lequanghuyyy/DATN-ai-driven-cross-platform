@@ -432,12 +432,15 @@ func (h Handler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := h.context(r)
 	defer cancel()
+	var liveChannels liveChannelsError
 	detail, err := h.Writer.Transition(ctx, chi.URLParam(r, "productId"), keys[0], input)
 	switch {
 	case errors.Is(err, ErrValidation):
-		fail(400, "VALIDATION_ERROR", "Product id must be a UUID; status must be one of active, draft, archived or out_of_stock")
+		fail(400, "VALIDATION_ERROR", "Product id must be a UUID; status must be one of active, draft, paused, archived or out_of_stock")
 	case errors.Is(err, ErrNotFound):
 		fail(404, "PRODUCT_NOT_FOUND", "Product was not found")
+	case errors.As(err, &liveChannels):
+		fail(409, "PRODUCT_CHANNELS_LIVE", liveChannels.Error())
 	case errors.Is(err, ErrWithheld):
 		fail(409, "STOCK_STILL_SELLABLE", "This product still has sellable stock; sell it down before marking it out of stock")
 	case errors.Is(err, ErrStateConflict):

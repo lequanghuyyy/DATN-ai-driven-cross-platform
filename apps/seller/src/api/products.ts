@@ -298,8 +298,9 @@ export async function createProductVariant(productId: string, input: CreateProdu
  */
 export const PRODUCT_TRANSITIONS: Readonly<Record<ProductStatus, readonly ProductStatus[]>> = {
   draft: ['active'],
-  active: ['archived', 'out_of_stock'],
-  out_of_stock: ['active'],
+  active: ['paused', 'out_of_stock', 'archived'],
+  paused: ['active', 'archived'],
+  out_of_stock: ['active', 'paused', 'archived'],
   archived: [],
 };
 

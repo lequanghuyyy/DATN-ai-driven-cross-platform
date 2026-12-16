@@ -27,9 +27,9 @@ func validUUID(s string) bool {
 	return uuidPattern.MatchString(s) && s != "00000000-0000-0000-0000-000000000000"
 }
 
-// ProductStatus mirrors the CHECK on products.status. Four values, not two: the seller
-// app's ProductStatus type has four, and a narrower contract would not type-check.
+// ProductStatus mirrors the CHECK on products.status.
 const (
+	StatusPaused     = "paused"
 	StatusActive     = "active"
 	StatusDraft      = "draft"
 	StatusArchived   = "archived"
@@ -110,44 +110,20 @@ type ProductList struct {
 }
 
 var statusValues = map[string]bool{
+	StatusPaused:     true,
 	StatusActive:     true,
 	StatusDraft:      true,
 	StatusArchived:   true,
 	StatusOutOfStock: true,
 }
 
-// Product lifecycle. This is the ONE place the legal moves are written down in Go.
-//
-//	draft ──> active ──> archived
-//	  │         │
-//	  └─────────┴──> out_of_stock
-//
-// The ordering is not cosmetic: a draft has never been sellable, a live product goes out of
-// stock when its variants do, and 'archived' is a decision someone made on purpose about a
-// product that may well have sold out along the way.
-//
-//   - No edge INTO 'draft'. Draft is where a product starts, not a state it can move to.
-//     Restoring an archived product to draft would erase the fact that it was once listed,
-//     which is the thing an audit of a price change needs to see.
-//   - No edge OUT of 'archived'. Un-archiving is a separate, deliberate operation with its own
-//     reasoning (this was a data-entry mistake), not a transition offered because the map
-//     happened to be symmetric. A table with symmetric edges is a table where every mistake
-//     is reversible by clicking twice.
-//   - 'out_of_stock' moves only back to 'active'. It is derived from the variant balances, so
-//     letting a person set it by hand while the stock says otherwise gives one fact two
-//     sources of truth. WriteProductStatus keeps the two consistent; nothing else may.
-//
-// The same edge list is spelled out in TransitionProductStatus's WHERE clause. The SQL is what
-// enforces it under concurrency — it decides and writes in one statement, so there is no
-// window where a second writer moves the product and the first writer's decision is stale.
-// This table is what lets the handler reject an impossible move with a 400 and a sentence an
-// operator can act on, rather than a bare 409 from a WHERE clause. The test
-// TestSQLProductStatusGuardMatchesTheGoTable fails if the two ever disagree.
+// Keep these transitions in sync with WriteProductStatus. Archive is terminal.
 var productTransitions = map[string]map[string]bool{
 	StatusDraft:      {StatusActive: true},
-	StatusActive:     {StatusArchived: true, StatusOutOfStock: true},
+	StatusActive:     {StatusArchived: true, StatusOutOfStock: true, StatusPaused: true},
 	StatusArchived:   {},
-	StatusOutOfStock: {StatusActive: true},
+	StatusPaused:     {StatusActive: true, StatusArchived: true},
+	StatusOutOfStock: {StatusActive: true, StatusPaused: true, StatusArchived: true},
 }
 
 // TransitionProductRequest moves one product along its lifecycle.

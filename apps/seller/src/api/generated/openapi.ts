@@ -4473,7 +4473,7 @@ export interface components {
             product_name?: string;
             category?: string;
             /** @enum {string} */
-            product_status?: "draft" | "active" | "out_of_stock" | "archived";
+            product_status?: "draft" | "active" | "out_of_stock" | "paused" | "archived";
             /** @description Whether both the product and variant are active. */
             is_active: boolean;
             /**
@@ -5409,7 +5409,7 @@ export interface components {
             primary_media_id?: string;
             currency: string;
             /** @enum {string} */
-            status: "active" | "draft" | "archived" | "out_of_stock";
+            status: "active" | "draft" | "archived" | "paused" | "out_of_stock";
             /** Format: int64 */
             variant_count: number;
             /** Format: int64 */
@@ -9731,7 +9731,7 @@ export interface operations {
                 limit?: number;
                 /** @description Opaque next_cursor from a previous page. Never construct one. */
                 cursor?: string;
-                status?: "active" | "draft" | "archived" | "out_of_stock";
+                status?: "active" | "draft" | "archived" | "paused" | "out_of_stock";
                 /** @description Literal case-insensitive substring search over name, master SKU, brand and every variant SKU in the catalogue, at most 64 characters. */
                 q?: string;
                 /** @description Exact products.category match. */
@@ -10015,10 +10015,10 @@ export interface operations {
             content: {
                 "application/json": {
                     /**
-                     * @description The status to move to. draft is where a product starts, not a state it can move to. Legal moves: draft to active; active to archived or out_of_stock; out_of_stock back to active. archived is terminal — un-archiving is a separate deliberate operation, not a transition offered because the edge list happened to be symmetric. Anything else is 409 STATE_CONFLICT.
+                     * @description The status to move to. draft is where a product starts, not a state it can move to. Draft becomes active. Active and out_of_stock may switch between each other, pause or archive. Paused may resume to active or archive. Archive is terminal. Hide live listings before pausing or archiving.
                      * @enum {string}
                      */
-                    status: "active" | "draft" | "archived" | "out_of_stock";
+                    status: "active" | "draft" | "archived" | "paused" | "out_of_stock";
                 };
             };
         };

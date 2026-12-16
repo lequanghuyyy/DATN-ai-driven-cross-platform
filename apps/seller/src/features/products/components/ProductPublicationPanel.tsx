@@ -40,17 +40,18 @@ const actionGroups: { title: string; description: string; actions: { value: Publ
     { value: 'draft', label: 'Tạo bản nháp' }, { value: 'catalog_sync', label: 'Cập nhật thông tin và giá' },
   ] },
   { title: 'Bán hàng', description: 'Chọn nơi bán trên Shopify rồi mở hoặc ngừng bán.', actions: [
-    { value: 'publish', label: 'Đăng bán' }, { value: 'unpublish', label: 'Ngừng bán' },
+    { value: 'publish', label: 'Đăng bán' }, { value: 'unpublish', label: 'Ẩn khỏi kênh' },
   ] },
 ];
 const operationLabels: Record<PublicationActionInput['operation'] | 'retry', string> = {
   retry: 'Gửi lại bản nháp',
-  draft: 'Tạo bản nháp', publish: 'Đăng bán', unpublish: 'Ngừng bán', catalog_sync: 'Đồng bộ danh mục',
+  draft: 'Tạo bản nháp', publish: 'Đăng bán', unpublish: 'Ẩn khỏi kênh', catalog_sync: 'Đồng bộ danh mục',
   price_sync: 'Đồng bộ giá', inventory_sync: 'Đồng bộ tồn kho', inventory_activate: 'Bật theo dõi tồn kho',
 };
 function defaultOperation(channel: ProductChannelPublication, draftOnly: boolean): PublicationActionInput['operation'] {
   if (draftOnly) return 'draft';
   if (channel.channel_code === 'shopify' && !channel.remote_product_id) return 'draft';
+  if (channel.publication_state === 'published' && channel.can_unpublish) return 'unpublish';
   if (channel.catalog_sync_state !== 'verified') return 'catalog_sync';
   return 'publish';
 }
@@ -599,7 +600,7 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
 function confirmationTitle(confirmation: PublicationConfirmation) {
   if (confirmation.kind === 'retry') return 'Thử lại yêu cầu tạo bản nháp?';
   const labels: Record<PublicationActionInput['operation'], string> = {
-    draft: 'Tạo bản nháp?', publish: 'Đăng bán sản phẩm?', unpublish: 'Ngừng bán sản phẩm?',
+    draft: 'Tạo bản nháp?', publish: 'Đăng bán sản phẩm?', unpublish: 'Ẩn sản phẩm khỏi kênh?',
     catalog_sync: 'Cập nhật thông tin sản phẩm?', price_sync: 'Cập nhật giá bán?',
     inventory_sync: 'Cập nhật lượng hàng có thể bán?', inventory_activate: 'Bật quản lý tồn kho?',
   };

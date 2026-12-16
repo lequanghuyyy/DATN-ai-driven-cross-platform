@@ -10,6 +10,7 @@ import { priceLabel, type ProductApiDetail, type ProductApiVariant, variantLabel
 const statusTone: Record<string, 'neutral' | 'success' | 'warning' | 'danger'> = {
   active: 'success',
   draft: 'warning',
+  paused: 'warning',
   archived: 'neutral',
   out_of_stock: 'danger',
 };
@@ -17,7 +18,8 @@ const statusTone: Record<string, 'neutral' | 'success' | 'warning' | 'danger'> =
 const statusLabels: Record<string, string> = {
   active: 'Đang bán',
   draft: 'Bản nháp',
-  archived: 'Lưu trữ',
+  paused: 'Tạm ngừng bán',
+  archived: 'Đã rút bán',
   out_of_stock: 'Hết hàng',
 };
 

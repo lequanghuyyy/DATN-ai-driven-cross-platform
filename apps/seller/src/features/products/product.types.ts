@@ -1,14 +1,14 @@
 /**
  * `under_review` is prototype-only and `out_of_stock` is API-only, and both are kept.
  *
- * The backend's `products.status` is `active|draft|archived|out_of_stock`; `out_of_stock` is a
+ * The backend's `products.status` is `active|draft|paused|archived|out_of_stock`; `out_of_stock` is a
  * real state of the catalogue with a real writer, so narrowing the union to the API's four
  * would delete a state the database can hold. `under_review` has no backend at all. WIDENING
  * rather than narrowing is what lets one badge table serve both sources — and it is why
  * `statusOptions` and `statusPresentation` below are exhaustively keyed: adding a value makes
  * TypeScript name every place that has to learn about it.
  */
-export type ProductStatus = 'active' | 'draft' | 'under_review' | 'archived' | 'out_of_stock';
+export type ProductStatus = 'active' | 'draft' | 'under_review' | 'paused' | 'archived' | 'out_of_stock';
 export type InventoryState = 'healthy' | 'low' | 'critical' | 'out_of_stock';
 export type ProductChannelId = 'shopee' | 'tiktok' | 'lazada' | 'web' | 'pos';
 
