@@ -788,6 +788,23 @@ type ExternalOrderRegistry struct {
 	CreatedAt           pgtype.Timestamptz `json:"created_at"`
 }
 
+type HistoricalOrderImport struct {
+	RegistryID pgtype.UUID        `json:"registry_id"`
+	ImportedAt pgtype.Timestamptz `json:"imported_at"`
+}
+
+type HistoricalOrderLineLink struct {
+	ID                  pgtype.UUID        `json:"id"`
+	RegistryID          pgtype.UUID        `json:"registry_id"`
+	ObservationID       pgtype.UUID        `json:"observation_id"`
+	LineKey             string             `json:"line_key"`
+	VariantID           pgtype.UUID        `json:"variant_id"`
+	ActorID             pgtype.UUID        `json:"actor_id"`
+	Reason              string             `json:"reason"`
+	EvidenceFingerprint string             `json:"evidence_fingerprint"`
+	RecordedAt          pgtype.Timestamptz `json:"recorded_at"`
+}
+
 type InboundOrderEvent struct {
 	ID                 pgtype.UUID        `json:"id"`
 	ShopID             pgtype.UUID        `json:"shop_id"`
@@ -1078,11 +1095,51 @@ type LazadaVariantSyncRequest struct {
 	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
 }
 
+type OnboardingCandidate struct {
+	ID        pgtype.UUID `json:"id"`
+	BatchID   pgtype.UUID `json:"batch_id"`
+	SourceID  pgtype.UUID `json:"source_id"`
+	SessionID pgtype.UUID `json:"session_id"`
+	Payload   []byte      `json:"payload"`
+}
+
+type OnboardingCatalogChoice struct {
+	DecisionID  pgtype.UUID `json:"decision_id"`
+	ChoiceIndex int32       `json:"choice_index"`
+	PreviewID   pgtype.UUID `json:"preview_id"`
+	Result      []byte      `json:"result"`
+}
+
 type OnboardingCatalogFamily struct {
 	RunID             pgtype.UUID `json:"run_id"`
 	ExternalProductID string      `json:"external_product_id"`
 	ExpectedVariants  int32       `json:"expected_variants"`
 	Complete          bool        `json:"complete"`
+}
+
+type OnboardingCatalogIdentity struct {
+	ChannelID            pgtype.UUID `json:"channel_id"`
+	AccountIdentity      string      `json:"account_identity"`
+	ExternalProductID    string      `json:"external_product_id"`
+	ExternalVariantID    string      `json:"external_variant_id"`
+	ExternalSKU          string      `json:"external_sku"`
+	ConnectionGeneration int64       `json:"connection_generation"`
+	ListingID            pgtype.UUID `json:"listing_id"`
+	VariantID            pgtype.UUID `json:"variant_id"`
+	SnapshotID           pgtype.UUID `json:"snapshot_id"`
+	Fingerprint          string      `json:"fingerprint"`
+	PreviewID            pgtype.UUID `json:"preview_id"`
+}
+
+type OnboardingCatalogIdentityHistory struct {
+	ID          pgtype.UUID        `json:"id"`
+	PreviewID   pgtype.UUID        `json:"preview_id"`
+	ActorID     pgtype.UUID        `json:"actor_id"`
+	DecisionID  pgtype.UUID        `json:"decision_id"`
+	ChoiceIndex int32              `json:"choice_index"`
+	OldIdentity []byte             `json:"old_identity"`
+	NewIdentity []byte             `json:"new_identity"`
+	RecordedAt  pgtype.Timestamptz `json:"recorded_at"`
 }
 
 type OnboardingCatalogPage struct {
@@ -1092,6 +1149,20 @@ type OnboardingCatalogPage struct {
 	ItemCount        int32              `json:"item_count"`
 	Fingerprint      string             `json:"fingerprint"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+}
+
+type OnboardingCatalogPreview struct {
+	ID              pgtype.UUID        `json:"id"`
+	SessionID       pgtype.UUID        `json:"session_id"`
+	ActorID         pgtype.UUID        `json:"actor_id"`
+	SessionRevision int64              `json:"session_revision"`
+	ReviewRevision  int64              `json:"review_revision"`
+	Digest          string             `json:"digest"`
+	Evidence        []byte             `json:"evidence"`
+	Document        []byte             `json:"document"`
+	ExpiresAt       pgtype.Timestamptz `json:"expires_at"`
+	CommittedAt     pgtype.Timestamptz `json:"committed_at"`
+	Result          []byte             `json:"result"`
 }
 
 type OnboardingChannelControl struct {
@@ -1115,6 +1186,127 @@ type OnboardingCommand struct {
 	Response       []byte             `json:"response"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 	ExpiresAt      pgtype.Timestamptz `json:"expires_at"`
+}
+
+type OnboardingCutoverAudit struct {
+	ID          int64              `json:"id"`
+	ExecutionID pgtype.UUID        `json:"execution_id"`
+	ActorID     pgtype.UUID        `json:"actor_id"`
+	Action      string             `json:"action"`
+	Detail      []byte             `json:"detail"`
+	RecordedAt  pgtype.Timestamptz `json:"recorded_at"`
+}
+
+type OnboardingCutoverExecution struct {
+	ID               pgtype.UUID        `json:"id"`
+	SessionID        pgtype.UUID        `json:"session_id"`
+	ShopID           pgtype.UUID        `json:"shop_id"`
+	ActorID          pgtype.UUID        `json:"actor_id"`
+	PreviewID        pgtype.UUID        `json:"preview_id"`
+	RequestKey       string             `json:"request_key"`
+	RequestDigest    string             `json:"request_digest"`
+	Request          []byte             `json:"request"`
+	Data             []byte             `json:"data"`
+	Phase            string             `json:"phase"`
+	Status           string             `json:"status"`
+	Revision         int64              `json:"revision"`
+	SafeReason       string             `json:"safe_reason"`
+	ExpectedRowsHash string             `json:"expected_rows_hash"`
+	CoreAppliedAt    pgtype.Timestamptz `json:"core_applied_at"`
+	LeaseToken       pgtype.UUID        `json:"lease_token"`
+	LeaseUntil       pgtype.Timestamptz `json:"lease_until"`
+	AvailableAt      pgtype.Timestamptz `json:"available_at"`
+	WindowFrom       pgtype.Timestamptz `json:"window_from"`
+	WindowTo         pgtype.Timestamptz `json:"window_to"`
+	RefreshTo        pgtype.Timestamptz `json:"refresh_to"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+}
+
+type OnboardingCutoverOrderReceipt struct {
+	RegistryID    pgtype.UUID        `json:"registry_id"`
+	ExecutionID   pgtype.UUID        `json:"execution_id"`
+	ObservationID pgtype.UUID        `json:"observation_id"`
+	CoreOrderID   pgtype.UUID        `json:"core_order_id"`
+	Kind          string             `json:"kind"`
+	RecordedAt    pgtype.Timestamptz `json:"recorded_at"`
+}
+
+type OnboardingCutoverPreview struct {
+	ID             pgtype.UUID        `json:"id"`
+	SessionID      pgtype.UUID        `json:"session_id"`
+	ShopID         pgtype.UUID        `json:"shop_id"`
+	ActorID        pgtype.UUID        `json:"actor_id"`
+	IdempotencyKey string             `json:"idempotency_key"`
+	RequestDigest  string             `json:"request_digest"`
+	ProofDigest    string             `json:"proof_digest"`
+	Digest         string             `json:"digest"`
+	Input          []byte             `json:"input"`
+	Preview        []byte             `json:"preview"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt      pgtype.Timestamptz `json:"expires_at"`
+}
+
+type OnboardingCutoverStep struct {
+	ExecutionID      pgtype.UUID        `json:"execution_id"`
+	ListingID        pgtype.UUID        `json:"listing_id"`
+	Phase            string             `json:"phase"`
+	TargetQuantity   int64              `json:"target_quantity"`
+	ExpectedBefore   int64              `json:"expected_before"`
+	ObservedQuantity pgtype.Int8        `json:"observed_quantity"`
+	Status           string             `json:"status"`
+	Attempts         int32              `json:"attempts"`
+	Receipt          []byte             `json:"receipt"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+}
+
+type OnboardingCutoverVariantClaim struct {
+	VariantID   pgtype.UUID `json:"variant_id"`
+	ExecutionID pgtype.UUID `json:"execution_id"`
+}
+
+type OnboardingCutoverWriteFence struct {
+	ChannelID   pgtype.UUID `json:"channel_id"`
+	VariantID   pgtype.UUID `json:"variant_id"`
+	ExecutionID pgtype.UUID `json:"execution_id"`
+}
+
+type OnboardingHistoryJob struct {
+	ID                 pgtype.UUID        `json:"id"`
+	SessionID          pgtype.UUID        `json:"session_id"`
+	ScopeID            pgtype.UUID        `json:"scope_id"`
+	ActorID            pgtype.UUID        `json:"actor_id"`
+	RequestKey         string             `json:"request_key"`
+	RequestDigest      string             `json:"request_digest"`
+	SessionRevision    int64              `json:"session_revision"`
+	OrdersFrom         pgtype.Timestamptz `json:"orders_from"`
+	OrdersTo           pgtype.Timestamptz `json:"orders_to"`
+	Revision           int64              `json:"revision"`
+	Status             string             `json:"status"`
+	CursorValue        string             `json:"cursor_value"`
+	PageCount          int32              `json:"page_count"`
+	SafeReason         string             `json:"safe_reason"`
+	SourceCapabilities []byte             `json:"source_capabilities"`
+	LeaseToken         pgtype.UUID        `json:"lease_token"`
+	LeaseUntil         pgtype.Timestamptz `json:"lease_until"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+}
+
+type OnboardingHistoryJobOrder struct {
+	JobID      pgtype.UUID `json:"job_id"`
+	RegistryID pgtype.UUID `json:"registry_id"`
+}
+
+type OnboardingHistoryPage struct {
+	JobID           pgtype.UUID        `json:"job_id"`
+	InputCursorHash string             `json:"input_cursor_hash"`
+	NextCursorHash  string             `json:"next_cursor_hash"`
+	CoveredFrom     pgtype.Timestamptz `json:"covered_from"`
+	CoveredTo       pgtype.Timestamptz `json:"covered_to"`
+	SourceComplete  bool               `json:"source_complete"`
+	OrderCount      int32              `json:"order_count"`
+	SafeReason      string             `json:"safe_reason"`
+	RecordedAt      pgtype.Timestamptz `json:"recorded_at"`
 }
 
 type OnboardingJob struct {
@@ -1145,6 +1337,20 @@ type OnboardingLegacyWriteGrant struct {
 	ExternalVariantID string             `json:"external_variant_id"`
 	ExternalSKU       string             `json:"external_sku"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+}
+
+type OnboardingMatchBatch struct {
+	ID               pgtype.UUID        `json:"id"`
+	SessionID        pgtype.UUID        `json:"session_id"`
+	SessionRevision  int64              `json:"session_revision"`
+	ReviewRevision   int64              `json:"review_revision"`
+	ActorID          pgtype.UUID        `json:"actor_id"`
+	InputFingerprint string             `json:"input_fingerprint"`
+	Sources          []byte             `json:"sources"`
+	Candidates       []byte             `json:"candidates"`
+	Groups           []byte             `json:"groups"`
+	SafeStatus       string             `json:"safe_status"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 }
 
 type OnboardingOrderCapture struct {
@@ -1180,6 +1386,23 @@ type OnboardingOrderCaptureRead struct {
 	ReadAt        pgtype.Timestamptz `json:"read_at"`
 }
 
+type OnboardingOrderCheck struct {
+	ID             pgtype.UUID        `json:"id"`
+	RootID         pgtype.UUID        `json:"root_id"`
+	SessionID      pgtype.UUID        `json:"session_id"`
+	ActorID        pgtype.UUID        `json:"actor_id"`
+	SnapshotID     pgtype.UUID        `json:"snapshot_id"`
+	IdempotencyKey string             `json:"idempotency_key"`
+	Fingerprint    string             `json:"fingerprint"`
+	Request        []byte             `json:"request"`
+	Scope          []byte             `json:"scope"`
+	LeaseToken     pgtype.UUID        `json:"lease_token"`
+	LeaseUntil     pgtype.Timestamptz `json:"lease_until"`
+	Result         []byte             `json:"result"`
+	NextCursor     string             `json:"next_cursor"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
 type OnboardingOrderReaderPage struct {
 	CaptureID       pgtype.UUID        `json:"capture_id"`
 	Cycle           int64              `json:"cycle"`
@@ -1193,6 +1416,83 @@ type OnboardingOrderReaderPage struct {
 	Terminal        bool               `json:"terminal"`
 	Fingerprint     string             `json:"fingerprint"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
+type OnboardingOrderScopeOwnership struct {
+	ChannelID            pgtype.UUID        `json:"channel_id"`
+	VariantID            pgtype.UUID        `json:"variant_id"`
+	ListingID            pgtype.UUID        `json:"listing_id"`
+	ExecutionID          pgtype.UUID        `json:"execution_id"`
+	AccountKey           string             `json:"account_key"`
+	Environment          string             `json:"environment"`
+	ConnectionGeneration int64              `json:"connection_generation"`
+	ExternalProductID    string             `json:"external_product_id"`
+	ExternalVariantID    string             `json:"external_variant_id"`
+	ExternalSKU          string             `json:"external_sku"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+}
+
+type OnboardingReview struct {
+	SessionID pgtype.UUID `json:"session_id"`
+	Revision  int64       `json:"revision"`
+}
+
+type OnboardingReviewAudit struct {
+	ID          pgtype.UUID        `json:"id"`
+	SessionID   pgtype.UUID        `json:"session_id"`
+	ActorID     pgtype.UUID        `json:"actor_id"`
+	Revision    int64              `json:"revision"`
+	Action      string             `json:"action"`
+	DecisionIds []byte             `json:"decision_ids"`
+	Evidence    []byte             `json:"evidence"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type OnboardingReviewCommand struct {
+	SessionID      pgtype.UUID `json:"session_id"`
+	ActorID        pgtype.UUID `json:"actor_id"`
+	Command        string      `json:"command"`
+	IdempotencyKey string      `json:"idempotency_key"`
+	Fingerprint    string      `json:"fingerprint"`
+	Result         []byte      `json:"result"`
+}
+
+type OnboardingReviewDecision struct {
+	ID              pgtype.UUID        `json:"id"`
+	SessionID       pgtype.UUID        `json:"session_id"`
+	SessionRevision int64              `json:"session_revision"`
+	CreatedRevision int64              `json:"created_revision"`
+	ActorID         pgtype.UUID        `json:"actor_id"`
+	Action          string             `json:"action"`
+	Payload         []byte             `json:"payload"`
+	Evidence        []byte             `json:"evidence"`
+	Status          string             `json:"status"`
+	ApprovedBy      pgtype.UUID        `json:"approved_by"`
+	ApprovedAt      pgtype.Timestamptz `json:"approved_at"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
+type OnboardingReviewFeedback struct {
+	DecisionID  pgtype.UUID        `json:"decision_id"`
+	ChoiceIndex int32              `json:"choice_index"`
+	SessionID   pgtype.UUID        `json:"session_id"`
+	Label       string             `json:"label"`
+	Evidence    []byte             `json:"evidence"`
+	CuratedBy   pgtype.UUID        `json:"curated_by"`
+	CuratedAt   pgtype.Timestamptz `json:"curated_at"`
+}
+
+type OnboardingReviewPreview struct {
+	ID              pgtype.UUID        `json:"id"`
+	SessionID       pgtype.UUID        `json:"session_id"`
+	ActorID         pgtype.UUID        `json:"actor_id"`
+	SessionRevision int64              `json:"session_revision"`
+	ReviewRevision  int64              `json:"review_revision"`
+	DecisionIds     []byte             `json:"decision_ids"`
+	Digest          string             `json:"digest"`
+	Evidence        []byte             `json:"evidence"`
+	ExpiresAt       pgtype.Timestamptz `json:"expires_at"`
+	UsedAt          pgtype.Timestamptz `json:"used_at"`
 }
 
 type OnboardingScope struct {
@@ -1223,6 +1523,7 @@ type OnboardingSession struct {
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
 	ExpiresAt     pgtype.Timestamptz `json:"expires_at"`
+	ScanMode      string             `json:"scan_mode"`
 }
 
 type OnboardingSessionEvent struct {
@@ -1919,6 +2220,55 @@ type Reservation struct {
 	ConfirmedAt pgtype.Timestamptz `json:"confirmed_at"`
 }
 
+type SalesCollectionReceipt struct {
+	EvidenceDigest      string             `json:"evidence_digest"`
+	ActorID             pgtype.UUID        `json:"actor_id"`
+	ShopID              pgtype.UUID        `json:"shop_id"`
+	ChannelID           pgtype.UUID        `json:"channel_id"`
+	MappingKey          pgtype.UUID        `json:"mapping_key"`
+	OrderReadDigest     string             `json:"order_read_digest"`
+	InventoryReadDigest string             `json:"inventory_read_digest"`
+	Receipt             []byte             `json:"receipt"`
+	RecordedAt          pgtype.Timestamptz `json:"recorded_at"`
+}
+
+type SalesFrozenLabel struct {
+	ShopID      pgtype.UUID        `json:"shop_id"`
+	PeriodStart pgtype.Timestamptz `json:"period_start"`
+	ScopeDigest string             `json:"scope_digest"`
+	Payload     []byte             `json:"payload"`
+	Digest      string             `json:"digest"`
+	ProcessedAt pgtype.Timestamptz `json:"processed_at"`
+}
+
+type SalesMappingVersion struct {
+	ID                pgtype.UUID        `json:"id"`
+	ListingID         pgtype.UUID        `json:"listing_id"`
+	ShopID            pgtype.UUID        `json:"shop_id"`
+	ChannelID         pgtype.UUID        `json:"channel_id"`
+	VariantID         pgtype.UUID        `json:"variant_id"`
+	AccountKey        string             `json:"account_key"`
+	Environment       string             `json:"environment"`
+	Generation        int64              `json:"generation"`
+	ExternalProductID string             `json:"external_product_id"`
+	ExternalVariantID string             `json:"external_variant_id"`
+	ExternalSKU       string             `json:"external_sku"`
+	Eligible          bool               `json:"eligible"`
+	RecordedAt        pgtype.Timestamptz `json:"recorded_at"`
+}
+
+type SalesObservationWindow struct {
+	ID              pgtype.UUID        `json:"id"`
+	MappingKey      pgtype.UUID        `json:"mapping_key"`
+	CoveredFrom     pgtype.Timestamptz `json:"covered_from"`
+	CoveredTo       pgtype.Timestamptz `json:"covered_to"`
+	QuotaState      string             `json:"quota_state"`
+	OrdersComplete  bool               `json:"orders_complete"`
+	SourceSeparated bool               `json:"source_separated"`
+	EvidenceDigest  string             `json:"evidence_digest"`
+	RecordedAt      pgtype.Timestamptz `json:"recorded_at"`
+}
+
 type Shop struct {
 	ID        pgtype.UUID        `json:"id"`
 	Name      string             `json:"name"`
@@ -2232,6 +2582,7 @@ type SyncEvent struct {
 	IdempotencyKey       pgtype.Text        `json:"idempotency_key"`
 	RequestedBy          pgtype.UUID        `json:"requested_by"`
 	MembershipRevision   pgtype.Int8        `json:"membership_revision"`
+	CutoverExecutionID   pgtype.UUID        `json:"cutover_execution_id"`
 }
 
 type SyncJob struct {
@@ -2467,6 +2818,55 @@ type TikiPublicationDelivery struct {
 	CreatedAt             pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
 	SupersededByRequestID pgtype.UUID        `json:"superseded_by_request_id"`
+}
+
+type UnifiedOrderChange struct {
+	ID          int64              `json:"id"`
+	SourceTable string             `json:"source_table"`
+	RecordedAt  pgtype.Timestamptz `json:"recorded_at"`
+}
+
+type UnifiedOrderID struct {
+	ID          pgtype.UUID        `json:"id"`
+	CoreOrderID pgtype.UUID        `json:"core_order_id"`
+	RegistryID  pgtype.UUID        `json:"registry_id"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type UnifiedOrderRedirect struct {
+	AliasID     pgtype.UUID `json:"alias_id"`
+	CanonicalID pgtype.UUID `json:"canonical_id"`
+}
+
+type UnifiedOrderRow struct {
+	ID                      pgtype.UUID        `json:"id"`
+	CoreOrderID             pgtype.UUID        `json:"core_order_id"`
+	RegistryID              pgtype.UUID        `json:"registry_id"`
+	ShopID                  pgtype.UUID        `json:"shop_id"`
+	ChannelID               pgtype.UUID        `json:"channel_id"`
+	ChannelCode             string             `json:"channel_code"`
+	ExternalOrderID         string             `json:"external_order_id"`
+	Reference               string             `json:"reference"`
+	SourceDate              pgtype.Timestamptz `json:"source_date"`
+	HasHistory              interface{}        `json:"has_history"`
+	Currency                string             `json:"currency"`
+	TotalAmount             pgtype.Numeric     `json:"total_amount"`
+	AmountSource            string             `json:"amount_source"`
+	Status                  interface{}        `json:"status"`
+	PaymentStatus           string             `json:"payment_status"`
+	FulfillmentStatus       string             `json:"fulfillment_status"`
+	Disposition             pgtype.Text        `json:"disposition"`
+	SourceReason            string             `json:"source_reason"`
+	CommercialObservationID pgtype.UUID        `json:"commercial_observation_id"`
+	CommercialPayload       []byte             `json:"commercial_payload"`
+	LatestObservationID     pgtype.UUID        `json:"latest_observation_id"`
+	LatestPayload           []byte             `json:"latest_payload"`
+	Owned                   interface{}        `json:"owned"`
+}
+
+type UnifiedSKUAlias struct {
+	VariantID pgtype.UUID `json:"variant_id"`
+	SKU       string      `json:"sku"`
 }
 
 type User struct {

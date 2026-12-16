@@ -2,6 +2,7 @@ package shopify
 
 import (
 	"context"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/listingidentity"
 	"regexp"
 	"strings"
 
@@ -80,6 +81,19 @@ func ImportMappings(ctx context.Context, pool *pgxpool.Pool, channelID, shopDoma
 		reason := mappingFailure(variant, counts[variant.SKU], locationGID)
 		if reason == "" && variantIDCounts[variant.ID] > 1 {
 			reason = "duplicate_shopify_variant_id"
+		}
+		if reason == "" && variant.InventoryItem != nil {
+			_, found, e := listingidentity.PreserveImported(ctx, tx, listingidentity.Request{ShopID: shopID, ChannelID: channelID, ExternalProductID: variant.Product.ID, ExternalVariantID: variant.ID, ObservedSKU: variant.SKU, InventoryItemID: variant.InventoryItem.ID, LocationID: locationGID})
+			if found {
+				if e != nil {
+					return result, e
+				}
+				result.Mapped++
+				continue
+			}
+			if e != nil {
+				return result, e
+			}
 		}
 		var coreVariantID string
 		if reason == "" {

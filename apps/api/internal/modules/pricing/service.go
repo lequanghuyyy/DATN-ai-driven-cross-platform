@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/listingidentity"
 	"regexp"
 	"strings"
 	"time"
@@ -264,6 +265,14 @@ func normalizeAmount(value string) string {
 }
 
 func (s *Service) queuePriceSync(ctx context.Context, tx pgx.Tx, channelCode, channelID, productID, variantID, sku, currency, amount string, revision int64, requestKey, actorID string) error {
+	if channelCode == "shopify" || channelCode == "woocommerce" {
+		if e := listingidentity.CatalogRewriteAllowed(ctx, tx, channelID, productID); e != nil {
+			if errors.Is(e, listingidentity.ErrUnverified) {
+				return ErrDisabled
+			}
+			return e
+		}
+	}
 	keyHash := sha256.Sum256([]byte(strings.Join([]string{channelID, variantID, requestKey}, ":")))
 	jobKey := "price-" + hex.EncodeToString(keyHash[:])
 	requestHash := sha256.Sum256([]byte(strings.Join([]string{channelID, productID, variantID, currency, amount, requestKey}, ":")))
@@ -334,7 +343,7 @@ func (s *Service) queuePriceSync(ctx context.Context, tx pgx.Tx, channelCode, ch
 			AND NOT EXISTS (SELECT 1 FROM channel_price_sync_jobs j WHERE j.channel_id=a.channel_id AND j.variant_id=a.variant_id AND j.state IN ('sending','unknown'))
 			AND (SELECT count(*) FROM channel_listings x WHERE x.channel_id=a.channel_id AND x.variant_id=a.variant_id)=1
 			AND l.external_verified_at IS NOT NULL
-				AND l.external_sku=$3 AND m.seller_sku=$3 AND NOT EXISTS (
+				AND listing_identity_verified(l.id) AND l.variant_id=(SELECT id FROM product_variants WHERE sku=$3) AND m.seller_sku=l.external_sku AND NOT EXISTS (
 					SELECT 1 FROM tiki_mapping_issues i WHERE i.channel_id=l.channel_id AND i.remote_product_id=l.external_product_id AND i.resolved_at IS NULL)`, requestKey, s.tikiFingerprint, sku)
 		if err != nil {
 			return err

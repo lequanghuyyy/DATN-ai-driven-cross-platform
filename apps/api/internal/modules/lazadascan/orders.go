@@ -69,6 +69,9 @@ func orderQuery(s onboarding.ReadScope, offset, limit int) url.Values {
 	return url.Values{"created_after": {s.From.Add(-time.Second).UTC().Format(time.RFC3339Nano)}, "created_before": {s.To.Add(time.Second).UTC().Format(time.RFC3339Nano)}, "update_after": {s.From.Add(-2 * time.Second).UTC().Format(time.RFC3339Nano)}, "sort_by": {"created_at"}, "sort_direction": {"ASC"}, "offset": {strconv.Itoa(offset)}, "limit": {strconv.Itoa(limit)}}
 }
 func (r *Reader) ReadOrders(ctx context.Context, s onboarding.ReadScope, req onboarding.PageRequest) (onboarding.OrderReadPage, error) {
+	if s.CatalogOnly {
+		return onboarding.OrderReadPage{}, &onboarding.ReadFailure{Code: "ORDER_AUTHORITY_REQUIRED"}
+	}
 	var out onboarding.OrderReadPage
 	a, e := r.verify(ctx, s)
 	if e != nil {
@@ -159,6 +162,9 @@ func (r *Reader) readItems(ctx context.Context, a auth, id string) ([]orderItem,
 	return response.Data, nil
 }
 func (r *Reader) ReadOrder(ctx context.Context, s onboarding.ReadScope, id string) (onboarding.OrderDelivery, error) {
+	if s.CatalogOnly {
+		return onboarding.OrderDelivery{}, &onboarding.ReadFailure{Code: "ORDER_AUTHORITY_REQUIRED"}
+	}
 	a, e := r.verify(ctx, s)
 	if e != nil {
 		return onboarding.OrderDelivery{}, e
@@ -337,7 +343,7 @@ func (r *Reader) orderDetail(ctx context.Context, s onboarding.ReadScope, a auth
 	if payment == "" {
 		payment = "unknown"
 	}
-	oEvidence := onboarding.OrderEvidence{ExternalOrderID: id, OrderNumber: string(o.Number), Revision: o.Updated, CreatedAt: &created, SourceAt: updated, State: state, Status: status, Currency: "VND", Total: total, Amounts: map[string]*string{"discount": discount, "shipping": shipping}, PaymentStatus: payment, Redaction: "PII_NOT_REQUESTED", LinesComplete: true, ExpectedLineCount: len(lines), Lines: lines, SourceMetadata: map[string]string{"seller_id": a.seller, "country": a.country, "payment_method": o.Payment, "warehouse_code": o.Warehouse, "header_statuses": strings.Join(o.Statuses, ",")}}
+	oEvidence := onboarding.OrderEvidence{SalesOrigin: "unknown", ExternalOrderID: id, OrderNumber: string(o.Number), Revision: o.Updated, CreatedAt: &created, SourceAt: updated, State: state, Status: status, Currency: "VND", Total: total, Amounts: map[string]*string{"discount": discount, "shipping": shipping}, PaymentStatus: payment, Redaction: "PII_NOT_REQUESTED", LinesComplete: true, ExpectedLineCount: len(lines), Lines: lines, SourceMetadata: map[string]string{"seller_id": a.seller, "country": a.country, "payment_method": o.Payment, "warehouse_code": o.Warehouse, "header_statuses": strings.Join(o.Statuses, ",")}}
 	out = onboarding.OrderDelivery{ShopID: s.ShopID, ChannelID: s.ChannelID, Environment: s.Environment, AccountKey: s.AccountKey, Generation: s.Generation, Source: "polling", Order: oEvidence, DeliveryKey: "lazada-scan:" + digest(oEvidence)}
 	return out, nil
 }

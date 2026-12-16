@@ -30,6 +30,7 @@ type Attribute struct {
 }
 
 type Snapshot struct {
+	ConnectionID      string      `json:"connection_id,omitempty"`
 	ListingID         string      `json:"listing_id"`
 	Channel           string      `json:"channel"`
 	ListingKind       string      `json:"listing_kind"`
@@ -71,7 +72,7 @@ type NormalizedSnapshot struct {
 var attributeAliases = map[string]string{
 	"brand": "brand", "thương hiệu": "brand", "thuong hieu": "brand", "nhãn hiệu": "brand",
 	"model": "model", "mẫu mã": "model", "mau ma": "model", "mã mẫu": "model",
-	"color": "color", "colour": "color", "màu": "color", "màu sắc": "color", "mau sac": "color",
+	"color": "color", "color family": "color", "colour": "color", "màu": "color", "màu sắc": "color", "mau sac": "color",
 	"size": "size", "kích cỡ": "size", "kich co": "size", "kích thước": "size", "cỡ": "size",
 	"pack": "pack", "pack size": "pack", "quy cách": "pack", "quy cach": "pack", "số lượng gói": "pack",
 	"gtin": "gtin", "ean": "gtin", "upc": "gtin", "barcode": "gtin", "mã vạch": "gtin",

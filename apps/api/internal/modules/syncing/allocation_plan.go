@@ -229,10 +229,10 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
  WHEN 'shopify' THEN COALESCE(l.inventory_tracking_enabled AND l.external_inventory_item_id IS NOT NULL AND l.external_location_id IS NOT NULL,false)
 			WHEN 'woocommerce' THEN COALESCE(l.woocommerce_stock_managed,false)
 			WHEN 'ebay' THEN l.external_offer_id IS NOT NULL AND l.external_marketplace_id IS NOT NULL AND l.merchant_location_key IS NOT NULL
-			WHEN 'lazada' THEN COALESCE(l.external_verified_at IS NOT NULL AND l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL AND l.external_sku=v.sku AND l.quantity_basis='ats',false)
+			WHEN 'lazada' THEN COALESCE(l.external_verified_at IS NOT NULL AND l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL AND listing_identity_verified(l.id) AND l.quantity_basis='ats',false)
 			ELSE false END,
 		(NULLIF(l.external_product_id,'') IS NOT NULL OR NULLIF(l.external_offer_id,'') IS NOT NULL OR NULLIF(l.external_listing_id,'') IS NOT NULL),
-		(l.external_verified_at IS NOT NULL AND l.external_sku=v.sku
+		(l.external_verified_at IS NOT NULL AND listing_identity_verified(l.id)
 			AND (NULLIF(l.external_product_id,'') IS NOT NULL OR NULLIF(l.external_offer_id,'') IS NOT NULL OR NULLIF(l.external_listing_id,'') IS NOT NULL)
 			AND NOT EXISTS (
 				SELECT 1 FROM shopify_mapping_issues i WHERE i.channel_id=l.channel_id AND i.external_variant_id=l.external_variant_id

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/listingidentity"
 	"hash/fnv"
 	"net/http"
 	"strings"
@@ -37,6 +38,13 @@ func sellerStock(p Product, warehouse string) (int64, map[string]int64, error) {
 	}
 	return *stock.Sellable, map[string]int64{"available": *stock.Available, "sellable": *stock.Sellable, "reserved": *stock.Reserved}, nil
 }
+func mappedSellerStock(p Product, warehouse, kind string) (int64, map[string]int64, error) {
+	var inv inventoryObservation
+	if json.Unmarshal(p.Inventory, &inv) != nil || inv.InventoryType != kind {
+		return 0, nil, ErrIdentity
+	}
+	return sellerStock(p, warehouse)
+}
 func stockRevision(p Product, warehouse string, qty int64) int64 {
 	h := fnv.New64a()
 	_, _ = fmt.Fprintf(h, "%s:%s:%s:%d", p.ProductID, p.SKU, warehouse, qty)
@@ -47,8 +55,9 @@ func inventoryBlocked(code string) (syncing.PushResult, error) {
 }
 
 type inventoryMapping struct {
-	Channel, Product, SKU, RemoteSKU, Warehouse string
-	Generation                                  int64
+	Revision                                                            string
+	Channel, Product, SKU, CoreSKU, RemoteSKU, Warehouse, InventoryType string
+	Generation                                                          int64
 }
 
 func (a *InventoryAdapter) mapping(ctx context.Context, id string) (inventoryMapping, error) {
@@ -56,14 +65,21 @@ func (a *InventoryAdapter) mapping(ctx context.Context, id string) (inventoryMap
 	if a == nil || a.repo == nil || a.client == nil || !uuidPattern.MatchString(id) {
 		return m, ErrInvalid
 	}
-	err := a.repo.pool.QueryRow(ctx, `SELECT l.channel_id::text,l.external_product_id,l.external_sku,m.tiki_sku,m.warehouse_id,t.generation
+	err := a.repo.pool.QueryRow(ctx, `SELECT l.channel_id::text,l.external_product_id,l.external_sku,v.sku,m.tiki_sku,m.warehouse_id,t.generation,m.inventory_type
  FROM channel_listings l JOIN tiki_listing_metadata m ON m.listing_id=l.id JOIN tiki_connections t ON t.channel_id=l.channel_id
  JOIN channels c ON c.id=l.channel_id JOIN product_variants v ON v.id=l.variant_id
  WHERE l.id=$1::uuid AND c.code='tiki' AND c.environment='production' AND c.status='connected' AND t.status='connected'
  AND t.seller_id=$2 AND t.credential_fingerprint=$3 AND m.scope_generation=t.generation AND m.scope_verified_at IS NOT NULL
- AND l.external_verified_at IS NOT NULL AND l.external_sku=v.sku AND m.seller_sku=v.sku
+ AND l.external_verified_at IS NOT NULL AND listing_identity_verified(l.id) AND m.seller_sku=l.external_sku
  AND l.external_product_id=m.remote_product_id AND (SELECT count(*) FROM shops)=1
- AND NOT EXISTS(SELECT 1 FROM tiki_mapping_issues i WHERE i.channel_id=l.channel_id AND i.remote_product_id=l.external_product_id AND i.resolved_at IS NULL)`, id, a.repo.cfg.ExpectedSellerID, CredentialFingerprint(a.repo.cfg)).Scan(&m.Channel, &m.Product, &m.SKU, &m.RemoteSKU, &m.Warehouse, &m.Generation)
+ AND NOT EXISTS(SELECT 1 FROM tiki_mapping_issues i WHERE i.channel_id=l.channel_id AND i.remote_product_id=l.external_product_id AND i.resolved_at IS NULL)`, id, a.repo.cfg.ExpectedSellerID, CredentialFingerprint(a.repo.cfg)).Scan(&m.Channel, &m.Product, &m.SKU, &m.CoreSKU, &m.RemoteSKU, &m.Warehouse, &m.Generation, &m.InventoryType)
+	if err == nil {
+		relation, e := listingidentity.Resolve(ctx, a.repo.pool, listingidentity.Request{ChannelID: m.Channel, ListingID: id, ExternalProductID: m.Product, ExternalVariantID: m.Product, ObservedSKU: m.SKU, Generation: m.Generation, WarehouseID: m.Warehouse})
+		if e != nil {
+			return m, e
+		}
+		m.Revision = relation.Revision
+	}
 	return m, err
 }
 func (a *InventoryAdapter) ReadStock(ctx context.Context, id string) (syncing.ChannelStockSnapshot, error) {
@@ -84,7 +100,7 @@ func (a *InventoryAdapter) ReadStock(ctx context.Context, id string) (syncing.Ch
 		if p.OriginalSKU != m.SKU || p.SKU != m.RemoteSKU {
 			return ErrIdentity
 		}
-		quantity, states, err := sellerStock(p, m.Warehouse)
+		quantity, states, err := mappedSellerStock(p, m.Warehouse, m.InventoryType)
 		if err != nil {
 			return err
 		}
@@ -105,7 +121,7 @@ func (a *InventoryAdapter) Push(ctx context.Context, req syncing.PushRequest) (s
 		return inventoryBlocked("TIKI_ALLOCATION_COMMAND_REQUIRED")
 	}
 	m, err := a.mapping(ctx, req.ListingID)
-	if err != nil || m.Channel != req.ChannelID || m.SKU != req.SKU || m.SKU != req.ExternalSKU {
+	if err != nil || m.Channel != req.ChannelID || m.CoreSKU != req.SKU || m.SKU != req.ExternalSKU {
 		return inventoryBlocked("TIKI_SCOPE_NOT_VERIFIED")
 	}
 	conn, err := a.repo.pool.Acquire(ctx)
@@ -137,6 +153,9 @@ func (a *InventoryAdapter) Push(ctx context.Context, req syncing.PushRequest) (s
 	result := syncing.PushResult{EvidenceAvailable: true, VerificationStatus: "BLOCKED", IdempotencyReference: strings.ReplaceAll(id, "-", "")}
 	sent := state == "sending" || state == "unknown"
 	err = a.repo.withToken(ctx, m.Channel, a.client, func(tx pgx.Tx, token, _ string) error {
+		if _, e := listingidentity.Resolve(ctx, tx, listingidentity.Request{ChannelID: m.Channel, ListingID: req.ListingID, ExternalProductID: m.Product, ExternalVariantID: m.Product, ObservedSKU: m.SKU, Generation: m.Generation, WarehouseID: m.Warehouse, Revision: m.Revision}); e != nil {
+			return e
+		}
 		// Lock the exact current Core allocation through write/readback; stale jobs cannot overwrite a new target.
 		var eligible bool
 		if err := tx.QueryRow(ctx, `SELECT l.listed AND l.allocation_state IN ('participating','joining','leaving') AND l.quantity_basis='ats'
@@ -166,7 +185,7 @@ func (a *InventoryAdapter) Push(ctx context.Context, req syncing.PushRequest) (s
 		if p.OriginalSKU != m.SKU || p.SKU != m.RemoteSKU || p.Active == nil || *p.Active != 1 {
 			return ErrIdentity
 		}
-		before, states, err := sellerStock(p, m.Warehouse)
+		before, states, err := mappedSellerStock(p, m.Warehouse, m.InventoryType)
 		if err != nil {
 			return &syncing.DeferredError{Reason: "TIKI_REMOTE_HOLDS_OR_SCOPE_CHANGED", RetryAfter: 30 * time.Second}
 		}
@@ -229,7 +248,7 @@ func (a *InventoryAdapter) Push(ctx context.Context, req syncing.PushRequest) (s
 			if readErr != nil || after.OriginalSKU != p.OriginalSKU || after.SKU != p.SKU {
 				return ErrIdentity
 			}
-			observed, afterStates, readErr := sellerStock(after, m.Warehouse)
+			observed, afterStates, readErr := mappedSellerStock(after, m.Warehouse, m.InventoryType)
 			if readErr != nil {
 				return ErrConflict
 			}

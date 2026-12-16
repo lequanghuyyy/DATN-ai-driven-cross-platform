@@ -73,6 +73,7 @@ type ShopifyOrderLine struct {
 	SKU       string
 	Quantity  int64
 	VariantID string
+	ProductID string
 }
 
 // Shopify makes orders created in the last 60 days available with read_orders. The
@@ -161,7 +162,10 @@ type shopifyOrderNode struct {
 			SKU      string `json:"sku"`
 			Quantity int64  `json:"quantity"`
 			Variant  *struct {
-				ID string `json:"id"`
+				ID      string `json:"id"`
+				Product *struct {
+					ID string `json:"id"`
+				} `json:"product"`
 			} `json:"variant"`
 		} `json:"nodes"`
 	} `json:"lineItems"`
@@ -196,7 +200,7 @@ const shopifyOrdersQuery = `query OctoFlowChangedOrders($first: Int!, $after: St
       shippingLines(first: 100) { nodes { title discountedPriceSet { shopMoney { amount currencyCode } } } }
       lineItems(first: 101) {
         pageInfo { hasNextPage }
-        nodes { sku quantity variant { id } }
+        nodes { sku quantity variant { id product { id } } }
       }
     }
   }
@@ -230,7 +234,7 @@ const shopifyOrderByIDQuery = `query OctoFlowChangedOrder($id: ID!, $withCustome
       shippingLines(first: 100) { nodes { title discountedPriceSet { shopMoney { amount currencyCode } } } }
       lineItems(first: 101) {
         pageInfo { hasNextPage }
-        nodes { sku quantity variant { id } }
+        nodes { sku quantity variant { id product { id } } }
       }
     }
   }
@@ -390,6 +394,9 @@ func parseShopifyOrder(node shopifyOrderNode) (ShopifyOrderRecord, error) {
 				return ShopifyOrderRecord{}, &ClientError{Code: "ORDER_DATA_INVALID"}
 			}
 			entry.VariantID = line.Variant.ID
+			if line.Variant.Product != nil {
+				entry.ProductID = line.Variant.Product.ID
+			}
 		}
 		order.LineItems = append(order.LineItems, entry)
 	}
@@ -525,6 +532,9 @@ func (order ShopifyOrderRecord) webhookPayload() ([]byte, error) {
 	lines := make([]map[string]any, 0, len(order.LineItems))
 	for _, item := range order.LineItems {
 		line := map[string]any{"sku": item.SKU, "quantity": item.Quantity}
+		if item.ProductID != "" {
+			line["product_id"] = item.ProductID
+		}
 		if item.VariantID != "" {
 			line["variant_id"] = item.VariantID
 		} else {

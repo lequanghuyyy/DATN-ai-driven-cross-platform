@@ -1,0 +1,25 @@
+import { cleanup,fireEvent,render,screen,waitFor } from '@testing-library/react';
+import { afterEach,expect,it,vi } from 'vitest';
+import { RelatedOrdersPanel } from './RelatedOrdersPanel';
+import { fixtureGroup,fixtureShop } from './listing-review.test-fixtures';
+import { checkRelatedOrders } from '../../../api/onboarding';
+vi.mock('../../../api/onboarding',()=>({checkRelatedOrders:vi.fn()}));
+afterEach(()=>{cleanup();vi.clearAllMocks();});
+it('opens an explicit listing scope and keeps order dates out of the product flow',async()=>{
+ vi.mocked(checkRelatedOrders).mockResolvedValue({id:'page-1',check_id:'check-1',snapshot_id:fixtureGroup.listings[0]!.snapshotId,channel_id:fixtureShop.sources[0]!.id,external_product_id:'item',external_variant_id:'variant',orders_from:'2026-11-30T17:00:00Z',orders_to:'2026-12-01T17:00:00Z',page:1,complete:true,status:'COMPLETE',items:[]});
+ render(<RelatedOrdersPanel context={{shopId:fixtureShop.id,sessionId:'session',revision:'1'}} sources={fixtureShop.sources} listings={fixtureGroup.listings} enabled />);
+ expect(screen.queryByLabelText('Đọc đơn từ (giờ Việt Nam)')).not.toBeInTheDocument();
+ expect(checkRelatedOrders).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole('button',{name:'Đơn hàng liên quan'}));
+ fireEvent.change(screen.getByLabelText('Tài khoản kênh của sản phẩm'),{target:{value:fixtureShop.sources[0]!.id}});
+ fireEvent.change(screen.getByLabelText('Listing cần kiểm tra đơn'),{target:{value:fixtureGroup.listings[0]!.snapshotId}});
+ fireEvent.change(screen.getByLabelText('Đọc đơn từ (giờ Việt Nam)'),{target:{value:'2026-12-01T00:00'}});
+ fireEvent.change(screen.getByLabelText('Đến trước (giờ Việt Nam)'),{target:{value:'2026-12-02T00:00'}});
+ fireEvent.click(screen.getByRole('button',{name:'Kiểm tra đơn'}));
+ await waitFor(()=>expect(checkRelatedOrders).toHaveBeenCalledTimes(1));
+ expect(vi.mocked(checkRelatedOrders).mock.calls[0]?.[1]).toEqual({shop_id:fixtureShop.id,snapshot_id:fixtureGroup.listings[0]!.snapshotId,orders_from:'2026-11-30T17:00:00.000Z',orders_to:'2026-12-01T17:00:00.000Z'});
+ await screen.findByText(/Đã đọc đủ các trang/);
+ fireEvent.change(screen.getByLabelText('Tài khoản kênh của sản phẩm'),{target:{value:fixtureShop.sources[1]!.id}});
+ expect(screen.queryByText(/Đã đọc đủ các trang/)).not.toBeInTheDocument();
+ expect(screen.getByRole('button',{name:'Kiểm tra đơn'})).toBeDisabled();
+});

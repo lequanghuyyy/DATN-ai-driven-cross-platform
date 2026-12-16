@@ -127,9 +127,10 @@ func ApplyAIDemo(ctx context.Context, pool *pgxpool.Pool, environment string, op
 	report := AIDemoReport{Variants: len(variants)}
 	for _, variant := range variants {
 		for _, c := range demo {
+			// Synthetic channels have no remote alias evidence: use exact SKU; never relax alias guards.
 			tag, err := tx.Exec(ctx, `INSERT INTO channel_listings (channel_id, variant_id, external_sku, listed, allocation_state)
-				SELECT $1::uuid, v.id, v.sku || '-' || $3::text, true, 'participating' FROM product_variants v WHERE v.id = $2::uuid
-				ON CONFLICT (channel_id, variant_id) DO UPDATE SET listed = true, allocation_state = 'participating'`, c.id, variant, c.code)
+				SELECT $1::uuid, v.id, CASE WHEN $4::boolean THEN v.sku ELSE v.sku || '-' || $3::text END, true, 'participating' FROM product_variants v WHERE v.id = $2::uuid
+				ON CONFLICT (channel_id, variant_id) DO UPDATE SET listed = true, allocation_state = 'participating'`, c.id, variant, c.code, len(options.Channels) == 0)
 			if err != nil {
 				return AIDemoReport{}, fmt.Errorf("listing %s on %s: %w", variant, c.code, err)
 			}

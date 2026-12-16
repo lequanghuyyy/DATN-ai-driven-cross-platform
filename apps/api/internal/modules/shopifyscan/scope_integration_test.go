@@ -65,3 +65,28 @@ func TestShopifyScanScopeAndNativeDetail(t *testing.T) {
 		t.Fatal("revoked remote scope accepted from token cache")
 	}
 }
+
+func TestShopifyScanAppEnvironmentAndRemoteSandbox(t *testing.T) {
+	f := newScanFixture(t, "ok")
+	ctx := context.Background()
+	s := onboarding.ReadScope{ShopID: f.shop, SessionID: f.session.ID, ScopeID: f.session.Scopes[0].ID, ChannelID: f.channel, Platform: "shopify", Environment: "sandbox", AccountKey: "gid://shopify/Shop/900", Generation: 1, SessionRevision: 1, IdentityHash: f.session.Scopes[0].IdentityHash, From: f.session.OrdersFrom, To: f.session.OrdersTo}
+	for _, env := range []string{"development", "test", "sandbox"} {
+		f.reader.cfg.Environment = env
+		if _, e := f.reader.Capabilities(ctx, s); e != nil {
+			t.Fatalf("%s app rejected verified sandbox: %v", env, e)
+		}
+	}
+	for _, env := range []string{"production", "", "unknown"} {
+		f.reader.cfg.Environment = env
+		before := len(f.native.operations)
+		if _, e := f.reader.Capabilities(ctx, s); e == nil || len(f.native.operations) != before {
+			t.Fatalf("unsupported environment %s reached native HTTP", env)
+		}
+	}
+	f.reader.cfg.Environment = "development"
+	s.Environment = "production"
+	before := len(f.native.operations)
+	if _, e := f.reader.Capabilities(ctx, s); e == nil || len(f.native.operations) != before {
+		t.Fatal("development app accepted production remote shop")
+	}
+}

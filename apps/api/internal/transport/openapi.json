@@ -11475,7 +11475,7 @@
             }
           },
           "409": {
-            "description": "Idempotency payload conflict, stale revision, active channel scope, single-shop guard, expiry or connection changed",
+            "description": "ONBOARDING_ACTIVE_SESSION when a selected channel has an open scan; continue or explicitly cancel it. Other codes retain idempotency, revision, single-shop, expiry and connection fences.",
             "content": {
               "application/json": {
                 "schema": {
@@ -12519,6 +12519,2907 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/shops": {
+      "get": {
+        "operationId": "listOnboardingShops",
+        "tags": [
+          "Onboarding"
+        ],
+        "summary": "Discover current actor shop memberships and supported readable channel IDs",
+        "description": "Authenticated ADMIN/STAFF, active user and nonrevoked membership only. Discovery is not a grant: all commands recheck DB rights and retain the existing single-shop MVP guard. Feature disabled is 404. No actor/shop selection parameter.",
+        "responses": {
+          "200": {
+            "description": "Scoped discovery, empty shops array if no active memberships",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingShops"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Inactive or unsupported actor role"
+          },
+          "404": {
+            "description": "Onboarding feature disabled"
+          },
+          "503": {
+            "description": "Directory unavailable or connection busy"
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/sessions/{sessionID}/review/candidates/build": {
+      "post": {
+        "operationId": "buildOnboardingReviewCandidates",
+        "tags": [
+          "OnboardingReview"
+        ],
+        "summary": "buildOnboardingReviewCandidates",
+        "description": "Staging review only. Does not mutate Core, stock, marketplace or activation. Writes require ADMIN and scoped membership; unsafe browser requests also require CSRF. Both revisions are string concurrency tokens. Feedback export includes curated approved positive pairs only; skip is unlabeled.",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped staging review result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingReviewBuild"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid, duplicate or unknown field"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Insufficient role, shop membership or CSRF"
+          },
+          "404": {
+            "description": "Not found in authorized scope or feature disabled"
+          },
+          "409": {
+            "description": "Stale revision/evidence, conflicting group or key"
+          },
+          "413": {
+            "description": "Body exceeds 64 KiB"
+          },
+          "415": {
+            "description": "Requires JSON"
+          },
+          "503": {
+            "description": "Unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OnboardingReviewBuildInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/sessions/{sessionID}/review/candidates": {
+      "get": {
+        "operationId": "listOnboardingReviewCandidates",
+        "tags": [
+          "OnboardingReview"
+        ],
+        "summary": "listOnboardingReviewCandidates",
+        "description": "Staging review only. Does not mutate Core, stock, marketplace or activation. Writes require ADMIN and scoped membership; unsafe browser requests also require CSRF. Both revisions are string concurrency tokens. Feedback export includes curated approved positive pairs only; skip is unlabeled.",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "shop_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "source_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "outcome",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "CANDIDATES",
+                "NO_CANDIDATES",
+                "AI_UNAVAILABLE",
+                "VERIFIED_EXISTING",
+                "NEEDS_VERIFICATION"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped staging review result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingReviewCandidatePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid, duplicate or unknown field"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Insufficient role, shop membership or CSRF"
+          },
+          "404": {
+            "description": "Not found in authorized scope or feature disabled"
+          },
+          "409": {
+            "description": "Stale revision/evidence, conflicting group or key"
+          },
+          "413": {
+            "description": "Body exceeds 64 KiB"
+          },
+          "415": {
+            "description": "Requires JSON"
+          },
+          "503": {
+            "description": "Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/sessions/{sessionID}/review/decisions": {
+      "post": {
+        "operationId": "saveOnboardingReviewDecision",
+        "tags": [
+          "OnboardingReview"
+        ],
+        "summary": "saveOnboardingReviewDecision",
+        "description": "Staging review only. Does not mutate Core, stock, marketplace or activation. Writes require ADMIN and scoped membership; unsafe browser requests also require CSRF. Both revisions are string concurrency tokens. Feedback export includes curated approved positive pairs only; skip is unlabeled.",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped staging review result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingReviewDecision"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid, duplicate or unknown field"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Insufficient role, shop membership or CSRF"
+          },
+          "404": {
+            "description": "Not found in authorized scope or feature disabled"
+          },
+          "409": {
+            "description": "Stale revision/evidence, conflicting group or key"
+          },
+          "413": {
+            "description": "Body exceeds 64 KiB"
+          },
+          "415": {
+            "description": "Requires JSON"
+          },
+          "503": {
+            "description": "Unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OnboardingReviewDecisionInput"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "listOnboardingReviewDecisions",
+        "tags": [
+          "OnboardingReview"
+        ],
+        "summary": "listOnboardingReviewDecisions",
+        "description": "Staging review only. Does not mutate Core, stock, marketplace or activation. Writes require ADMIN and scoped membership; unsafe browser requests also require CSRF. Both revisions are string concurrency tokens. Feedback export includes curated approved positive pairs only; skip is unlabeled.",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "shop_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped staging review result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingReviewDecisionPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid, duplicate or unknown field"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Insufficient role, shop membership or CSRF"
+          },
+          "404": {
+            "description": "Not found in authorized scope or feature disabled"
+          },
+          "409": {
+            "description": "Stale revision/evidence, conflicting group or key"
+          },
+          "413": {
+            "description": "Body exceeds 64 KiB"
+          },
+          "415": {
+            "description": "Requires JSON"
+          },
+          "503": {
+            "description": "Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/sessions/{sessionID}/review/preview": {
+      "post": {
+        "operationId": "previewOnboardingReview",
+        "tags": [
+          "OnboardingReview"
+        ],
+        "summary": "previewOnboardingReview",
+        "description": "Staging review only. Does not mutate Core, stock, marketplace or activation. Writes require ADMIN and scoped membership; unsafe browser requests also require CSRF. Both revisions are string concurrency tokens. Feedback export includes curated approved positive pairs only; skip is unlabeled.",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped staging review result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingReviewPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid, duplicate or unknown field"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Insufficient role, shop membership or CSRF"
+          },
+          "404": {
+            "description": "Not found in authorized scope or feature disabled"
+          },
+          "409": {
+            "description": "Stale revision/evidence, conflicting group or key"
+          },
+          "413": {
+            "description": "Body exceeds 64 KiB"
+          },
+          "415": {
+            "description": "Requires JSON"
+          },
+          "503": {
+            "description": "Unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OnboardingReviewPreviewInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/sessions/{sessionID}/review/approve": {
+      "post": {
+        "operationId": "approveOnboardingReview",
+        "tags": [
+          "OnboardingReview"
+        ],
+        "summary": "approveOnboardingReview",
+        "description": "Staging review only. Does not mutate Core, stock, marketplace or activation. Writes require ADMIN and scoped membership; unsafe browser requests also require CSRF. Both revisions are string concurrency tokens. Feedback export includes curated approved positive pairs only; skip is unlabeled.",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped staging review result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingReviewReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid, duplicate or unknown field"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Insufficient role, shop membership or CSRF"
+          },
+          "404": {
+            "description": "Not found in authorized scope or feature disabled"
+          },
+          "409": {
+            "description": "Stale revision/evidence, conflicting group or key"
+          },
+          "413": {
+            "description": "Body exceeds 64 KiB"
+          },
+          "415": {
+            "description": "Requires JSON"
+          },
+          "503": {
+            "description": "Unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OnboardingReviewApproveInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/sessions/{sessionID}/review/feedback/curate": {
+      "post": {
+        "operationId": "curateOnboardingReviewFeedback",
+        "tags": [
+          "OnboardingReview"
+        ],
+        "summary": "curateOnboardingReviewFeedback",
+        "description": "Staging review only. Does not mutate Core, stock, marketplace or activation. Writes require ADMIN and scoped membership; unsafe browser requests also require CSRF. Both revisions are string concurrency tokens. Feedback export includes curated approved positive pairs only; skip is unlabeled.",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped staging review result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingReviewReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid, duplicate or unknown field"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Insufficient role, shop membership or CSRF"
+          },
+          "404": {
+            "description": "Not found in authorized scope or feature disabled"
+          },
+          "409": {
+            "description": "Stale revision/evidence, conflicting group or key"
+          },
+          "413": {
+            "description": "Body exceeds 64 KiB"
+          },
+          "415": {
+            "description": "Requires JSON"
+          },
+          "503": {
+            "description": "Unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OnboardingReviewCurateInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/sessions/{sessionID}/review/feedback": {
+      "get": {
+        "operationId": "exportOnboardingReviewFeedback",
+        "tags": [
+          "OnboardingReview"
+        ],
+        "summary": "exportOnboardingReviewFeedback",
+        "description": "Staging review only. Does not mutate Core, stock, marketplace or activation. Writes require ADMIN and scoped membership; unsafe browser requests also require CSRF. Both revisions are string concurrency tokens. Feedback export includes curated approved positive pairs only; skip is unlabeled.",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "shop_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped staging review result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingReviewFeedbackPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid, duplicate or unknown field"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Insufficient role, shop membership or CSRF"
+          },
+          "404": {
+            "description": "Not found in authorized scope or feature disabled"
+          },
+          "409": {
+            "description": "Stale revision/evidence, conflicting group or key"
+          },
+          "413": {
+            "description": "Body exceeds 64 KiB"
+          },
+          "415": {
+            "description": "Requires JSON"
+          },
+          "503": {
+            "description": "Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/sessions/{sessionID}/catalog/preview": {
+      "post": {
+        "operationId": "previewOnboardingCatalog",
+        "tags": [
+          "OnboardingCatalog"
+        ],
+        "summary": "preview approved catalog without activation",
+        "description": "ADMIN plus current shop membership and CSRF. Explicit approved decision IDs, at most 64 distinct source snapshots. Read-only native detail refetch outside transaction, recheck scope/generation/revisions inside. One atomic valid batch; blocked rows remain staging. Missing catalog price stays null. Existing Core rows, stock, quota and sync outbox are preserved. Commit requires digest-bound preview and explicit confirmation; retries return durable receipt. No marketplace mutation or activation.",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Catalog preview result; activation remains separate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingCatalogPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid, duplicate or unknown field"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Insufficient role, shop membership or CSRF"
+          },
+          "404": {
+            "description": "Not found in authorized scope or feature disabled"
+          },
+          "409": {
+            "description": "Stale proof, conflict, already committed or source change; catalog problems include affected decision_ids",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/OnboardingCatalogProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body exceeds 64 KiB"
+          },
+          "415": {
+            "description": "Requires JSON"
+          },
+          "503": {
+            "description": "Unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OnboardingCatalogPreviewInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/sessions/{sessionID}/catalog/commit": {
+      "post": {
+        "operationId": "commitOnboardingCatalog",
+        "tags": [
+          "OnboardingCatalog"
+        ],
+        "summary": "commit approved catalog without activation",
+        "description": "ADMIN plus current shop membership and CSRF. Explicit approved decision IDs, at most 64 distinct source snapshots. Read-only native detail refetch outside transaction, recheck scope/generation/revisions inside. One atomic valid batch; blocked rows remain staging. Missing catalog price stays null. Existing Core rows, stock, quota and sync outbox are preserved. Commit requires digest-bound preview and explicit confirmation; retries return durable receipt. No marketplace mutation or activation.",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Catalog commit result; activation remains separate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingCatalogReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid, duplicate or unknown field"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Insufficient role, shop membership or CSRF"
+          },
+          "404": {
+            "description": "Not found in authorized scope or feature disabled"
+          },
+          "409": {
+            "description": "Stale proof, conflict, already committed or source change; catalog problems include affected decision_ids",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/OnboardingCatalogProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body exceeds 64 KiB"
+          },
+          "415": {
+            "description": "Requires JSON"
+          },
+          "503": {
+            "description": "Unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OnboardingCatalogCommitInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/sessions/{sessionID}/catalog/image": {
+      "get": {
+        "operationId": "getOnboardingCatalogImage",
+        "tags": [
+          "OnboardingReview"
+        ],
+        "summary": "Preview a reviewed product image for the existing media library",
+        "description": "ADMIN with current managing membership. Uses a committed catalog receipt, deduplicated source image index and server allowlist. Read only. No arbitrary URL, no media write.",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "shop_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "preview_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "product_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "index",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Validated private image preview",
+            "headers": {
+              "X-Image-Count": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing management permission"
+          },
+          "404": {
+            "description": "Image not found for this imported product"
+          },
+          "409": {
+            "description": "Stale session"
+          },
+          "410": {
+            "description": "Expired session"
+          },
+          "503": {
+            "description": "Image unavailable or not permitted"
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/sessions/{sessionID}/catalog/batches": {
+      "get": {
+        "operationId": "listOnboardingCatalogBatches",
+        "tags": [
+          "OnboardingReview"
+        ],
+        "summary": "List durable catalog batch checkpoints",
+        "description": "Scoped ADMIN/STAFF read; completed catalog batches only, no mutation or activation. Keyset pagination after preview UUID, limit 1..100. Rechecks current membership.",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "shop_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped staging review result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingCatalogBatchPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid, duplicate or unknown field"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Insufficient role, shop membership or CSRF"
+          },
+          "404": {
+            "description": "Not found in authorized scope or feature disabled"
+          },
+          "409": {
+            "description": "Stale revision/evidence, conflicting group or key"
+          },
+          "413": {
+            "description": "Body exceeds 64 KiB"
+          },
+          "415": {
+            "description": "Requires JSON"
+          },
+          "503": {
+            "description": "Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/sessions/{sessionID}/orders/backfill": {
+      "post": {
+        "operationId": "backfillHistoricalOrders",
+        "tags": [
+          "OnboardingHistory"
+        ],
+        "summary": "Observe historical orders without sales or activation",
+        "description": "Feature flag default off. Current shop membership; ADMIN plus can_manage and CSRF for commands. First backfill reads one native page; resume uses job revision, durable cursor and fenced lease. No stock/reservation/sale/lifecycle or refund posting. COMPLETE is source pagination completeness, never permission for takeover. Reports retain original per-line prices and unresolved/deleted listings; no PII or raw receipts.",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Observation/checkpoint result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoricalJob"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid payload/window"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Role/membership/CSRF denied"
+          },
+          "404": {
+            "description": "Not in authorized scope or feature disabled"
+          },
+          "409": {
+            "description": "Revision/account/source conflict"
+          },
+          "503": {
+            "description": "Unavailable or leased; retry after lease expiry"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HistoricalBackfillInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/sessions/{sessionID}/orders/backfills/{jobID}/resume": {
+      "post": {
+        "operationId": "resumeHistoricalBackfill",
+        "tags": [
+          "OnboardingHistory"
+        ],
+        "summary": "Observe historical orders without sales or activation",
+        "description": "Feature flag default off. Current shop membership; ADMIN plus can_manage and CSRF for commands. First backfill reads one native page; resume uses job revision, durable cursor and fenced lease. No stock/reservation/sale/lifecycle or refund posting. COMPLETE is source pagination completeness, never permission for takeover. Reports retain original per-line prices and unresolved/deleted listings; no PII or raw receipts.",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "jobID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Observation/checkpoint result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoricalJob"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid payload/window"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Role/membership/CSRF denied"
+          },
+          "404": {
+            "description": "Not in authorized scope or feature disabled"
+          },
+          "409": {
+            "description": "Revision/account/source conflict"
+          },
+          "503": {
+            "description": "Unavailable or leased; retry after lease expiry"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HistoricalResumeInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/sessions/{sessionID}/orders/backfills/{jobID}": {
+      "get": {
+        "operationId": "getHistoricalBackfill",
+        "tags": [
+          "OnboardingHistory"
+        ],
+        "summary": "Observe historical orders without sales or activation",
+        "description": "Feature flag default off. Current shop membership; ADMIN plus can_manage and CSRF for commands. First backfill reads one native page; resume uses job revision, durable cursor and fenced lease. No stock/reservation/sale/lifecycle or refund posting. COMPLETE is source pagination completeness, never permission for takeover. Reports retain original per-line prices and unresolved/deleted listings; no PII or raw receipts.",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "jobID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "shop_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Observation/checkpoint result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoricalReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid payload/window"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Role/membership/CSRF denied"
+          },
+          "404": {
+            "description": "Not in authorized scope or feature disabled"
+          },
+          "409": {
+            "description": "Revision/account/source conflict"
+          },
+          "503": {
+            "description": "Unavailable or leased; retry after lease expiry"
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/sessions/{sessionID}/orders/history/{registryID}/links": {
+      "post": {
+        "operationId": "verifyHistoricalOrderLine",
+        "tags": [
+          "OnboardingHistory"
+        ],
+        "summary": "Observe historical orders without sales or activation",
+        "description": "Feature flag default off. Current shop membership; ADMIN plus can_manage and CSRF for commands. First backfill reads one native page; resume uses job revision, durable cursor and fenced lease. No stock/reservation/sale/lifecycle or refund posting. COMPLETE is source pagination completeness, never permission for takeover. Reports retain original per-line prices and unresolved/deleted listings; no PII or raw receipts. Confirmation receipt is HistoricalOrder: compare registry_id, observation_id and verified_lines[submitted.line_key] to submitted variant_id. Refresh unified detail/list after success. Use detail.verification context and only an eligible line; can_operate does not grant line verification.",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "registryID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Observation/checkpoint result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoricalOrder"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid payload/window"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Role/membership/CSRF denied"
+          },
+          "404": {
+            "description": "Not in authorized scope or feature disabled"
+          },
+          "409": {
+            "description": "Revision/account/source conflict"
+          },
+          "503": {
+            "description": "Unavailable or leased; retry after lease expiry"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HistoricalLineLinkInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/orders/unified": {
+      "get": {
+        "operationId": "listUnifiedOrders",
+        "tags": [
+          "UnifiedOrders"
+        ],
+        "summary": "Read deduplicated Orders without lifecycle replay",
+        "description": "Onboarding flag required. Current authenticated ADMIN/STAFF shop membership, one-shop MVP. Source creation dates are [from,to). History commercial lines/prices remain separate from current lifecycle. Decimal money is grouped by currency, never summed across currencies. A stale cursor/revision returns 409; restart list. Export limited to 10000 rows, coverage to 200 jobs; larger requests require a narrower scope.",
+        "parameters": [
+          {
+            "name": "shop_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "channel_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "channel_code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "session_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sku",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dataset_revision",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Dataset revision from list.summary.dataset_revision; stale revision returns 409. Reuse exact list filters for export/report."
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read projection at dataset revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnifiedOrderPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filter/cursor or bounded export/coverage exceeded"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Current shop membership denied"
+          },
+          "404": {
+            "description": "Missing scoped order or feature disabled"
+          },
+          "409": {
+            "description": "Dataset changed or one-shop requirement"
+          },
+          "503": {
+            "description": "Read unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/orders/unified/{logicalID}": {
+      "get": {
+        "operationId": "readUnifiedOrder",
+        "tags": [
+          "UnifiedOrders"
+        ],
+        "summary": "Read deduplicated Orders without lifecycle replay",
+        "description": "Onboarding flag required. Current authenticated ADMIN/STAFF shop membership, one-shop MVP. Source creation dates are [from,to). History commercial lines/prices remain separate from current lifecycle. Decimal money is grouped by currency, never summed across currencies. A stale cursor/revision returns 409; restart list. Export limited to 10000 rows, coverage to 200 jobs; larger requests require a narrower scope.",
+        "parameters": [
+          {
+            "name": "logicalID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "shop_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read projection at dataset revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnifiedOrderDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filter/cursor or bounded export/coverage exceeded"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Current shop membership denied"
+          },
+          "404": {
+            "description": "Missing scoped order or feature disabled"
+          },
+          "409": {
+            "description": "Dataset changed or one-shop requirement"
+          },
+          "503": {
+            "description": "Read unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/orders/unified/resolve": {
+      "get": {
+        "operationId": "resolveUnifiedOrder",
+        "tags": [
+          "UnifiedOrders"
+        ],
+        "summary": "Read deduplicated Orders without lifecycle replay",
+        "description": "Onboarding flag required. Current authenticated ADMIN/STAFF shop membership, one-shop MVP. Source creation dates are [from,to). History commercial lines/prices remain separate from current lifecycle. Decimal money is grouped by currency, never summed across currencies. A stale cursor/revision returns 409; restart list. Export limited to 10000 rows, coverage to 200 jobs; larger requests require a narrower scope.",
+        "parameters": [
+          {
+            "name": "shop_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "core_order_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "registry_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read projection at dataset revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnifiedOrder"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filter/cursor or bounded export/coverage exceeded"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Current shop membership denied"
+          },
+          "404": {
+            "description": "Missing scoped order or feature disabled"
+          },
+          "409": {
+            "description": "Dataset changed or one-shop requirement"
+          },
+          "503": {
+            "description": "Read unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/orders/unified/export": {
+      "get": {
+        "operationId": "exportUnifiedOrders",
+        "tags": [
+          "UnifiedOrders"
+        ],
+        "summary": "Read deduplicated Orders without lifecycle replay",
+        "description": "Onboarding flag required. Current authenticated ADMIN/STAFF shop membership, one-shop MVP. Source creation dates are [from,to). History commercial lines/prices remain separate from current lifecycle. Decimal money is grouped by currency, never summed across currencies. A stale cursor/revision returns 409; restart list. Export limited to 10000 rows, coverage to 200 jobs; larger requests require a narrower scope.",
+        "parameters": [
+          {
+            "name": "shop_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "channel_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "channel_code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "session_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sku",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dataset_revision",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Dataset revision from list.summary.dataset_revision; stale revision returns 409. Reuse exact list filters for export/report."
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read projection at dataset revision",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filter/cursor or bounded export/coverage exceeded"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Current shop membership denied"
+          },
+          "404": {
+            "description": "Missing scoped order or feature disabled"
+          },
+          "409": {
+            "description": "Dataset changed or one-shop requirement"
+          },
+          "503": {
+            "description": "Read unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/reports/orders/unified": {
+      "get": {
+        "operationId": "reportUnifiedOrders",
+        "tags": [
+          "UnifiedOrders"
+        ],
+        "summary": "Read deduplicated Orders without lifecycle replay",
+        "description": "Onboarding flag required. Current authenticated ADMIN/STAFF shop membership, one-shop MVP. Source creation dates are [from,to). History commercial lines/prices remain separate from current lifecycle. Decimal money is grouped by currency, never summed across currencies. A stale cursor/revision returns 409; restart list. Export limited to 10000 rows, coverage to 200 jobs; larger requests require a narrower scope.",
+        "parameters": [
+          {
+            "name": "shop_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "channel_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "channel_code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "session_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sku",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dataset_revision",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Dataset revision from list.summary.dataset_revision; stale revision returns 409. Reuse exact list filters for export/report."
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read projection at dataset revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnifiedSummary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filter/cursor or bounded export/coverage exceeded"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Current shop membership denied"
+          },
+          "404": {
+            "description": "Missing scoped order or feature disabled"
+          },
+          "409": {
+            "description": "Dataset changed or one-shop requirement"
+          },
+          "503": {
+            "description": "Read unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/sessions/{sessionID}/cutover/preview": {
+      "post": {
+        "operationId": "previewOnboardingCutover",
+        "tags": [
+          "Onboarding"
+        ],
+        "summary": "Preview counted stock reconciliation; never activates or writes stock",
+        "description": "ADMIN and current shop management membership. Actor-bound plan expires within 10 minutes. Read revalidates proof. Stale requires rebuilding. Feature flag defaults off. Reviewable never authorizes activation.",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Immutable preview (may be blocked or stale)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CutoverPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden scope"
+          },
+          "404": {
+            "description": "Plan not found or feature disabled"
+          },
+          "409": {
+            "description": "Stale revision or conflicting idempotency key"
+          },
+          "410": {
+            "description": "Session expired"
+          },
+          "503": {
+            "description": "Unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CutoverInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/sessions/{sessionID}/cutover/previews/{previewID}": {
+      "get": {
+        "operationId": "getOnboardingCutoverPreview",
+        "tags": [
+          "Onboarding"
+        ],
+        "summary": "Preview counted stock reconciliation; never activates or writes stock",
+        "description": "ADMIN and current shop management membership. Actor-bound plan expires within 10 minutes. Read revalidates proof. Stale requires rebuilding. Feature flag defaults off. Reviewable never authorizes activation.",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "previewID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "shop_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Immutable preview (may be blocked or stale)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CutoverPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden scope"
+          },
+          "404": {
+            "description": "Plan not found or feature disabled"
+          },
+          "409": {
+            "description": "Stale revision or conflicting idempotency key"
+          },
+          "410": {
+            "description": "Session expired"
+          },
+          "503": {
+            "description": "Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/sessions/{sessionID}/cutover/confirm": {
+      "post": {
+        "operationId": "confirmOnboardingCutover",
+        "tags": [
+          "Onboarding"
+        ],
+        "summary": "confirmOnboardingCutover",
+        "description": "ADMIN, current managing membership, actor-bound shop/session. Flag defaults off. Cookie mutations require CSRF. Server-only checkout capability and independently verified stock receipts required; caller acknowledgements are not proof. No transaction held across network. Partial outcomes retain fences and require observe-before-retry. No rollback by restoring old remote quantities.",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Durable execution; only VERIFIED/DONE confirms completion. Missing native checkout capability yields BLOCKED without Core or native effects.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HandoffExecution"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Current managing membership required"
+          },
+          "404": {
+            "description": "Disabled or out of scope"
+          },
+          "409": {
+            "description": "Stale evidence, conflict or reconciliation required"
+          },
+          "503": {
+            "description": "Storage unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HandoffConfirmInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/sessions/{sessionID}/cutover/executions/{executionID}": {
+      "get": {
+        "operationId": "getOnboardingCutoverExecution",
+        "tags": [
+          "Onboarding"
+        ],
+        "summary": "getOnboardingCutoverExecution",
+        "description": "ADMIN, current managing membership, actor-bound shop/session. Flag defaults off. Cookie mutations require CSRF. Server-only checkout capability and independently verified stock receipts required; caller acknowledgements are not proof. No transaction held across network. Partial outcomes retain fences and require observe-before-retry. No rollback by restoring old remote quantities.",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "executionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "shop_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Durable execution; only VERIFIED/DONE confirms completion. Missing native checkout capability yields BLOCKED without Core or native effects.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HandoffExecution"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Current managing membership required"
+          },
+          "404": {
+            "description": "Disabled or out of scope"
+          },
+          "409": {
+            "description": "Stale evidence, conflict or reconciliation required"
+          },
+          "503": {
+            "description": "Storage unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/sessions/{sessionID}/cutover/executions/{executionID}/resume": {
+      "post": {
+        "operationId": "resumeOnboardingCutover",
+        "tags": [
+          "Onboarding"
+        ],
+        "summary": "resumeOnboardingCutover",
+        "description": "ADMIN, current managing membership, actor-bound shop/session. Flag defaults off. Cookie mutations require CSRF. Server-only checkout capability and independently verified stock receipts required; caller acknowledgements are not proof. No transaction held across network. Partial outcomes retain fences and require observe-before-retry. No rollback by restoring old remote quantities.",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "executionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Durable execution; only VERIFIED/DONE confirms completion. Missing native checkout capability yields BLOCKED without Core or native effects.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HandoffExecution"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Current managing membership required"
+          },
+          "404": {
+            "description": "Disabled or out of scope"
+          },
+          "409": {
+            "description": "Stale evidence, conflict or reconciliation required"
+          },
+          "503": {
+            "description": "Storage unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HandoffResumeInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/sessions/{sessionID}/inventory": {
+      "get": {
+        "operationId": "listOnboardingInventory",
+        "tags": [
+          "Onboarding"
+        ],
+        "summary": "listOnboardingInventory",
+        "description": "Read-only discovery, feature flag off is404. Inventory and preview/execution checkpoints require current ADMIN managing membership; backfills preserve STAFF/ADMIN report read rights. Preview/execution are actor-bound. Listing IDs are Core IDs, never inferred by SKU. Historical cancelled/expired session checkpoint discovery is permitted, detail GET and every command retain their existing guards. RECORDED is not approval. Empty next_after ends paging; carry as_of and after on continuation. Metadata is current, not a historical inventory snapshot; always re-read detail/preview. No native IO or mutations.",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "shop_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "as_of",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 25
+            }
+          },
+          {
+            "name": "directory_revision",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Bounded discovery only; never an approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InventoryDirectory"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid cursor/limit/kind"
+          },
+          "403": {
+            "description": "Forbidden membership/scope"
+          },
+          "404": {
+            "description": "Missing session or flag off"
+          },
+          "410": {
+            "description": "Inventory session expired/cancelled"
+          },
+          "503": {
+            "description": "Unavailable"
+          },
+          "409": {
+            "description": "Directory membership changed; restart discovery"
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/sessions/{sessionID}/checkpoints": {
+      "get": {
+        "operationId": "listOnboardingCheckpoints",
+        "tags": [
+          "Onboarding"
+        ],
+        "summary": "listOnboardingCheckpoints",
+        "description": "Read-only discovery, feature flag off is404. Inventory and preview/execution checkpoints require current ADMIN managing membership; backfills preserve STAFF/ADMIN report read rights. Preview/execution are actor-bound. Listing IDs are Core IDs, never inferred by SKU. Historical cancelled/expired session checkpoint discovery is permitted, detail GET and every command retain their existing guards. RECORDED is not approval. Empty next_after ends paging; carry as_of and after on continuation. Metadata is current, not a historical inventory snapshot; always re-read detail/preview. No native IO or mutations.",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "shop_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "as_of",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 25
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "backfill",
+                "preview",
+                "execution"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Bounded discovery only; never an approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckpointDirectory"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid cursor/limit/kind"
+          },
+          "403": {
+            "description": "Forbidden membership/scope"
+          },
+          "404": {
+            "description": "Missing session or flag off"
+          },
+          "410": {
+            "description": "Inventory session expired/cancelled"
+          },
+          "503": {
+            "description": "Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/sessions/{sessionID}/related-orders/check": {
+      "post": {
+        "operationId": "checkRelatedOrders",
+        "tags": [
+          "Onboarding"
+        ],
+        "security": [],
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Required for browser cookie sessions; native bearer sessions use existing policy.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RelatedOrderInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Isolated preview page, including safe blocked state on native read failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelatedOrderPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Snapshot or previous page outside scope"
+          },
+          "409": {
+            "description": "Stale epoch or conflicting command"
+          },
+          "503": {
+            "description": "Service unavailable or lease busy"
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/sessions/{sessionID}/review/grouping": {
+      "post": {
+        "operationId": "controlOnboardingGrouping",
+        "tags": [
+          "OnboardingReview"
+        ],
+        "summary": "controlOnboardingGrouping",
+        "description": "Staging review only. Does not mutate Core, stock, marketplace or activation. Writes require ADMIN and scoped membership; unsafe browser requests also require CSRF. Both revisions are string concurrency tokens. Feedback export includes curated approved positive pairs only; skip is unlabeled.",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped staging review result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingGrouping"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid, duplicate or unknown field"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Insufficient role, shop membership or CSRF"
+          },
+          "404": {
+            "description": "Not found in authorized scope or feature disabled"
+          },
+          "409": {
+            "description": "Stale revision/evidence, conflicting group or key"
+          },
+          "413": {
+            "description": "Body exceeds 64 KiB"
+          },
+          "415": {
+            "description": "Requires JSON"
+          },
+          "503": {
+            "description": "Unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "shop_id",
+                  "session_revision",
+                  "review_revision",
+                  "action"
+                ],
+                "properties": {
+                  "shop_id": {
+                    "type": "string"
+                  },
+                  "session_revision": {
+                    "type": "string"
+                  },
+                  "review_revision": {
+                    "type": "string"
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "start",
+                      "cancel"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/sessions/{sessionID}/review/product-groups": {
+      "get": {
+        "operationId": "listOnboardingProductGroups",
+        "tags": [
+          "OnboardingReview"
+        ],
+        "summary": "listOnboardingProductGroups",
+        "description": "Paged product proposals for a frozen grouping and review revision, with 16 groups per page.",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "shop_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "session_revision",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "review_revision",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped staging review result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "rows",
+                    "page",
+                    "count",
+                    "total",
+                    "listings"
+                  ],
+                  "properties": {
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "status",
+                          "lines"
+                        ],
+                        "properties": {
+                          "lines": {
+                            "type": "array",
+                            "items": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "decision": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "page": {
+                      "type": "integer"
+                    },
+                    "count": {
+                      "type": "integer"
+                    },
+                    "total": {
+                      "type": "integer"
+                    },
+                    "listings": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid, duplicate or unknown field"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Insufficient role, shop membership or CSRF"
+          },
+          "404": {
+            "description": "Not found in authorized scope or feature disabled"
+          },
+          "409": {
+            "description": "Stale revision/evidence, conflicting group or key"
+          },
+          "413": {
+            "description": "Body exceeds 64 KiB"
+          },
+          "415": {
+            "description": "Requires JSON"
+          },
+          "503": {
+            "description": "Unavailable"
           }
         }
       }
@@ -22167,14 +25068,16 @@
           "orders_to": {
             "type": "string",
             "format": "date-time"
+          },
+          "auto_group": {
+            "type": "boolean"
           }
         },
         "required": [
           "shop_id",
-          "channel_ids",
-          "orders_from",
-          "orders_to"
-        ]
+          "channel_ids"
+        ],
+        "description": "Without both order dates, scans catalog only. Both dates preserve the legacy combined workflow. One date is invalid."
       },
       "OnboardingSessionCommand": {
         "type": "object",
@@ -22373,11 +25276,13 @@
           },
           "orders_from": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "nullable": true
           },
           "orders_to": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "nullable": true
           },
           "created_at": {
             "type": "string",
@@ -22411,6 +25316,13 @@
           },
           "repeated": {
             "type": "boolean"
+          },
+          "scan_mode": {
+            "type": "string",
+            "enum": [
+              "CATALOG_ONLY",
+              "CATALOG_AND_ORDERS"
+            ]
           }
         },
         "required": [
@@ -22429,7 +25341,8 @@
           "safe_error_code",
           "scopes",
           "events",
-          "repeated"
+          "repeated",
+          "scan_mode"
         ]
       },
       "OnboardingSessionPage": {
@@ -22648,6 +25561,3723 @@
           "next_after": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "OnboardingShop": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "shop_id",
+          "name",
+          "can_manage",
+          "channel_ids"
+        ],
+        "properties": {
+          "shop_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "can_manage": {
+            "type": "boolean",
+            "description": "Effective write right from current DB role ADMIN && active membership.can_manage; every command reauthorizes."
+          },
+          "channel_ids": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Connected supported native connections within this authorized shop; no credentials."
+          }
+        }
+      },
+      "OnboardingShops": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "shops"
+        ],
+        "properties": {
+          "shops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnboardingShop"
+            }
+          }
+        }
+      },
+      "OnboardingReviewMetadataOverride": {
+        "type": "object",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Nonblank Unicode Core product name; no control characters. Creation staging only; native metadata unchanged."
+          },
+          "sku": {
+            "type": "string",
+            "pattern": "^[A-Z0-9][A-Z0-9._-]{0,63}$",
+            "description": "Proposed internal Core variant SKU, unique against Core and effective approval batch. Native SKU unchanged."
+          }
+        }
+      },
+      "OnboardingReviewTarget": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "id"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "core",
+              "snapshot"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "OnboardingReviewVerification": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "snapshot_id",
+          "name",
+          "raw",
+          "system",
+          "size_state"
+        ],
+        "properties": {
+          "snapshot_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "enum": [
+              "brand",
+              "model",
+              "color",
+              "size",
+              "pack",
+              "gtin"
+            ]
+          },
+          "raw": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "system": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "size_state": {
+            "type": "string",
+            "enum": [
+              "",
+              "verified",
+              "unknown"
+            ]
+          }
+        }
+      },
+      "OnboardingReviewChoice": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "members",
+          "target",
+          "metadata_source_id",
+          "candidate_id",
+          "batch_id",
+          "unit_listing_confirmed",
+          "verifications",
+          "new_family_key"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "match",
+              "create",
+              "skip"
+            ]
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "target": {
+            "type": "object",
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OnboardingReviewTarget"
+              }
+            ]
+          },
+          "metadata_source_id": {
+            "type": "string"
+          },
+          "price_source_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Optional for create only. Use the observed VND price of this member snapshot without changing the metadata source."
+          },
+          "candidate_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "batch_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "unit_listing_confirmed": {
+            "type": "boolean"
+          },
+          "verifications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnboardingReviewVerification"
+            },
+            "maxItems": 48
+          },
+          "new_family_key": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "metadata_override": {
+            "$ref": "#/components/schemas/OnboardingReviewMetadataOverride",
+            "description": "Optional for kind=create only. Omit when no edit; null and empty objects invalid. Metadata source and family key are independent."
+          }
+        }
+      },
+      "OnboardingReviewBuildInput": {
+        "type": "object",
+        "description": "new_product restricts matching to other channel accounts. Select up to eight variants of one native product.",
+        "additionalProperties": false,
+        "required": [
+          "shop_id",
+          "session_revision",
+          "review_revision",
+          "source_ids"
+        ],
+        "properties": {
+          "new_product": {
+            "type": "boolean"
+          },
+          "shop_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "session_revision": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,19}$"
+          },
+          "review_revision": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,19}$"
+          },
+          "source_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "uniqueItems": true
+          }
+        }
+      },
+      "OnboardingReviewGroup": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "members",
+          "target",
+          "metadata_source_id",
+          "requires_review",
+          "reason_codes"
+        ],
+        "properties": {
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 8
+          },
+          "target": {
+            "type": "object",
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OnboardingReviewTarget"
+              }
+            ]
+          },
+          "metadata_source_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requires_review": {
+            "type": "boolean"
+          },
+          "reason_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 128
+          }
+        }
+      },
+      "OnboardingReviewBuild": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "session_revision",
+          "review_revision",
+          "status",
+          "candidate_count",
+          "groups",
+          "repeated"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "session_revision": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,19}$"
+          },
+          "review_revision": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,19}$"
+          },
+          "status": {
+            "type": "string"
+          },
+          "candidate_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnboardingReviewGroup"
+            },
+            "maxItems": 16
+          },
+          "repeated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "OnboardingReviewCandidate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "batch_id",
+          "source_id",
+          "source_fingerprint",
+          "target",
+          "target_fingerprint",
+          "method",
+          "score",
+          "score_kind",
+          "model_version",
+          "registry_digest",
+          "outcome",
+          "reason_codes",
+          "requires_review"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "batch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source_fingerprint": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "target": {
+            "type": "object",
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OnboardingReviewTarget"
+              }
+            ]
+          },
+          "target_fingerprint": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "score": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "nullable": true
+          },
+          "score_kind": {
+            "type": "string",
+            "enum": [
+              "none",
+              "similarity_not_probability",
+              "calibrated_sampled_pair_probability"
+            ]
+          },
+          "model_version": {
+            "type": "string",
+            "nullable": true
+          },
+          "registry_digest": {
+            "type": "string",
+            "nullable": true
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "CANDIDATES",
+              "NO_CANDIDATES",
+              "AI_UNAVAILABLE",
+              "VERIFIED_EXISTING",
+              "NEEDS_VERIFICATION"
+            ]
+          },
+          "reason_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 128
+          },
+          "requires_review": {
+            "type": "boolean"
+          },
+          "target_product": {
+            "type": "object",
+            "readOnly": true,
+            "description": "Seller-facing product summary from the frozen target node, emitted only after its identity/fingerprint are revalidated. Display only; it does not replace review evidence or grant decision eligibility.",
+            "required": [
+              "title",
+              "sku"
+            ],
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "sku": {
+                "type": "string"
+              },
+              "color": {
+                "type": "string"
+              },
+              "size": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "OnboardingReviewCandidatePage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "groups",
+          "session_revision",
+          "review_revision"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnboardingReviewCandidate"
+            },
+            "maxItems": 100
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnboardingReviewGroup"
+            },
+            "maxItems": 16
+          },
+          "next_after": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "session_revision": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,19}$"
+          },
+          "review_revision": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,19}$"
+          },
+          "grouping": {
+            "$ref": "#/components/schemas/OnboardingGrouping"
+          }
+        }
+      },
+      "OnboardingReviewDecisionInput": {
+        "description": "create may stage 2-8 disjoint confirmed create choices sharing one non-empty family key and product name in one decision.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "shop_id",
+          "session_revision",
+          "review_revision",
+          "action",
+          "choices",
+          "supersedes_ids"
+        ],
+        "properties": {
+          "shop_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "session_revision": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,19}$"
+          },
+          "review_revision": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,19}$"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "match",
+              "create",
+              "skip",
+              "split",
+              "reselect"
+            ]
+          },
+          "choices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnboardingReviewChoice"
+            },
+            "maxItems": 64,
+            "minItems": 1,
+            "description": "Up to 64 choices and 64 distinct snapshots for a single new product. Other actions retain the limit of 8 choices."
+          },
+          "supersedes_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 8,
+            "uniqueItems": true
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 512
+          }
+        }
+      },
+      "OnboardingReviewDecision": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "action",
+          "choices",
+          "supersedes_ids",
+          "status",
+          "actor_id",
+          "approved_by",
+          "session_revision",
+          "review_revision",
+          "created_at",
+          "repeated"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "match",
+              "create",
+              "skip",
+              "split",
+              "reselect"
+            ]
+          },
+          "choices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnboardingReviewChoice"
+            },
+            "maxItems": 64,
+            "description": "Up to 64 choices and 64 distinct snapshots for a single new product. Other actions retain the limit of 8 choices."
+          },
+          "supersedes_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 8
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "APPROVED",
+              "SUPERSEDED"
+            ]
+          },
+          "actor_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "approved_by": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "session_revision": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,19}$"
+          },
+          "review_revision": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,19}$"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "repeated": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 512
+          }
+        }
+      },
+      "OnboardingReviewDecisionPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "review_revision",
+          "session_revision"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnboardingReviewDecision"
+            },
+            "maxItems": 100
+          },
+          "next_after": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "review_revision": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,19}$"
+          },
+          "session_revision": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,19}$"
+          }
+        }
+      },
+      "OnboardingReviewPreviewInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "shop_id",
+          "session_revision",
+          "review_revision",
+          "decision_ids"
+        ],
+        "properties": {
+          "shop_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "session_revision": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,19}$"
+          },
+          "review_revision": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,19}$"
+          },
+          "decision_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 32,
+            "minItems": 1,
+            "uniqueItems": true
+          }
+        }
+      },
+      "OnboardingReviewApproveInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "shop_id",
+          "session_revision",
+          "review_revision",
+          "decision_ids",
+          "preview_id",
+          "digest",
+          "confirm_catalog_only"
+        ],
+        "properties": {
+          "shop_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "session_revision": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,19}$"
+          },
+          "review_revision": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,19}$"
+          },
+          "decision_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 32,
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "preview_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "confirm_catalog_only": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        }
+      },
+      "OnboardingReviewPreview": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "digest",
+          "decision_ids",
+          "session_revision",
+          "review_revision",
+          "expires_at",
+          "changes",
+          "requires_confirmation",
+          "repeated"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "decision_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 32
+          },
+          "session_revision": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,19}$"
+          },
+          "review_revision": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,19}$"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnboardingReviewChoice"
+            },
+            "maxItems": 256
+          },
+          "requires_confirmation": {
+            "type": "boolean"
+          },
+          "repeated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "OnboardingReviewReceipt": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "decision_ids",
+          "review_revision",
+          "catalog_only",
+          "repeated"
+        ],
+        "properties": {
+          "decision_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 32
+          },
+          "review_revision": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,19}$"
+          },
+          "catalog_only": {
+            "type": "boolean"
+          },
+          "repeated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "OnboardingReviewCurateInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "shop_id",
+          "session_revision",
+          "review_revision",
+          "decision_ids"
+        ],
+        "properties": {
+          "shop_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "session_revision": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,19}$"
+          },
+          "review_revision": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,19}$"
+          },
+          "decision_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 32,
+            "minItems": 1,
+            "uniqueItems": true
+          }
+        }
+      },
+      "OnboardingReviewFeedback": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "decision_id",
+          "choice_index",
+          "label",
+          "evidence"
+        ],
+        "properties": {
+          "decision_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "choice_index": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 7
+          },
+          "label": {
+            "type": "string",
+            "enum": [
+              "positive"
+            ]
+          },
+          "evidence": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      },
+      "OnboardingReviewFeedbackPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnboardingReviewFeedback"
+            },
+            "maxItems": 800
+          },
+          "next_after": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "OnboardingCatalogPreviewInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "shop_id",
+          "session_revision",
+          "review_revision",
+          "decision_ids"
+        ],
+        "properties": {
+          "shop_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "session_revision": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,19}$"
+          },
+          "review_revision": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,19}$"
+          },
+          "decision_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 32,
+            "minItems": 1,
+            "uniqueItems": true
+          }
+        }
+      },
+      "OnboardingCatalogCommitInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "shop_id",
+          "session_revision",
+          "review_revision",
+          "decision_ids",
+          "preview_id",
+          "digest",
+          "confirm_catalog_only"
+        ],
+        "properties": {
+          "shop_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "session_revision": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,19}$"
+          },
+          "review_revision": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,19}$"
+          },
+          "decision_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 32,
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "preview_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "confirm_catalog_only": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        }
+      },
+      "OnboardingCatalogVariant": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sku",
+          "color",
+          "size"
+        ],
+        "properties": {
+          "sku": {
+            "type": "string",
+            "pattern": "^[A-Z0-9][A-Z0-9._-]{0,63}$"
+          },
+          "color": {
+            "type": "string",
+            "pattern": "^[A-Z0-9][A-Z0-9._-]{0,63}$"
+          },
+          "size": {
+            "type": "string",
+            "pattern": "^[A-Z0-9][A-Z0-9._-]{0,31}$"
+          },
+          "price_minor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Required integer price in VND for this product variant."
+          },
+          "barcode": {
+            "type": "string",
+            "pattern": "^[0-9]{8,14}$"
+          },
+          "package": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Per-SKU shipping measurements. Omitted dimensions can use the product defaults; weight supports grams through three decimal places in kg.",
+            "properties": {
+              "length_cm": {
+                "type": "string"
+              },
+              "width_cm": {
+                "type": "string"
+              },
+              "height_cm": {
+                "type": "string"
+              },
+              "weight_kg": {
+                "type": "string"
+              }
+            }
+          },
+          "color_description": {
+            "type": "string",
+            "maxLength": 100
+          }
+        }
+      },
+      "OnboardingCatalogProduct": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "master_sku",
+          "category",
+          "variants"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "master_sku": {
+            "type": "string",
+            "pattern": "^[A-Z0-9][A-Z0-9._-]{0,63}$"
+          },
+          "category": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "brand": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 10000
+          },
+          "short_description": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "attributes": {
+            "type": "object",
+            "maxProperties": 100,
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 1000
+            },
+            "description": "Optional marketplace attributes stored as string values."
+          },
+          "weight_grams": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 100000000,
+            "nullable": true
+          },
+          "length_mm": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 10000000,
+            "nullable": true
+          },
+          "width_mm": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 10000000,
+            "nullable": true
+          },
+          "height_mm": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 10000000,
+            "nullable": true
+          },
+          "condition": {
+            "type": "string",
+            "enum": [
+              "new",
+              "used",
+              "refurbished",
+              "for_parts"
+            ],
+            "description": "Optional generic condition. Leave absent when the seller has not verified it."
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "VND"
+            ],
+            "default": "VND"
+          },
+          "variants": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/OnboardingCatalogVariant"
+            }
+          }
+        }
+      },
+      "OnboardingCatalogLink": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "snapshot_id",
+          "channel_id",
+          "platform",
+          "account_identity",
+          "generation",
+          "external_product_id",
+          "external_variant_id",
+          "external_sku",
+          "fingerprint",
+          "listing_id",
+          "active",
+          "reason_codes",
+          "source_metadata"
+        ],
+        "properties": {
+          "snapshot_id": {
+            "type": "string"
+          },
+          "channel_id": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "account_identity": {
+            "type": "string"
+          },
+          "generation": {
+            "type": "string"
+          },
+          "external_product_id": {
+            "type": "string"
+          },
+          "external_variant_id": {
+            "type": "string"
+          },
+          "external_sku": {
+            "type": "string"
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "listing_id": {
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "reason_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "source_metadata": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "OnboardingCatalogChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "decision_id",
+          "choice_index",
+          "action",
+          "family_key",
+          "product_id",
+          "variant_id",
+          "create",
+          "links",
+          "blocked",
+          "reason_codes",
+          "core_fingerprint",
+          "metadata_source_id",
+          "source_image_urls",
+          "existing_core"
+        ],
+        "properties": {
+          "decision_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "choice_index": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "match",
+              "create",
+              "skip"
+            ]
+          },
+          "family_key": {
+            "type": "string"
+          },
+          "product_id": {
+            "type": "string"
+          },
+          "variant_id": {
+            "type": "string"
+          },
+          "create": {
+            "type": "object",
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OnboardingCatalogProduct"
+              }
+            ]
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnboardingCatalogLink"
+            }
+          },
+          "blocked": {
+            "type": "boolean"
+          },
+          "reason_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "core_fingerprint": {
+            "type": "string"
+          },
+          "metadata_source_id": {
+            "type": "string"
+          },
+          "price_source_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Explicit price source, otherwise the metadata source supplies the price."
+          },
+          "source_image_urls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "existing_core": {
+            "type": "object",
+            "additionalProperties": false,
+            "nullable": true,
+            "required": [
+              "name",
+              "sku",
+              "master_sku",
+              "color",
+              "size",
+              "brand",
+              "description",
+              "currency",
+              "price_minor",
+              "barcode"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "sku": {
+                "type": "string"
+              },
+              "master_sku": {
+                "type": "string"
+              },
+              "color": {
+                "type": "string"
+              },
+              "size": {
+                "type": "string"
+              },
+              "brand": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "currency": {
+                "type": "string"
+              },
+              "price_minor": {
+                "type": "integer",
+                "format": "int64",
+                "nullable": true
+              },
+              "barcode": {
+                "type": "string",
+                "nullable": true
+              }
+            }
+          }
+        }
+      },
+      "OnboardingCatalogPreview": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "digest",
+          "session_revision",
+          "review_revision",
+          "decision_ids",
+          "changes",
+          "expires_at",
+          "repeated"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "session_revision": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,19}$"
+          },
+          "review_revision": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,19}$"
+          },
+          "decision_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnboardingCatalogChange"
+            }
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "repeated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "OnboardingCatalogReceipt": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "preview_id",
+          "digest",
+          "review_revision",
+          "changes",
+          "catalog_only",
+          "repeated"
+        ],
+        "properties": {
+          "preview_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "review_revision": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,19}$"
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnboardingCatalogChange"
+            }
+          },
+          "catalog_only": {
+            "type": "boolean"
+          },
+          "repeated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "OnboardingCatalogProblem": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code",
+              "message",
+              "decision_ids"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "decision_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          }
+        }
+      },
+      "OnboardingCatalogBatch": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "receipt",
+          "committed_at"
+        ],
+        "properties": {
+          "receipt": {
+            "$ref": "#/components/schemas/OnboardingCatalogReceipt"
+          },
+          "committed_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "OnboardingCatalogBatchPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "session_revision",
+          "review_revision"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnboardingCatalogBatch"
+            }
+          },
+          "next_after": {
+            "type": "string"
+          },
+          "session_revision": {
+            "type": "string"
+          },
+          "review_revision": {
+            "type": "string"
+          }
+        }
+      },
+      "HistoricalBackfillInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "shop_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scope_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expected_revision": {
+            "type": "string"
+          },
+          "orders_from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "orders_to": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "shop_id",
+          "scope_id",
+          "expected_revision",
+          "orders_from",
+          "orders_to"
+        ]
+      },
+      "HistoricalResumeInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "shop_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expected_revision": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "shop_id",
+          "expected_revision"
+        ]
+      },
+      "HistoricalLineLinkInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "shop_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "observation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "line_key": {
+            "type": "string"
+          },
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "evidence_fingerprint": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "confirmed": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "shop_id",
+          "observation_id",
+          "line_key",
+          "variant_id",
+          "evidence_fingerprint",
+          "reason",
+          "confirmed"
+        ]
+      },
+      "HistoricalJob": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "session_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scope_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "READING",
+              "PARTIAL",
+              "COMPLETE"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "page_count": {
+            "type": "integer"
+          },
+          "orders_from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "orders_to": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "source_capabilities": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "id",
+          "session_id",
+          "scope_id",
+          "revision",
+          "status",
+          "reason",
+          "page_count",
+          "orders_from",
+          "orders_to",
+          "source_capabilities"
+        ]
+      },
+      "HistoricalCoverage": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "covered_from": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "covered_to": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "source_complete": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "order_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "covered_from",
+          "covered_to",
+          "source_complete",
+          "reason",
+          "order_count"
+        ]
+      },
+      "HistoricalOrderLine": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "external_line_id": {
+            "type": "string"
+          },
+          "external_product_id": {
+            "type": "string"
+          },
+          "external_variant_id": {
+            "type": "string"
+          },
+          "external_listing_id": {
+            "type": "string"
+          },
+          "external_sku": {
+            "type": "string"
+          },
+          "external_status": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "current_quantity": {
+            "type": "integer",
+            "nullable": true
+          },
+          "unfulfilled_quantity": {
+            "type": "integer",
+            "nullable": true
+          },
+          "fulfilled_quantity": {
+            "type": "integer",
+            "nullable": true
+          },
+          "cancelled_quantity": {
+            "type": "integer",
+            "nullable": true
+          },
+          "quantity": {
+            "type": "integer"
+          },
+          "unit_price": {
+            "type": "string",
+            "nullable": true,
+            "pattern": "^(0|[1-9][0-9]{0,15})(\\.[0-9]{1,4})?$"
+          },
+          "line_total": {
+            "type": "string",
+            "nullable": true,
+            "pattern": "^(0|[1-9][0-9]{0,15})(\\.[0-9]{1,4})?$"
+          },
+          "discount_total": {
+            "type": "string",
+            "nullable": true,
+            "pattern": "^(0|[1-9][0-9]{0,15})(\\.[0-9]{1,4})?$"
+          },
+          "tax_total": {
+            "type": "string",
+            "nullable": true,
+            "pattern": "^(0|[1-9][0-9]{0,15})(\\.[0-9]{1,4})?$"
+          },
+          "source_metadata": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "external_line_id",
+          "quantity"
+        ]
+      },
+      "HistoricalRefund": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "external_refund_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "string",
+            "nullable": true,
+            "pattern": "^(0|[1-9][0-9]{0,15})(\\.[0-9]{1,4})?$"
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "external_refund_id",
+          "status",
+          "currency",
+          "observed_at"
+        ]
+      },
+      "HistoricalOrderEvidence": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "external_order_id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "order_state": {
+            "type": "string"
+          },
+          "external_status": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "event_type": {
+            "type": "string"
+          },
+          "lifecycle_target": {
+            "type": "string"
+          },
+          "payment_status": {
+            "type": "string"
+          },
+          "external_order_number": {
+            "type": "string"
+          },
+          "redaction": {
+            "type": "string"
+          },
+          "source_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "external_created_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "total": {
+            "type": "string",
+            "nullable": true,
+            "pattern": "^(0|[1-9][0-9]{0,15})(\\.[0-9]{1,4})?$"
+          },
+          "test": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "amounts": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "nullable": true,
+              "pattern": "^(0|[1-9][0-9]{0,15})(\\.[0-9]{1,4})?$"
+            }
+          },
+          "source_metadata": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "lines_complete": {
+            "type": "boolean"
+          },
+          "expected_line_count": {
+            "type": "integer"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HistoricalOrderLine"
+            }
+          },
+          "refunds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HistoricalRefund"
+            }
+          },
+          "sales_origin": {
+            "type": "string",
+            "enum": [
+              "natural",
+              "self_purchase",
+              "simulated",
+              "hm_seed",
+              "unknown"
+            ],
+            "description": "Trusted source provenance at intake; absent/unknown quarantines sales feed, never inferred from buyer identity or counts."
+          }
+        },
+        "required": [
+          "external_order_id",
+          "revision",
+          "source_at",
+          "order_state",
+          "external_status",
+          "currency",
+          "lines_complete",
+          "expected_line_count",
+          "lines"
+        ]
+      },
+      "HistoricalOrder": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "takeover_eligible": {
+            "type": "boolean",
+            "enum": [
+              false
+            ]
+          },
+          "registry_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "observation_id": {
+            "type": "string"
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "core_order_id": {
+            "type": "string"
+          },
+          "classification": {
+            "type": "string",
+            "enum": [
+              "OBSERVE_ONLY",
+              "AWAITING_RECONCILIATION",
+              "BLOCKED",
+              "QUARANTINED"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "unresolved_lines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "verified_lines": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "order": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/HistoricalOrderEvidence"
+              }
+            ],
+            "nullable": true
+          }
+        },
+        "required": [
+          "takeover_eligible",
+          "registry_id",
+          "observation_id",
+          "fingerprint",
+          "core_order_id",
+          "classification",
+          "reason",
+          "unresolved_lines",
+          "verified_lines",
+          "order"
+        ]
+      },
+      "HistoricalReport": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "total_orders": {
+            "type": "integer"
+          },
+          "job": {
+            "$ref": "#/components/schemas/HistoricalJob"
+          },
+          "coverage": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HistoricalCoverage"
+            }
+          },
+          "orders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HistoricalOrder"
+            }
+          },
+          "next_after": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "total_orders",
+          "job",
+          "coverage",
+          "orders"
+        ]
+      },
+      "UnifiedOrder": {
+        "type": "object",
+        "required": [
+          "id",
+          "href",
+          "core_order_id",
+          "registry_id",
+          "command_order_id",
+          "can_operate",
+          "shop_id",
+          "channel_id",
+          "channel_code",
+          "external_order_id",
+          "reference",
+          "source_date",
+          "kind",
+          "state",
+          "status",
+          "payment_status",
+          "fulfillment_status",
+          "currency",
+          "total_amount",
+          "amount_source",
+          "source_reason"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "href": {
+            "type": "string"
+          },
+          "core_order_id": {
+            "type": "string"
+          },
+          "registry_id": {
+            "type": "string"
+          },
+          "command_order_id": {
+            "type": "string"
+          },
+          "can_operate": {
+            "type": "boolean",
+            "description": "Current backend shop membership and Core ownership permit addressing existing Core commands; each command still checks its own role, lifecycle and native guards. Independent of history line verification."
+          },
+          "shop_id": {
+            "type": "string"
+          },
+          "channel_id": {
+            "type": "string"
+          },
+          "channel_code": {
+            "type": "string"
+          },
+          "external_order_id": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "source_date": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "payment_status": {
+            "type": "string"
+          },
+          "fulfillment_status": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "total_amount": {
+            "type": "string",
+            "nullable": true
+          },
+          "amount_source": {
+            "type": "string"
+          },
+          "source_reason": {
+            "type": "string"
+          }
+        }
+      },
+      "UnifiedMoney": {
+        "type": "object",
+        "required": [
+          "currency",
+          "total_amount",
+          "known_count",
+          "unknown_count"
+        ],
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "total_amount": {
+            "type": "string"
+          },
+          "known_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "unknown_count": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "UnifiedSummary": {
+        "type": "object",
+        "required": [
+          "dataset_revision",
+          "total_count",
+          "history_count",
+          "core_count",
+          "open_count",
+          "blocked_count",
+          "money",
+          "coverage"
+        ],
+        "properties": {
+          "dataset_revision": {
+            "type": "string"
+          },
+          "total_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "history_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "core_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "open_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "blocked_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "money": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnifiedMoney"
+            }
+          },
+          "coverage": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnifiedCoverage"
+            }
+          }
+        }
+      },
+      "UnifiedCoverage": {
+        "type": "object",
+        "required": [
+          "job_id",
+          "session_id",
+          "scope_id",
+          "channel_id",
+          "status",
+          "reason",
+          "requested_from",
+          "requested_to",
+          "observed",
+          "source_capabilities"
+        ],
+        "properties": {
+          "job_id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "scope_id": {
+            "type": "string"
+          },
+          "channel_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requested_from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "requested_to": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "observed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HistoricalCoverage"
+            }
+          },
+          "source_capabilities": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Verified native reader capabilities and source limitations."
+          }
+        }
+      },
+      "UnifiedOrderPage": {
+        "type": "object",
+        "required": [
+          "orders",
+          "summary"
+        ],
+        "properties": {
+          "orders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnifiedOrder"
+            }
+          },
+          "next_cursor": {
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/UnifiedSummary"
+          }
+        }
+      },
+      "UnifiedOrderDetail": {
+        "type": "object",
+        "required": [
+          "verification",
+          "order",
+          "commercial",
+          "latest",
+          "core",
+          "history_link_url",
+          "history_session_id",
+          "dataset_revision"
+        ],
+        "properties": {
+          "verification": {
+            "$ref": "#/components/schemas/UnifiedVerification"
+          },
+          "order": {
+            "$ref": "#/components/schemas/UnifiedOrder"
+          },
+          "commercial": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/HistoricalOrder"
+              }
+            ],
+            "nullable": true
+          },
+          "latest": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/HistoricalOrderEvidence"
+              }
+            ],
+            "nullable": true
+          },
+          "core": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Order"
+              }
+            ],
+            "nullable": true
+          },
+          "history_link_url": {
+            "type": "string",
+            "description": "Empty unless current actor is ADMIN with effective can_manage and a current unreleased scope/account/generation has at least one eligible native unique unverified line. Never construct this URL from Core can_operate."
+          },
+          "history_session_id": {
+            "type": "string"
+          },
+          "dataset_revision": {
+            "type": "string"
+          }
+        }
+      },
+      "UnifiedVerification": {
+        "type": "object",
+        "required": [
+          "can_verify",
+          "reason",
+          "session_id",
+          "registry_id",
+          "observation_id",
+          "evidence_fingerprint",
+          "lines"
+        ],
+        "properties": {
+          "can_verify": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "registry_id": {
+            "type": "string"
+          },
+          "observation_id": {
+            "type": "string"
+          },
+          "evidence_fingerprint": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnifiedLinePermission"
+            }
+          }
+        },
+        "description": "Current server authorization and latest observation context. Use this context, not pinned commercial evidence, for historical line POST. can_verify is true only if at least one lines[].can_verify is true."
+      },
+      "UnifiedLinePermission": {
+        "type": "object",
+        "required": [
+          "line_key",
+          "can_verify",
+          "reason",
+          "verified_variant_id"
+        ],
+        "properties": {
+          "line_key": {
+            "type": "string"
+          },
+          "can_verify": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "verified_variant_id": {
+            "type": "string"
+          }
+        }
+      },
+      "CutoverCount": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "variant_id",
+          "count_basis"
+        ],
+        "properties": {
+          "variant_id": {
+            "type": "string"
+          },
+          "physical_count": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 2000000000
+          },
+          "count_basis": {
+            "type": "string",
+            "enum": [
+              "core_physical_including_unshipped"
+            ]
+          },
+          "unavailable_non_order": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 2000000000
+          },
+          "unavailable_confirmed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CutoverTargetInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "listing_id",
+          "quantity"
+        ],
+        "properties": {
+          "listing_id": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 2000000000
+          },
+          "tiki_zero_consent": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CutoverInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "shop_id",
+          "expected_revision",
+          "counts",
+          "targets"
+        ],
+        "properties": {
+          "shop_id": {
+            "type": "string"
+          },
+          "expected_revision": {
+            "type": "string"
+          },
+          "counts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CutoverCount"
+            },
+            "minItems": 1,
+            "maxItems": 100
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CutoverTargetInput"
+            },
+            "maxItems": 1000
+          }
+        }
+      },
+      "CutoverObligation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "registry_id",
+          "observation_id",
+          "core_order_id",
+          "line_id",
+          "variant_id",
+          "channel_id",
+          "quantity",
+          "accounted",
+          "reason",
+          "evidence_ids"
+        ],
+        "properties": {
+          "registry_id": {
+            "type": "string"
+          },
+          "observation_id": {
+            "type": "string"
+          },
+          "core_order_id": {
+            "type": "string"
+          },
+          "line_id": {
+            "type": "string"
+          },
+          "variant_id": {
+            "type": "string"
+          },
+          "channel_id": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "accounted": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "CutoverTarget": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "listing_id",
+          "channel_id",
+          "platform",
+          "external_product_id",
+          "external_variant_id",
+          "external_sku",
+          "mapping_revision",
+          "generation",
+          "account_key",
+          "snapshot_id",
+          "fingerprint",
+          "current_quantity",
+          "observed_quantity",
+          "in_flight_quantity",
+          "proposed_quantity",
+          "preserved_quantity",
+          "in_write_scope",
+          "requires_checkout_control",
+          "requires_decrease_readback",
+          "tiki_zero_consented",
+          "tiki_zero_consent_required",
+          "issues"
+        ],
+        "properties": {
+          "listing_id": {
+            "type": "string"
+          },
+          "channel_id": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "external_product_id": {
+            "type": "string"
+          },
+          "external_variant_id": {
+            "type": "string"
+          },
+          "external_sku": {
+            "type": "string"
+          },
+          "mapping_revision": {
+            "type": "string"
+          },
+          "generation": {
+            "type": "string"
+          },
+          "account_key": {
+            "type": "string"
+          },
+          "snapshot_id": {
+            "type": "string"
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "current_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "observed_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "in_flight_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "proposed_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "preserved_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "in_write_scope": {
+            "type": "boolean"
+          },
+          "requires_checkout_control": {
+            "type": "boolean"
+          },
+          "requires_decrease_readback": {
+            "type": "boolean"
+          },
+          "tiki_zero_consented": {
+            "type": "boolean"
+          },
+          "tiki_zero_consent_required": {
+            "type": "boolean"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "CutoverRow": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "variant_id",
+          "sku",
+          "physical_count",
+          "count_basis",
+          "unavailable_non_order",
+          "unavailable_confirmed",
+          "managed_core",
+          "current_on_hand",
+          "reserved",
+          "safety_buffer",
+          "inventory_version",
+          "pos_revision",
+          "pos_remaining",
+          "accounted_open_sold",
+          "accounted_open_held",
+          "unreflected_open",
+          "projected_on_hand",
+          "current_ats",
+          "projected_ats",
+          "count_discrepancy",
+          "unallocated",
+          "obligations",
+          "targets",
+          "issues",
+          "reviewable"
+        ],
+        "properties": {
+          "variant_id": {
+            "type": "string"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "physical_count": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "count_basis": {
+            "type": "string"
+          },
+          "unavailable_non_order": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "unavailable_confirmed": {
+            "type": "boolean"
+          },
+          "managed_core": {
+            "type": "boolean"
+          },
+          "current_on_hand": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reserved": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "safety_buffer": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "inventory_version": {
+            "type": "string"
+          },
+          "pos_revision": {
+            "type": "string"
+          },
+          "pos_remaining": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "accounted_open_sold": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "accounted_open_held": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "unreflected_open": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "projected_on_hand": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "current_ats": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "projected_ats": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "count_discrepancy": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "unallocated": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "obligations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CutoverObligation"
+            }
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CutoverTarget"
+            }
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reviewable": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CutoverPreview": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "version",
+          "shop_id",
+          "session_id",
+          "actor_id",
+          "session_revision",
+          "digest",
+          "proof_digest",
+          "created_at",
+          "expires_at",
+          "rows",
+          "coverage",
+          "issues",
+          "preview_only",
+          "can_activate",
+          "reviewable",
+          "stale",
+          "repeated"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "shop_id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "actor_id": {
+            "type": "string"
+          },
+          "session_revision": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "proof_digest": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CutoverRow"
+            }
+          },
+          "coverage": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CutoverCoverage"
+            }
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "preview_only": {
+            "type": "boolean"
+          },
+          "can_activate": {
+            "type": "boolean"
+          },
+          "reviewable": {
+            "type": "boolean"
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "repeated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CutoverCoverage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "channel_id",
+          "scope_id",
+          "run_id",
+          "account_key",
+          "environment",
+          "generation",
+          "covered_from",
+          "covered_to",
+          "observed_at",
+          "last_sequence",
+          "reason"
+        ],
+        "properties": {
+          "channel_id": {
+            "type": "string"
+          },
+          "scope_id": {
+            "type": "string"
+          },
+          "run_id": {
+            "type": "string"
+          },
+          "account_key": {
+            "type": "string"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "generation": {
+            "type": "string"
+          },
+          "covered_from": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "covered_to": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "last_sequence": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "HandoffConfirmInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "shop_id",
+          "expected_revision",
+          "preview_id",
+          "digest",
+          "variant_ids",
+          "window_from",
+          "window_to",
+          "control_all_budget_listings",
+          "confirm_core_effects",
+          "confirm_open_orders",
+          "tiki_zero_listing_ids"
+        ],
+        "properties": {
+          "shop_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expected_revision": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$"
+          },
+          "preview_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "variant_ids": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "window_from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "window_to": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "control_all_budget_listings": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "confirm_core_effects": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "confirm_open_orders": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "tiki_zero_listing_ids": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
+      "HandoffResumeInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "shop_id",
+          "expected_execution_revision"
+        ],
+        "properties": {
+          "shop_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expected_execution_revision": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$"
+          },
+          "reconfirm": {
+            "$ref": "#/components/schemas/HandoffConfirmInput"
+          }
+        }
+      },
+      "HandoffStep": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "listing_id",
+          "phase",
+          "target_quantity",
+          "observed_quantity",
+          "status",
+          "attempts"
+        ],
+        "properties": {
+          "listing_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "phase": {
+            "type": "string",
+            "enum": [
+              "DECREASE",
+              "INCREASE"
+            ]
+          },
+          "target_quantity": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "observed_quantity": {
+            "type": "integer",
+            "minimum": 0,
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PREPARED",
+              "SENDING",
+              "UNKNOWN",
+              "VERIFIED"
+            ]
+          },
+          "attempts": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "HandoffExecution": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "session_id",
+          "shop_id",
+          "preview_id",
+          "revision",
+          "phase",
+          "status",
+          "reason",
+          "core_applied",
+          "window_from",
+          "window_to",
+          "steps",
+          "repeated"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "session_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "shop_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "preview_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$"
+          },
+          "phase": {
+            "type": "string",
+            "enum": [
+              "QUIESCE",
+              "REFRESH",
+              "DECREASE",
+              "CORE",
+              "INCREASE",
+              "VERIFY",
+              "ACTIVATE",
+              "RELEASE",
+              "DONE"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "QUEUED",
+              "RUNNING",
+              "PARTIAL",
+              "BLOCKED",
+              "VERIFIED"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "core_applied": {
+            "type": "boolean"
+          },
+          "window_from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "window_to": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HandoffStep"
+            }
+          },
+          "repeated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "InventoryListing": {
+        "type": "object",
+        "required": [
+          "listing_id",
+          "channel_id",
+          "platform",
+          "external_product_id",
+          "external_variant_id",
+          "external_sku",
+          "mapping_revision",
+          "generation",
+          "account_key",
+          "snapshot_id",
+          "fingerprint",
+          "current_quantity",
+          "observed_quantity",
+          "in_flight_quantity",
+          "proposed_quantity",
+          "preserved_quantity",
+          "in_write_scope",
+          "requires_checkout_control",
+          "requires_decrease_readback",
+          "tiki_zero_consented",
+          "tiki_zero_consent_required",
+          "issues",
+          "channel_name",
+          "listed",
+          "allocation_state",
+          "listing_status"
+        ],
+        "properties": {
+          "listing_id": {
+            "type": "string"
+          },
+          "channel_id": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "external_product_id": {
+            "type": "string"
+          },
+          "external_variant_id": {
+            "type": "string"
+          },
+          "external_sku": {
+            "type": "string"
+          },
+          "mapping_revision": {
+            "type": "string"
+          },
+          "generation": {
+            "type": "string"
+          },
+          "account_key": {
+            "type": "string"
+          },
+          "snapshot_id": {
+            "type": "string"
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "current_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "observed_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "in_flight_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "proposed_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "preserved_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "in_write_scope": {
+            "type": "boolean"
+          },
+          "requires_checkout_control": {
+            "type": "boolean"
+          },
+          "requires_decrease_readback": {
+            "type": "boolean"
+          },
+          "tiki_zero_consented": {
+            "type": "boolean"
+          },
+          "tiki_zero_consent_required": {
+            "type": "boolean"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "channel_name": {
+            "type": "string"
+          },
+          "listed": {
+            "type": "boolean"
+          },
+          "allocation_state": {
+            "type": "string"
+          },
+          "listing_status": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "InventoryVariant": {
+        "type": "object",
+        "required": [
+          "variant_id",
+          "product_id",
+          "sku",
+          "name",
+          "active",
+          "inventory_version",
+          "issues",
+          "listings"
+        ],
+        "properties": {
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "inventory_version": {
+            "type": "string"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "listings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InventoryListing"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "InventoryDirectory": {
+        "type": "object",
+        "required": [
+          "session_id",
+          "session_revision",
+          "selection_only",
+          "as_of",
+          "items",
+          "next_after",
+          "directory_revision"
+        ],
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "session_revision": {
+            "type": "string"
+          },
+          "selection_only": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InventoryVariant"
+            }
+          },
+          "next_after": {
+            "type": "string"
+          },
+          "directory_revision": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SessionCheckpoint": {
+        "type": "object",
+        "required": [
+          "id",
+          "session_id",
+          "kind",
+          "status",
+          "revision",
+          "source_session_revision",
+          "created_at",
+          "updated_at",
+          "expires_at",
+          "page_count",
+          "stale",
+          "detail_url",
+          "requires_detail_read"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "session_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "backfill",
+              "preview",
+              "execution"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "source_session_revision": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "page_count": {
+            "type": "integer"
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "detail_url": {
+            "type": "string"
+          },
+          "requires_detail_read": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "CheckpointDirectory": {
+        "type": "object",
+        "required": [
+          "session_id",
+          "session_revision",
+          "as_of",
+          "items",
+          "next_after"
+        ],
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "session_revision": {
+            "type": "string"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionCheckpoint"
+            }
+          },
+          "next_after": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RelatedOrderInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "shop_id",
+          "snapshot_id",
+          "orders_from",
+          "orders_to"
+        ],
+        "properties": {
+          "shop_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "snapshot_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "orders_from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "orders_to": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "after": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "description": "Read-only page of orders related to the exact snapshot account/product/variant tuple. after is the previous successful partial page ID. No history import or stock mutation."
+      },
+      "RelatedOrderItem": {
+        "type": "object",
+        "required": [
+          "external_order_id",
+          "external_status",
+          "lines"
+        ],
+        "properties": {
+          "external_order_id": {
+            "type": "string"
+          },
+          "external_order_number": {
+            "type": "string"
+          },
+          "external_created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "external_status": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "external_product_id",
+                "external_variant_id",
+                "quantity"
+              ],
+              "properties": {
+                "external_product_id": {
+                  "type": "string"
+                },
+                "external_variant_id": {
+                  "type": "string"
+                },
+                "external_sku": {
+                  "type": "string"
+                },
+                "quantity": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      },
+      "RelatedOrderPage": {
+        "type": "object",
+        "required": [
+          "id",
+          "snapshot_id",
+          "channel_id",
+          "external_product_id",
+          "external_variant_id",
+          "orders_from",
+          "orders_to",
+          "page",
+          "complete",
+          "status",
+          "items",
+          "check_id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "snapshot_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "channel_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "external_product_id": {
+            "type": "string"
+          },
+          "external_variant_id": {
+            "type": "string"
+          },
+          "safe_error_code": {
+            "type": "string"
+          },
+          "next_after": {
+            "type": "string"
+          },
+          "orders_from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "orders_to": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PARTIAL",
+              "COMPLETE",
+              "BLOCKED"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RelatedOrderItem"
+            }
+          },
+          "check_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "description": "complete attests pagination of this read-only check only. It is never history, receipt, order-intake or cutover coverage. items contain only matching lines; header totals, if present, are for the whole native order."
+      },
+      "OnboardingGrouping": {
+        "type": "object",
+        "required": [
+          "state",
+          "progress",
+          "total"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "running",
+              "ready",
+              "partial",
+              "failed",
+              "cancelled"
+            ]
+          },
+          "progress": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "existing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "check": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "options": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "families": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "version": {
+            "type": "string"
           }
         }
       }

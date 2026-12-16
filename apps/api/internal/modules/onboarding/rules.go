@@ -130,7 +130,11 @@ func ComparePair(left, right Snapshot, required []string) (PairResult, error) {
 		codes["DUPLICATE_LISTING"] = true
 		hard = true
 	}
-	if left.Channel == right.Channel {
+	sameChannel := left.Channel == right.Channel
+	if left.ConnectionID != "" && right.ConnectionID != "" {
+		sameChannel = left.ConnectionID == right.ConnectionID
+	}
+	if sameChannel {
 		codes["DUPLICATE_CHANNEL"] = true
 		hard = true
 	}

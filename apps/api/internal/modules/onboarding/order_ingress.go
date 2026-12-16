@@ -58,6 +58,15 @@ func (s *OrderIntake) Prepare(ctx context.Context, event orders.CanonicalOrderEv
 		return e
 	}
 	defer rollbackSession(tx)
+	if s.historicalOnly {
+		found, e := historicalEvent(ctx, tx, event)
+		if e != nil {
+			return e
+		}
+		if !found {
+			return nil
+		}
+	}
 	if e = lockOrder(ctx, tx, OrderDelivery{ShopID: event.ShopID, ChannelID: event.ChannelID, Order: OrderEvidence{ExternalOrderID: event.ExternalOrderID}}); e != nil {
 		return e
 	}
@@ -74,6 +83,15 @@ func (s *OrderIntake) Prepare(ctx context.Context, event orders.CanonicalOrderEv
 	return tx.Commit(ctx)
 }
 func (s *OrderIntake) CaptureTx(ctx context.Context, tx pgx.Tx, event orders.CanonicalOrderEvent) (bool, string, error) {
+	if s.historicalOnly {
+		found, e := historicalEvent(ctx, tx, event)
+		if e != nil {
+			return false, "", e
+		}
+		if !found {
+			return true, "", nil
+		}
+	}
 	d, enabled, e := ingressDelivery(ctx, tx, event)
 	if e != nil {
 		return false, "", e
@@ -84,6 +102,22 @@ func (s *OrderIntake) CaptureTx(ctx context.Context, tx pgx.Tx, event orders.Can
 	r, e := s.receiveTx(ctx, tx, d)
 	if e != nil {
 		return false, "", e
+	}
+	var unownedHistory bool
+	// The caller holds the same external-order advisory lock as backfill. A
+	// first-import/live race therefore either links a pre-existing Core sale or
+	// observes this durable fence before creating any reservation/order.
+	found, e := historicalEvent(ctx, tx, event)
+	if e != nil {
+		return false, "", e
+	}
+	if found {
+		if e = tx.QueryRow(ctx, `SELECT core_order_id IS NULL FROM external_order_registry WHERE id=$1::uuid`, r.RegistryID).Scan(&unownedHistory); e != nil {
+			return false, "", e
+		}
+	}
+	if unownedHistory {
+		return false, "UNADOPTED_SCOPE", nil
 	}
 	if r.Stale || r.Reason == "DELIVERY_CONFLICT" || r.Reason == "AMBIGUOUS_REVISION" || r.Reason == "UNRESOLVED_CONFLICT" || r.Reason == "LINE_REVISION_CONFLICT" || r.Reason == "CORE_ACCOUNT_UNVERIFIED" || r.Reason == "CORE_ACCOUNT_MISMATCH" {
 		return false, r.Reason, nil
@@ -96,11 +130,26 @@ func (s *OrderIntake) CaptureTx(ctx context.Context, tx pgx.Tx, event orders.Can
 		return false, "", e
 	}
 	if selected && r.Disposition != "LIVE" {
-		return false, r.Reason, nil
+		owned, err := handoffOwnedEvent(ctx, tx, event, r.CoreOrderID)
+		if err != nil {
+			return false, "", err
+		}
+		if !owned {
+			return false, r.Reason, nil
+		}
 	}
 	return true, "", nil
 }
 func (s *OrderIntake) LinkCoreTx(ctx context.Context, tx pgx.Tx, event orders.CanonicalOrderEvent, core string) error {
+	if s.historicalOnly {
+		found, e := historicalEvent(ctx, tx, event)
+		if e != nil {
+			return e
+		}
+		if !found {
+			return nil
+		}
+	}
 	d, enabled, e := ingressDelivery(ctx, tx, event)
 	if e != nil {
 		return e
@@ -128,4 +177,17 @@ func (s *OrderIntake) LinkCoreTx(ctx context.Context, tx pgx.Tx, event orders.Ca
 		return ErrOrderIdentity
 	}
 	return nil
+}
+
+func historicalEvent(ctx context.Context, tx pgx.Tx, event orders.CanonicalOrderEvent) (bool, error) {
+	var installed bool
+	if e := tx.QueryRow(ctx, `SELECT to_regclass('historical_order_imports') IS NOT NULL`).Scan(&installed); e != nil {
+		return false, e
+	}
+	if !installed {
+		return false, nil
+	}
+	var found bool
+	e := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM historical_order_imports h JOIN external_order_registry r ON r.id=h.registry_id JOIN external_order_accounts a ON a.id=r.account_id WHERE a.shop_id=$1::uuid AND a.channel_id=$2::uuid AND r.external_order_id=$3)`, event.ShopID, event.ChannelID, event.ExternalOrderID).Scan(&found)
+	return found, e
 }

@@ -4,6 +4,7 @@ package onboarding
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -39,7 +40,11 @@ func scanUpgradeBusinessHash(t *testing.T, f *sessionFixture) string {
 		}
 		data[name] = digest
 	}
-	return sessionHash(data)
+	raw, e := json.Marshal(data)
+	if e != nil {
+		t.Fatal(e)
+	}
+	return string(raw)
 }
 
 func scanRunPages(t *testing.T, w *SessionWorker, n int) {
@@ -54,15 +59,16 @@ func scanRunPages(t *testing.T, w *SessionWorker, n int) {
 func TestScanMigrationUpgradeAndSafeDowngrade(t *testing.T) {
 	f := newSessionFixture(t)
 	ctx := context.Background()
-	addOldListing(t, f, f.woo)
-	before := scanUpgradeBusinessHash(t, f)
 	if e := f.db.Migrate(f.db.MigrationDir, "down-to 128"); e != nil {
 		t.Fatal(e)
 	}
+	addOldListing(t, f, f.woo)
+	before := scanUpgradeBusinessHash(t, f)
 	if e := f.db.Migrate(f.db.MigrationDir, "up"); e != nil {
 		t.Fatal(e)
 	}
-	if scanUpgradeBusinessHash(t, f) != before || orderCount(t, f, "onboarding_channel_controls") != 0 || orderCount(t, f, "onboarding_legacy_write_grants") != 0 {
+	assertScanMigrationDelta26(t, f, before)
+	if orderCount(t, f, "onboarding_channel_controls") != 0 || orderCount(t, f, "onboarding_legacy_write_grants") != 0 {
 		t.Fatal("upgrade changed operating data or granted implicit authority")
 	}
 	session := f.create(t, f.woo)
@@ -76,7 +82,8 @@ func TestScanMigrationUpgradeAndSafeDowngrade(t *testing.T) {
 	if e := f.db.Migrate(f.db.MigrationDir, "down-to 128"); e == nil {
 		t.Fatal("downgrade silently dropped scan history")
 	}
-	if orderCount(t, f, "onboarding_source_runs") != 1 || scanUpgradeBusinessHash(t, f) != before {
+	assertScanMigrationDelta26(t, f, before)
+	if orderCount(t, f, "onboarding_source_runs") != 1 {
 		t.Fatal("refused downgrade changed history/business data")
 	}
 }
@@ -181,5 +188,33 @@ func TestScanReconciliationRemainsRetryableSource(t *testing.T) {
 	}
 	if e = f.s.RetrySource(ctx, f.admin, session.ID, session.Scopes[0].ID, 1, "retry-after-reconciliation"); e != nil {
 		t.Fatalf("partial source cannot be retried: %v", e)
+	}
+}
+
+func assertScanMigrationDelta26(t *testing.T, f *sessionFixture, before string) {
+	t.Helper()
+	var old, current map[string]string
+	if json.Unmarshal([]byte(before), &old) != nil || json.Unmarshal([]byte(scanUpgradeBusinessHash(t, f)), &current) != nil {
+		t.Fatal("invalid upgrade hashes")
+	}
+	for table, hash := range old {
+		if current[table] != hash {
+			t.Errorf("upgrade changed existing operating table %s", table)
+		}
+	}
+	for table := range current {
+		if _, exists := old[table]; !exists {
+			if table == "unified_sku_aliases" {
+				var correct bool
+				if e := f.db.Pool.QueryRow(context.Background(), `SELECT (SELECT count(*) FROM unified_sku_aliases)=(SELECT count(*) FROM product_variants) AND NOT EXISTS(SELECT 1 FROM unified_sku_aliases a LEFT JOIN product_variants v ON v.id=a.variant_id WHERE v.id IS NULL OR a.sku<>v.sku)`).Scan(&correct); e != nil || !correct {
+					t.Fatal("upgrade alias metadata invalid", correct, e)
+				}
+			} else {
+				var n int
+				if e := f.db.Pool.QueryRow(context.Background(), `SELECT count(*) FROM `+pgx.Identifier{table}.Sanitize()).Scan(&n); e != nil || n != 0 {
+					t.Errorf("new migration rows %s %d %v", table, n, e)
+				}
+			}
+		}
 	}
 }

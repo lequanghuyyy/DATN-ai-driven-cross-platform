@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/listingidentity"
 	"html"
 	"math/big"
 	"regexp"
@@ -241,6 +242,9 @@ func (a *ShopifyAdapter) PushProductVersion(ctx context.Context, productID strin
 		return ProductPushResult{}, err
 	}
 	ctx = writegate.Bind(ctx, a.repo.pool, writegate.Target{ChannelID: connection.ChannelID, ProductID: productID})
+	if e := listingidentity.CatalogRewriteAllowed(ctx, a.repo.pool, connection.ChannelID, productID); e != nil {
+		return ProductPushResult{}, e
+	}
 	if err := writegate.CheckContext(ctx); err != nil {
 		return ProductPushResult{}, err
 	}

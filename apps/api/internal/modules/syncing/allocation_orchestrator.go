@@ -728,7 +728,7 @@ func (o *AllocationOrchestrator) recordZeroPreflightBaseline(ctx context.Context
 			OR (c.code='lazada' AND c.environment='production' AND l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL))
 		AND v.id=l.variant_id AND v.is_active AND product.id=v.product_id AND product.status='active'
 		AND l.listed AND l.allocation_state=$10
-		AND l.external_verified_at IS NOT NULL AND l.external_sku=v.sku
+		AND l.external_verified_at IS NOT NULL AND listing_identity_verified(l.id)
 		AND l.quantity_basis='ats' AND l.pushed_version=0
 		AND l.pushed_quantity IS NULL AND l.pushed_at IS NULL
 		AND (c.code<>'shopify' OR l.allocation_state='joining' OR EXISTS(
@@ -844,8 +844,8 @@ func (o *AllocationOrchestrator) validateAllocationPlan(ctx context.Context, pla
 		CASE c.code WHEN 'tiki' THEN EXISTS(SELECT 1 FROM tiki_listing_metadata tm JOIN tiki_connections tc ON tc.channel_id=tm.channel_id WHERE tm.listing_id=l.id AND tm.scope_generation=tc.generation AND tm.scope_verified_at IS NOT NULL AND tm.warehouse_id IS NOT NULL) WHEN 'shopify' THEN COALESCE(l.inventory_tracking_enabled AND l.external_inventory_item_id IS NOT NULL AND l.external_location_id IS NOT NULL,false)
 			WHEN 'woocommerce' THEN COALESCE(l.woocommerce_stock_managed,false)
 			WHEN 'ebay' THEN l.external_offer_id IS NOT NULL AND l.external_marketplace_id IS NOT NULL AND l.merchant_location_key IS NOT NULL
-			WHEN 'lazada' THEN COALESCE(l.external_verified_at IS NOT NULL AND l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL AND l.external_sku=v.sku AND l.quantity_basis='ats',false) ELSE false END,
-		(l.external_verified_at IS NOT NULL AND l.external_sku=v.sku
+			WHEN 'lazada' THEN COALESCE(l.external_verified_at IS NOT NULL AND l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL AND listing_identity_verified(l.id) AND l.quantity_basis='ats',false) ELSE false END,
+		(l.external_verified_at IS NOT NULL AND listing_identity_verified(l.id)
 			AND (NULLIF(l.external_product_id,'') IS NOT NULL OR NULLIF(l.external_offer_id,'') IS NOT NULL OR NULLIF(l.external_listing_id,'') IS NOT NULL)
 			AND NOT EXISTS(SELECT 1 FROM shopify_mapping_issues x WHERE x.channel_id=l.channel_id AND x.external_variant_id=l.external_variant_id
 				UNION ALL SELECT 1 FROM woocommerce_mapping_issues x WHERE x.channel_id=l.channel_id AND x.external_variant_id=l.external_variant_id
@@ -877,7 +877,7 @@ func (o *AllocationOrchestrator) validateAllocationPlan(ctx context.Context, pla
 		if plannedChannelID != item.channelID || plannedChannelCode != item.channelCode || plannedExternalSKU != item.externalSKU {
 			return nil, o.pauseAllocationPlan(ctx, plan.id, "LISTING_MAPPING_CHANGED", "A listing's channel or external SKU mapping changed after preview")
 		}
-		if item.channelCode == "" || item.externalSKU == "" || item.canonicalSKU == "" || item.externalSKU != item.canonicalSKU ||
+		if item.channelCode == "" || item.externalSKU == "" || item.canonicalSKU == "" ||
 			!item.listed || item.quantityBasis != "ats" || !item.mappingVerified || !item.trackingReady || item.publicationState != "published" ||
 			(item.plannedState == "joining" && item.allocationState != "joining") ||
 			(item.plannedState == "continuing" && item.allocationState != "participating") ||

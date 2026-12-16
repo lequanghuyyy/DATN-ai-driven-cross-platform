@@ -92,7 +92,7 @@ func TestWooScanWorkerHTTPToStaging(t *testing.T) {
 		mode, reason string
 		variants     int64
 	}{
-		{"ok", "", 5}, {"empty", "", 0}, {"missing_parent", "", 5}, {"orders", "ORDER_RECONCILIATION_REQUIRED", 5}, {"no_modified", "ORDER_RECONCILIATION_REQUIRED", 5},
+		{"ok", "", 5}, {"empty_plugin_args", "", 5}, {"empty", "", 0}, {"missing_parent", "", 5}, {"orders", "ORDER_RECONCILIATION_REQUIRED", 5}, {"no_modified", "ORDER_RECONCILIATION_REQUIRED", 5},
 		{"site", "WOO_SITE_IDENTITY_UNVERIFIED", 0}, {"timezone", "WOO_TIMEZONE_UNVERIFIED", 0}, {"gmt_filter", "WOO_GMT_FILTER_UNSUPPORTED", 0}, {"version", "WOO_VERSION_CHANGED", 0},
 		{"403", "SOURCE_PERMISSION_DENIED", 0}, {"header", "WOO_PAGINATION_HEADER_MISSING", 0}, {"bad_header", "WOO_PAGE_MISSING", 0}, {"repeat", "WOO_PRODUCT_PAGE_REPEATED", 1},
 		{"parent_id", "WOO_PARENT_ID_MISMATCH", 1}, {"parent_link", "WOO_PARENT_LINK_UNVERIFIED", 1}, {"missing_variation", "WOO_PAGE_MISSING", 1},

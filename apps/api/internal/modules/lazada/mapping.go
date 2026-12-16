@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/listingidentity"
 	"net/url"
 	"sort"
 	"strconv"
@@ -193,6 +194,19 @@ func (r *Repository) mapCatalog(ctx context.Context, channelID string, client *C
 			candidate.Reason = "missing_or_invalid_sku"
 		case counts[row.SellerSKU] > 1 || ids[row.SKUID] > 1:
 			candidate.Reason = "duplicate_remote_sku"
+		}
+		if candidate.Reason == "" {
+			q := listingidentity.QueryRowFunc(func(_ context.Context, sql string, args ...any) pgx.Row { return query(sql, args...) })
+			rel, imported, e := listingidentity.PreserveImported(ctx, q, listingidentity.Request{ShopID: shopID, ChannelID: channelID, ExternalProductID: row.ProductID, ExternalVariantID: row.SKUID, ObservedSKU: row.SellerSKU})
+			if e != nil {
+				return report, e
+			}
+			if imported {
+				candidate.CoreVariantID = rel.VariantID
+				candidate.Status = "already_mapped"
+				report.Candidates = append(report.Candidates, candidate)
+				continue
+			}
 		}
 		var coreStatus, currency string
 		var active bool

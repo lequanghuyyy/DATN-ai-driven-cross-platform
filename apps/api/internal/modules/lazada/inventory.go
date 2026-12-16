@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/listingidentity"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
@@ -30,6 +31,8 @@ type InventoryAdapter struct {
 }
 
 type inventoryListing struct {
+	MappingRevision                                       string
+	IdentityVerified                                      bool
 	ListingID, ChannelID, VariantID, CoreSKU, ExternalSKU string
 	ItemID, SKUID, AllocationState, QuantityBasis         string
 	Listed, Verified, VariantActive, ProductActive        bool
@@ -94,12 +97,20 @@ func (a *InventoryAdapter) loadListing(ctx context.Context, listingID string) (i
 	if errors.Is(err, pgx.ErrNoRows) {
 		return inventoryListing{}, &syncing.RefusedError{Channel: "lazada", Reason: "MAPPING_UNVERIFIED"}
 	}
+	if err == nil {
+		relation, e := listingidentity.Resolve(ctx, a.Pool, listingidentity.Request{ChannelID: state.ChannelID, ListingID: state.ListingID, VariantID: state.VariantID, ExternalProductID: state.ItemID, ExternalVariantID: state.SKUID, ObservedSKU: state.ExternalSKU})
+		if e != nil {
+			return state, e
+		}
+		state.IdentityVerified = relation.CoreSKU == state.CoreSKU
+		state.MappingRevision = relation.Revision
+	}
 	return state, err
 }
 
 func (s inventoryListing) validReadMapping() bool {
 	return s.Listed && s.Verified && s.VariantActive && s.ProductActive &&
-		s.QuantityBasis == "ats" && s.CoreSKU != "" && s.ExternalSKU == s.CoreSKU &&
+		s.QuantityBasis == "ats" && s.CoreSKU != "" && (s.ExternalSKU == s.CoreSKU || s.IdentityVerified) &&
 		s.ItemID != "" && s.SKUID != ""
 }
 
@@ -529,6 +540,9 @@ func (a *InventoryAdapter) Push(ctx context.Context, req syncing.PushRequest) (s
 		result.VerificationStatus, result.EvidenceErrorCode = "UNVERIFIED", "ACCESS_TOKEN_UNAVAILABLE"
 		return result, tokenErr
 	}
+	if err := a.assertCurrent(ctx, req, state); err != nil {
+		return result, err
+	}
 	delta := req.Quantity - before.Quantity
 	mutationErr := a.Client.AdjustSellableQuantity(ctx, token, state.SKUID, delta)
 	result.MutationAcknowledged = mutationErr == nil
@@ -612,7 +626,7 @@ func (a *InventoryAdapter) assertCurrent(ctx context.Context, req syncing.PushRe
 	if err != nil {
 		return err
 	}
-	if !validPushState(current, req) || current.ItemID != old.ItemID || current.SKUID != old.SKUID || current.ExternalSKU != old.ExternalSKU {
+	if !validPushState(current, req) || current.MappingRevision != old.MappingRevision || current.ItemID != old.ItemID || current.SKUID != old.SKUID || current.ExternalSKU != old.ExternalSKU {
 		return &syncing.SupersededError{Channel: "lazada", Reason: "Lazada mapping or Core allocation changed during inventory delivery"}
 	}
 	return nil

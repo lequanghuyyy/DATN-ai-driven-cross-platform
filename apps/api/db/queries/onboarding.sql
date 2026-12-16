@@ -1,7 +1,7 @@
 -- name: GetOnboardingSessionDocument :one
 SELECT jsonb_build_object('id',s.id::text,'shop_id',s.shop_id::text,'created_by',s.created_by::text,
   'run_actor_id',s.run_actor_id::text,'status',s.status,'phase',s.phase,'revision',s.revision::text,
-  'orders_from',s.orders_from,'orders_to',s.orders_to,'created_at',s.created_at,'updated_at',s.updated_at,
+  'scan_mode',s.scan_mode,'orders_from',s.orders_from,'orders_to',s.orders_to,'created_at',s.created_at,'updated_at',s.updated_at,
   'expires_at',s.expires_at,'safe_error_code',s.safe_error_code,
   'scopes',COALESCE((SELECT jsonb_agg(jsonb_build_object('id',c.id::text,'channel_id',c.channel_id::text,
     'platform',c.platform,'environment',c.environment,'connection_generation',c.connection_generation::text,

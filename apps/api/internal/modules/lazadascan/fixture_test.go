@@ -331,6 +331,12 @@ func TestLazadaReadMappingAndOrdinalIDs(t *testing.T) {
 	raw, _ := json.Marshal(f.product(0, "900100"))
 	var p product
 	json.Unmarshal(raw, &p)
+	p.Variation = nil
+	p.SKUs[0].fields["size"] = json.RawMessage(`"EU 42"`)
+	v, err := mapProduct(onboarding.ReadScope{}, "900100", "VN", p, p.SKUs[0])
+	if err != nil || v.Attributes["size"] != "EU 42" || v.Attributes["color_family"] != "Navy" {
+		t.Fatal("missing native SKU fields", err)
+	}
 	old := digest(p)
 	p.SKUs[0].fields["color_family"] = json.RawMessage(`"Red"`)
 	if digest(p) == old {

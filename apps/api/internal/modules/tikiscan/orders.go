@@ -88,7 +88,7 @@ func (r *Reader) orderDetail(ctx context.Context, s onboarding.ReadScope, a auth
 }
 func mapOrder(s onboarding.ReadScope, seller string, p order) (onboarding.OrderDelivery, error) {
 	out := onboarding.OrderDelivery{ShopID: s.ShopID, ChannelID: s.ChannelID, Environment: s.Environment, AccountKey: seller, Generation: s.Generation, Source: "backfill"}
-	o := onboarding.OrderEvidence{ExternalOrderID: string(p.Code), OrderNumber: string(p.Code), Status: p.Status, State: "unknown", Currency: "VND", PaymentStatus: p.Payment.Status, Redaction: "PII_NOT_REQUESTED", Amounts: map[string]*string{}, Lines: []onboarding.OrderLineEvidence{}, SourceMetadata: map[string]string{"seller_id": seller, "timezone": "UTC+07:00", "fulfillment_type": p.Fulfillment, "payment_method": p.Payment.Method, "warehouse_code": id(p.Warehouse.ID), "updated_filter": "DEPRECATED_NOT_USED"}}
+	o := onboarding.OrderEvidence{SalesOrigin: "unknown", ExternalOrderID: string(p.Code), OrderNumber: string(p.Code), Status: p.Status, State: "unknown", Currency: "VND", PaymentStatus: p.Payment.Status, Redaction: "PII_NOT_REQUESTED", Amounts: map[string]*string{}, Lines: []onboarding.OrderLineEvidence{}, SourceMetadata: map[string]string{"seller_id": seller, "timezone": "UTC+07:00", "fulfillment_type": p.Fulfillment, "payment_method": p.Payment.Method, "warehouse_code": id(p.Warehouse.ID), "updated_filter": "DEPRECATED_NOT_USED"}}
 	if !positive(string(p.Code)) || p.Status == "" || p.Items == nil || len(p.Items) == 0 || len(p.Items) > 200 || p.History == nil || len(p.History) > 200 {
 		return out, bad("ORDER_DETAIL_INCOMPLETE")
 	}
@@ -117,12 +117,7 @@ func mapOrder(s onboarding.ReadScope, seller string, p order) (onboarding.OrderD
 		}
 	}
 	o.SourceMetadata["status_histories"] = string(raw(p.History))
-	switch strings.ToLower(p.Status) {
-	case "complete", "closed", "canceled", "cancelled", "delivered", "successful_delivery":
-		o.State = "closed"
-	case "queueing", "processing", "waiting_payment", "picking", "packaging", "ready_to_ship", "shipping", "paid", "holded":
-		o.State = "open"
-	}
+	o.State = nativeOrderState(p.Status)
 	if p.Relation != "" || p.RMA == nil || *p.RMA {
 		o.State = "unknown"
 	}
@@ -160,9 +155,10 @@ func mapOrder(s onboarding.ReadScope, seller string, p order) (onboarding.OrderD
 		} else if !positive(line.ProductID) {
 			return out, bad("ORDER_PRODUCT_ID_INVALID")
 		}
-		if line.Status == "" {
+		lineState := nativeOrderState(line.Status)
+		if lineState == "unknown" || o.State == "closed" && (lineState != "closed" || cancelledStatus(o.Status) != cancelledStatus(line.Status)) {
 			o.State = "unknown"
-		} // never inherit header, confirmation or payment as item status
+		} // native item evidence can invalidate a header, never inherit it or invent quantities
 		line.UnitPrice, e = money(l.Invoice.Price)
 		if e != nil {
 			return out, e
@@ -187,7 +183,24 @@ func mapOrder(s onboarding.ReadScope, seller string, p order) (onboarding.OrderD
 	out.DeliveryKey = "tiki-scan:" + digest([]any{o.ExternalOrderID, o.Revision})
 	return out, nil
 }
+
+func nativeOrderState(status string) string {
+	switch strings.ToLower(status) {
+	case "complete", "closed", "canceled", "cancelled", "delivered", "successful_delivery":
+		return "closed"
+	case "queueing", "processing", "waiting_payment", "picking", "packaging", "ready_to_ship", "shipping", "paid", "holded":
+		return "open"
+	default:
+		return "unknown"
+	}
+}
+func cancelledStatus(status string) bool {
+	return strings.EqualFold(status, "canceled") || strings.EqualFold(status, "cancelled")
+}
 func (r *Reader) ReadOrders(ctx context.Context, s onboarding.ReadScope, in onboarding.PageRequest) (onboarding.OrderReadPage, error) {
+	if s.CatalogOnly {
+		return onboarding.OrderReadPage{}, &onboarding.ReadFailure{Code: "ORDER_AUTHORITY_REQUIRED"}
+	}
 	out := onboarding.OrderReadPage{InputCursor: in.Cursor, CoveredFrom: s.From, CoveredTo: s.To, PaginationVerified: true, Orders: []onboarding.OrderDelivery{}}
 	a, e := r.verify(ctx, s)
 	if e != nil {
@@ -241,6 +254,9 @@ func (r *Reader) ReadOrders(ctx context.Context, s onboarding.ReadScope, in onbo
 	return out, nil
 }
 func (r *Reader) ReadOrder(ctx context.Context, s onboarding.ReadScope, key string) (onboarding.OrderDelivery, error) {
+	if s.CatalogOnly {
+		return onboarding.OrderDelivery{}, &onboarding.ReadFailure{Code: "ORDER_AUTHORITY_REQUIRED"}
+	}
 	a, e := r.verify(ctx, s)
 	if e != nil {
 		return onboarding.OrderDelivery{}, e

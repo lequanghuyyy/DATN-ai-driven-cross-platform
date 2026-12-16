@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"math/big"
 	"strconv"
 	"strings"
 	"time"
@@ -15,6 +16,23 @@ import (
 type ID = lazada.OnboardingID
 type Decimal = lazada.OnboardingDecimal
 type Count int64
+
+// A native inventory observation can exceed the order/page count bound. It
+// stays evidence only; catalog reads never apply it to Core or allocation.
+type stockCount int64
+
+func (n *stockCount) UnmarshalJSON(raw []byte) error {
+	var id ID
+	if json.Unmarshal(raw, &id) != nil || !digits(string(id), true) {
+		return bad("INVALID_STOCK_COUNT")
+	}
+	v, e := strconv.ParseInt(string(id), 10, 64)
+	if e != nil {
+		return bad("INVALID_STOCK_COUNT")
+	}
+	*n = stockCount(v)
+	return nil
+}
 
 func (n *Count) UnmarshalJSON(raw []byte) error {
 	var id ID
@@ -84,6 +102,47 @@ func money(s string) bool {
 	}
 	return true
 }
+
+// Lazada also emits JSON prices such as 9.9912111E7. Expand them exactly;
+// never round through float64 or accept a value beyond the money bounds.
+func catalogMoney(s string) (string, bool) {
+	if money(s) {
+		return s, true
+	}
+	i := strings.IndexAny(s, "eE")
+	if len(s) > 48 || i < 1 || i > 24 {
+		return "", false
+	}
+	parts := strings.Split(s[:i], ".")
+	if len(parts) > 2 || len(parts[0]) > 1 && parts[0][0] == '0' {
+		return "", false
+	}
+	for _, part := range parts {
+		if part == "" {
+			return "", false
+		}
+		for _, digit := range part {
+			if digit < '0' || digit > '9' {
+				return "", false
+			}
+		}
+	}
+	exponent, e := strconv.Atoi(s[i+1:])
+	if e != nil || exponent < -20 || exponent > 20 {
+		return "", false
+	}
+	n, ok := new(big.Rat).SetString(s)
+	if !ok || n.Sign() < 0 {
+		return "", false
+	}
+	value := n.FloatString(4)
+	exact, ok := new(big.Rat).SetString(value)
+	if !ok || exact.Cmp(n) != 0 {
+		return "", false
+	}
+	value = strings.TrimRight(strings.TrimRight(value, "0"), ".")
+	return value, money(value)
+}
 func remoteTime(s string) (time.Time, error) {
 	// Offset-less timestamps are ambiguous and do not become UTC by assumption.
 	for _, layout := range []string{time.RFC3339Nano, "2006-01-02 15:04:05 -0700"} {
@@ -137,13 +196,13 @@ func (p product) id() (string, error) {
 }
 
 type inventory struct {
-	Code     string `json:"warehouseCode"`
-	Channel  string `json:"channelName"`
-	Sellable *Count `json:"sellableQuantity"`
-	Withhold *Count `json:"withholdQuantity"`
-	Occupy   *Count `json:"occupyQuantity"`
-	Physical *Count `json:"quantity"`
-	Total    *Count `json:"totalQuantity"`
+	Code     string      `json:"warehouseCode"`
+	Channel  string      `json:"channelName"`
+	Sellable *stockCount `json:"sellableQuantity"`
+	Withhold *stockCount `json:"withholdQuantity"`
+	Occupy   *stockCount `json:"occupyQuantity"`
+	Physical *stockCount `json:"quantity"`
+	Total    *stockCount `json:"totalQuantity"`
 }
 type sku struct {
 	ID          ID          `json:"SkuId"`
@@ -155,11 +214,11 @@ type sku struct {
 	SpecialFrom string      `json:"special_from_time"`
 	SpecialTo   string      `json:"special_to_time"`
 	Images      []string    `json:"Images"`
-	Sellable    *Count      `json:"sellableQuantity"`
-	AltSellable *Count      `json:"SellableQuantity"`
-	Withhold    *Count      `json:"withholdQuantity"`
-	Occupy      *Count      `json:"occupyQuantity"`
-	Physical    *Count      `json:"quantity"`
+	Sellable    *stockCount `json:"sellableQuantity"`
+	AltSellable *stockCount `json:"SellableQuantity"`
+	Withhold    *stockCount `json:"withholdQuantity"`
+	Occupy      *stockCount `json:"occupyQuantity"`
+	Physical    *stockCount `json:"quantity"`
 	Warehouses  []inventory `json:"multiWarehouseInventories"`
 	FBL         []inventory `json:"fblWarehouseInventories"`
 	Campaigns   []inventory `json:"channelInventories"`
@@ -198,14 +257,14 @@ func pageCount(total *Count, offset, limit, count, maxTotal int) error {
 	}
 	return nil
 }
-func pointer(n *Count) *int64 {
+func pointer(n *stockCount) *int64 {
 	if n == nil {
 		return nil
 	}
 	v := int64(*n)
 	return &v
 }
-func qtyText(n *Count) string {
+func qtyText(n *stockCount) string {
 	if n == nil {
 		return ""
 	}
@@ -233,9 +292,20 @@ func mapProduct(s onboarding.ReadScope, seller, country string, p product, k sku
 	if e != nil {
 		return v, e
 	}
+	if description == "" {
+		description, e = scalar(p.Attributes["short_description"])
+		if e != nil {
+			return v, e
+		}
+	}
 	attrs := map[string]string{}
 	for name, raw := range p.Attributes {
-		if name == "name" || name == "description" {
+		if name == "name" || name == "description" || name == "short_description" || name == "product_warranty" {
+			continue
+		}
+		// This native field contains promotional media, not a variant option.
+		// Product and SKU images are projected from their own image fields.
+		if name == "promotion_whitebkg_image" {
 			continue
 		}
 		x, e := scalar(raw)
@@ -246,19 +316,30 @@ func mapProduct(s onboarding.ReadScope, seller, country string, p product, k sku
 			attrs[name] = x
 		}
 	}
+	// Some categories return native SKU fields without declaring variation.
+	// Never infer the option from size_chart or product descriptions.
+	options := []string{}
+	for _, key := range []string{"color_family", "size"} {
+		if raw := k.fields[key]; len(raw) > 0 && string(raw) != "null" {
+			options = append(options, key)
+		}
+	}
 	for _, option := range p.Variation {
-		if option.Name == "" {
+		options = append(options, option.Name)
+	}
+	for _, name := range options {
+		if name == "" {
 			return v, bad("VARIATION_OPTION_MISSING")
 		}
-		x, e := scalar(k.fields[option.Name])
+		x, e := scalar(k.fields[name])
 		if e != nil {
 			return v, e
 		}
-		if prior, ok := attrs[option.Name]; ok && prior != x {
+		if prior, ok := attrs[name]; ok && prior != x {
 			return v, bad("OPTION_CONFLICT")
 		}
 		if x != "" {
-			attrs[option.Name] = x
+			attrs[name] = x
 		}
 	}
 	status := k.Status
@@ -333,16 +414,19 @@ func mapProduct(s onboarding.ReadScope, seller, country string, p product, k sku
 	}
 	var price *string
 	if k.Price.Value != "" {
-		if !money(k.Price.Value) {
+		value, valid := catalogMoney(k.Price.Value)
+		if !valid {
 			return v, bad("PRICE_INVALID")
 		}
-		value := k.Price.Value
 		price = &value
 	}
 	v = onboarding.VariantSnapshot{ProductID: parent, VariantID: string(k.ID), SKU: k.SellerSKU, Title: title, Description: description, Status: status, Currency: "VND", Attributes: attrs, ImageURLs: images, Stock: stock, Price: price, SourceAt: at, RawAllowed: map[string]json.RawMessage{}}
 	for key, value := range map[string]any{"product_id": v.ProductID, "variant_id": v.VariantID, "sku": v.SKU, "attributes": attrs, "source_metadata": metadata, "source_inventory": rows} {
 		raw, _ := json.Marshal(value)
 		v.RawAllowed[key] = raw
+	}
+	if k.Price.Value != "" {
+		v.RawAllowed["price"], _ = json.Marshal(k.Price.Value)
 	}
 	return v, nil
 }

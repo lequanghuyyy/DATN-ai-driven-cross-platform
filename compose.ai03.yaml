@@ -1,0 +1,44 @@
+# Local opt-in, loaded alongside compose.yaml by scripts/setup.mjs --ai03.
+include:
+  - apps/ai/sku_matching/compose.matcher.yml
+
+services:
+  # Plain 'compose up' must pick up new migrations, routes and Seller assets
+  # even on machines with pre-AI03 images. BuildKit reuses unchanged layers.
+  migrate:
+    pull_policy: build
+  web:
+    pull_policy: build
+    build:
+      args:
+        VITE_AI03_CATALOG_GROUPING: ${AI03_CATALOG_GROUPING:-true}
+  api:
+    pull_policy: build
+    environment:
+      ONBOARDING_ENABLED: "true"
+      ONBOARDING_IMAGE_HOSTS: ${ONBOARDING_IMAGE_HOSTS:-}
+      SKU_MATCHER_URL: http://sku-matcher:8092
+      SKU_MATCHER_API_KEY: ${SKU_MATCHER_API_KEY:?Run node scripts/setup.mjs --ai03}
+    networks: [default, matcher-internal]
+    depends_on:
+      sku-matcher: {condition: service_healthy}
+      ai03-access: {condition: service_completed_successfully}
+
+  ai03-access:
+    image: postgres:17-alpine
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    environment:
+      PGHOST: db
+      PGDATABASE: ${POSTGRES_DB:-datt}
+      PGUSER: ${POSTGRES_USER:-datt}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Run node scripts/setup.mjs first}
+      AI03_GRANT_SINGLE_ADMIN: ${AI03_GRANT_SINGLE_ADMIN:-false}
+    entrypoint: ["psql", "-X", "-w", "-v", "ON_ERROR_STOP=1", "-f", "/bootstrap.sql"]
+    volumes:
+      - ./docker/ai03/access.sql:/bootstrap.sql:ro
+    user: postgres
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: "no"

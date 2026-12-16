@@ -50,7 +50,12 @@ func (s *SessionService) ProtectScan(ctx context.Context, l Lease, caps ReaderCa
 	}
 	defer rollbackSession(tx)
 	var accountKey string
-	if e = tx.QueryRow(ctx, `SELECT account_key FROM external_order_accounts WHERE channel_id=$1::uuid AND shop_id=$2::uuid AND environment=$3`, l.ChannelID, l.ShopID, l.Environment).Scan(&accountKey); e != nil {
+	connection, e := captureConnection(ctx, tx, l.ShopID, l.ChannelID)
+	if e != nil {
+		return "", e
+	}
+	accountKey, e = stableOrderKey(ctx, tx, connection)
+	if e != nil {
 		return "", e
 	}
 	if e = installScanControlTx(ctx, tx, l.ShopID, l.ScopeID, connectionSnapshot{ChannelID: l.ChannelID, Environment: l.Environment, Generation: l.Generation, Hash: l.IdentityHash}, accountKey); e != nil {
@@ -344,6 +349,11 @@ func (s *SessionService) stageSourcePage(ctx context.Context, tx pgx.Tx, l Lease
 		}
 		_, e = tx.Exec(ctx, `UPDATE onboarding_source_runs SET expected_total=$2,seen_count=$3,snapshot_token=$4,catalog_complete=$5,expected_product_total=$6 WHERE id=$1::uuid`, run, expected, count, token, !cp.More, products)
 		if e != nil {
+			return e
+		}
+	}
+	if p.catalog != nil && !p.catalog.Page.More && l.ScanMode == "CATALOG_ONLY" {
+		if _, e := tx.Exec(ctx, `UPDATE onboarding_source_runs SET status='PARTIAL',finished_at=clock_timestamp() WHERE id=$1::uuid`, run); e != nil {
 			return e
 		}
 	}

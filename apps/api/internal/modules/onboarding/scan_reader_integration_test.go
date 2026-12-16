@@ -35,7 +35,7 @@ func (f *fakeNativeScan) ReadCatalog(ctx context.Context, s ReadScope, p PageReq
 	if e := f.f.db.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM onboarding_order_captures WHERE scope_id=$1::uuid)`, s.ScopeID).Scan(&capturing); e != nil {
 		f.t.Fatal(e)
 	}
-	if !capturing {
+	if capturing == s.CatalogOnly {
 		f.t.Fatal("snapshot before BeginCapture")
 	}
 	if f.onCatalog != nil {

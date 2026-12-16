@@ -5,6 +5,7 @@ package testfixtures
 import (
 	"context"
 	"github.com/jackc/pgx/v5"
+	"strings"
 	"sync/atomic"
 )
 
@@ -15,7 +16,10 @@ type PermissionDatabase struct {
 type permissionRow struct{ allowed bool }
 
 func (r permissionRow) Scan(values ...any) error { *(values[0].(*bool)) = r.allowed; return nil }
-func (d *PermissionDatabase) QueryRow(context.Context, string, ...any) pgx.Row {
+func (d *PermissionDatabase) QueryRow(_ context.Context, query string, _ ...any) pgx.Row {
 	d.Queries.Add(1)
+	if strings.Contains(query, "AND NOT listing_identity_verified(l.id)") {
+		return permissionRow{false}
+	}
 	return permissionRow{d.Allowed.Load()}
 }

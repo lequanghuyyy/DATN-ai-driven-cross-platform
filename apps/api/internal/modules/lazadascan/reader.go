@@ -61,11 +61,11 @@ func (r *Reader) verify(ctx context.Context, s onboarding.ReadScope) (auth, erro
 	}
 	var gen int64
 	var from, to time.Time
-	e := r.pool.QueryRow(ctx, `SELECT l.seller_id,l.country,l.generation,sess.orders_from-interval '5 minutes',sess.orders_to
+	e := r.pool.QueryRow(ctx, `SELECT l.seller_id,l.country,l.generation,COALESCE(sess.orders_from-interval '5 minutes','0001-01-01'::timestamptz),COALESCE(sess.orders_to,'0001-01-01'::timestamptz)
  FROM lazada_connections l JOIN channels c ON c.id=l.channel_id JOIN onboarding_scopes os ON os.channel_id=c.id JOIN onboarding_sessions sess ON sess.id=os.session_id
  WHERE l.shop_id=$1::uuid AND l.channel_id=$2::uuid AND os.id=$3::uuid AND sess.id=$4::uuid AND sess.revision=$5 AND os.connection_generation=$6 AND os.identity_hash=$7
  AND os.released_at IS NULL AND sess.status<>'CANCELLED' AND sess.expires_at>clock_timestamp() AND l.status='connected' AND c.status IN ('connected','syncing') AND c.code='lazada' AND c.environment='production'`, s.ShopID, s.ChannelID, s.ScopeID, s.SessionID, s.SessionRevision, s.Generation, s.IdentityHash).Scan(&a.seller, &a.country, &gen, &from, &to)
-	if e != nil || gen != s.Generation || !digits(a.seller, false) || a.country != "vn" || s.AccountKey != a.seller+"|"+a.country || s.IdentityHash != digest([]string{s.ShopID, s.ChannelID, s.Platform, s.Environment, s.AccountKey}) || !s.From.Equal(from) || !s.To.Equal(to) {
+	if e != nil || gen != s.Generation || !digits(a.seller, false) || a.country != "vn" || s.AccountKey != a.seller+"|"+a.country || s.IdentityHash != digest([]string{s.ShopID, s.ChannelID, s.Platform, s.Environment, s.AccountKey}) || !onboarding.ReaderWindowMatches(ctx, r.pool, s, from, to) {
 		return a, bad("CONNECTION_CHANGED")
 	}
 	a.token, e = r.repo.OnboardingToken(ctx, s.ShopID, s.ChannelID, a.seller, a.country, s.Generation, r.client)
@@ -113,6 +113,9 @@ func (r *Reader) Capabilities(ctx context.Context, s onboarding.ReadScope) (onbo
 	}
 	if e = pageCount(p.Data.Total, 0, 1, len(p.Data.Products), 5050); e != nil {
 		return onboarding.ReaderCapabilities{}, e
+	}
+	if s.CatalogOnly {
+		return onboarding.ReaderCapabilities{Version: "1.0.0", Catalog: true, VariantDetail: true, Drafts: false, FamilyCoverage: true}, nil
 	}
 	var o orderPage
 	if e = r.get(ctx, "/orders/get", a.token, orderQuery(s, 0, 1), &o); e != nil {

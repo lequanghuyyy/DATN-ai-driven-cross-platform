@@ -126,6 +126,9 @@ func (f *nativeHTTP) RoundTrip(r *http.Request) (*http.Response, error) {
 			var routes map[string]any
 			json.Unmarshal([]byte(`{"/wc/v3/orders":{"endpoints":[{"methods":["GET"],"args":{"after":{},"before":{},"dates_are_gmt":{}}}]}}`), &routes)
 			p["routes"] = routes
+		case "empty_plugin_args":
+			routes := p["routes"].(map[string]any)
+			routes["/plugin/v1/status"] = map[string]any{"endpoints": []any{map[string]any{"methods": []string{"GET"}, "args": []any{}}}}
 		}
 		payload = p
 	} else if strings.HasSuffix(path, "/system_status") {

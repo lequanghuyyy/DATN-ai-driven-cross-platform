@@ -7,6 +7,7 @@ import type { ProductApiDetail } from '../product.detail.api';
 import { PRODUCT_IMAGE_ACCEPT, prepareProductImage } from '../product.image';
 import { newIdempotencyKey } from '../product.write';
 import { productColorLabel } from '../product.colors';
+import { CatalogImagePicker } from './CatalogImagePicker';
 
 type Preview = { media: ProductMedia; url: string };
 type PendingImage = { id: string; file: File; url: string; width: number; height: number; adjusted: boolean; error?: string; expectedVersion?: number };
@@ -163,6 +164,7 @@ export function ProductMediaManager({ product, canWrite, disabledReason, onUpdat
       <div><p className="font-body text-caption font-semibold uppercase tracking-[0.12em] text-octo-ember">HÌNH ẢNH SẢN PHẨM</p><h2 className="mt-1 font-display text-xl font-bold text-on-surface">Thư viện ảnh</h2><p className="mt-1 font-body text-body-sm text-graphite">Thêm ảnh, chọn ảnh đại diện và sắp xếp thứ tự hiển thị.</p></div>
       <Button size="sm" variant="ghost" disabled={locked} onClick={() => { setError(null); setRefreshRevision((value) => value + 1); }}>Làm mới ảnh</Button>
     </header>
+    {canWrite && <CatalogImagePicker key={product.id} productId={product.id} disabled={locked || !collection} choose={chooseFiles} />}
 
     <div className="flex flex-wrap items-end justify-between gap-3">
       <label className="grid min-w-0 gap-1 font-body text-body-sm font-semibold text-on-surface">Nhóm ảnh

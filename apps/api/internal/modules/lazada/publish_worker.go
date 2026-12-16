@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/listingidentity"
 	"log/slog"
 	"sort"
 	"strings"
@@ -272,6 +273,12 @@ func (p *ProductPublisher) claim(ctx context.Context) (PublishJob, error) {
 
 func (p *ProductPublisher) process(ctx context.Context, job PublishJob) error {
 	ctx = writegate.Bind(ctx, p.Pool, writegate.Target{ChannelID: job.ChannelID, ProductID: job.ProductID})
+	if e := listingidentity.CatalogRewriteAllowed(ctx, p.Pool, job.ChannelID, job.ProductID); e != nil {
+		if errors.Is(e, listingidentity.ErrUnverified) {
+			return p.failJob(ctx, job, "blocked", "IMPORTED_ALIAS_CATALOG_REWRITE_BLOCKED", "IMPORTED_ALIAS_CATALOG_REWRITE_BLOCKED")
+		}
+		return e
+	}
 	if err := writegate.CheckContext(ctx); err != nil {
 		if writegate.IsBlocked(err) {
 			return p.failJob(ctx, job, "blocked", "ONBOARDING_WRITE_BLOCKED", "ONBOARDING_WRITE_BLOCKED")

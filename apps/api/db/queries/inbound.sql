@@ -67,6 +67,29 @@ JOIN product_variants v ON v.id = l.variant_id
 JOIN products p ON p.id = v.product_id
 WHERE c.id = sqlc.arg(channel_id)::text::uuid
   AND c.shop_id = sqlc.arg(shop_id)::text::uuid
+  AND listing_inbound_identity_verified(l.id)
+  AND (l.external_sku=v.sku OR onboarding_variant_write_allowed(l.channel_id,l.variant_id))
+  AND (sqlc.narg(external_product_id)::text IS NULL OR l.external_product_id=sqlc.narg(external_product_id)::text)
+  AND (l.external_sku=v.sku OR (sqlc.narg(external_product_id)::text IS NOT NULL AND sqlc.narg(external_variant_id)::text IS NOT NULL))
+  AND (sqlc.narg(external_listing_id)::text IS NULL
+       OR l.external_sku = sqlc.narg(external_listing_id)::text)
+  AND (sqlc.narg(external_variant_id)::text IS NULL
+       OR l.external_variant_id = sqlc.narg(external_variant_id)::text);
+
+-- name: ResolveReviewedInboundListing :one
+SELECT l.id::text AS listing_id, l.channel_id::text AS channel_id,
+       l.variant_id::text AS variant_id, l.external_sku, l.external_variant_id,
+       l.listed, c.shop_id::text AS shop_id, c.code AS channel_code, c.status AS channel_status,
+       v.sku, v.is_active, v.price_minor, p.name AS product_name, p.currency, p.status AS product_status
+FROM channel_listings l
+JOIN channels c ON c.id = l.channel_id
+JOIN product_variants v ON v.id = l.variant_id
+JOIN products p ON p.id = v.product_id
+WHERE c.id = sqlc.arg(channel_id)::text::uuid
+  AND c.shop_id = sqlc.arg(shop_id)::text::uuid
+  AND listing_identity_verified(l.id)
+  AND (sqlc.narg(external_product_id)::text IS NULL OR l.external_product_id=sqlc.narg(external_product_id)::text)
+  AND (l.external_sku=v.sku OR (sqlc.narg(external_product_id)::text IS NOT NULL AND sqlc.narg(external_variant_id)::text IS NOT NULL))
   AND (sqlc.narg(external_listing_id)::text IS NULL
        OR l.external_sku = sqlc.narg(external_listing_id)::text)
   AND (sqlc.narg(external_variant_id)::text IS NULL

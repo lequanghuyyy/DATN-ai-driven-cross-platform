@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiRequestError } from '../../core/api-error';
+import { ModelRegistry } from './components/ModelRegistry';
 import { AIPage } from './AIPage';
 
 const { getAiRecommendations, getAiFeatures, getAiSettings, setAiSetting, getAiSettingHistory, proposeAiAllocation } = vi.hoisted(() => ({
@@ -57,21 +58,11 @@ describe('AIPage', () => {
     expect(screen.getByRole('heading', { name: 'Không có đề xuất phù hợp' })).toBeInTheDocument();
   });
 
-  it('switches to the model registry, which reads the API', async () => {
+  it('keeps model configuration out of the seller navigation', async () => {
     await renderAI();
-    fireEvent.click(screen.getByRole('tab', { name: 'Chọn mô hình' }));
-    // The registry is no longer a fixture table of invented model names: it is
-    // GET /api/v1/ai/features, and with nothing configured it says so instead of offering a
-    // dropdown of models the backend would never call.
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Mô hình bên ngoài (tuỳ chọn)' })).toBeInTheDocument());
-    // No "cấu hình mô hình" control: choosing a model is a server-side environment change, and
-    // a button that could only ever be disabled teaches the reader the feature is half-built.
-    expect(screen.queryByRole('button', { name: 'Cấu hình mô hình' })).toBeNull();
-    // Three features, so three badges — one per capability, not one summary line that could
-    // hide a single misconfigured slot.
-    expect(screen.getAllByText('Chưa kết nối')).toHaveLength(3);
-    fireEvent.click(screen.getByRole('tab', { name: 'Khi AI gặp sự cố' }));
-    expect(screen.getByRole('heading', { name: 'AI không tự thay đổi tồn kho' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab',{name:'Chọn mô hình'})).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab',{name:'Khi AI gặp sự cố'}));
+    expect(screen.getByRole('heading',{name:'AI không tự thay đổi tồn kho'})).toBeInTheDocument();
   });
 
   it('opens the existing recommendation detail route', async () => {
@@ -332,10 +323,7 @@ describe('AIPage · live API', () => {
 describe('AIPage · per-feature model registry', () => {
   it('offers no choice for a feature with no configured provider', async () => {
     live();
-    render(<AIPage mode="default" />);
-    await waitFor(() => expect(screen.getByLabelText('Trạng thái dự báo')).toBeInTheDocument());
-
-    fireEvent.click(screen.getByRole('tab', { name: /Mô hình/i }));
+    render(<ModelRegistry registry={await getAiFeatures()} loading={false} error={null} retry={() => {}} />);
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Mô hình bên ngoài (tuỳ chọn)' })).toBeInTheDocument());
     expect(screen.getAllByText('Chưa kết nối').length).toBeGreaterThan(0);
     // A dropdown of models the backend would never call is the failure this replaces: it looks
@@ -354,10 +342,7 @@ describe('AIPage · per-feature model registry', () => {
         ready: true, candidates: ['alpha-model', 'zeta-model'],
       }],
     });
-    render(<AIPage mode="default" />);
-    await waitFor(() => expect(screen.getByLabelText('Trạng thái dự báo')).toBeInTheDocument());
-
-    fireEvent.click(screen.getByRole('tab', { name: /Mô hình/i }));
+    render(<ModelRegistry registry={await getAiFeatures()} loading={false} error={null} retry={() => {}} />);
     await waitFor(() => expect(screen.getByText('forecast-model')).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: 'Xem 2 mô hình có thể dùng' }));
     expect(screen.getByText('alpha-model')).toBeInTheDocument();

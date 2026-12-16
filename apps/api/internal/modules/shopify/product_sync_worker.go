@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/listingidentity"
 	"log/slog"
 	"strings"
 	"sync/atomic"
@@ -594,6 +595,9 @@ func publicationAttemptState(requestState string) string {
 }
 
 func productSyncOutcome(err error, attempt int) (state, code string, retryAfter time.Duration) {
+	if errors.Is(err, listingidentity.ErrUnverified) {
+		return "blocked", "IMPORTED_ALIAS_CATALOG_REWRITE_BLOCKED", 0
+	}
 	if writegate.IsBlocked(err) {
 		return "blocked", "ONBOARDING_WRITE_BLOCKED", 0
 	}

@@ -174,7 +174,7 @@ func (s *Service) List(ctx context.Context, productID string) (PublicationCollec
  WHEN 'shopify' THEN COALESCE(l.inventory_tracking_enabled AND l.external_inventory_item_id IS NOT NULL AND l.external_location_id IS NOT NULL,false)
 					WHEN 'ebay' THEN l.external_offer_id IS NOT NULL AND l.external_marketplace_id IS NOT NULL AND l.merchant_location_key IS NOT NULL
 					WHEN 'woocommerce' THEN COALESCE(l.woocommerce_stock_managed,false)
-					WHEN 'lazada' THEN COALESCE(l.external_verified_at IS NOT NULL AND l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL AND l.external_sku=v.sku AND l.quantity_basis='ats',false)
+					WHEN 'lazada' THEN COALESCE(l.external_verified_at IS NOT NULL AND l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL AND listing_identity_verified(l.id) AND l.quantity_basis='ats',false)
 					ELSE false END)::bigint AS tracking_ready_variants,
 				count(DISTINCT l.external_product_id) FILTER (WHERE l.external_product_id IS NOT NULL)::bigint AS remote_products,
 				string_agg(DISTINCT l.external_product_id, ', ' ORDER BY l.external_product_id) FILTER (WHERE l.external_product_id IS NOT NULL) AS remote_product_ids,

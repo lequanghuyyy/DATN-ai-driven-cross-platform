@@ -63,12 +63,12 @@ func (r *Reader) verify(ctx context.Context, s onboarding.ReadScope) (auth, erro
 	}
 	var gen int64
 	var from, to time.Time
-	e := r.pool.QueryRow(ctx, `SELECT t.seller_id,t.sid,t.credential_fingerprint,t.generation,sess.orders_from-interval '5 minutes',sess.orders_to
+	e := r.pool.QueryRow(ctx, `SELECT t.seller_id,t.sid,t.credential_fingerprint,t.generation,COALESCE(sess.orders_from-interval '5 minutes','0001-01-01'::timestamptz),COALESCE(sess.orders_to,'0001-01-01'::timestamptz)
  FROM tiki_connections t JOIN channels c ON c.id=t.channel_id JOIN onboarding_scopes os ON os.channel_id=c.id JOIN onboarding_sessions sess ON sess.id=os.session_id
  WHERE t.shop_id=$1::uuid AND t.channel_id=$2::uuid AND os.id=$3::uuid AND sess.id=$4::uuid AND sess.revision=$5 AND os.connection_generation=$6 AND os.identity_hash=$7
  AND os.released_at IS NULL AND sess.status<>'CANCELLED' AND sess.expires_at>clock_timestamp() AND t.status='connected' AND c.status IN ('connected','syncing') AND c.code='tiki' AND c.environment='production'`, s.ShopID, s.ChannelID, s.ScopeID, s.SessionID, s.SessionRevision, s.Generation, s.IdentityHash).Scan(&a.seller, &a.sid, &a.fp, &gen, &from, &to)
 	identity := a.seller + "|" + a.sid + "|" + a.fp
-	if e != nil || gen != s.Generation || !positive(a.seller) || a.sid == "" || a.fp != tiki.CredentialFingerprint(r.cfg) || a.seller != r.cfg.ExpectedSellerID || s.AccountKey != a.seller || s.IdentityHash != digest([]string{s.ShopID, s.ChannelID, s.Platform, s.Environment, identity}) || !s.From.Equal(from) || !s.To.Equal(to) {
+	if e != nil || gen != s.Generation || !positive(a.seller) || a.sid == "" || a.fp != tiki.CredentialFingerprint(r.cfg) || a.seller != r.cfg.ExpectedSellerID || s.AccountKey != a.seller || s.IdentityHash != digest([]string{s.ShopID, s.ChannelID, s.Platform, s.Environment, identity}) || !onboarding.ReaderWindowMatches(ctx, r.pool, s, from, to) {
 		return a, bad("CONNECTION_CHANGED")
 	}
 	a.token, e = r.repo.OnboardingToken(ctx, s.ShopID, s.ChannelID, a.seller, a.sid, a.fp, s.Generation)
@@ -107,6 +107,14 @@ func (r *Reader) Capabilities(ctx context.Context, s onboarding.ReadScope) (onbo
 	}
 	if e = checkPage(req, 1, 50, nil); e != nil {
 		return onboarding.ReaderCapabilities{}, e
+	}
+	for _, d := range req.Data {
+		if e = checkRequestSellers(d, a.seller); e != nil {
+			return onboarding.ReaderCapabilities{}, e
+		}
+	}
+	if s.CatalogOnly {
+		return onboarding.ReaderCapabilities{Version: "1.0.0", Catalog: true, VariantDetail: true, Drafts: true, FamilyCoverage: true}, nil
 	}
 	var o page[order]
 	if e = r.get(ctx, "/integration/v2/orders", a.token, orderQuery(s, 1), &o); e != nil {
@@ -223,6 +231,9 @@ func (r *Reader) ReadCatalog(ctx context.Context, s onboarding.ReadScope, in onb
 	}
 	seen := map[string]bool{}
 	for _, req := range p.Data {
+		if e = checkRequestSellers(req, a.seller); e != nil {
+			return out, e
+		}
 		if !positive(string(req.ID)) || seen[string(req.ID)] {
 			return out, bad("REQUEST_ID_INVALID")
 		}
@@ -242,6 +253,9 @@ func (r *Reader) ReadCatalog(ctx context.Context, s onboarding.ReadScope, in onb
 		}
 		if d.ID != req.ID || d.Kind != req.Kind || d.State != req.State || d.Products == nil || len(d.Products) == 0 || len(d.Products) > 100 {
 			return out, bad("REQUEST_CHANGED_OR_INCOMPLETE")
+		}
+		if e = checkRequestSellers(d, a.seller); e != nil {
+			return out, e
 		}
 		if req.State == "approved" {
 			for _, p := range d.Products {
@@ -327,6 +341,9 @@ func (r *Reader) ReadVariant(ctx context.Context, s onboarding.ReadScope, parent
 		}
 		if string(req.ID) != requestID || req.Kind != "create_product" || req.State != "drafted" || req.Products == nil || len(req.Products) == 0 || len(req.Products) > 100 {
 			return onboarding.VariantSnapshot{}, bad("REQUEST_CHANGED_OR_INCOMPLETE")
+		}
+		if e = checkRequestSellers(req, a.seller); e != nil {
+			return onboarding.VariantSnapshot{}, e
 		}
 		var found *onboarding.VariantSnapshot
 		for i, p := range req.Products {

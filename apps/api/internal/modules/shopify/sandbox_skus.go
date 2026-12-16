@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha1"
 	"fmt"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/listingidentity"
 	"math/big"
 	"sort"
 	"strings"
@@ -311,6 +312,9 @@ func (a *ShopifyAdapter) ensureSandboxProducts(ctx context.Context, report *Veri
 			return APIObservation{}, false, err
 		}
 		productCtx := writegate.Bind(ctx, a.repo.pool, writegate.Target{ChannelID: connection.ChannelID, ProductID: product.CoreID})
+		if e := listingidentity.CatalogRewriteAllowed(ctx, a.repo.pool, connection.ChannelID, product.CoreID); e != nil {
+			return APIObservation{}, false, e
+		}
 		if err := writegate.CheckContext(productCtx); err != nil {
 			return APIObservation{}, false, err
 		}

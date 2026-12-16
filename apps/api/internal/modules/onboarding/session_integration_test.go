@@ -34,10 +34,14 @@ func mustSessionSQL(t *testing.T, p *pgxpool.Pool, q string, args ...any) {
 	}
 }
 
+// Task20 emits read-model invalidations for staging/preview writes. These are
+// not operational mutations. All non-onboarding Core, native receipt, mapping,
+// stock, order, command and outbox tables remain compared. Authority assertions
+// for onboarding permission tables are separate from this staging-excluding hash. See TestAcceptance26BlockedCatalogDelta.
 func sessionBusinessFingerprint(t *testing.T, p *pgxpool.Pool) string {
 	t.Helper()
 	ctx := context.Background()
-	rows, e := p.Query(ctx, `SELECT tablename FROM pg_tables WHERE schemaname=current_schema() AND tablename NOT LIKE 'onboarding_%' ORDER BY tablename`)
+	rows, e := p.Query(ctx, `SELECT tablename FROM pg_tables WHERE schemaname=current_schema() AND tablename NOT LIKE 'onboarding_%' AND tablename<>'unified_order_changes' ORDER BY tablename`)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -147,7 +151,7 @@ func TestOnboardingIdempotencyScopeAndStaleCommands(t *testing.T) {
 	if _, e = f.s.Create(ctx, f.admin, "create-once", in); !errors.Is(e, ErrSessionConflict) {
 		t.Fatal(e)
 	}
-	if _, e = f.s.Create(ctx, f.admin, "overlap", f.input(f.woo)); !errors.Is(e, ErrSessionConflict) {
+	if _, e = f.s.Create(ctx, f.admin, "overlap", f.input(f.woo)); !errors.Is(e, ErrSessionActive) || !errors.Is(e, ErrSessionConflict) {
 		t.Fatalf("overlap %v", e)
 	}
 	if _, e = f.s.Get(ctx, f.outsider, f.shop, first.ID); !errors.Is(e, ErrSessionForbidden) {

@@ -103,6 +103,9 @@ func orderQuery(s onboarding.ReadScope, f facts, page, limit int) url.Values {
 	return q
 }
 func (r *Reader) ReadOrders(ctx context.Context, s onboarding.ReadScope, req onboarding.PageRequest) (onboarding.OrderReadPage, error) {
+	if s.CatalogOnly {
+		return onboarding.OrderReadPage{}, &onboarding.ReadFailure{Code: "ORDER_AUTHORITY_REQUIRED"}
+	}
 	var out onboarding.OrderReadPage
 	f, e := r.verify(ctx, s)
 	if e != nil {
@@ -167,6 +170,9 @@ func (r *Reader) ReadOrders(ctx context.Context, s onboarding.ReadScope, req onb
 	return out, failure("BOUNDARY_PAGE_LIMIT")
 }
 func (r *Reader) ReadOrder(ctx context.Context, s onboarding.ReadScope, id string) (onboarding.OrderDelivery, error) {
+	if s.CatalogOnly {
+		return onboarding.OrderDelivery{}, &onboarding.ReadFailure{Code: "ORDER_AUTHORITY_REQUIRED"}
+	}
 	f, e := r.verify(ctx, s)
 	if e != nil {
 		return onboarding.OrderDelivery{}, e
@@ -445,7 +451,7 @@ func (r *Reader) detail(ctx context.Context, s onboarding.ReadScope, f facts, id
 		v := fee.FloatString(4)
 		amounts["extra"] = &v
 	}
-	out = onboarding.OrderDelivery{ShopID: s.ShopID, ChannelID: s.ChannelID, Environment: s.Environment, AccountKey: s.AccountKey, Generation: s.Generation, Source: "polling", Order: onboarding.OrderEvidence{ExternalOrderID: id, OrderNumber: o.Number, Revision: o.ModifiedGMT, SourceAt: modified, CreatedAt: &created, State: state, Status: o.Status, Currency: o.Currency, Total: &o.Total, PaymentStatus: payment, Amounts: amounts, SourceMetadata: metadata, Redaction: "PII_NOT_REQUESTED", LinesComplete: true, ExpectedLineCount: len(lines), Lines: lines, Refunds: refunds}}
+	out = onboarding.OrderDelivery{ShopID: s.ShopID, ChannelID: s.ChannelID, Environment: s.Environment, AccountKey: s.AccountKey, Generation: s.Generation, Source: "polling", Order: onboarding.OrderEvidence{SalesOrigin: "unknown", ExternalOrderID: id, OrderNumber: o.Number, Revision: o.ModifiedGMT, SourceAt: modified, CreatedAt: &created, State: state, Status: o.Status, Currency: o.Currency, Total: &o.Total, PaymentStatus: payment, Amounts: amounts, SourceMetadata: metadata, Redaction: "PII_NOT_REQUESTED", LinesComplete: true, ExpectedLineCount: len(lines), Lines: lines, Refunds: refunds}}
 	out.DeliveryKey = "woo-scan:" + hash(out.Order)
 	return out, nil
 }

@@ -27,6 +27,8 @@ func (h SessionHandler) context(r *http.Request) (context.Context, context.Cance
 func sessionHTTPError(w http.ResponseWriter, e error) {
 	status, code, message := 503, "ONBOARDING_UNAVAILABLE", "Onboarding is unavailable"
 	switch {
+	case errors.Is(e, ErrOrderWorkflowRequired):
+		status, code, message = 409, "ORDER_WORKFLOW_REQUIRED", "Use the separate order workflow; product scans do not provide history or cutover coverage"
 	case errors.Is(e, ErrSessionBusy):
 		code, message = "ONBOARDING_BUSY", "Connection state is being updated; retry the same command"
 		w.Header().Set("Retry-After", "1")
@@ -40,6 +42,8 @@ func sessionHTTPError(w http.ResponseWriter, e error) {
 		status, code, message = 409, "ONBOARDING_SINGLE_SHOP_REQUIRED", "Exactly one Core shop must be established"
 	case errors.Is(e, ErrSessionStale):
 		status, code, message = 409, "ONBOARDING_STALE_REVISION", "Reload the session revision"
+	case errors.Is(e, ErrSessionActive):
+		status, code, message = 409, "ONBOARDING_ACTIVE_SESSION", "A selected channel already has an open scan; continue or cancel that scan before starting another"
 	case errors.Is(e, ErrSessionConflict):
 		status, code, message = 409, "ONBOARDING_CONFLICT", "Idempotency payload, active scope or state conflicts"
 	case errors.Is(e, ErrConnectionChanged):
@@ -71,7 +75,7 @@ func (h SessionHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input CreateSession
-	if !httpjson.Object(w, r, &input, map[string]bool{"shop_id": true, "channel_ids": true, "orders_from": true, "orders_to": true}, func(s int, c, m string) { httpjson.WriteError(w, s, c, m) }) {
+	if !httpjson.Object(w, r, &input, map[string]bool{"shop_id": true, "channel_ids": true, "auto_group": true, "orders_from": true, "orders_to": true}, func(s int, c, m string) { httpjson.WriteError(w, s, c, m) }) {
 		return
 	}
 	ctx, cancel := h.context(r)

@@ -104,6 +104,31 @@ func (s *AdjustService) Adjust(ctx context.Context, key string, input AdjustRequ
 	if s == nil || s.pool == nil {
 		return Adjustment{}, ErrUnavailable
 	}
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return Adjustment{}, err
+	}
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = tx.Rollback(cleanup)
+	}()
+	result, err := s.AdjustTx(ctx, tx, key, input)
+	if err != nil {
+		return Adjustment{}, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return Adjustment{}, err
+	}
+	return result, nil
+}
+
+// AdjustTx applies the same audited/idempotent Core command in a caller-owned
+// transaction. The caller must commit the command, ledger and outbox together.
+func (s *AdjustService) AdjustTx(ctx context.Context, tx pgx.Tx, key string, input AdjustRequest) (Adjustment, error) {
+	if s == nil || tx == nil {
+		return Adjustment{}, ErrUnavailable
+	}
 	if !keyPattern.MatchString(key) {
 		return Adjustment{}, ErrAdjustValidation
 	}
@@ -115,15 +140,6 @@ func (s *AdjustService) Adjust(ctx context.Context, key string, input AdjustRequ
 	if err != nil {
 		return Adjustment{}, err
 	}
-	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
-	if err != nil {
-		return Adjustment{}, err
-	}
-	defer func() {
-		cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		_ = tx.Rollback(cleanup)
-	}()
 	q := dbgen.New(tx)
 	claimed, err := q.ClaimInventoryCommand(ctx, dbgen.ClaimInventoryCommandParams{
 		Operation: "adjust", RequestKey: key, Fingerprint: hash,
@@ -206,10 +222,6 @@ func (s *AdjustService) Adjust(ctx context.Context, key string, input AdjustRequ
 		if changed != 1 {
 			return Adjustment{}, ErrInconsistent
 		}
-	}
-	// A commit failure is ambiguous. The caller must retry with the SAME key only.
-	if err := tx.Commit(ctx); err != nil {
-		return Adjustment{}, err
 	}
 	return result.adjustment, nil
 }

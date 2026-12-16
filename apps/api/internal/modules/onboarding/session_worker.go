@@ -64,8 +64,8 @@ func (s *SessionService) claimOne(ctx context.Context, owner, job, session strin
 	}
 	var status string
 	var expired bool
-	e = tx.QueryRow(ctx, `SELECT run_actor_id::text,revision,status,expires_at<=clock_timestamp(),orders_from,orders_to FROM onboarding_sessions WHERE id=$1::uuid FOR UPDATE`, session).
-		Scan(&l.ActorID, &l.Revision, &status, &expired, &l.OrdersFrom, &l.OrdersTo)
+	e = tx.QueryRow(ctx, `SELECT run_actor_id::text,revision,status,expires_at<=clock_timestamp(),COALESCE(orders_from,'0001-01-01'::timestamptz),COALESCE(orders_to,'0001-01-01'::timestamptz),scan_mode FROM onboarding_sessions WHERE id=$1::uuid FOR UPDATE`, session).
+		Scan(&l.ActorID, &l.Revision, &status, &expired, &l.OrdersFrom, &l.OrdersTo, &l.ScanMode)
 	if e != nil {
 		return l, e
 	}
@@ -155,11 +155,11 @@ func (s *SessionService) leaseTx(ctx context.Context, l Lease) (pgx.Tx, error) {
 	if permission != nil && !errors.Is(permission, ErrSessionForbidden) && !errors.Is(permission, ErrSingleShop) {
 		return fail(permission)
 	}
-	var actor, status string
+	var actor, status, mode string
 	var revision int64
 	var expired bool
-	e = tx.QueryRow(ctx, `SELECT run_actor_id::text,revision,status,expires_at<=clock_timestamp() FROM onboarding_sessions WHERE id=$1::uuid AND shop_id=$2::uuid FOR UPDATE`, l.SessionID, l.ShopID).Scan(&actor, &revision, &status, &expired)
-	if e != nil || actor != l.ActorID || revision != l.Revision || (status != "SCANNING" && status != "CREATED") {
+	e = tx.QueryRow(ctx, `SELECT run_actor_id::text,revision,status,expires_at<=clock_timestamp(),scan_mode FROM onboarding_sessions WHERE id=$1::uuid AND shop_id=$2::uuid FOR UPDATE`, l.SessionID, l.ShopID).Scan(&actor, &revision, &status, &expired, &mode)
+	if e != nil || actor != l.ActorID || revision != l.Revision || mode != l.ScanMode || (status != "SCANNING" && status != "CREATED") {
 		return fail(ErrLeaseLost)
 	}
 	var scope, channel, cursor, identityHash, platform, environment string

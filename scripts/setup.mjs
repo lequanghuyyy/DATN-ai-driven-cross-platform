@@ -25,6 +25,24 @@ if (existed) {
 }
 
 const lines = contents.split(/\r?\n/);
+if (process.argv.includes('--ai03')) {
+  // Opt in locally. A clean checkout/CI has no frozen model artifacts.
+  const options = {
+    COMPOSE_PATH_SEPARATOR: ',',
+    COMPOSE_FILE: 'compose.yaml,compose.ai03.yaml',
+    SKU_MATCHER_API_KEY: generatedPassword(),
+    AI03_GRANT_SINGLE_ADMIN: process.argv.includes('--grant-single-admin') ? 'true' : 'false',
+  };
+  for (const [key, value] of Object.entries(options)) {
+    const index = lines.findIndex(line => line.startsWith(key + '='));
+    const current = lines[index]?.slice(key.length + 1);
+    if (index < 0) lines.push(key + '=' + value);
+    else if (!current) lines[index] = key + '=' + value;
+    else if (key.startsWith('COMPOSE_') && current !== value)
+      throw new Error('Existing ' + key + ' conflicts with the AI-03 stack. No changes written.');
+    else if (key === 'AI03_GRANT_SINGLE_ADMIN' && value === 'true') lines[index] = key + '=true';
+  }
+}
 const existingAdminUser = lines.find((line) => line.startsWith('WORDPRESS_ADMIN_USER='))?.slice('WORDPRESS_ADMIN_USER='.length);
 const generatedAdminUser = existingAdminUser && existingAdminUser !== adminUserPlaceholder
   ? existingAdminUser
@@ -52,4 +70,4 @@ for (const key of envKeys) {
 contents = `${lines.join('\n').replace(/\n+$/, '')}\n`;
 writeFileSync(target, contents, { mode: 0o600, flag: existed ? 'w' : 'wx' });
 console.log(`${existed ? 'Updated' : 'Created'} ${fileURLToPath(target)} with local development passwords. Existing non-placeholder values were preserved. Do not commit this file.`);
-console.log('Next: docker compose up --build -d --wait');
+console.log(process.argv.includes('--ai03') ? 'Next: docker compose up' : 'Next: docker compose up --build -d --wait');

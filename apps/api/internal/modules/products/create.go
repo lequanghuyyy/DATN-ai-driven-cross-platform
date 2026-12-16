@@ -165,10 +165,6 @@ func (s *Service) Create(ctx context.Context, key string, input CreateProductReq
 	if err != nil {
 		return Detail{}, err
 	}
-	catalogMetadata, err := json.Marshal(input.ProductCatalogFields)
-	if err != nil {
-		return Detail{}, err
-	}
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return Detail{}, err
@@ -199,31 +195,12 @@ func (s *Service) Create(ctx context.Context, key string, input CreateProductReq
 		return decodeDetail(saved.Response)
 	}
 
-	productID, err := q.CreateProduct(ctx, dbgen.CreateProductParams{
-		Name: input.Name, Category: input.Category, Brand: input.Brand,
-		Description: input.Description, MasterSKU: input.MasterSKU, Currency: input.Currency,
-		CatalogMetadata: catalogMetadata,
-	})
+	productID, _, err := createProductRows(ctx, tx, input)
 	if err != nil {
 		if isUniqueViolation(err) {
 			return Detail{}, ErrProductConflict
 		}
 		return Detail{}, err
-	}
-	for _, variant := range input.Variants {
-		variantID, err := q.CreateProductVariant(ctx, dbgen.CreateProductVariantParams{
-			ProductID: productID, SKU: variant.SKU, Color: variant.Color, Size: variant.Size,
-			PriceMinor: optionalInt64(variant.PriceMinor), Barcode: narg(variant.Barcode),
-		})
-		if err != nil {
-			if isUniqueViolation(err) {
-				return Detail{}, ErrProductConflict
-			}
-			return Detail{}, err
-		}
-		if err := saveVariantDetails(ctx, tx, variantID, variant); err != nil {
-			return Detail{}, err
-		}
 	}
 	if err := q.RecordProductCreate(ctx, dbgen.RecordProductCreateParams{ProductID: productID, RequestKey: key}); err != nil {
 		return Detail{}, err

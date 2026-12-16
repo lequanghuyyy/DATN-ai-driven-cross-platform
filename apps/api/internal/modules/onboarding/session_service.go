@@ -36,6 +36,9 @@ func sessionPGID(value string) pgtype.UUID { var id pgtype.UUID; _ = id.Scan(val
 func sessionDBError(err error) error {
 	var p *pgconn.PgError
 	if errors.As(err, &p) && p.Code == "23505" {
+		if p.ConstraintName == "onboarding_scope_active_channel" {
+			return errors.Join(ErrSessionConflict, ErrSessionActive)
+		}
 		return ErrSessionConflict
 	}
 	return err
@@ -194,6 +197,10 @@ func sessionCommandReplay(ctx context.Context, tx pgx.Tx, shop, actor, key, hash
 	if e = json.Unmarshal(raw, &result); e != nil {
 		return result, false, e
 	}
+	// Responses saved before migration 142 belong to the combined workflow.
+	if result.ScanMode == "" {
+		result.ScanMode = "CATALOG_AND_ORDERS"
+	}
 	result.Repeated = true
 	return result, true, nil
 }
@@ -240,7 +247,12 @@ func (s *SessionService) Create(ctx context.Context, actor, key string, in Creat
 		connections = append(connections, c)
 	}
 	id := newSessionID()
-	_, e = tx.Exec(ctx, `INSERT INTO onboarding_sessions(id,shop_id,created_by,run_actor_id,status,orders_from,orders_to) VALUES($1::uuid,$2::uuid,$3::uuid,$3::uuid,'CREATED',$4,$5)`, id, in.ShopID, actor, in.OrdersFrom, in.OrdersTo)
+	mode := "CATALOG_AND_ORDERS"
+	var from, to any = in.OrdersFrom, in.OrdersTo
+	if in.OrdersFrom.IsZero() && in.OrdersTo.IsZero() {
+		mode, from, to = "CATALOG_ONLY", nil, nil
+	}
+	_, e = tx.Exec(ctx, `INSERT INTO onboarding_sessions(id,shop_id,created_by,run_actor_id,status,orders_from,orders_to,scan_mode) VALUES($1::uuid,$2::uuid,$3::uuid,$3::uuid,'CREATED',$4,$5,$6)`, id, in.ShopID, actor, from, to, mode)
 	if e != nil {
 		return empty, e
 	}
@@ -264,6 +276,14 @@ func (s *SessionService) Create(ctx context.Context, actor, key string, in Creat
 		}
 		_, e = tx.Exec(ctx, `INSERT INTO onboarding_jobs(session_id,scope_id,session_revision) VALUES($1::uuid,$2::uuid,1)`, id, scope)
 		if e != nil {
+			return empty, e
+		}
+	}
+	if in.AutoGroup {
+		if !in.OrdersFrom.IsZero() {
+			return empty, ErrSessionInvalid
+		}
+		if _, e = tx.Exec(ctx, `INSERT INTO onboarding_grouping_runs(session_id,actor_id,revision) VALUES($1,$2,1)`, id, actor); e != nil {
 			return empty, e
 		}
 	}
@@ -418,6 +438,9 @@ func (s *SessionService) Command(ctx context.Context, actor, id, key, operation 
 		}
 		if e == nil {
 			e = restartStagingForRevision(ctx, tx, id)
+			if e == nil {
+				_, e = tx.Exec(ctx, `UPDATE onboarding_grouping_runs SET revision=$2,actor_id=$3,state='waiting',token=NULL,lease_until=NULL,progress=0,total=0,result=NULL,checkpoint='{}' WHERE session_id=$1 AND state<>'cancelled'`, id, current+1, actor)
+			}
 		}
 	}
 	if e != nil {

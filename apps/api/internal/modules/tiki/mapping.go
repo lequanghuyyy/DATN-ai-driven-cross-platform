@@ -50,6 +50,7 @@ type coreVariant struct {
 type existingListing struct {
 	ID, VariantID, ProductID, SKU, TikiSKU string
 	Verified                               bool
+	Imported                               bool
 	Revision                               string
 }
 
@@ -84,6 +85,14 @@ func mappingReport(products []Product, core []coreVariant, existing []existingLi
 		id := string(p.ProductID)
 		seen[id] = true
 		c := MappingCandidate{ProductID: id, TikiSKU: p.SKU, SellerSKU: p.OriginalSKU, Status: "eligible", ActiveState: activeState(p)}
+		if l := byProduct[id]; l.Imported && l.SKU == p.OriginalSKU && l.TikiSKU == p.SKU && skus[p.OriginalSKU] == 1 && tikiSKUs[p.SKU] == 1 {
+			c.CoreVariantID = l.VariantID
+			c.Status = "already_mapped"
+			c.Verified = true
+			report.Candidates = append(report.Candidates, c)
+			continue
+		}
+
 		switch {
 		case p.OriginalSKU == "" || p.OriginalSKU != strings.TrimSpace(p.OriginalSKU) || len(p.OriginalSKU) > 128:
 			c.Reason = "missing_or_invalid_sku"
@@ -248,7 +257,7 @@ func loadMappingState(ctx context.Context, tx pgx.Tx, channel string, products [
 		return nil, nil, "", err
 	}
 	rows, err = tx.Query(ctx, `SELECT l.id::text,l.variant_id::text,COALESCE(l.external_product_id,''),l.external_sku,
-		COALESCE(m.tiki_sku,''),l.external_verified_at IS NOT NULL,
+		COALESCE(m.tiki_sku,''),l.external_verified_at IS NOT NULL,(l.external_sku<>v.sku AND listing_identity_verified(l.id)),
 		md5(to_jsonb(l)::text||COALESCE(to_jsonb(m)::text,'')||l.xmin::text||COALESCE(m.xmin::text,'')||p.shopify_sync_version::text)
 		FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id JOIN products p ON p.id=v.product_id
 		LEFT JOIN tiki_listing_metadata m ON m.listing_id=l.id AND m.channel_id=l.channel_id
@@ -259,7 +268,7 @@ func loadMappingState(ctx context.Context, tx pgx.Tx, channel string, products [
 	existing := []existingListing{}
 	for rows.Next() {
 		var l existingListing
-		if err = rows.Scan(&l.ID, &l.VariantID, &l.ProductID, &l.SKU, &l.TikiSKU, &l.Verified, &l.Revision); err != nil {
+		if err = rows.Scan(&l.ID, &l.VariantID, &l.ProductID, &l.SKU, &l.TikiSKU, &l.Verified, &l.Imported, &l.Revision); err != nil {
 			rows.Close()
 			return nil, nil, "", err
 		}
@@ -462,6 +471,10 @@ func applyMappings(ctx context.Context, tx pgx.Tx, channel string, products []Pr
 	}
 	for _, issue := range report.Issues {
 		for _, l := range existing {
+			// An exact-SKU import cannot invalidate a separately approved alias.
+			if l.Imported {
+				continue
+			}
 			if l.ProductID != issue.ProductID && l.SKU != issue.SellerSKU && l.VariantID != issue.CoreVariantID {
 				continue
 			}
@@ -474,6 +487,15 @@ func applyMappings(ctx context.Context, tx pgx.Tx, channel string, products []Pr
 		}
 	}
 	for i, c := range report.Candidates {
+		preserved := false
+		for _, l := range existing {
+			if l.Imported && l.ProductID == c.ProductID {
+				preserved = true
+			}
+		}
+		if preserved {
+			continue
+		}
 		p := byID[c.ProductID]
 		var listing string
 		err := tx.QueryRow(ctx, `INSERT INTO channel_listings(channel_id,variant_id,external_sku,external_product_id,external_variant_id,

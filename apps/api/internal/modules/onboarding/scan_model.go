@@ -15,6 +15,12 @@ type ReaderCapabilities struct {
 	FamilyCoverage                                        bool
 }
 type ReadScope struct {
+	CatalogOnly                   bool
+	OrderCheckID, OrderCheckToken string
+	// Historical jobs carry a DB-verified leased subwindow. Empty retains the
+	// original exact scan/capture overlap window in every native adapter.
+	CutoverID, CutoverLeaseToken                                                           string
+	HistoryJobID, HistoryLeaseToken                                                        string
 	ShopID, SessionID, ScopeID, ChannelID, Platform, Environment, AccountKey, IdentityHash string
 	Generation, SessionRevision                                                            int64
 	From, To                                                                               time.Time

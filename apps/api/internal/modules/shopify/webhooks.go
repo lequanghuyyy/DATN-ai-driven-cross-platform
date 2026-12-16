@@ -778,7 +778,12 @@ func (a ShopifyOrderAdapter) Normalize(raw []byte) (orders.CanonicalOrderEvent, 
 		}
 		line := orders.CanonicalOrderLine{Quantity: item.Quantity, ExternalListingID: strings.TrimSpace(item.SKU)}
 		line.ExternalLineID = shopifyScalar(item.ID)
-		line.ExternalProductID = shopifyScalar(item.ProductID)
+		if len(item.ProductID) > 0 && string(item.ProductID) != "null" {
+			line.ExternalProductID, err = shopifyGID(item.ProductID, "Product")
+			if err != nil {
+				return orders.CanonicalOrderEvent{}, orders.ErrValidation
+			}
+		}
 		line.SKU, line.ProductName = strings.TrimSpace(item.SKU), strings.TrimSpace(item.Title)
 		line.OriginalUnitPrice, line.DiscountTotal = externalAmount(item.Price), externalAmount(item.TotalDiscount)
 		if item.Price != "" {

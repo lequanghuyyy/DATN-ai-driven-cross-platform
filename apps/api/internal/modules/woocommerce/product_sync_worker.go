@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/listingidentity"
 	"log/slog"
 	"math/big"
 	"net/url"
@@ -213,6 +214,12 @@ func (w *WooProductSyncWorker) claim(ctx context.Context) (wooProductJob, error)
 
 func (w *WooProductSyncWorker) process(ctx context.Context, job wooProductJob) error {
 	ctx = writegate.Bind(ctx, w.Pool, writegate.Target{ChannelID: job.ChannelID, ProductID: job.ProductID})
+	if e := listingidentity.CatalogRewriteAllowed(ctx, w.Pool, job.ChannelID, job.ProductID); e != nil {
+		if errors.Is(e, listingidentity.ErrUnverified) {
+			return w.finishError(ctx, job, &ClientError{Code: "IMPORTED_ALIAS_CATALOG_REWRITE_BLOCKED"}, "blocked")
+		}
+		return e
+	}
 	if err := writegate.CheckContext(ctx); err != nil {
 		if writegate.IsBlocked(err) {
 			return w.finishError(ctx, job, err, "blocked")

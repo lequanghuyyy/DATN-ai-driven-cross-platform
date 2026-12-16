@@ -495,12 +495,27 @@ func (s *InboundService) applyInboundTx(ctx context.Context, tx pgx.Tx, q *dbgen
 	}
 
 	if event.EventType == InboundCancelled {
+		if ok, e := inboundAliasLifecycleReady(ctx, tx, event); e != nil {
+			return InboundResult{}, e
+		} else if !ok {
+			return s.updateInbound(ctx, q, eventRowID, InboundQuarantined, reasonMappingMissing, "approved external identity changed or is not active", nil, nil)
+		}
 		return s.processInboundCancellation(ctx, tx, q, event, eventRowID)
 	}
 	if event.EventType == InboundUpdated {
+		if ok, e := inboundAliasLifecycleReady(ctx, tx, event); e != nil {
+			return InboundResult{}, e
+		} else if !ok {
+			return s.updateInbound(ctx, q, eventRowID, InboundQuarantined, reasonMappingMissing, "approved external identity changed or is not active", nil, nil)
+		}
 		return s.processInboundOrderUpdate(ctx, tx, q, event, eventRowID)
 	}
 	if event.EventType == InboundPaymentObserved {
+		if ok, e := inboundAliasLifecycleReady(ctx, tx, event); e != nil {
+			return InboundResult{}, e
+		} else if !ok {
+			return s.updateInbound(ctx, q, eventRowID, InboundQuarantined, reasonMappingMissing, "approved external identity changed or is not active", nil, nil)
+		}
 		return s.processInboundPaymentObservation(ctx, tx, q, event, eventRowID)
 	}
 
@@ -587,6 +602,28 @@ func (s *InboundService) applyInboundTx(ctx context.Context, tx pgx.Tx, q *dbgen
 	}
 	result.OrderID = order.ID
 	return result, nil
+}
+
+func inboundAliasLifecycleReady(ctx context.Context, tx pgx.Tx, event CanonicalOrderEvent) (bool, error) {
+	var installed bool
+	if err := tx.QueryRow(ctx, `SELECT to_regprocedure('onboarding_order_effect_allowed(uuid,uuid)') IS NOT NULL`).Scan(&installed); err != nil {
+		return false, err
+	}
+	predicate := "NOT onboarding_variant_write_allowed(l.channel_id,l.variant_id) OR NOT l.listed"
+	if installed {
+		predicate = "NOT onboarding_order_effect_allowed(l.channel_id,l.variant_id)"
+	}
+	var invalid bool
+	// A catalog-linked listing keeps its reviewed identity requirements even
+	// when a later Core/native rename makes the two SKU strings equal.
+	q := `SELECT EXISTS(SELECT 1 FROM orders o JOIN order_items oi ON oi.order_id=o.id JOIN channel_listings l ON l.channel_id=o.channel_id AND l.variant_id=oi.variant_id JOIN product_variants v ON v.id=oi.variant_id
+ WHERE o.shop_id=$1::uuid AND o.channel_id=$2::uuid AND o.external_id=$3
+ AND (l.external_sku<>v.sku OR EXISTS(SELECT 1 FROM onboarding_catalog_identities i WHERE i.listing_id=l.id))
+ AND (NOT listing_identity_verified(l.id) OR REVIEWED_EFFECT_PREDICATE
+ OR ($4<>'' AND onboarding_current_generation(l.channel_id)::text<>$4)))`
+	q = strings.Replace(q, "REVIEWED_EFFECT_PREDICATE", predicate, 1)
+	e := tx.QueryRow(ctx, q, event.ShopID, event.ChannelID, event.ExternalOrderID, event.ConnectionGeneration).Scan(&invalid)
+	return !invalid, e
 }
 
 func (s *InboundService) processInboundOrderUpdate(ctx context.Context, tx pgx.Tx, q *dbgen.Queries, event CanonicalOrderEvent, eventRowID string) (InboundResult, error) {
@@ -855,9 +892,30 @@ func (s *InboundService) resolveInboundLines(ctx context.Context, tx pgx.Tx, q *
 	for _, line := range event.Lines {
 		row, err := q.ResolveInboundListing(ctx, dbgen.ResolveInboundListingParams{
 			ShopID: event.ShopID, ChannelID: event.ChannelID,
+			ExternalProductID: nullableText(line.ExternalProductID),
 			ExternalListingID: nullableText(line.ExternalListingID),
 			ExternalVariantID: nullableText(line.ExternalVariantID),
 		})
+		if errors.Is(err, pgx.ErrNoRows) && line.ExternalProductID != "" && line.ExternalVariantID != "" {
+			if reviewed, ok := s.intake.(interface {
+				ApprovedListingTx(context.Context, pgx.Tx, string) (bool, error)
+			}); ok {
+				candidate, lookupErr := q.ResolveReviewedInboundListing(ctx, dbgen.ResolveReviewedInboundListingParams{ShopID: event.ShopID, ChannelID: event.ChannelID, ExternalProductID: nullableText(line.ExternalProductID), ExternalListingID: nullableText(line.ExternalListingID), ExternalVariantID: nullableText(line.ExternalVariantID)})
+				if lookupErr == nil {
+					allowed, gateErr := reviewed.ApprovedListingTx(ctx, tx, candidate.ListingID)
+					if gateErr != nil {
+						return nil, nil, "", gateErr
+					}
+					if allowed {
+						row = dbgen.ResolveInboundListingRow(candidate)
+						err = nil
+					}
+				} else if !errors.Is(lookupErr, pgx.ErrNoRows) {
+					return nil, nil, "", lookupErr
+				}
+			}
+		}
+
 		key := line.ExternalListingID
 		if key == "" {
 			key = line.ExternalVariantID
@@ -875,12 +933,32 @@ func (s *InboundService) resolveInboundLines(ctx context.Context, tx pgx.Tx, q *
 			continue
 		}
 		ready := row.Listed
+		if row.ExternalSKU != row.SKU && row.ChannelCode != "tiki" {
+			observed := line.ExternalListingID
+			if observed == "" {
+				observed = line.SKU
+			}
+			if observed != row.ExternalSKU || line.SKU != "" && line.SKU != row.ExternalSKU {
+				missing = append(missing, key)
+				continue
+			}
+		}
+		if row.ExternalSKU != row.SKU && event.ConnectionGeneration != "" {
+			var current string
+			if e := tx.QueryRow(ctx, `SELECT onboarding_current_generation($1::uuid)::text`, event.ChannelID).Scan(&current); e != nil {
+				return nil, nil, "", e
+			}
+			if current != event.ConnectionGeneration {
+				missing = append(missing, key)
+				continue
+			}
+		}
 		if row.ChannelCode == "tiki" {
 			err := tx.QueryRow(ctx, `SELECT true FROM channel_listings l
 				JOIN tiki_listing_metadata m ON m.listing_id=l.id JOIN product_variants v ON v.id=l.variant_id
 				JOIN products p ON p.id=v.product_id
 				WHERE l.id=$1::uuid AND l.external_verified_at IS NOT NULL AND m.tiki_sku=$2
-				AND m.seller_sku=v.sku AND l.external_sku=v.sku AND v.sku=$3 AND p.is_active
+				AND m.seller_sku=l.external_sku AND listing_identity_verified(l.id) AND v.sku=$3 AND p.is_active
 				FOR SHARE OF l,m,v,p`, row.ListingID, line.ExternalSKU, row.SKU).Scan(&ready)
 			if errors.Is(err, pgx.ErrNoRows) {
 				ready = false
@@ -888,6 +966,17 @@ func (s *InboundService) resolveInboundLines(ctx context.Context, tx pgx.Tx, q *
 				return nil, nil, "", err
 			}
 		}
+		if !ready {
+			if reviewed, ok := s.intake.(interface {
+				ApprovedListingTx(context.Context, pgx.Tx, string) (bool, error)
+			}); ok {
+				ready, err = reviewed.ApprovedListingTx(ctx, tx, row.ListingID)
+				if err != nil {
+					return nil, nil, "", err
+				}
+			}
+		}
+
 		if !ready || !row.IsActive || row.ProductStatus != "active" || !row.PriceMinor.Valid {
 			missing = append(missing, key)
 			continue

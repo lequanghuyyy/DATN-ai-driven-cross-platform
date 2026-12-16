@@ -4,6 +4,8 @@ package onboarding
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"testing"
@@ -29,14 +31,20 @@ func TestOrderR1HistoricalAccountBeforeFirstBind(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			f := newSessionFixture(t)
 			ctx := context.Background()
-			addOldListing(t, f, f.lazadaA)
 			if mode == "legacy_without_proof" {
 				if e := f.db.Migrate(f.db.MigrationDir, "down-to 126"); e != nil {
 					t.Fatal(e)
 				}
 			}
+			addOldListing(t, f, f.lazadaA)
 			created := authoredCanonical(f, f.lazadaA, "provenance-first-bind")
-			legacy, e := receiveAuthored(t, orders.NewInboundService(f.db.Pool), created)
+			var legacy orders.InboundResult
+			var e error
+			if mode == "legacy_without_proof" {
+				legacy = authoredLegacy126Order(t, f, created)
+			} else {
+				legacy, e = receiveAuthored(t, orders.NewInboundService(f.db.Pool), created)
+			}
 			if e != nil || legacy.Status != orders.InboundProcessed {
 				t.Fatalf("legacy creation failed: %v %#v", e, legacy)
 			}
@@ -122,15 +130,14 @@ func TestOrderR1HistoricalAccountBeforeFirstBind(t *testing.T) {
 func TestOrderR1UpgradeDisarmsBlindLinksAndOldReadbacks(t *testing.T) {
 	f := newSessionFixture(t)
 	ctx := context.Background()
-	addOldListing(t, f, f.woo)
 	if e := f.db.Migrate(f.db.MigrationDir, "down-to 126"); e != nil {
 		t.Fatal(e)
 	}
+	// Author the legacy listing on its original schema, not newer append-only metadata.
+	addOldListing(t, f, f.woo)
 	event := authoredCanonical(f, f.woo, "pre-fix-link")
-	core, e := receiveAuthored(t, orders.NewInboundService(f.db.Pool), event)
-	if e != nil {
-		t.Fatal(e)
-	}
+	core := authoredLegacy126Order(t, f, event)
+	var e error
 	account := newSessionID()
 	registry := newSessionID()
 	mustSessionSQL(t, f.db.Pool, `INSERT INTO external_order_accounts(id,shop_id,channel_id,platform,environment,account_key) VALUES($1::uuid,$2::uuid,$3::uuid,'woocommerce','development','http://fixture.invalid')`, account, f.shop, f.woo)
@@ -516,4 +523,31 @@ func TestOrderR6CaptureReconciliationWithoutLatest(t *testing.T) {
 			t.Logf("%s: Finish/Status=%s latest=%t sealed=%t; Core/inventory unchanged, takeover=false", mode, want, latest, sealed)
 		})
 	}
+}
+
+// Build pre127 data on pre127 schema. Current InboundService intentionally needs
+// newer identity resolvers; it is not an old binary. Core's normal command still
+// records the actual sale/stock obligation; only historical source/audit is authored.
+func authoredLegacy126Order(t *testing.T, f *sessionFixture, event orders.CanonicalOrderEvent) orders.InboundResult {
+	t.Helper()
+	var variant string
+	if e := f.db.Pool.QueryRow(context.Background(), `SELECT v.sku FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id WHERE channel_id=$1::uuid LIMIT 1`, event.ChannelID).Scan(&variant); e != nil {
+		t.Fatal(e)
+	}
+	core, e := orders.NewService(f.db.Pool).Create(context.Background(), "legacy126-"+event.ExternalOrderID, orders.CreateRequest{Reference: "LEGACY126-" + event.ExternalOrderID, Lines: []orders.Line{{SKU: variant, Quantity: 2}}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	mustSessionSQL(t, f.db.Pool, `UPDATE orders SET shop_id=$2::uuid,channel_id=$3::uuid,channel_code=(SELECT code FROM channels WHERE id=$3::uuid),external_id=$4 WHERE id=$1::uuid`, core.ID, f.shop, event.ChannelID, event.ExternalOrderID)
+	raw, e := json.Marshal(event)
+	if e != nil {
+		t.Fatal(e)
+	}
+	hash := fmt.Sprintf("%x", sha256.Sum256(raw))
+	var record string
+	e = f.db.Pool.QueryRow(context.Background(), `INSERT INTO inbound_order_events(shop_id,channel_id,external_order_id,external_event_id,event_type,external_status,event_timestamp,currency,payload,payload_fingerprint,status,internal_order_id,processed_at) VALUES($1::uuid,$2::uuid,$3,$4,'created',$5,$6,'VND',$7,$8,'processed',$9::uuid,clock_timestamp()) RETURNING id::text`, f.shop, event.ChannelID, event.ExternalOrderID, event.EventID, event.ExternalStatus, event.EventTimestamp, raw, hash, core.ID).Scan(&record)
+	if e != nil {
+		t.Fatal(e)
+	}
+	return orders.InboundResult{EventRecordID: record, EventID: event.EventID, Status: orders.InboundProcessed, OrderID: core.ID}
 }

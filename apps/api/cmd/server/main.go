@@ -87,7 +87,7 @@ func run(logger *slog.Logger) error {
 	// This worker owns only session/staging/audit state. Register reviewed read-only
 	// adapters here; sources without an adapter retain ADAPTER_NOT_READY.
 	var onboardingService *onboarding.SessionService
-	var orderIntake orders.OrderIntakeGate
+	var orderIntake orders.OrderIntakeGate = onboarding.NewHistoricalOrderIntake(pool)
 	if cfg.OnboardingEnabled {
 		onboardingService = onboarding.NewScanSessionService(pool)
 		orderIntake = onboarding.NewOrderIntake(pool)
@@ -95,6 +95,17 @@ func run(logger *slog.Logger) error {
 	deps := transport.Dependencies{Inventory: inventory.NewRepository(pool)}
 	if onboardingService != nil {
 		deps.Onboarding = onboardingService
+		matcher, matcherErr := onboarding.NewHTTPMatcher(os.Getenv("SKU_MATCHER_URL"), os.Getenv("SKU_MATCHER_API_KEY"))
+		if matcherErr != nil {
+			return matcherErr
+		}
+		var matcherClient onboarding.Matcher
+		if matcher != nil {
+			matcherClient = matcher
+		}
+		reviewService := onboarding.NewReviewService(pool, matcherClient)
+		deps.OnboardingReview = reviewService
+
 		readers := map[string]onboarding.NativeReader{}
 		if cfg.Tiki.Enabled {
 			readers["tiki"] = tikiscan.New(cfg.Tiki, pool, tiki.NewRepository(pool, cfg.Tiki), tiki.NewClient(cfg.Tiki))
@@ -112,14 +123,35 @@ func run(logger *slog.Logger) error {
 			}
 			readers["woocommerce"] = wooscan.New(cfg.WooCommerce, pool, client)
 		}
+		catalog := onboarding.NewCatalogService(pool, readers)
+		catalog.Images = safeimage.New(cfg.OnboardingImageHosts)
+		deps.OnboardingCatalog = catalog
+		deps.OnboardingHistory = onboarding.NewHistoricalOrderImportService(pool, readers)
+		deps.UnifiedOrders = onboarding.NewUnifiedOrderService(pool)
+		deps.OnboardingCutover = onboarding.NewCutoverService(pool)
+		deps.OnboardingDiscovery = onboarding.NewDiscoveryService(pool)
+		handoffService := onboarding.NewHandoffService(pool)
+		handoffService.AllowTikiImport = cfg.Tiki.OrderImportEnabled
+		deps.OnboardingHandoff = handoffService
 		scanner := onboarding.NewScanCoordinator(onboardingService, onboarding.NewOrderIntake(pool), readers)
-		scanner.Images = onboarding.ControlledImages{Fetcher: safeimage.New(cfg.OnboardingImageHosts)}
+		scanner.Images = onboarding.ControlledImages{Fetcher: catalog.Images}
 		worker := onboarding.NewSessionWorker(onboardingService, map[string]onboarding.PageReader{"shopify": scanner, "woocommerce": scanner, "lazada": scanner, "tiki": scanner})
 		worker.Logger = logger
 		workerCtx, stopWorker := context.WithCancel(context.Background())
 		done := make(chan struct{})
+		go reviewService.RunGrouping(workerCtx)
 		go func() { defer close(done); worker.Run(workerCtx) }()
-		defer func() { stopWorker(); <-done }()
+		handoffWorker := onboarding.NewHandoffWorker(handoffService, nil, readers)
+		// Native checkout/conditional-write capability is deliberately absent.
+		// The worker persists BLOCKED instead of treating a UI assertion as proof.
+		handoffDone := make(chan struct{})
+		go func() {
+			defer close(handoffDone)
+			if err := handoffWorker.Run(workerCtx); err != nil && !errors.Is(err, context.Canceled) {
+				logger.Error("cutover worker stopped", "error", err)
+			}
+		}()
+		defer func() { stopWorker(); <-done; <-handoffDone }()
 	}
 	deps.InventoryList = inventory.NewRepository(pool)
 	// The adjustment ledger reads the same rows as the inventory reader, so it shares that

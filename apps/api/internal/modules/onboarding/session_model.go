@@ -19,6 +19,7 @@ var (
 	ErrSessionForbidden   = errors.New("onboarding permission denied")
 	ErrSessionNotFound    = errors.New("onboarding session not found")
 	ErrSessionConflict    = errors.New("onboarding conflict")
+	ErrSessionActive      = errors.New("onboarding channel has an open session")
 	ErrSessionStale       = errors.New("onboarding revision changed")
 	ErrSessionExpired     = errors.New("onboarding request expired")
 	ErrConnectionChanged  = errors.New("onboarding connection changed")
@@ -28,11 +29,14 @@ var (
 	ErrSessionUnavailable = errors.New("onboarding unavailable")
 	ErrSessionBusy        = errors.New("onboarding connection is busy")
 )
+var ErrOrderWorkflowRequired = errors.New("order workflow requires an explicit order window")
+
 var sessionUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 var sessionKey = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
 var sessionDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 type CreateSession struct {
+	AutoGroup  bool      `json:"auto_group,omitempty"`
 	ShopID     string    `json:"shop_id"`
 	ChannelIDs []string  `json:"channel_ids"`
 	OrdersFrom time.Time `json:"orders_from"`
@@ -68,6 +72,7 @@ type SessionEvent struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 type Session struct {
+	ScanMode   string         `json:"scan_mode"`
 	ID         string         `json:"id"`
 	ShopID     string         `json:"shop_id"`
 	CreatedBy  string         `json:"created_by"`
@@ -96,6 +101,7 @@ type Sessions interface {
 	Command(context.Context, string, string, string, string, SessionCommand) (Session, error)
 }
 type Lease struct {
+	ScanMode                                                                                                                   string
 	JobID, SessionID, ScopeID, ShopID, ActorID, ChannelID, Platform, Environment, Identity, IdentityHash, Cursor, Token, Owner string
 	Generation, Revision                                                                                                       int64
 	OrdersFrom, OrdersTo                                                                                                       time.Time
@@ -159,8 +165,27 @@ func normalizeSessionInput(in CreateSession) (CreateSession, error) {
 	}
 	in.OrdersFrom = in.OrdersFrom.UTC()
 	in.OrdersTo = in.OrdersTo.UTC()
+	if in.OrdersFrom.IsZero() && in.OrdersTo.IsZero() {
+		return in, nil
+	}
 	if in.OrdersFrom.Before(time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)) || !in.OrdersTo.After(in.OrdersFrom) || in.OrdersTo.Sub(in.OrdersFrom) > 366*24*time.Hour || in.OrdersTo.After(time.Now().Add(5*time.Minute)) {
 		return in, ErrSessionInvalid
 	}
 	return in, nil
+}
+
+func (s Session) MarshalJSON() ([]byte, error) {
+	type alias Session
+	var from, to *time.Time
+	if !s.OrdersFrom.IsZero() {
+		from = &s.OrdersFrom
+	}
+	if !s.OrdersTo.IsZero() {
+		to = &s.OrdersTo
+	}
+	return json.Marshal(struct {
+		alias
+		From *time.Time `json:"orders_from"`
+		To   *time.Time `json:"orders_to"`
+	}{alias(s), from, to})
 }

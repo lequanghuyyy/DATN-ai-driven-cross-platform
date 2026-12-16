@@ -181,6 +181,9 @@ func (a *attributes) UnmarshalJSON(b []byte) error {
 				row.Code = k
 			}
 		}
+		// On a dictionary entry, the outer key names the attribute. A rich
+		// option object can also contain the option's own display name.
+		row.Name = k
 		*a = append(*a, row)
 	}
 	return nil
@@ -241,6 +244,9 @@ func (p product) key() (string, error) {
 }
 
 type request struct {
+	Seller *struct {
+		ID ID `json:"id"`
+	} `json:"seller"`
 	ID       ID        `json:"request_id"`
 	Kind     string    `json:"kind"`
 	State    string    `json:"state"`
@@ -258,6 +264,14 @@ func mapProduct(p product, seller string) (onboarding.VariantSnapshot, error) {
 }
 func mapRow(p product, productKey, variantKey, seller string, req *request) (onboarding.VariantSnapshot, error) {
 	v := onboarding.VariantSnapshot{ProductID: productKey, VariantID: variantKey, SKU: p.OriginalSKU, Title: p.Name, Description: p.Description, Currency: "VND", Status: "unknown", Attributes: map[string]string{}, ImageURLs: []string{}, RawAllowed: map[string]json.RawMessage{}}
+	if p.Seller != nil && string(p.Seller.ID) != seller {
+		return v, bad("PRODUCT_SELLER_OR_ID_INVALID")
+	}
+	if req != nil {
+		if e := checkRequestSellers(*req, seller); e != nil {
+			return v, e
+		}
+	}
 	m := map[string]string{"source_platform": "tiki", "seller_id": seller, "api_version": "products-v2.1/requests-v2", "tiki_sku": p.SKU, "master_id": parent(p.MasterID), "super_id": parent(p.SuperID), "warehouse_scope": "UNVERIFIED", "identity_kind": "product"}
 	ts := p.Updated
 	if ts == "" {
@@ -300,13 +314,61 @@ func mapRow(p product, productKey, variantKey, seller string, req *request) (onb
 	if v.Title == "" {
 		return v, bad("PRODUCT_NAME_MISSING")
 	}
-	for _, a := range p.Attributes {
+	// The detail endpoint includes grouped specifications as well as scalar
+	// attributes. Read the groups explicitly and preserve their scalar evidence
+	// in the existing bounded attributes projection below.
+	attrs := append(attributes(nil), p.Attributes...)
+	for i := 0; i < len(attrs); i++ {
+		a := attrs[i]
 		k := a.Name
 		if k == "" {
 			k = a.Code
 		}
 		if k == "" {
 			k = a.NativeCode
+		}
+		if len(k) > 64 && a.Code != "" && len(a.Code) <= 64 {
+			k = a.Code
+		}
+		if k == "specifications" {
+			var groups []struct {
+				Attributes attributes `json:"attributes"`
+			}
+			if json.Unmarshal(a.Value, &groups) != nil || len(groups) > 64 {
+				return v, bad("ATTRIBUTE_INVALID")
+			}
+			for _, group := range groups {
+				for _, child := range group.Attributes {
+					if child.Code == "specifications" || child.Name == "specifications" || child.NativeCode == "specifications" {
+						return v, bad("ATTRIBUTE_INVALID")
+					}
+				}
+				attrs = append(attrs, group.Attributes...)
+				if len(attrs) > 256 {
+					return v, bad("PRODUCT_LIMIT_EXCEEDED")
+				}
+			}
+			continue
+		}
+		if string(a.Value) == "null" {
+			continue
+		}
+		// SEO copy is not a variant option. Native product description is
+		// already projected separately and retains its own longer text bound.
+		if k == "meta_description" || k == "meta_title" {
+			continue
+		}
+		if len(a.Value) > 0 && a.Value[0] == '{' {
+			var option struct {
+				Value json.RawMessage `json:"value"`
+			}
+			if json.Unmarshal(a.Value, &option) != nil || len(option.Value) == 0 {
+				return v, bad("ATTRIBUTE_INVALID")
+			}
+			a.Value = option.Value
+			if string(a.Value) == "null" {
+				continue
+			}
 		}
 		var value string
 		if json.Unmarshal(a.Value, &value) != nil {
@@ -325,8 +387,11 @@ func mapRow(p product, productKey, variantKey, seller string, req *request) (onb
 		if k == "" || len(k) > 64 || len(value) > 256 {
 			return v, bad("ATTRIBUTE_INVALID")
 		}
-		if _, ok := v.Attributes[k]; ok {
-			return v, bad("ATTRIBUTE_DUPLICATE")
+		if existing, ok := v.Attributes[k]; ok {
+			if existing != value {
+				return v, bad("ATTRIBUTE_DUPLICATE")
+			}
+			continue
 		}
 		v.Attributes[k] = value
 	}
@@ -363,12 +428,27 @@ func mapRow(p product, productKey, variantKey, seller string, req *request) (onb
 	v.RawAllowed["product_id"] = raw(v.ProductID)
 	v.RawAllowed["variant_id"] = raw(v.VariantID)
 	v.RawAllowed["sku"] = raw(v.SKU)
+	v.RawAllowed["attributes"] = raw(v.Attributes)
 	v.RawAllowed["source_metadata"] = raw(m)
 	v.RawAllowed["source_inventory"] = raw(stocks)
 	if len(v.Attributes) > 64 || len(v.ImageURLs) > 8 || len(stocks) > 64 {
 		return v, bad("PRODUCT_LIMIT_EXCEEDED")
 	}
 	return v, nil
+}
+
+// An optional native seller is evidence, never replaced with the connected scope.
+// Check all children, including siblings not selected for a detail projection.
+func checkRequestSellers(req request, seller string) error {
+	if req.Seller != nil && string(req.Seller.ID) != seller {
+		return bad("REQUEST_SELLER_MISMATCH")
+	}
+	for _, p := range req.Products {
+		if p.Seller != nil && string(p.Seller.ID) != seller {
+			return bad("REQUEST_SELLER_MISMATCH")
+		}
+	}
+	return nil
 }
 func draftKey(r request, p product, i int) (string, string) {
 	parent := "tiki:request:" + string(r.ID)

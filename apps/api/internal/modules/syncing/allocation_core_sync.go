@@ -333,7 +333,7 @@ const coreAllocationPendingMembership = `EXISTS (
 
 // coreAllocationEligibility keeps listing and open-plan guards shared by event discovery and
 // its locked recheck.
-const coreAllocationEligibility = `EXISTS (
+const coreAllocationEligibility = `NOT EXISTS (SELECT 1 FROM onboarding_cutover_variant_claims c WHERE c.variant_id=b.variant_id) AND EXISTS (
 			SELECT 1 FROM channel_listings l
 			WHERE l.variant_id=b.variant_id AND l.listed
 			  AND l.allocation_state IN ('participating','joining','leaving'))

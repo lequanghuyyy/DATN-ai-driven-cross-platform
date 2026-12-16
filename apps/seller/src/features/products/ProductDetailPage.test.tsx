@@ -31,11 +31,11 @@ it('retains product, Tiki, price and allocation drafts across tabs and disclosur
   render(<ProductDetailPage id="product" mode="default" canManageCatalog />);
   const product = await screen.findByLabelText('Product draft');
   fireEvent.change(product, { target: { value: 'Edited product' } });
-  fireEvent.click(screen.getByRole('tab', { name: 'Kênh bán & quản lý' }));
   expect(screen.queryByLabelText('Channel price draft')).not.toBeInTheDocument();
-  await toggleDisclosure('Giá và hiện diện trên kênh', true);
+  fireEvent.click(screen.getByRole('tab', { name: 'Kênh bán & quản lý' }));
   const price = await screen.findByLabelText('Channel price draft');
   fireEvent.change(price, { target: { value: '790000' } });
+  fireEvent.click(screen.getByRole('tab', { name: 'Hiện diện trên kênh' }));
   await toggleDisclosure('Tiki', true);
   const tiki = await screen.findByLabelText('Tiki draft');
   fireEvent.change(tiki, { target: { value: 'Category draft' } });
@@ -43,7 +43,7 @@ it('retains product, Tiki, price and allocation drafts across tabs and disclosur
   await toggleDisclosure('Tiki', true);
   expect(screen.getByLabelText('Tiki draft')).toBe(tiki);
   expect(tiki).toHaveValue('Category draft');
-  await toggleDisclosure('Phân bổ tồn đa kênh', true);
+  fireEvent.click(screen.getByRole('tab', { name: 'Phân bổ tồn' }));
   const allocation = await screen.findByLabelText('Allocation draft');
   fireEvent.change(allocation, { target: { value: '4' } });
   fireEvent.click(screen.getByRole('tab', { name: 'Thông tin sản phẩm' }));
@@ -55,7 +55,8 @@ it('retains product, Tiki, price and allocation drafts across tabs and disclosur
   expect(price).toHaveValue('790000');
   expect(screen.getByLabelText('Allocation draft')).toBe(allocation);
   expect(allocation).toHaveValue('4');
-  await toggleDisclosure('Phân bổ tồn đa kênh', false);
+  fireEvent.click(screen.getByRole('tab', { name: 'Giá' }));
+  expect(allocation).not.toBeVisible();
   fireEvent.click(screen.getByRole('tab', { name: 'Thông tin sản phẩm' }));
   fireEvent.click(screen.getByRole('button', { name: 'Điều chỉnh tồn theo kênh' }));
   await waitFor(() => expect(allocation).toBeVisible());

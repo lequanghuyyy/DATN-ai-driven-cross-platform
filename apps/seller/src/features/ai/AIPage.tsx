@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { Button } from '../../components/ui/Button';
 import { getAiFeatures, getAiRecommendations, type AiBufferSuggestion, type AiFeatureRegistry, type AiForecast, type AiObservation, type AiRecommendation } from '../../api/ai';
@@ -21,6 +21,10 @@ import type { RecommendationFilters } from './ai.types';
 import { filterRecommendations, initialRecommendationFilters } from './ai.utils';
 
 const horizons = [7, 14, 30] as const;
+const ListingReviewPanel = lazy(async () => {
+  const module = await import('./listing-review/ListingReviewPanel');
+  return { default: module.ListingReviewPanel };
+});
 
 // How many rows a long table shows before the reader asks for the rest. A 183-row table is not a summary.
 const observedPreview = 10;
@@ -224,7 +228,7 @@ function ForecastGaps({ live }: { live: AiRecommendation }) {
 }
 
 export function AIPage({ mode, canChange = false }: { mode: DemoMode; canChange?: boolean }) {
-  const [tab, setTab] = useState<AISectionTab>('recommendations');
+  const [tab, setTab] = useState<AISectionTab>(() => new URLSearchParams(window.location.search).get('section') === 'listing-review' ? 'listing-review' : 'recommendations');
   const [filters, setFilters] = useState<RecommendationFilters>(initialRecommendationFilters);
   const [horizon, setHorizon] = useState<number>(7);
   const [category, setCategory] = useState<string>('all');
@@ -261,9 +265,16 @@ export function AIPage({ mode, canChange = false }: { mode: DemoMode; canChange?
 
   return (
     <section className="mx-auto flex w-full max-w-[1240px] flex-col gap-7 py-8">
-      <AIHeader />
-      <AIGuardrail />
-      <AISectionTabs value={tab} onChange={setTab} />
+      <AIHeader catalog={tab === 'listing-review'} />
+      {tab !== 'listing-review' ? <AIGuardrail /> : null}
+      <AISectionTabs value={tab} onChange={value => {
+        setTab(value);
+        const url = new URL(window.location.href);
+        url.searchParams.set('section', value);
+        window.history.replaceState(null, '', url);
+      }} />
+
+      {tab === 'listing-review' ? <Suspense fallback={<LoadingState label="Đang tải đối chiếu sản phẩm…" />}><ListingReviewPanel /></Suspense> : null}
 
       {tab === 'recommendations' ? (
         <div className="flex flex-col gap-5">

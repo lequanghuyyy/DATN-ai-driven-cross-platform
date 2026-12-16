@@ -41,6 +41,7 @@ type OrderRefundEvidence struct {
 	ObservedAt time.Time `json:"observed_at"`
 }
 type OrderEvidence struct {
+	SalesOrigin       string                `json:"sales_origin,omitempty"`
 	SourceMetadata    map[string]string     `json:"source_metadata,omitempty"`
 	Test              *bool                 `json:"test,omitempty"`
 	Redaction         string                `json:"redaction,omitempty"`
@@ -105,6 +106,15 @@ func normalizeOrder(d OrderDelivery) (OrderDelivery, error) {
 		return d, ErrSessionInvalid
 	}
 	o := &d.Order
+	// Absent and explicit unknown have identical legacy fingerprint semantics.
+	if o.SalesOrigin == "unknown" {
+		o.SalesOrigin = ""
+	}
+	switch o.SalesOrigin {
+	case "", "natural", "self_purchase", "simulated", "hm_seed", "unknown":
+	default:
+		return d, ErrSessionInvalid
+	}
 	if !validOrderSourceMetadata(o.SourceMetadata) {
 		return d, ErrSessionInvalid
 	}

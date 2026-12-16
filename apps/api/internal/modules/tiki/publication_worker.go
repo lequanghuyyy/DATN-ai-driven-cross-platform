@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/listingidentity"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -61,6 +62,13 @@ func (w *PublicationWorker) Step(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	ctx = writegate.Bind(ctx, w.Repo.pool, writegate.Target{ChannelID: channel, ProductID: product})
+	if e := listingidentity.CatalogRewriteAllowed(ctx, w.Repo.pool, channel, product); e != nil {
+		if !errors.Is(e, listingidentity.ErrUnverified) {
+			return true, e
+		}
+		_, saveErr := conn.Exec(ctx, `UPDATE tiki_publication_deliveries SET state=CASE WHEN state='queued' THEN 'failed' ELSE 'unknown' END,safe_error_code='IMPORTED_ALIAS_CATALOG_REWRITE_BLOCKED',next_poll_at=clock_timestamp()+interval '1 hour',updated_at=clock_timestamp() WHERE request_id=$1::uuid`, id)
+		return true, errors.Join(e, saveErr)
+	}
 	if err := writegate.CheckContext(ctx); err != nil {
 		if !writegate.IsBlocked(err) {
 			return true, err

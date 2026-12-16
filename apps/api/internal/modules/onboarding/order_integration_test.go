@@ -45,10 +45,14 @@ func orderCount(t *testing.T, f *sessionFixture, table string) int {
 	}
 	return n
 }
+
+// Unified identity/redirect/change rows are task20 read-model projections updated by the
+// durable inbox. They are expected to change when observations arrive; retain
+// every operational order, stock, reservation, command and outbox table here.
 func orderBusinessHash(t *testing.T, f *sessionFixture) string {
 	t.Helper()
 	ctx := context.Background()
-	rows, e := f.db.Pool.Query(ctx, `SELECT tablename FROM pg_tables WHERE schemaname=current_schema() AND tablename NOT LIKE 'onboarding_%' AND tablename NOT LIKE 'external_order_%' ORDER BY tablename`)
+	rows, e := f.db.Pool.Query(ctx, `SELECT tablename FROM pg_tables WHERE schemaname=current_schema() AND tablename NOT LIKE 'onboarding_%' AND tablename NOT LIKE 'external_order_%' AND tablename NOT IN ('unified_order_ids','unified_order_changes','unified_order_redirects') ORDER BY tablename`)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -80,7 +84,7 @@ func addOldListing(t *testing.T, f *sessionFixture, channel string) string {
 	mustSessionSQL(t, f.db.Pool, `INSERT INTO products(id,name) VALUES($1::uuid,'Authored Core product')`, product)
 	mustSessionSQL(t, f.db.Pool, `INSERT INTO product_variants(id,product_id,sku,color,size,price_minor) VALUES($1::uuid,$2::uuid,$3,'NAVY','M',100)`, variant, product, "AI09-"+strings.ToUpper(variant[:8]))
 	mustSessionSQL(t, f.db.Pool, `INSERT INTO inventory_balances(variant_id,on_hand,reserved,safety_buffer,version) VALUES($1::uuid,50,0,0,7)`, variant)
-	mustSessionSQL(t, f.db.Pool, `INSERT INTO channel_listings(channel_id,variant_id,external_sku,external_variant_id,listed,allocation_state) VALUES($1::uuid,$2::uuid,'old-listing','old-variant',true,'participating')`, channel, variant)
+	mustSessionSQL(t, f.db.Pool, `INSERT INTO channel_listings(channel_id,variant_id,external_sku,external_variant_id,listed,allocation_state) SELECT $1::uuid,$2::uuid,v.sku,'old-variant',true,'participating' FROM product_variants v WHERE v.id=$2::uuid`, channel, variant)
 	return variant
 }
 
@@ -335,7 +339,13 @@ func receiveAuthored(t *testing.T, s *orders.InboundService, e orders.CanonicalO
 }
 func authoredCanonical(f *sessionFixture, channel, id string) orders.CanonicalOrderEvent {
 	t := time.Now().UTC().Add(-time.Minute).Truncate(time.Microsecond)
-	return orders.CanonicalOrderEvent{ShopID: f.shop, ChannelID: channel, ExternalOrderID: id, EventID: "event-" + id, EventType: orders.InboundCreated, ExternalStatus: "pending", Source: "webhook", EventTimestamp: t, ExternalUpdatedAt: &t, Currency: "VND", Lines: []orders.CanonicalOrderLine{{ExternalLineID: "native-old-line", ExternalListingID: "old-listing", ExternalVariantID: "old-variant", Quantity: 2}}}
+	// These are legacy exact controls, not an unapproved alias. Task18 tests
+	// exercise distinct SKUs with their own approved ledger fixtures.
+	sku := "old-listing"
+	if e := f.db.Pool.QueryRow(context.Background(), `SELECT external_sku FROM channel_listings WHERE channel_id=$1::uuid AND external_variant_id='old-variant'`, channel).Scan(&sku); e != nil && !errors.Is(e, pgx.ErrNoRows) {
+		panic(e)
+	}
+	return orders.CanonicalOrderEvent{ShopID: f.shop, ChannelID: channel, ExternalOrderID: id, EventID: "event-" + id, EventType: orders.InboundCreated, ExternalStatus: "pending", Source: "webhook", EventTimestamp: t, ExternalUpdatedAt: &t, Currency: "VND", Lines: []orders.CanonicalOrderLine{{ExternalLineID: "native-old-line", ExternalListingID: sku, ExternalVariantID: "old-variant", Quantity: 2}}}
 }
 
 func TestOrderIngressMixedUnknownAndUnrelatedLive(t *testing.T) {
@@ -446,6 +456,11 @@ func TestOrderExistingCoreBackfillAndStaleLive(t *testing.T) {
 	if e != nil || history.CoreOrderID != core || orderCount(t, f, "orders") != 1 || before != orderBusinessHash(t, f) {
 		t.Fatalf("backfill resold original Core: %v %#v", e, history)
 	}
+	var redirects, canonical int
+	if e = f.db.Pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM unified_order_redirects),(SELECT count(*) FROM unified_order_ids WHERE core_order_id=$1::uuid AND registry_id=$2::uuid)`, core, history.RegistryID).Scan(&redirects, &canonical); e != nil || redirects != 1 || canonical != 1 {
+		t.Fatal("read model dedup identity delta", redirects, canonical, e)
+	}
+	t.Log("history-first/Core read model converged through exactly1 redirect; all operational hashes unchanged")
 	stale := live
 	stale.EventType = orders.InboundCancelled
 	stale.EventID = "stale-cancel"

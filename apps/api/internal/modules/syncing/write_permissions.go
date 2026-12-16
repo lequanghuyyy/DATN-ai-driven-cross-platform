@@ -17,7 +17,7 @@ func pushWithPermission(ctx context.Context, pool *pgxpool.Pool, deliverer Deliv
 
 func planWriteAllowed(ctx context.Context, pool *pgxpool.Pool, planID string) (bool, error) {
 	var allowed bool
-	e := pool.QueryRow(ctx, `SELECT NOT EXISTS(SELECT 1 FROM allocation_plan_items i JOIN channel_listings l ON l.id=i.listing_id
+	e := pool.QueryRow(ctx, `SELECT NOT EXISTS(SELECT 1 FROM allocation_plans p JOIN onboarding_cutover_variant_claims c ON c.variant_id=p.variant_id WHERE p.id=$1::uuid) AND NOT EXISTS(SELECT 1 FROM allocation_plan_items i JOIN channel_listings l ON l.id=i.listing_id
  WHERE i.plan_id=$1::uuid AND NOT onboarding_variant_write_allowed(l.channel_id,l.variant_id))`, planID).Scan(&allowed)
 	return allowed, e
 }

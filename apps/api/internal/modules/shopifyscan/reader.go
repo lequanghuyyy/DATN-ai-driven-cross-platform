@@ -66,7 +66,11 @@ func (r *Reader) read(ctx context.Context, op string, vars, target any) error {
 // Re-read current DB identity before every adapter operation. The common worker
 // also fences the lease/generation when committing the result after remote IO.
 func (r *Reader) verify(ctx context.Context, s onboarding.ReadScope) (map[string]bool, error) {
-	if r == nil || r.pool == nil || r.client == nil || !r.cfg.Enabled || r.cfg.Environment != "sandbox" || r.cfg.APIVersion != "2026-10" || s.Platform != "shopify" || s.Environment != "sandbox" {
+	// cfg.Environment is APP_ENV. The verified remote shop environment is
+	// checked separately on the scope, DB connection and native shop plan.
+	if r == nil || r.pool == nil || r.client == nil || !r.cfg.Enabled ||
+		(r.cfg.Environment != "development" && r.cfg.Environment != "test" && r.cfg.Environment != "sandbox") ||
+		r.cfg.APIVersion != "2026-10" || s.Platform != "shopify" || s.Environment != "sandbox" {
 		return nil, fail("SHOPIFY_CONFIGURATION_UNSUPPORTED")
 	}
 	var domain, gid, version string
@@ -81,6 +85,15 @@ func (r *Reader) verify(ctx context.Context, s onboarding.ReadScope) (map[string
 	}
 	if domain != r.cfg.ShopDomain || gid != s.AccountKey || version != r.cfg.APIVersion || generation != s.Generation || !dev || s.IdentityHash != digest([]string{s.ShopID, s.ChannelID, "shopify", "sandbox", gid + "|" + domain}) {
 		return nil, fail("SHOPIFY_CONNECTION_CHANGED")
+	}
+	if s.HistoryJobID != "" || s.HistoryLeaseToken != "" || s.OrderCheckID != "" || s.OrderCheckToken != "" {
+		var from, to time.Time
+		if err = r.pool.QueryRow(ctx, `SELECT COALESCE(orders_from-interval '5 minutes','0001-01-01'::timestamptz),COALESCE(orders_to,'0001-01-01'::timestamptz) FROM onboarding_sessions WHERE id=$1::uuid`, s.SessionID).Scan(&from, &to); err != nil || !onboarding.ReaderWindowMatches(ctx, r.pool, s, from, to) {
+			return nil, fail("SHOPIFY_HISTORY_SCOPE_CHANGED")
+		}
+	}
+	if s.CatalogOnly && !onboarding.ReaderWindowMatches(ctx, r.pool, s, time.Time{}, time.Time{}) {
+		return nil, fail("SHOPIFY_CATALOG_SCOPE_CHANGED")
 	}
 	var identity struct {
 		Shop *struct {
@@ -102,16 +115,16 @@ func (r *Reader) verify(ctx context.Context, s onboarding.ReadScope) (map[string
 			scopes["read_"+strings.TrimPrefix(v.Handle, "write_")] = true
 		}
 	}
-	for _, v := range []string{"read_products", "read_inventory", "read_locations", "read_orders"} {
+	for _, v := range requiredScopes(s) {
 		if !scopes[v] {
 			return nil, fail("SHOPIFY_MISSING_SCOPE")
 		}
 	}
-	if s.From.IsZero() || s.To.Before(s.From) || s.To.After(r.now().Add(5*time.Minute)) {
+	if !s.CatalogOnly && (s.From.IsZero() || s.To.Before(s.From) || s.To.After(r.now().Add(5*time.Minute))) {
 		return nil, fail("SHOPIFY_ORDER_WINDOW_INVALID")
 	}
 	// No clamp: without extended permission the requested window remains missing.
-	if s.From.Before(r.now().Add(-shopify.OnboardingOrderWindow())) && !scopes["read_all_orders"] {
+	if !s.CatalogOnly && s.From.Before(r.now().Add(-shopify.OnboardingOrderWindow())) && !scopes["read_all_orders"] {
 		return nil, fail("SHOPIFY_ORDER_HISTORY_PERMISSION_REQUIRED")
 	}
 	var location struct{ Node *shopify.Location }
@@ -129,6 +142,9 @@ func (r *Reader) verify(ctx context.Context, s onboarding.ReadScope) (map[string
 func (r *Reader) Capabilities(ctx context.Context, s onboarding.ReadScope) (onboarding.ReaderCapabilities, error) {
 	if _, e := r.verify(ctx, s); e != nil {
 		return onboarding.ReaderCapabilities{}, e
+	}
+	if s.CatalogOnly {
+		return onboarding.ReaderCapabilities{Version: "1.0.0", Catalog: true, VariantDetail: true, Drafts: true, FamilyCoverage: true}, nil
 	}
 	return onboarding.ReaderCapabilities{Version: "1.0.0", Catalog: true, Orders: true, OrderDetail: true, VariantDetail: true, Drafts: true, FamilyCoverage: true}, nil
 }
@@ -367,6 +383,9 @@ func orderScope(s onboarding.ReadScope) string {
 	return digest([]any{s.ChannelID, s.Generation, s.From, s.To})
 }
 func (r *Reader) ReadOrders(ctx context.Context, s onboarding.ReadScope, p onboarding.PageRequest) (onboarding.OrderReadPage, error) {
+	if s.CatalogOnly {
+		return onboarding.OrderReadPage{}, &onboarding.ReadFailure{Code: "ORDER_AUTHORITY_REQUIRED"}
+	}
 	var out onboarding.OrderReadPage
 	if _, e := r.verify(ctx, s); e != nil {
 		return out, e
@@ -430,6 +449,9 @@ func (r *Reader) ReadOrders(ctx context.Context, s onboarding.ReadScope, p onboa
 	return out, fail("SHOPIFY_ORDERS_INCOMPLETE")
 }
 func (r *Reader) ReadOrder(ctx context.Context, s onboarding.ReadScope, id string) (onboarding.OrderDelivery, error) {
+	if s.CatalogOnly {
+		return onboarding.OrderDelivery{}, &onboarding.ReadFailure{Code: "ORDER_AUTHORITY_REQUIRED"}
+	}
 	if _, e := r.verify(ctx, s); e != nil {
 		return onboarding.OrderDelivery{}, e
 	}
@@ -524,7 +546,14 @@ func (r *Reader) detail(ctx context.Context, s onboarding.ReadScope, o order) (o
 	if *o.Closed || o.CancelledAt != nil {
 		state = "closed"
 	}
-	out = onboarding.OrderDelivery{ShopID: s.ShopID, ChannelID: s.ChannelID, Environment: s.Environment, AccountKey: s.AccountKey, Generation: s.Generation, Source: "polling", Order: onboarding.OrderEvidence{ExternalOrderID: o.ID, OrderNumber: o.Name, Revision: o.UpdatedAt.UTC().Format(time.RFC3339Nano), SourceAt: o.UpdatedAt, CreatedAt: &o.CreatedAt, State: state, Status: o.DisplayFulfillmentStatus, PaymentStatus: o.DisplayFinancialStatus, Currency: o.CurrencyCode, Total: &o.TotalPriceSet.ShopMoney.Amount, LinesComplete: true, ExpectedLineCount: len(lines), Lines: lines, Test: o.Test, Redaction: "PII_NOT_REQUESTED"}}
+	out = onboarding.OrderDelivery{ShopID: s.ShopID, ChannelID: s.ChannelID, Environment: s.Environment, AccountKey: s.AccountKey, Generation: s.Generation, Source: "polling", Order: onboarding.OrderEvidence{SalesOrigin: "unknown", ExternalOrderID: o.ID, OrderNumber: o.Name, Revision: o.UpdatedAt.UTC().Format(time.RFC3339Nano), SourceAt: o.UpdatedAt, CreatedAt: &o.CreatedAt, State: state, Status: o.DisplayFulfillmentStatus, PaymentStatus: o.DisplayFinancialStatus, Currency: o.CurrencyCode, Total: &o.TotalPriceSet.ShopMoney.Amount, LinesComplete: true, ExpectedLineCount: len(lines), Lines: lines, Test: o.Test, Redaction: "PII_NOT_REQUESTED"}}
 	out.DeliveryKey = "shopify-scan:" + digest([]any{o.ID, out.Order.Revision, out.Order})
 	return out, nil
+}
+
+func requiredScopes(s onboarding.ReadScope) []string {
+	if s.CatalogOnly {
+		return []string{"read_products", "read_inventory", "read_locations"}
+	}
+	return []string{"read_products", "read_inventory", "read_locations", "read_orders"}
 }

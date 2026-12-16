@@ -137,6 +137,9 @@ func (c *ScanCoordinator) ReadPage(ctx context.Context, l Lease) (ScanPage, erro
 	if e != nil {
 		return out, e
 	}
+	if l.ScanMode == "CATALOG_ONLY" {
+		return c.readCatalogOnly(ctx, l, reader, rc)
+	}
 	capture, e := c.Intake.CaptureStatus(ctx, l.ActorID, l.SessionID, l.ScopeID)
 	if errors.Is(e, ErrSessionNotFound) {
 		capture, e = c.Intake.BeginCapture(ctx, l.ActorID, l.SessionID, l.ScopeID)
@@ -206,29 +209,9 @@ func (c *ScanCoordinator) ReadPage(ctx context.Context, l Lease) (ScanPage, erro
 	}
 	switch rc.Phase {
 	case "catalog":
-		page, err := retryLease(ctx, c, l, func() (CatalogPage, error) {
-			return reader.ReadCatalog(ctx, scope, PageRequest{Cursor: rc.Native, Limit: 100})
-		})
+		page, err := c.catalogPage(ctx, l, reader, scope, rc.Native)
 		if err != nil {
 			return out, err
-		}
-		if page.InputCursor != rc.Native {
-			return out, &ReadFailure{Code: "CATALOG_PAGE_MISSING"}
-		}
-		budget := 8
-		for i := range page.Variants {
-			for _, url := range page.Variants[i].ImageURLs {
-				image := ImageObservation{URLHash: sessionHash(url), Status: "FALLBACK", Reason: "IMAGE_BUDGET_LIMIT"}
-				if budget > 0 {
-					budget--
-					if c.Images != nil {
-						image = c.Images.Observe(ctx, url)
-					} else {
-						image.Reason = "IMAGE_FETCHER_NOT_CONFIGURED"
-					}
-				}
-				page.Variants[i].Images = append(page.Variants[i].Images, image)
-			}
 		}
 		out.catalog = &stagedCatalog{RunID: run, Page: page, Caps: caps}
 		out.Count = len(page.Variants)
@@ -389,4 +372,85 @@ func (s *OrderIntake) refreshReadTarget(ctx context.Context, l Lease, revision i
 		return c, e
 	}
 	return c, tx.Commit(ctx)
+}
+
+// Catalog-only scans never create an order capture, probe orders or consume receipts.
+func (c *ScanCoordinator) readCatalogOnly(ctx context.Context, l Lease, reader NativeReader, rc readerCursor) (ScanPage, error) {
+	var out ScanPage
+	if rc.Phase != "catalog" {
+		return out, ErrSessionInvalid
+	}
+	connection, e := captureConnectionForRead(ctx, c.Service, l)
+	if e != nil {
+		return out, e
+	}
+	scope := ReadScope{CatalogOnly: true, ShopID: l.ShopID, SessionID: l.SessionID, ScopeID: l.ScopeID, ChannelID: l.ChannelID, Platform: l.Platform, Environment: l.Environment, AccountKey: connection, IdentityHash: l.IdentityHash, Generation: l.Generation, SessionRevision: l.Revision}
+	run, e := c.Service.ProtectScan(ctx, l, ReaderCapabilities{Version: "1.0.0"})
+	if e != nil {
+		return out, e
+	}
+	caps, e := retryLease(ctx, c, l, func() (ReaderCapabilities, error) { return reader.Capabilities(ctx, scope) })
+	if e != nil {
+		return out, e
+	}
+	if caps.Version != "1.0.0" || !caps.Catalog || !caps.VariantDetail || !caps.FamilyCoverage {
+		return out, &ReadFailure{Code: "SOURCE_CAPABILITY_MISSING"}
+	}
+	run, e = c.Service.ProtectScan(ctx, l, caps)
+	if e != nil {
+		return out, e
+	}
+	page, e := c.catalogPage(ctx, l, reader, scope, rc.Native)
+	if e != nil {
+		return out, e
+	}
+	out.SourceRunID = run
+	out.catalog = &stagedCatalog{RunID: run, Page: page, Caps: caps}
+	out.Count = len(page.Variants)
+	out.More = page.More
+	if page.More {
+		out.NextCursor = encodeReadCursor(readerCursor{Phase: "catalog", Native: page.NextCursor})
+	}
+	out.ContentDigest = sessionHash([]any{run, l.Cursor, out.NextCursor, page})
+	return out, nil
+}
+func captureConnectionForRead(ctx context.Context, s *SessionService, l Lease) (string, error) {
+	tx, e := s.leaseTx(ctx, l)
+	if e != nil {
+		return "", e
+	}
+	defer rollbackSession(tx)
+	connection, e := captureConnection(ctx, tx, l.ShopID, l.ChannelID)
+	if e != nil {
+		return "", e
+	}
+	return stableOrderKey(ctx, tx, connection)
+}
+func (c *ScanCoordinator) catalogPage(ctx context.Context, l Lease, reader NativeReader, scope ReadScope, cursor string) (CatalogPage, error) {
+	page, err := retryLease(ctx, c, l, func() (CatalogPage, error) {
+		return reader.ReadCatalog(ctx, scope, PageRequest{Cursor: cursor, Limit: 100})
+	})
+	if err != nil {
+		return page, err
+	}
+	if page.InputCursor != cursor {
+		return page, &ReadFailure{Code: "CATALOG_PAGE_MISSING"}
+	}
+	budget := 8
+	for i := range page.Variants {
+		for _, url := range page.Variants[i].ImageURLs {
+			image := ImageObservation{URLHash: sessionHash(url), Status: "FALLBACK", Reason: "IMAGE_BUDGET_LIMIT"}
+			if budget > 0 {
+				budget--
+				if c.Images != nil {
+					image = c.Images.Observe(ctx, url)
+				} else {
+					image.Reason = "IMAGE_FETCHER_NOT_CONFIGURED"
+				}
+			}
+			page.Variants[i].Images = append(page.Variants[i].Images, image)
+		}
+	}
+
+	return page, nil
 }

@@ -176,17 +176,31 @@ func (f *nativeHTTP) RoundTrip(r *http.Request) (*http.Response, error) {
 			rows := []any{}
 			if f.mode != "empty" {
 				p := f.clone("request")
-				if f.mode == "approved" {
+				if f.mode == "approved" || f.mode == "approved_foreign_detail" {
 					p["state"] = "approved"
+				}
+				if f.mode == "draft_foreign_list" {
+					p["products"].([]any)[0].(map[string]any)["seller"] = map[string]any{"id": 9999}
 				}
 				rows = append(rows, p)
 			}
 			out = paging(rows)
 		case path == "/integration/v2/requests/2045489602936406126":
 			p := f.clone("request")
-			if f.mode == "approved" {
+			if f.mode == "approved" || f.mode == "approved_foreign_detail" {
 				p["state"] = "approved"
 				p["products"].([]any)[0].(map[string]any)["product_id"] = 100
+			}
+			if f.mode == "draft_foreign_detail" || f.mode == "approved_foreign_detail" {
+				p["products"].([]any)[0].(map[string]any)["seller"] = map[string]any{"id": 9999}
+			}
+			if f.mode == "draft_foreign_root" {
+				p["seller"] = map[string]any{"id": 9999}
+			}
+			if f.mode == "draft_foreign_sibling" {
+				child := f.clone("product")
+				child["seller"] = map[string]any{"id": 9999}
+				p["products"] = append(p["products"].([]any), child)
 			}
 			if f.mode == "request_changed" {
 				p["state"] = "approved"

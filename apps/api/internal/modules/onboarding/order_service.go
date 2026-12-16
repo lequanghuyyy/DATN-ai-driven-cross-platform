@@ -12,9 +12,18 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
 )
 
-type OrderIntake struct{ pool *pgxpool.Pool }
+type OrderIntake struct {
+	pool           *pgxpool.Pool
+	historicalOnly bool
+}
 
 func NewOrderIntake(pool *pgxpool.Pool) *OrderIntake { return &OrderIntake{pool: pool} }
+
+// Historical identities remain fenced after the optional onboarding UI/worker is
+// disabled. Other live orders retain the legacy path when that flag is off.
+func NewHistoricalOrderIntake(pool *pgxpool.Pool) *OrderIntake {
+	return &OrderIntake{pool: pool, historicalOnly: true}
+}
 
 // Credential epochs never enter AccountKey. A channel is permanently bound to a
 // verified remote account/environment at first use; seller replacement needs a
@@ -235,6 +244,7 @@ func (s *OrderIntake) receiveTx(ctx context.Context, tx pgx.Tx, d OrderDelivery)
 	if e != nil {
 		return r, e
 	}
+	keepNativeDetail := false
 	if previousFP != fp || previousObservation != r.ObservationID {
 		disposition, reason = "RECONCILE", "DELIVERY_CONFLICT"
 	} else if latestID != "" && latestID != r.ObservationID {
@@ -247,10 +257,18 @@ func (s *OrderIntake) receiveTx(ctx context.Context, tx pgx.Tx, d OrderDelivery)
 			return r, e
 		}
 		order := compareOrder(d.Order, latest)
+		if order == 0 && r.CoreOrderID != "" {
+			if orderEvidenceRefines(d.Order, latest) {
+				order = 1
+			} else if orderEvidenceRefines(latest, d.Order) {
+				keepNativeDetail = true
+				r.Duplicate = true
+			}
+		}
 		if order < 0 {
 			r.Stale = true
 			disposition, reason = "STAGED", "STALE_OBSERVATION"
-		} else if order == 0 {
+		} else if order == 0 && !keepNativeDetail {
 			disposition, reason = "RECONCILE", "AMBIGUOUS_REVISION"
 		} else if lineRevisionConflict(d.Order, latest) {
 			disposition, reason = "RECONCILE", "LINE_REVISION_CONFLICT"
@@ -264,7 +282,7 @@ func (s *OrderIntake) receiveTx(ctx context.Context, tx pgx.Tx, d OrderDelivery)
 			return r, e
 		}
 		_, e = tx.Exec(ctx, `UPDATE external_order_registry SET disposition='RECONCILE',safe_reason=$2 WHERE id=$1::uuid`, r.RegistryID, reason)
-	} else if !r.Stale {
+	} else if !r.Stale && !keepNativeDetail {
 		// Unresolved conflicts are never cleared by replaying a convenient delivery.
 		var conflict bool
 		if e = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM external_order_intake_conflicts WHERE registry_id=$1::uuid)`, r.RegistryID).Scan(&conflict); e != nil {
@@ -277,6 +295,17 @@ func (s *OrderIntake) receiveTx(ctx context.Context, tx pgx.Tx, d OrderDelivery)
 	}
 	if e != nil {
 		return r, e
+	}
+	if keepNativeDetail {
+		// Retaining a richer observation never resolves a previously recorded
+		// contradiction. A convenient lean replay must preserve that fence too.
+		var conflict bool
+		if e = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM external_order_intake_conflicts WHERE registry_id=$1::uuid)`, r.RegistryID).Scan(&conflict); e != nil {
+			return r, e
+		}
+		if conflict {
+			disposition, reason = "RECONCILE", "UNRESOLVED_CONFLICT"
+		}
 	}
 	// Ownership remains the primary blocker even when this replay is also old.
 	if coreReason != "" {

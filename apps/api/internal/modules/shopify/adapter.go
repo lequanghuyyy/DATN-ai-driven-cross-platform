@@ -371,6 +371,7 @@ func (a *ShopifyAdapter) Push(ctx context.Context, req syncing.PushRequest) (syn
 		return blockedEvidenceResult("MAPPING_UNAVAILABLE"), &syncing.RefusedError{Channel: "shopify", Reason: "Shopify listing mapping is unavailable"}
 	}
 	if record.ChannelID != req.ChannelID || record.ChannelCode != "shopify" || record.Environment != "sandbox" ||
+		record.CoreSKU != req.SKU ||
 		(req.VariantID != "" && req.VariantID != record.VariantID) ||
 		record.ChannelStatus != "connected" || !record.ListingActive || !record.VariantActive || record.ProductStatus != "active" ||
 		record.QuantityBasis != "ats" || record.ShopDomain != a.config.ShopDomain || record.ExternalSKU != req.ExternalSKU ||
@@ -563,7 +564,7 @@ func (a *ShopifyAdapter) verifyCurrentMappingAndVersion(ctx context.Context, ori
 	if err != nil {
 		return err
 	}
-	if latest.ChannelID != original.ChannelID || latest.VariantID != original.VariantID || latest.ShopDomain != original.ShopDomain || latest.ExternalSKU != original.ExternalSKU ||
+	if latest.MappingRevision != original.MappingRevision || latest.ChannelID != original.ChannelID || latest.VariantID != original.VariantID || latest.ShopDomain != original.ShopDomain || latest.ExternalSKU != original.ExternalSKU ||
 		latest.ExternalVariantID != original.ExternalVariantID || latest.InventoryItemGID != original.InventoryItemGID ||
 		latest.LocationGID != original.LocationGID || !latest.InventoryTracked || !latest.InventoryTrackedOK ||
 		!latest.ListingActive || !latest.VariantActive || latest.ProductStatus != "active" || latest.QuantityBasis != "ats" ||
@@ -674,7 +675,7 @@ func (a *ShopifyAdapter) setQuantity(ctx context.Context, record ListingRecord, 
 
 const inventoryReadQuery = `query OctoFlowInventoryRead($id: ID!, $locationID: ID!) {
   inventoryItem(id: $id) {
-    id tracked
+    id tracked sku variant { id product { id status } }
     inventoryLevel(locationId: $locationID) {
       location { id }
       quantities(names: ["available", "committed", "reserved", "damaged", "quality_control", "safety_stock", "incoming", "on_hand"]) { name quantity }
@@ -718,6 +719,15 @@ func (a *ShopifyAdapter) readStockRecordPhase(ctx context.Context, record Listin
 	}
 	var response struct {
 		InventoryItem *struct {
+			ID      string `json:"id"`
+			SKU     string `json:"sku"`
+			Variant *struct {
+				ID      string `json:"id"`
+				Product struct {
+					ID     string `json:"id"`
+					Status string `json:"status"`
+				} `json:"product"`
+			} `json:"variant"`
 			Tracked        bool `json:"tracked"`
 			InventoryLevel *struct {
 				Location struct {
@@ -735,6 +745,12 @@ func (a *ShopifyAdapter) readStockRecordPhase(ctx context.Context, record Listin
 	if response.InventoryItem == nil || !response.InventoryItem.Tracked || response.InventoryItem.InventoryLevel == nil ||
 		response.InventoryItem.InventoryLevel.Location.ID != record.LocationGID {
 		return syncing.ChannelStockSnapshot{}, &syncing.RefusedError{Channel: "shopify", Reason: "Shopify inventory item is not tracked at the configured location"}
+	}
+	if record.CoreSKU != record.ExternalSKU {
+		i := response.InventoryItem
+		if i.ID != record.InventoryItemGID || i.SKU != record.ExternalSKU || i.Variant == nil || i.Variant.ID != record.ExternalVariantID || i.Variant.Product.ID != record.ExternalProductID || i.Variant.Product.Status != "ACTIVE" {
+			return syncing.ChannelStockSnapshot{}, &syncing.RefusedError{Channel: "shopify", Reason: "REMOTE_ALIAS_IDENTITY_CHANGED"}
+		}
 	}
 	states := make(map[string]int64, len(response.InventoryItem.InventoryLevel.Quantities))
 	for _, quantity := range response.InventoryItem.InventoryLevel.Quantities {

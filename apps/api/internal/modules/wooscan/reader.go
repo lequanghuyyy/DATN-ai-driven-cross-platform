@@ -2,6 +2,7 @@
 package wooscan
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -65,6 +66,31 @@ type facts struct {
 }
 
 func normURL(s string) string { return strings.TrimRight(s, "/") }
+
+// WordPress encodes an empty PHP argument map as [] on some plugin routes.
+// Nonempty arrays remain invalid and cannot advertise filter support.
+type routeArgs map[string]json.RawMessage
+
+func (a *routeArgs) UnmarshalJSON(b []byte) error {
+	b = bytes.TrimSpace(b)
+	if len(b) > 0 && b[0] == '[' {
+		var empty []json.RawMessage
+		if e := json.Unmarshal(b, &empty); e != nil {
+			return e
+		}
+		if len(empty) != 0 {
+			return errors.New("WordPress route arguments must be an object or an empty array")
+		}
+		*a = nil
+		return nil
+	}
+	var fields map[string]json.RawMessage
+	if e := json.Unmarshal(b, &fields); e != nil {
+		return e
+	}
+	*a = fields
+	return nil
+}
 func (r *Reader) verify(ctx context.Context, s onboarding.ReadScope) (facts, error) {
 	var f facts
 	if r == nil || r.pool == nil || r.client == nil || !r.cfg.Enabled || s.Platform != "woocommerce" || s.Environment != "development" {
@@ -72,11 +98,11 @@ func (r *Reader) verify(ctx context.Context, s onboarding.ReadScope) (facts, err
 	}
 	var gen int64
 	var from, to time.Time
-	e := r.pool.QueryRow(ctx, `SELECT w.store_origin,w.home_url,w.site_url,w.wc_version,w.generation,sess.orders_from-interval '5 minutes',sess.orders_to
+	e := r.pool.QueryRow(ctx, `SELECT w.store_origin,w.home_url,w.site_url,w.wc_version,w.generation,COALESCE(sess.orders_from-interval '5 minutes','0001-01-01'::timestamptz),COALESCE(sess.orders_to,'0001-01-01'::timestamptz)
  FROM woocommerce_connections w JOIN channels c ON c.id=w.channel_id JOIN onboarding_scopes os ON os.channel_id=c.id JOIN onboarding_sessions sess ON sess.id=os.session_id
  WHERE w.shop_id=$1::uuid AND w.channel_id=$2::uuid AND os.id=$3::uuid AND sess.id=$4::uuid AND sess.revision=$5 AND os.connection_generation=$6 AND os.identity_hash=$7
  AND os.released_at IS NULL AND sess.expires_at>clock_timestamp() AND sess.status<>'CANCELLED' AND w.connection_status='connected' AND c.status='connected' AND c.code='woocommerce' AND c.environment='development' AND w.currency='VND'`, s.ShopID, s.ChannelID, s.ScopeID, s.SessionID, s.SessionRevision, s.Generation, s.IdentityHash).Scan(&f.Origin, &f.Home, &f.Site, &f.Version, &gen, &from, &to)
-	if e != nil || gen != s.Generation || s.AccountKey != f.Origin || normURL(r.cfg.BaseURL) != f.Origin || s.IdentityHash != hash([]string{s.ShopID, s.ChannelID, s.Platform, s.Environment, f.Origin + "|" + f.Site}) || !s.From.Equal(from) || !s.To.Equal(to) {
+	if e != nil || gen != s.Generation || s.AccountKey != f.Origin || normURL(r.cfg.BaseURL) != f.Origin || s.IdentityHash != hash([]string{s.ShopID, s.ChannelID, s.Platform, s.Environment, f.Origin + "|" + f.Site}) || !onboarding.ReaderWindowMatches(ctx, r.pool, s, from, to) {
 		return f, failure("CONNECTION_CHANGED")
 	}
 	var site struct {
@@ -87,7 +113,7 @@ func (r *Reader) verify(ctx context.Context, s onboarding.ReadScope) (facts, err
 		Routes     map[string]struct {
 			Endpoints []struct {
 				Methods []string
-				Args    map[string]json.RawMessage
+				Args    routeArgs
 			}
 		}
 	}
@@ -146,6 +172,9 @@ func (r *Reader) verify(ctx context.Context, s onboarding.ReadScope) (facts, err
 	if e != nil || f.Location == nil {
 		return f, failure("TIMEZONE_UNVERIFIED")
 	}
+	if s.CatalogOnly {
+		return f, nil
+	}
 	args := map[string]json.RawMessage{}
 	for _, ep := range site.Routes["/wc/v3/orders"].Endpoints {
 		for _, method := range ep.Methods {
@@ -176,6 +205,9 @@ func (r *Reader) Capabilities(ctx context.Context, s onboarding.ReadScope) (onbo
 	}
 	if _, _, e = checkPage(h, 1, 1, len(products)); e != nil {
 		return onboarding.ReaderCapabilities{}, e
+	}
+	if s.CatalogOnly {
+		return onboarding.ReaderCapabilities{Version: "1.0.0", Catalog: true, VariantDetail: true, Drafts: true, FamilyCoverage: true}, nil
 	}
 	var orders []order
 	h, e = r.get(ctx, "orders", "", "", orderQuery(s, f, 1, 1), &orders)

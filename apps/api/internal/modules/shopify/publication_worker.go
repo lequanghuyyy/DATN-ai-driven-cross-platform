@@ -259,7 +259,7 @@ func (w *ShopifyLifecycleWorker) process(ctx context.Context, job shopifyLifecyc
 					AND NOT EXISTS (SELECT 1 FROM product_variants v LEFT JOIN channel_listings l
 						ON l.variant_id=v.id AND l.channel_id=$1::uuid
 						WHERE v.product_id=$2::uuid AND NOT COALESCE(l.listed AND l.allocation_state='participating'
-							AND l.external_product_id=$3 AND l.external_sku=v.sku,false))`, job.ChannelID, job.ProductID, remoteProductID)
+							AND l.external_product_id=$3 AND listing_identity_verified(l.id),false))`, job.ChannelID, job.ProductID, remoteProductID)
 				if err != nil {
 					return w.completeErr(ctx, job, err)
 				}
@@ -436,7 +436,7 @@ func (w *ShopifyLifecycleWorker) validatePublishMappings(ctx context.Context, jo
 		return err
 	}
 	var count, ready int64
-	err = w.Pool.QueryRow(ctx, `SELECT count(*),count(*) FILTER (WHERE l.external_sku=v.sku AND
+	err = w.Pool.QueryRow(ctx, `SELECT count(*),count(*) FILTER (WHERE listing_identity_verified(l.id) AND
 		l.inventory_tracking_enabled=true AND l.external_location_id=$3)
 		FROM product_variants v LEFT JOIN channel_listings l ON l.channel_id=$2::uuid AND l.variant_id=v.id
 		WHERE v.product_id=$1::uuid`, job.ProductID, job.ChannelID, w.Adapter.config.LocationGID).Scan(&count, &ready)
@@ -467,7 +467,7 @@ func (w *ShopifyLifecycleWorker) enableListings(ctx context.Context, job shopify
 	rows, err := tx.Query(ctx, `SELECT l.variant_id::text,v.sku FROM channel_listings l
 		JOIN product_variants v ON v.id=l.variant_id
 	WHERE l.channel_id=$1::uuid AND l.variant_id IN (SELECT id FROM product_variants WHERE product_id=$2::uuid AND is_active)
-		AND l.external_product_id=$3 AND l.inventory_tracking_enabled=true AND l.external_location_id=$4 AND l.external_sku=v.sku
+		AND l.external_product_id=$3 AND l.inventory_tracking_enabled=true AND l.external_location_id=$4 AND listing_identity_verified(l.id)
 		AND (NOT l.listed OR l.allocation_state NOT IN ('joining','participating'))
 	ORDER BY l.variant_id FOR UPDATE OF l`, job.ChannelID, job.ProductID, remoteProductID, w.Adapter.config.LocationGID)
 	if err != nil {
@@ -494,7 +494,7 @@ func (w *ShopifyLifecycleWorker) enableListings(ctx context.Context, job shopify
 		reported_at=CASE WHEN l.allocation_state='participating' THEN l.reported_at ELSE clock_timestamp() END,
 		external_verified_at=clock_timestamp(),updated_at=clock_timestamp()
 		FROM product_variants v WHERE l.channel_id=$1::uuid AND l.variant_id=v.id AND v.product_id=$2::uuid
-		AND l.external_product_id=$3 AND l.inventory_tracking_enabled=true AND l.external_location_id=$4 AND l.external_sku=v.sku`,
+		AND l.external_product_id=$3 AND l.inventory_tracking_enabled=true AND l.external_location_id=$4 AND listing_identity_verified(l.id)`,
 		job.ChannelID, job.ProductID, remoteProductID, w.Adapter.config.LocationGID)
 	if err != nil {
 		return err

@@ -92,6 +92,20 @@ func Check(ctx context.Context, db Queryer, t Target) error {
 	if !allowed {
 		return ErrBlocked
 	}
+	// Re-evaluate alias evidence at every mutation attempt (including retries).
+	// Exact legacy mappings retain their previous permission path. Identity
+	// approval alone never grants a write; the check above remains mandatory.
+	var invalidAlias bool
+	err = db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id
+ WHERE ($1='' OR l.channel_id=NULLIF($1,'')::uuid) AND ($2='' OR l.id=NULLIF($2,'')::uuid)
+ AND ($3='' OR v.id=NULLIF($3,'')::uuid) AND ($4='' OR v.product_id=NULLIF($4,'')::uuid)
+ AND l.external_sku<>v.sku AND NOT listing_identity_verified(l.id))`, t.ChannelID, t.ListingID, t.VariantID, t.ProductID).Scan(&invalidAlias)
+	if err != nil {
+		return err
+	}
+	if invalidAlias {
+		return ErrBlocked
+	}
 	if t.WholeProduct && t.ProductID != "" && (t.ListingID != "" || t.VariantID != "") {
 		if e := db.QueryRow(ctx, `SELECT onboarding_product_write_allowed($1::uuid,$2::uuid)`, t.ChannelID, t.ProductID).Scan(&allowed); e != nil {
 			return e

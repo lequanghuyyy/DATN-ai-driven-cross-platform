@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/listingidentity"
 	"math/big"
 	"sort"
 	"strconv"
@@ -267,6 +268,18 @@ func (s *Service) planMappings(ctx context.Context, commit bool) (MappingReport,
 	result := MappingReport{RemoteProducts: productCount, RemoteListings: len(remote), Issues: make([]MappingIssue, 0), RefreshedAt: time.Now().UTC()}
 	for _, row := range remote {
 		seen[row.Identity] = struct{}{}
+		_, imported, resolveErr := listingidentity.PreserveImported(ctx, queryer, listingidentity.Request{ShopID: shopID, ChannelID: channelID, ExternalProductID: strconv.FormatInt(row.ProductID, 10), ExternalVariantID: row.Identity, ObservedSKU: row.SKU})
+		if resolveErr != nil {
+			return result, resolveErr
+		}
+		if imported {
+			result.WouldMap++
+			if commit {
+				result.Mapped++
+			}
+			continue
+		}
+
 		old, hadOld := stored[row.Identity]
 		var issue *MappingIssue
 		if hadOld && (old.externalSKU != row.SKU || old.externalProductID != strconv.FormatInt(row.ProductID, 10) || old.externalVariantID != row.Identity) {

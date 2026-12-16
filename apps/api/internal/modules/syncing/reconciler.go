@@ -467,7 +467,7 @@ func (r *Reconciler) recordShopifyBaseline(ctx context.Context, current reconcil
 		AND b.variant_id=v.id AND b.version=$4 AND a.variant_id=v.id AND a.core_version=$4 AND a.current_revision=$5
 		AND l.target_version=$4 AND l.target_allocation_revision=$5
 		AND l.listed AND l.allocation_state IN ('participating','leaving') AND l.quantity_basis='ats'
-		AND l.external_verified_at IS NOT NULL AND l.external_sku=v.sku
+		AND l.external_verified_at IS NOT NULL AND listing_identity_verified(l.id)
 		AND l.external_inventory_item_id IS NOT NULL AND l.external_location_id IS NOT NULL
 		AND l.inventory_tracking_enabled AND l.reported_at IS NULL AND l.reported_quantity IS NULL
 		AND EXISTS(SELECT 1 FROM shopify_order_poll_cursors p WHERE p.channel_id=c.id
