@@ -285,6 +285,9 @@ func (p *ProductPublisher) process(ctx context.Context, job PublishJob) error {
 		}
 		return err
 	}
+	if visibilityOperation(job.Operation) {
+		return p.processVisibility(ctx, job)
+	}
 	if job.AttemptCount > publishMaxAttempts {
 		return p.failJob(ctx, job, "blocked", "RETRY_EXHAUSTED", "RETRY_EXHAUSTED")
 	}
@@ -969,7 +972,7 @@ func (p *ProductPublisher) processQC(ctx context.Context, job PublishJob) error 
 	}
 	// Active is direct selling evidence; a throttled QC endpoint must not hide it.
 	if state, _ := remoteProductState(product.Status, product.subStatus(), publication.QCStatus); state != "" && state != "qc_pending" {
-		return p.processLive(ctx, job, publication, product)
+		return p.processLive(ctx, job, publication, product, nil)
 	}
 	if _, err := p.Pool.Exec(ctx, `UPDATE lazada_product_publications SET remote_product_status=$3,updated_at=clock_timestamp()
 		WHERE channel_id=$1::uuid AND product_id=$2::uuid`, job.ChannelID, job.ProductID, product.Status); err != nil {
@@ -1026,7 +1029,7 @@ func (p *ProductPublisher) processQC(ctx context.Context, job PublishJob) error 
 	case approved == len(sellerSKUs):
 		job.State = "qc_approved"
 		publication.QCStatus = "approved"
-		return p.processLive(ctx, job, publication, product)
+		return p.processLive(ctx, job, publication, product, nil)
 	default:
 		return p.retryJob(ctx, job, "qc_pending", "QC_PENDING", publishQCDelay, "QC_PENDING")
 	}
@@ -1083,7 +1086,7 @@ func (p *ProductPublisher) saveQCState(ctx context.Context, job PublishJob, remo
 	return tx.Commit(ctx)
 }
 
-func (p *ProductPublisher) processLive(ctx context.Context, job PublishJob, publication publicationRecord, product remoteProductDetail) error {
+func (p *ProductPublisher) processLive(ctx context.Context, job PublishJob, publication publicationRecord, product remoteProductDetail, baseline map[string]int64) error {
 	ids := publication.skuIDs()
 	seen := map[string]bool{}
 	for _, sku := range product.SKUs {
@@ -1109,6 +1112,20 @@ func (p *ProductPublisher) processLive(ctx context.Context, job PublishJob, publ
 		return err
 	}
 	defer tx.Rollback(context.Background())
+	if visibilityOperation(job.Operation) {
+		tag, err := tx.Exec(ctx, `UPDATE lazada_product_publish_jobs SET verified_at=clock_timestamp() WHERE id=$1 AND state='creating' AND attempt_count=$2 AND lease_until>clock_timestamp()`, job.ID, job.AttemptCount)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return ErrPublishBusy
+		}
+		if nextState == "inactive" {
+			if err := releaseHiddenListings(ctx, tx, job); err != nil {
+				return err
+			}
+		}
+	}
 	listed := nextState == "live"
 	type joiningVariant struct{ id, sku string }
 	joining := make([]joiningVariant, 0)
@@ -1150,11 +1167,13 @@ func (p *ProductPublisher) processLive(ctx context.Context, job PublishJob, publ
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE channel_listings cl SET listed=$3,
-		allocation_state=CASE WHEN $3 THEN CASE WHEN cl.listed AND cl.allocation_state='participating'
+  reported_quantity=CASE WHEN $5 THEN COALESCE(($6::jsonb->>cl.external_variant_id)::bigint,0) ELSE cl.reported_quantity END,
+  reported_at=CASE WHEN $5 THEN clock_timestamp() ELSE cl.reported_at END,
+  allocation_state=CASE WHEN $3 THEN CASE WHEN cl.listed AND cl.allocation_state='participating'
 			THEN 'participating' ELSE 'joining' END ELSE cl.allocation_state END,updated_at=clock_timestamp()
 		FROM product_variants v WHERE cl.variant_id=v.id AND cl.channel_id=$1::uuid AND v.product_id=$2::uuid
 			AND cl.external_product_id=$4`,
-		job.ChannelID, job.ProductID, listed, publication.RemoteItemID); err != nil {
+		job.ChannelID, job.ProductID, listed, publication.RemoteItemID, job.Operation == "reactivate", baseline); err != nil {
 		return err
 	}
 	for _, item := range joining {
@@ -1276,9 +1295,9 @@ func (p *ProductPublisher) failJob(ctx context.Context, job PublishJob, state, c
 		job.ID, state, code); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE lazada_product_publications SET state=$3,last_error_code=NULLIF($4,''),
+	if _, err := tx.Exec(ctx, `UPDATE lazada_product_publications SET state=CASE WHEN $6 THEN state ELSE $3 END,last_error_code=NULLIF($4,''),
 		latest_job_id=$5::uuid,updated_at=clock_timestamp() WHERE channel_id=$1::uuid AND product_id=$2::uuid`,
-		job.ChannelID, job.ProductID, state, code, job.ID); err != nil {
+		job.ChannelID, job.ProductID, state, code, job.ID, visibilityOperation(job.Operation)); err != nil {
 		return err
 	}
 	if err := insertPublishEvent(ctx, tx, job, state, eventCode, map[string]any{"error_code": code}, ""); err != nil {

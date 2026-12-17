@@ -10,11 +10,13 @@ export type LazadaConnection = {
   capabilities?: Record<string, boolean>;
 };
 export type LazadaStatus = {
+  managed_warehouse?: string;
   enabled: boolean; configured: boolean; country: string;
   write_enabled: boolean; product_write_enabled: boolean; inventory_write_enabled: boolean; order_write_enabled: boolean;
   connection: LazadaConnection | null;
 };
-export type LazadaSKU = { SkuId?: number | string; SellerSku?: string; Status?: string; price?: number | string; quantity?: number; Available?: number; sellableQuantity?: number };
+export type LazadaSKU = { SkuId?: number | string; SellerSku?: string; Status?: string; price?: number | string; quantity?: number; Available?: number; sellableQuantity?: number;
+  multiWarehouseInventories?: { warehouseCode: string; sellableQuantity?: number | string }[] };
 export type LazadaProduct = { item_id: number | string; status?: string; attributes?: { name?: string }; skus?: LazadaSKU[] };
 export type LazadaCatalog = { data: { products?: LazadaProduct[]; total_products?: number }; offset: number; limit: number; source: 'lazada_live' };
 export type LazadaCategory = { category_id: number; name: string; leaf: boolean; children?: LazadaCategory[] };
@@ -197,7 +199,7 @@ export const getLazadaPublicationHistory = (channelId: string, productId: string
 export const publishLazadaProduct = (
   channelId: string,
   productId: string,
-  input: { operation?: 'create' | 'update'; expected_product_version?: number; expected_metadata_version?: number } = {},
+  input: { operation?: 'create' | 'update' | 'deactivate' | 'reactivate'; confirm?: boolean; expected_product_version?: number; expected_metadata_version?: number } = {},
   idempotencyKey: string,
 ) => publishRequest<LazadaPublishResult>(
   `/api/v1/channels/${encodeURIComponent(channelId)}/lazada/products/${encodeURIComponent(productId)}/publish`,

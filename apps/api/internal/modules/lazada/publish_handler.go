@@ -16,6 +16,7 @@ import (
 )
 
 type publishRequest struct {
+	Confirm                 bool   `json:"confirm"`
 	Operation               string `json:"operation"`
 	ExpectedProductVersion  int64  `json:"expected_product_version"`
 	ExpectedMetadataVersion int64  `json:"expected_metadata_version"`
@@ -72,7 +73,16 @@ func (h Handler) PublishProduct(w http.ResponseWriter, req *http.Request) {
 	if strings.TrimSpace(input.Operation) != "" {
 		operation = normalizePublishOperation(strings.TrimSpace(input.Operation))
 	}
-	if operation != publishOperationCreate && operation != publishOperationUpdate {
+	if visibilityOperation(operation) {
+		if !input.Confirm || input.ExpectedProductVersion <= 0 {
+			writePublishError(w, ErrPublishPayload)
+			return
+		}
+		if !h.Config.WriteEnabled || !h.Config.InventoryWriteEnabled {
+			writePublishError(w, ErrPublishNotAllowed)
+			return
+		}
+	} else if operation != publishOperationCreate && operation != publishOperationUpdate {
 		httpjson.WriteError(w, http.StatusBadRequest, "LAZADA_PUBLISH_INVALID", "Choose create or update for this Lazada product action")
 		return
 	}
@@ -102,7 +112,7 @@ func (h Handler) PublishProduct(w http.ResponseWriter, req *http.Request) {
 	}
 	job, err := h.Repo.QueueProductPublish(ctx, PublishQueueInput{
 		ChannelID: channelID, ProductID: productID, RequestKey: key, ActorID: principal.ID,
-		Operation: operation, ExpectedProductVersion: input.ExpectedProductVersion,
+		Operation: operation, ConfirmVisibility: input.Confirm, ExpectedProductVersion: input.ExpectedProductVersion,
 		ExpectedMetadataVersion: input.ExpectedMetadataVersion, ProductWriteEnabled: h.Config.ProductWriteEnabled,
 	})
 	if err != nil {

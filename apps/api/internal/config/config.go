@@ -78,6 +78,7 @@ type Config struct {
 
 // LazadaConfig contains server-only credentials. Never serialize or log it.
 type LazadaConfig struct {
+	TestDropshippingChannelID                                                            string
 	Enabled, WriteEnabled, ProductWriteEnabled, InventoryWriteEnabled, OrderWriteEnabled bool
 	AppKey, AppSecret, CallbackURL, Country                                              string
 	TokenEncryptionKey                                                                   []byte
@@ -352,7 +353,7 @@ func From(get func(string) string) (Config, error) {
 }
 
 func parseLazadaConfig(get func(string) string) (LazadaConfig, error) {
-	c := LazadaConfig{AppKey: strings.TrimSpace(get("LAZADA_APP_KEY")), AppSecret: strings.TrimSpace(get("LAZADA_APP_SECRET")), CallbackURL: strings.TrimSpace(get("LAZADA_CALLBACK_URL")), Country: strings.ToLower(strings.TrimSpace(get("LAZADA_COUNTRY")))}
+	c := LazadaConfig{TestDropshippingChannelID: strings.TrimSpace(get("LAZADA_TEST_DROPSHIPPING_CHANNEL_ID")), AppKey: strings.TrimSpace(get("LAZADA_APP_KEY")), AppSecret: strings.TrimSpace(get("LAZADA_APP_SECRET")), CallbackURL: strings.TrimSpace(get("LAZADA_CALLBACK_URL")), Country: strings.ToLower(strings.TrimSpace(get("LAZADA_COUNTRY")))}
 	if c.Country == "" {
 		c.Country = "vn"
 	}

@@ -97,6 +97,8 @@ function LazadaConnectedProductPanel({ product, canWrite, selectedChannelId }: {
         productId={product.id}
         currency={product.currency}
         canWrite={mayWrite}
+        managedWarehouse={status?.managed_warehouse}
+        visibilityEnabled={Boolean(status?.inventory_write_enabled && status.write_enabled)}
         refreshToken={refreshToken}
         onEditFields={openSetup}
         onStartPublish={openSetup}

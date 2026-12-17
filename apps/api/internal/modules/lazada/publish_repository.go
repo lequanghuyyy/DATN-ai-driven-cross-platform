@@ -104,6 +104,7 @@ type PublicationHistory struct {
 }
 
 type PublishQueueInput struct {
+	ConfirmVisibility       bool
 	ChannelID               string
 	ProductID               string
 	RequestKey              string
@@ -133,7 +134,7 @@ func publishRequestHash(operation, fingerprint string, productVersion, metadataV
 
 func normalizePublishOperation(operation string) string {
 	switch operation {
-	case publishOperationCreate, publishOperationUpdate, publishOperationReconcile:
+	case publishOperationCreate, publishOperationUpdate, publishOperationReconcile, "deactivate", "reactivate":
 		return operation
 	}
 	return ""
@@ -215,11 +216,42 @@ func (r *Repository) QueueProductPublish(ctx context.Context, input PublishQueue
 	fingerprint := publishIntentFingerprint(input.ChannelID, input.ProductID, operation, sellerModel, core, persisted.Spec, prices, imageState)
 	requestSHA := publishRequestHash(operation, fingerprint, core.Version, persisted.Spec.MetadataVersion)
 
-	var publicationRemoteItem string
-	err = tx.QueryRow(ctx, `SELECT COALESCE(remote_item_id,'') FROM lazada_product_publications
-		WHERE channel_id=$1::uuid AND product_id=$2::uuid FOR UPDATE`, input.ChannelID, input.ProductID).Scan(&publicationRemoteItem)
+	var publicationRemoteItem, previousState string
+	err = tx.QueryRow(ctx, `SELECT COALESCE(remote_item_id,''),state FROM lazada_product_publications
+		WHERE channel_id=$1::uuid AND product_id=$2::uuid FOR UPDATE`, input.ChannelID, input.ProductID).Scan(&publicationRemoteItem, &previousState)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return PublishJob{}, err
+	}
+	var target string
+	if visibilityOperation(operation) {
+		if !input.ConfirmVisibility || input.ExpectedProductVersion <= 0 || !productUUID.MatchString(input.ActorID) {
+			return PublishJob{}, ErrPublishPayload
+		}
+		target = publicationRemoteItem
+		if !validRemoteItemID(target) {
+			return PublishJob{}, ErrListingConflict
+		}
+		requestSHA = publishRequestHash(operation, input.ProductID+":"+target, core.Version, 0)
+		var prior PublishJob
+		err = tx.QueryRow(ctx, `SELECT id::text,state,request_sha256 FROM lazada_product_publish_jobs WHERE channel_id=$1 AND request_key=$2`, input.ChannelID, input.RequestKey).Scan(&prior.ID, &prior.State, &prior.RequestSHA256)
+		if err == nil {
+			if prior.RequestSHA256 != requestSHA {
+				return PublishJob{}, ErrPublishConflict
+			}
+			prior.ChannelID, prior.ProductID, prior.Operation = input.ChannelID, input.ProductID, operation
+			return prior, nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return PublishJob{}, err
+		}
+		if _, err = tx.Exec(ctx, `SELECT set_config('octoflow.lazada_visibility',$1,true)`, operation+":"+target); err != nil {
+			return PublishJob{}, err
+		}
+		if err = checkVisibility(ctx, tx, PublishJob{ChannelID: input.ChannelID, ProductID: input.ProductID, Operation: operation, ProductVersion: core.Version, RemoteItemID: target}); err != nil {
+			return PublishJob{}, err
+		}
+	} else if previousState == "inactive" {
+		return PublishJob{}, ErrListingConflict
 	}
 	switch operation {
 	case publishOperationCreate:
@@ -271,12 +303,12 @@ func (r *Repository) QueueProductPublish(ctx context.Context, input PublishQueue
 	var job PublishJob
 	var retryAfter time.Time
 	err = tx.QueryRow(ctx, `INSERT INTO lazada_product_publish_jobs(channel_id,product_id,request_key,request_sha256,
-		product_version,spec_fingerprint,operation,state,retry_after,actor_user_id)
-		VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,$7,'queued',clock_timestamp(),NULLIF($8,'')::uuid)
+		product_version,spec_fingerprint,operation,state,retry_after,actor_user_id,remote_item_id)
+		VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,$7,'queued',clock_timestamp(),NULLIF($8,'')::uuid,NULLIF($9,''))
 		ON CONFLICT (channel_id,request_key) DO NOTHING
 		RETURNING id::text,request_key,request_sha256,product_version,spec_fingerprint,operation,state,attempt_count,
 		retry_after,correlation_id::text,created_at,updated_at`,
-		input.ChannelID, input.ProductID, input.RequestKey, requestSHA, core.Version, fingerprint, operation, input.ActorID).
+		input.ChannelID, input.ProductID, input.RequestKey, requestSHA, core.Version, fingerprint, operation, input.ActorID, target).
 		Scan(&job.ID, &job.RequestKey, &job.RequestSHA256, &job.ProductVersion, &job.SpecFingerprint, &job.Operation,
 			&job.State, &job.AttemptCount, &retryAfter, &job.CorrelationID, &job.CreatedAt, &job.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -301,7 +333,7 @@ func (r *Repository) QueueProductPublish(ctx context.Context, input PublishQueue
 		}
 		return PublishJob{}, err
 	}
-	job.ChannelID, job.ProductID = input.ChannelID, input.ProductID
+	job.ChannelID, job.ProductID, job.RemoteItemID = input.ChannelID, input.ProductID, target
 	job.RetryAfter = &retryAfter
 	_, err = tx.Exec(ctx, `INSERT INTO lazada_product_publications(channel_id,product_id,product_version,spec_fingerprint,
 		state,expected_sku_count,latest_job_id,last_error_code,updated_at)
@@ -469,7 +501,7 @@ func applyPublicationCapabilities(view *PublicationView, productWriteEnabled boo
 		view.CanRetry = true
 	}
 	if view.RemoteItemID != "" &&
-		(view.State == "qc_rejected" || view.State == "live" || view.State == "inactive") {
+		(view.State == "qc_rejected" || view.State == "live") {
 		view.CanUpdate = true
 	}
 }

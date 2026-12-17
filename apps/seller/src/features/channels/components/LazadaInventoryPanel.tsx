@@ -1,10 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { getProductChannelInventory, listChannelProducts, type ChannelProduct, type ProductInventoryRow } from '../../../api/channel-operations';
-import type { LazadaCatalog } from '../../../api/lazada';
+import type { LazadaCatalog, LazadaSKU } from '../../../api/lazada';
 import { Button } from '../../../components/ui/Button';
 import { Card } from '../../../components/ui/Card';
 
-export function LazadaInventoryPanel({ channelId, catalog, revision }: { channelId: string; catalog: LazadaCatalog | null; revision: number }) {
+export function lazadaSellable(sku: LazadaSKU, warehouse?: string) {
+  if (!warehouse) return sku.sellableQuantity ?? sku.Available ?? null;
+  const matches = sku.multiWarehouseInventories?.filter((item) => item.warehouseCode === warehouse);
+  return matches?.length === 1 ? matches[0]?.sellableQuantity ?? null : null;
+}
+
+export function LazadaInventoryPanel({ channelId, catalog, revision, managedWarehouse }: { managedWarehouse?: string; channelId: string; catalog: LazadaCatalog | null; revision: number }) {
   const [products, setProducts] = useState<ChannelProduct[]>([]);
   const [nextCursor, setNextCursor] = useState('');
   const [loadingProducts, setLoadingProducts] = useState(false);
@@ -56,8 +62,8 @@ export function LazadaInventoryPanel({ channelId, catalog, revision }: { channel
 
   const remote = useMemo(() => new Map((catalog?.data.products ?? []).flatMap((product) => (product.skus ?? []).map((sku) => [
     `${product.item_id}:${sku.SkuId}`,
-    sku.sellableQuantity ?? sku.Available ?? null,
-  ] as const))), [catalog]);
+    lazadaSellable(sku, managedWarehouse),
+  ] as const))), [catalog, managedWarehouse]);
 
   return <Card className="grid min-w-0 gap-4 p-5">
     <div className="flex flex-wrap items-end justify-between gap-3"><div><h3 className="font-display text-base font-bold text-on-surface">Tồn Core và target Lazada</h3><p className="mt-1 text-xs text-graphite">ATS Core là số trước quota POS. Chỉ plan phân bổ đã xác minh mới quyết định target kênh.</p></div><Button variant="ghost" size="sm" onClick={() => setRefresh((value) => value + 1)} disabled={loading || !selected}>Làm mới bằng chứng Core</Button></div>
@@ -67,6 +73,6 @@ export function LazadaInventoryPanel({ channelId, catalog, revision }: { channel
     {nextCursor ? <Button variant="ghost" size="sm" loading={loadingProducts} onClick={() => void loadMore()}>Tải thêm sản phẩm Core</Button> : null}
     {error ? <p role="alert" className="text-sm text-error">{error}</p> : null}
     {loading ? <p className="text-sm text-graphite">Đang đọc target và bằng chứng đồng bộ…</p> : null}
-    {rows.length ? <div className="overflow-x-auto"><table className="w-full min-w-[850px] text-left text-xs"><thead className="bg-surface-container-low text-graphite"><tr><th className="p-3">Core SKU</th><th className="p-3">ATS Core</th><th className="p-3">Target duyệt</th><th className="p-3">Đã báo cáo</th><th className="p-3">Tồn Lazada</th><th className="p-3">Trạng thái</th></tr></thead><tbody className="divide-y divide-outline-variant/50">{rows.map((row) => <tr key={row.listing_id}><td className="p-3 font-mono">{row.sku}</td><td className="p-3 tabular-nums">{row.available_to_sell}</td><td className="p-3 tabular-nums">{row.target_quantity ?? '—'}</td><td className="p-3 tabular-nums">{row.reported_quantity ?? '—'}</td><td className="p-3 tabular-nums">{remote.get(`${row.external_product_id}:${row.external_variant_id}`) ?? 'Chưa đọc trang này'}</td><td className="p-3">{row.latest_sync_status || row.mapping_status}{row.latest_sync_error_code ? ` · ${row.latest_sync_error_code}` : ''}</td></tr>)}</tbody></table></div> : null}
+    {rows.length ? <div className="overflow-x-auto"><table className="w-full min-w-[850px] text-left text-xs"><thead className="bg-surface-container-low text-graphite"><tr><th className="p-3">Core SKU</th><th className="p-3">ATS Core</th><th className="p-3">Target duyệt</th><th className="p-3">Đã báo cáo</th><th className="p-3">Tồn {managedWarehouse || 'Lazada'}</th><th className="p-3">Trạng thái</th></tr></thead><tbody className="divide-y divide-outline-variant/50">{rows.map((row) => <tr key={row.listing_id}><td className="p-3 font-mono">{row.sku}</td><td className="p-3 tabular-nums">{row.available_to_sell}</td><td className="p-3 tabular-nums">{row.target_quantity ?? '—'}</td><td className="p-3 tabular-nums">{row.reported_quantity ?? '—'}</td><td className="p-3 tabular-nums">{remote.get(`${row.external_product_id}:${row.external_variant_id}`) ?? (managedWarehouse ? 'Chưa xác minh' : 'Chưa đọc trang này')}</td><td className="p-3">{row.latest_sync_status || row.mapping_status}{row.latest_sync_error_code ? ` · ${row.latest_sync_error_code}` : ''}</td></tr>)}</tbody></table></div> : null}
   </Card>;
 }

@@ -19,6 +19,7 @@ var ErrNotConnected = errors.New("Lazada seller is not connected")
 var ErrSellerConflict = errors.New("a different Lazada seller is already connected")
 
 type Connection struct {
+	AccessOnly       bool            `json:"-"`
 	ChannelID        string          `json:"channel_id"`
 	SellerID         string          `json:"seller_id"`
 	Country          string          `json:"country"`
@@ -78,11 +79,11 @@ func (r *Repository) Status(ctx context.Context) (*Connection, error) {
 func (r *Repository) StatusForChannel(ctx context.Context, channelID string) (*Connection, error) {
 	var c Connection
 	var capabilities []byte
-	err := r.pool.QueryRow(ctx, `SELECT l.channel_id::text,l.seller_id,l.country,l.status,l.access_token_expires_at,l.refresh_token_expires_at,l.last_verified_at,l.last_error_code,p.last_success_at,p.last_error_code,l.capabilities
+	err := r.pool.QueryRow(ctx, `SELECT l.channel_id::text,l.seller_id,l.country,l.status,l.access_token_expires_at,l.refresh_token_expires_at,l.last_verified_at,l.last_error_code,p.last_success_at,p.last_error_code,l.capabilities,(l.access_token_expires_at IS NULL AND l.refresh_token_expires_at IS NULL AND l.refresh_token_ciphertext IS NULL)
 		FROM lazada_connections l JOIN channels ch ON ch.id=l.channel_id
 		LEFT JOIN lazada_order_poll_checkpoints p ON p.channel_id=l.channel_id
 		WHERE ch.code='lazada' AND ($1='' OR l.channel_id::text=$1)
-		ORDER BY (l.status='connected' AND ch.status='connected') DESC,l.connected_at DESC NULLS LAST LIMIT 1`, channelID).Scan(&c.ChannelID, &c.SellerID, &c.Country, &c.Status, &c.AccessExpiresAt, &c.RefreshExpiresAt, &c.LastVerifiedAt, &c.LastErrorCode, &c.LastOrderPollAt, &c.OrderPollError, &capabilities)
+		ORDER BY (l.status='connected' AND ch.status='connected') DESC,l.connected_at DESC NULLS LAST LIMIT 1`, channelID).Scan(&c.ChannelID, &c.SellerID, &c.Country, &c.Status, &c.AccessExpiresAt, &c.RefreshExpiresAt, &c.LastVerifiedAt, &c.LastErrorCode, &c.LastOrderPollAt, &c.OrderPollError, &capabilities, &c.AccessOnly)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
