@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { href, navigate } from '../../app/routes';
 import { listProducts, type ProductQuery, type ProductSummary } from '../../api/products';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
@@ -35,7 +35,18 @@ function exportRecord(row: ProductApiRow): ProductExportRecord {
   };
 }
 
-export function ProductsPage({ mode, canManageCatalog = false }: { mode: DemoMode; canManageCatalog?: boolean }) {
+// Connection status changes several times on window focus. Only this listener needs those renders.
+function ProductUpdates({ update }: { update: () => void }) {
+  useChannelChanges(undefined, update);
+  useRealtimeRefresh(['products', 'channels'], update, { pollWhileDegradedMs: 15000 });
+  return null;
+}
+
+const StableProductTable = memo(ProductApiTable);
+const openProduct = (id: string) => navigate(href({ name: 'product-detail', id }));
+const emptyFixtures: ProductCatalogItem[] = [];
+
+export const ProductsPage = memo(function ProductsPage({ mode, canManageCatalog = false }: { mode: DemoMode; canManageCatalog?: boolean }) {
   const { showSuccess, successToast } = useSuccessToast();
   const [filters, setFilters] = useState<ProductFilters>(initialFilters);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
@@ -72,19 +83,26 @@ export function ProductsPage({ mode, canManageCatalog = false }: { mode: DemoMod
     loadFixture,
     mode,
     PAGE_SIZE,
-     { requestKey, getRowKey: (row) => row.id, pendingUntilResolved: true, fallbackOnError: false },
+    { requestKey, getRowKey: (row) => row.id, pendingUntilResolved: true, fallbackOnError: false,
+      revalidateLoadedPages: true, sameRow: (a, b) => {
+        // ProductApiRow contains scalar fields only.
+        return Object.entries(a).every(([key, value]) => Reflect.get(b, key) === value);
+      } },
   );
   const isApi = apiPage.source === 'api';
-  useChannelChanges(undefined, () => { if (mode === 'default') apiPage.refresh(); });
-  useRealtimeRefresh(['products', 'channels'], () => { if (mode === 'default') apiPage.refresh(); }, { pollWhileDegradedMs: 15000 });
+  const updateInBackground = () => {
+    if (mode === 'default' && !apiPage.loading && !apiPage.loadingMore && pendingPage === null) {
+      apiPage.revalidate();
+    }
+  };
   const apiRows = isApi ? apiPage.rows as ProductApiRow[] : [];
-  const fixtureRows = isApi ? [] : filterProducts(apiPage.rows as ProductCatalogItem[], { ...filters, query: deferredQuery });
+  const fixtureRows = isApi ? emptyFixtures : filterProducts(apiPage.rows as ProductCatalogItem[], { ...filters, query: deferredQuery });
   const rowCount = isApi ? apiRows.length : fixtureRows.length;
   const totalPages = Math.max(1, Math.ceil(rowCount / PAGE_SIZE));
   const currentPage = Math.min(pageNumber, totalPages);
   const pageStart = (currentPage - 1) * PAGE_SIZE;
-  const visibleApiRows = apiRows.slice(pageStart, pageStart + PAGE_SIZE);
-  const visibleFixtureRows = fixtureRows.slice(pageStart, pageStart + PAGE_SIZE);
+  const visibleApiRows = useMemo(() => apiRows.slice(pageStart, pageStart + PAGE_SIZE), [apiRows, pageStart]);
+  const visibleFixtureRows = useMemo(() => fixtureRows.slice(pageStart, pageStart + PAGE_SIZE), [fixtureRows, pageStart]);
   const rowsShown = isApi ? visibleApiRows.length : visibleFixtureRows.length;
   const changingPage = apiPage.loadingMore || pendingPage !== null;
   const filtersActive = Object.entries(filters).some(([key, value]) => key === 'query' ? value.trim() !== '' : value !== 'all');
@@ -110,14 +128,14 @@ export function ProductsPage({ mode, canManageCatalog = false }: { mode: DemoMod
     }
   }, [apiPage.error, apiPage.hasMore, apiPage.loadMore, apiPage.loading, apiPage.loadingMore, pendingPage, rowCount]);
 
-  const changePage = (target: number) => {
+  const changePage = useCallback((target: number) => {
     if (changingPage || target < 1 || target === currentPage) return;
     if (target <= totalPages) setPageNumber(target);
     else if (target === totalPages + 1 && apiPage.hasMore) {
       setPendingPage(target);
       apiPage.loadMore();
     }
-  };
+  }, [changingPage, currentPage, totalPages, apiPage.hasMore, apiPage.loadMore]);
 
   useEffect(() => {
     if (!isApi) return;
@@ -131,16 +149,16 @@ export function ProductsPage({ mode, canManageCatalog = false }: { mode: DemoMod
     setPendingPage(null);
   };
   const refresh = () => { setSelectedIds(new Set()); apiPage.refresh(); };
-  const toggleProduct = (id: string) => setSelectedIds((current) => {
+  const toggleProduct = useCallback((id: string) => setSelectedIds((current) => {
     const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next;
-  });
-  const toggleAllVisible = () => setSelectedIds((current) => {
+  }), []);
+  const toggleAllVisible = useCallback(() => setSelectedIds((current) => {
     const next = new Set(current);
     const ids = isApi ? visibleApiRows.map((row) => row.id) : visibleFixtureRows.map((row) => row.id);
     const remove = ids.length > 0 && ids.every((id) => next.has(id));
     ids.forEach((id) => remove ? next.delete(id) : next.add(id));
     return next;
-  });
+  }), [isApi, visibleApiRows, visibleFixtureRows]);
   const resetFilters = () => changeFilters(initialFilters);
 
   const runExport = async (scope: 'all' | 'filtered' | 'selected') => {
@@ -158,20 +176,21 @@ export function ProductsPage({ mode, canManageCatalog = false }: { mode: DemoMod
     }
   };
 
-  const pagination = <>
+  const pagination = useMemo(() => <>
     <div className="font-body text-caption text-graphite">
       <p>Đang hiển thị {rowsShown} sản phẩm · {PAGE_SIZE} sản phẩm/trang.</p>
-      {apiPage.error && !apiPage.loadingMore ? <p role="alert" className="text-error">Không tải được trang sau. Hãy thử lại; sản phẩm ở trang hiện tại vẫn được giữ.</p> : null}
+      {apiPage.error && !apiPage.loadingMore ? <p role="alert" className="text-error">Chưa cập nhật được danh sách. Vẫn hiển thị sản phẩm đã tải.</p> : null}
     </div>
     <nav className="flex items-center justify-between gap-3" aria-label="Phân trang sản phẩm">
       <Button variant="secondary" size="sm" disabled={currentPage <= 1 || changingPage} onClick={() => changePage(currentPage - 1)} aria-label="Trang trước">← Trước</Button>
       <span className="min-w-max font-body text-caption font-semibold text-on-surface" aria-live="polite">Trang {currentPage}{apiPage.hasMore ? ' · còn dữ liệu' : ` / ${totalPages}`}</span>
       <Button variant="secondary" size="sm" disabled={changingPage || (currentPage >= totalPages && !apiPage.hasMore)} loading={changingPage} loadingLabel="Đang tải…" onClick={() => changePage(currentPage + 1)} aria-label="Trang sau">Sau →</Button>
     </nav>
-  </>;
+  </>, [rowsShown, apiPage.error, apiPage.loadingMore, apiPage.hasMore, currentPage, totalPages, changingPage, changePage]);
 
   return (
     <section className="mx-auto flex w-full max-w-[1240px] flex-col gap-7 py-8">
+      <ProductUpdates update={updateInBackground} />
       {successToast}
       <ProductsHeader canWrite={canWrite} disabledReason={disabledReason} onAdd={() => setShowCreate(true)} onImport={() => setShowImport(true)} onExport={() => setShowExport((value) => !value)} />
       {!canWrite ? <p className="font-body text-caption text-graphite">{disabledReason}</p> : null}
@@ -185,11 +204,11 @@ export function ProductsPage({ mode, canManageCatalog = false }: { mode: DemoMod
       {apiPage.loading ? <LoadingState label="Đang tải catalog…" /> : null}
       {!apiPage.loading && apiPage.fixtureError ? <ErrorState error={apiPage.fixtureError} retry={apiPage.refresh} /> : null}
       {!apiPage.loading && !apiPage.fixtureError && apiPage.rows.length === 0 ? <EmptyState title="Chưa có sản phẩm trong catalogue" detail={isApi ? 'API không trả sản phẩm nào cho bộ lọc hiện tại.' : 'Catalog fixture đang ở trạng thái empty.'} /> : null}
-      {!apiPage.loading && !apiPage.fixtureError && isApi && apiRows.length > 0 ? <ProductApiTable rows={visibleApiRows} totalRows={apiRows.length} selectedIds={selectedIds} onToggle={toggleProduct} onToggleAll={toggleAllVisible} onOpen={(id) => navigate(href({ name: 'product-detail', id }))} hasMore={apiPage.hasMore} pagination={pagination} viewMode={viewMode} /> : null}
+      {!apiPage.loading && !apiPage.fixtureError && isApi && apiRows.length > 0 ? <StableProductTable rows={visibleApiRows} totalRows={apiRows.length} selectedIds={selectedIds} onToggle={toggleProduct} onToggleAll={toggleAllVisible} onOpen={openProduct} hasMore={apiPage.hasMore} pagination={pagination} viewMode={viewMode} /> : null}
       {!apiPage.loading && !apiPage.fixtureError && !isApi && fixtureRows.length > 0 && viewMode === 'table' ? <><div className="hidden lg:block"><ProductTable products={visibleFixtureRows} selectedIds={selectedIds} onToggle={toggleProduct} onToggleAll={toggleAllVisible} onOpen={(id) => navigate(href({ name: 'product-detail', id }))} /></div><div className="lg:hidden"><ProductGrid products={visibleFixtureRows} selectedIds={selectedIds} onToggle={toggleProduct} onOpen={(id) => navigate(href({ name: 'product-detail', id }))} /></div></> : null}
       {!apiPage.loading && !apiPage.fixtureError && !isApi && fixtureRows.length > 0 && viewMode === 'grid' ? <ProductGrid products={visibleFixtureRows} selectedIds={selectedIds} onToggle={toggleProduct} onOpen={(id) => navigate(href({ name: 'product-detail', id }))} /> : null}
       {!apiPage.loading && !apiPage.fixtureError && !isApi && fixtureRows.length > 0 ? <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">{pagination}</div> : null}
       <InventoryGuardBanner />
     </section>
   );
-}
+});

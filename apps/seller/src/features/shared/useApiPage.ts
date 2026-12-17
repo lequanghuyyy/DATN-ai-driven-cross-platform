@@ -50,6 +50,10 @@ export interface ApiPage<T> {
 }
 
 export interface ApiPageOptions<T> {
+  /** Refresh previously loaded cursor pages together to preserve client-side pagination. */
+  revalidateLoadedPages?: boolean;
+  /** Reuse the current rows after an unchanged background response. */
+  sameRow?: (a: T, b: T) => boolean;
   /** Refetches page one and invalidates every older response when this value changes. */
   requestKey?: string | number | boolean | null;
   /** Detail reads use false so an outage cannot substitute a different fixture entity. */
@@ -119,14 +123,15 @@ export function useApiPage<TApi, TFixture = TApi>(
   sourceRef.current = source;
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
-  const silentRefresh = useRef(false);
+  const silentRefresh = useRef<{ key: ApiPageOptions<TApi>['requestKey'] } | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
     inFlight.current?.abort();
     inFlight.current = controller;
-    const keepRows = silentRefresh.current && sourceRef.current === 'api' && rowsRef.current !== null;
-    silentRefresh.current = false;
+    const keepRows = silentRefresh.current !== null && silentRefresh.current.key === options.requestKey
+      && sourceRef.current === 'api' && rowsRef.current !== null;
+    silentRefresh.current = null;
     if (!keepRows) {
       setLoading(true);
       setLoadingMore(false);
@@ -173,11 +178,39 @@ export function useApiPage<TApi, TFixture = TApi>(
     // ever — a screen that shows its spinner until the tab is closed, with no error anywhere.
     // `Promise.resolve().then(...)` turns the call into a rejection the chain already knows
     // how to route to the fixture fallback.
-    void Promise.resolve().then(() => loaderRef.current(null, controller.signal)).then((result) => {
+    const load = loaderRef.current;
+    const sameRow = options.sameRow;
+    const keyOf = keyOfRef.current;
+    const pageCount = keepRows && options.revalidateLoadedPages && limit > 0
+      ? Math.ceil((rowsRef.current?.length ?? 0) / limit) : 1;
+    void Promise.resolve().then(async () => {
+      const first = await load(null, controller.signal);
+      if (pageCount <= 1 || !first.nextCursor) return first;
+      // Follow fresh cursors and publish once, so a slow or failed page cannot shrink the table.
+      const items = [...first.items];
+      const seen = new Set(keyOf ? items.map(keyOf) : []);
+      let nextCursor: string | null = first.nextCursor;
+      for (let i = 1; i < pageCount && nextCursor && !controller.signal.aborted; i++) {
+        const page: Page<TApi> = await load(nextCursor, controller.signal);
+        for (const item of page.items) {
+          if (keyOf) {
+            const key = keyOf(item);
+            if (seen.has(key)) continue;
+            seen.add(key);
+          }
+          items.push(item);
+        }
+        nextCursor = page.nextCursor;
+      }
+      return { ...first, items, nextCursor };
+    }).then((result) => {
       if (controller.signal.aborted) return;
       cursorRef.current = result.nextCursor;
       setCursor(result.nextCursor);
-      setRows(result.items);
+      const previous = rowsRef.current;
+      const unchanged = keepRows && sameRow && previous && previous.length === result.items.length
+        && result.items.every((item, index) => sameRow(previous[index]!, item));
+      if (!unchanged) setRows(result.items);
       setTotalCount(result.totalCount ?? null);
       setStatusCounts(result.statusCounts ?? null);
       setSource('api');
@@ -226,7 +259,7 @@ export function useApiPage<TApi, TFixture = TApi>(
       controller.abort();
       inFlight.current?.abort();
     };
-  }, [attempt, fallbackOnError, limit, mode, options.pendingUntilResolved, options.requestKey]);
+  }, [attempt, fallbackOnError, limit, mode, options.pendingUntilResolved, options.requestKey, options.revalidateLoadedPages]);
 
   // loadMore installs its own controller, so the effect's cleanup — which only knows about
   // the controller it created — would not abort it. Without this an unmount mid-"load more"
@@ -234,14 +267,14 @@ export function useApiPage<TApi, TFixture = TApi>(
   useEffect(() => () => { inFlight.current?.abort(); }, []);
 
   const refresh = useCallback(() => {
-    silentRefresh.current = false;
+    silentRefresh.current = null;
     setAttempt((value) => value + 1);
   }, []);
 
   const revalidate = useCallback(() => {
-    silentRefresh.current = true;
+    silentRefresh.current = { key: options.requestKey };
     setAttempt((value) => value + 1);
-  }, []);
+  }, [options.requestKey]);
 
   const loadMore = useCallback(() => {
     const next = cursorRef.current;
