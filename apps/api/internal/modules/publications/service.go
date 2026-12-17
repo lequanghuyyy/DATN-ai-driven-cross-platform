@@ -266,6 +266,26 @@ func (s *Service) Preview(ctx context.Context, productID string, input ActionInp
 	return result, err
 }
 
+// Scope a withdrawal retry to the selected destination in this transaction.
+// Create also needs the context for the enqueue guard. A preview never commits it.
+func canWithdrawShopify(ctx context.Context, q queryer, channelID, productID, publicationID string) (bool, error) {
+	if pool, ok := q.(*pgxpool.Pool); ok {
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			return false, err
+		}
+		defer rollback(tx)
+		q = tx
+	}
+	var destination string
+	if err := q.QueryRow(ctx, "SELECT set_config('octoflow.withdrawal_publication',$1,true)", publicationID).Scan(&destination); err != nil {
+		return false, err
+	}
+	var allowed bool
+	err := q.QueryRow(ctx, "SELECT onboarding_product_write_allowed($1::uuid,$2::uuid)", channelID, productID).Scan(&allowed)
+	return allowed, err
+}
+
 func (s *Service) preflight(ctx context.Context, q queryer, productID string, input ActionInput, visibility ShopifyVisibilityReader) (Preview, error) {
 	if input.RetryRequestID != "" && (!validUUID(input.RetryRequestID) || input.Operation != OperationDraft || input.ConfigurationOnly) {
 		return Preview{}, ErrInvalid
@@ -527,9 +547,9 @@ func (s *Service) preflight(ctx context.Context, q queryer, productID string, in
 				result.addIssue("SHOPIFY_INVENTORY_MAPPING_REQUIRED", "Export the product first and verify a unique Shopify InventoryItem ID for every Core SKU.", "mapping")
 			}
 		case OperationUnpublish:
-			if channelCode == "shopify" && publicationState == "published" {
-				var allowed bool
-				if err := q.QueryRow(ctx, `SELECT onboarding_product_write_allowed($1::uuid,$2::uuid)`, input.ChannelID, productID).Scan(&allowed); err != nil {
+			if channelCode == "shopify" && publicationState == "published" && remotePublicationID != "" && input.PublicationID == remotePublicationID {
+				allowed, err := canWithdrawShopify(ctx, q, input.ChannelID, productID, input.PublicationID)
+				if err != nil {
 					return Preview{}, err
 				}
 				if !allowed {

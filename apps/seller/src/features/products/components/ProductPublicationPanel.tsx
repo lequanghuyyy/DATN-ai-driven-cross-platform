@@ -49,7 +49,7 @@ const operationLabels: Record<PublicationActionInput['operation'] | 'retry', str
   price_sync: 'Đồng bộ giá', inventory_sync: 'Đồng bộ tồn kho', inventory_activate: 'Bật theo dõi tồn kho',
 };
 function shopifyActions(channel: ProductChannelPublication) {
-  const live = channel.publication_state === 'published';
+  const live = channel.publication_state === 'published' || withdrawing(channel);
   const hidden = channel.publication_state === 'unpublished';
   const mapped = Boolean(channel.remote_product_id);
   return actionGroups.map(group => ({
@@ -67,6 +67,15 @@ function shopifyActions(channel: ProductChannelPublication) {
   })).filter(group => group.actions.length > 0);
 }
 
+function withdrawing(channel: ProductChannelPublication) {
+  return channel.active_operation === 'unpublish' || channel.last_error_code === 'ALLOCATION_REBALANCING';
+}
+
+function isShopifyProcessing(channel: ProductChannelPublication) {
+  return channel.channel_code === 'shopify' && (Boolean(channel.active_operation) || withdrawing(channel)
+    || ['queued', 'publishing', 'sync_pending', 'verification_pending'].includes(channel.publication_state));
+}
+
 function progressLabel(channel: ProductChannelPublication) {
   if (channel.last_error_code === 'ALLOCATION_REBALANCING') return 'Đang thu hồi tồn kho';
   switch (channel.active_operation) {
@@ -80,6 +89,7 @@ function progressLabel(channel: ProductChannelPublication) {
 
 function defaultOperation(channel: ProductChannelPublication, draftOnly: boolean): PublicationActionInput['operation'] {
   if (draftOnly) return 'draft';
+  if (channel.channel_code === 'shopify' && withdrawing(channel)) return 'unpublish';
   if (channel.channel_code === 'shopify' && !channel.remote_product_id) return 'draft';
   if (channel.publication_state === 'published' && (channel.can_unpublish || channel.channel_code === 'shopify')) return 'unpublish';
   if (channel.catalog_sync_state !== 'verified') return 'catalog_sync';
@@ -129,6 +139,7 @@ const publicationIssueMessages: Record<string, string> = {
 };
 
 const publicationFailureMessages: Record<string, string> = {
+  API_REJECTED: 'Shopify đã từ chối yêu cầu. Kiểm tra điều kiện trước khi gửi lại.',
   ALLOCATION_REBALANCING_TIMEOUT: 'Chưa xác minh được tồn kho sau 30 phút. Kiểm tra phân bổ tồn rồi thử ẩn lại.',
   PRODUCT_SET_METAFIELD_MISMATCH: 'Shopify từ chối mã định danh sản phẩm trong dữ liệu gửi lên.',
   SHOPIFY_OVERSALE_POLICY: 'Shopify đang cho bán tiếp khi hết hàng. Tắt tùy chọn này cho mọi SKU rồi đăng bán lại.',
@@ -234,7 +245,7 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, o
   const channels = useMemo(() => (collection?.channels ?? []).filter((channel) =>
     (!channelFilter || channel.channel_id === channelFilter) && (!channelCodeFilter || channel.channel_code === channelCodeFilter)),
   [channelCodeFilter, channelFilter, collection]);
-  const hasProcessingPublication = channels.some((channel) => channel.channel_code === 'shopify' && ['queued', 'publishing', 'sync_pending', 'verification_pending'].includes(channel.publication_state));
+  const hasProcessingPublication = channels.some(isShopifyProcessing);
   useEffect(() => {
     if (!hasProcessingPublication) return;
     const controller = new AbortController();
@@ -267,7 +278,7 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, o
     return () => { cancelled = true; };
   }, [channelFilter, productId, readOnlyWhileProcessing]);
   const publicationTargetNeeded = useMemo(() => !draftOnly && channels.some((channel) =>
-    channel.channel_code === 'shopify' && ['publish', 'unpublish'].includes(selectedOperations[channel.channel_id] ?? defaultOperation(channel, draftOnly)),
+    channel.channel_code === 'shopify' && !isShopifyProcessing(channel) && ['publish', 'unpublish'].includes(selectedOperations[channel.channel_id] ?? defaultOperation(channel, draftOnly)),
   ), [channels, draftOnly, selectedOperations]);
 
   useEffect(() => {
@@ -512,11 +523,11 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, o
           const selectedPublicationAvailable = shopifyPublications.some((publication) => publication.id === selectedPublicationID);
           const history = histories[channel.channel_id];
           const isBusy = busyChannel === channel.channel_id;
-          const channelIsProcessing = channel.channel_code === 'shopify' && ['queued', 'publishing', 'sync_pending', 'verification_pending'].includes(channel.publication_state);
+          const channelIsProcessing = isShopifyProcessing(channel);
           const processing = channelIsProcessing || (readOnlyWhileProcessing && (!history || history.requests.some((request) => ['queued', 'publishing', 'sync_pending'].includes(request.state))));
           const showWorkingIndicator = processing;
           const previewTone = hidden || writeDisabled ? 'neutral' : selectedPreview?.ready ? 'success' : selectedPreview?.supported ? 'danger' : 'neutral';
-          const showPublication = channel.channel_code === 'shopify' && ['publish', 'unpublish'].includes(selectedOperation);
+          const showPublication = !processing && channel.channel_code === 'shopify' && ['publish', 'unpublish'].includes(selectedOperation);
           const canCreateSelectedDraft = selectedOperation !== 'draft' || channel.can_create_draft;
           const canConfirm = Boolean(!inspectOnly && (!showPublication || selectedPublicationAvailable) && selectedPreview?.supported && selectedPreview.ready && canWrite && canCreateSelectedDraft && !isBusy && !processing);
           return (
@@ -544,7 +555,7 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, o
 
               {lazadaReadOnly && channel.remote_product_id ? <p className="text-caption text-graphite">Mã sản phẩm Lazada: <code className="break-all font-mono text-on-surface">{channel.remote_product_id}</code></p> : null}
 
-              {showWorkingIndicator ? <ProductChannelProgressNotice channelName={channel.channel_name} refreshing={isBusy} onRefresh={() => void refreshProgress(channel)} detail={channel.active_operation ? progressLabel(channel) : channel.publication_state === 'queued' ? 'Yêu cầu đang chờ worker tiếp nhận.' : channel.publication_state === 'sync_pending' ? 'Lần gửi chưa hoàn tất; hệ thống đang tự thử lại.' : channel.publication_state === 'verification_pending' ? 'Đang đọc lại kết quả từ Shopify.' : 'Shopify đang tạo hoặc cập nhật sản phẩm.'} /> : null}
+              {showWorkingIndicator ? <ProductChannelProgressNotice channelName={channel.channel_name} refreshing={isBusy} onRefresh={() => void refreshProgress(channel)} detail={channel.last_error_code === 'ALLOCATION_REBALANCING' ? 'Đang thu hồi tồn kho trước khi ẩn sản phẩm.' : channel.active_operation ? progressLabel(channel) : channel.publication_state === 'queued' ? 'Yêu cầu đang chờ worker tiếp nhận.' : channel.publication_state === 'sync_pending' ? 'Đang chờ Shopify xác nhận.' : channel.publication_state === 'verification_pending' ? 'Đang đọc lại kết quả từ Shopify.' : 'Shopify đang tạo hoặc cập nhật sản phẩm.'} /> : null}
 
               {!processing && channel.last_error_code && channel.channel_code !== 'tiki' ? <ProductChannelNotice kind="error"><div className="flex flex-wrap items-center justify-between gap-3 text-caption">
                 <div className="grid gap-1">

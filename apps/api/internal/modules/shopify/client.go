@@ -409,11 +409,8 @@ func (c *APIClient) graphqlObservedWithPolicy(ctx context.Context, query string,
 		req.Header.Set("X-Shopify-Access-Token", token)
 		var permit GraphQLRatePermit
 		if c.coordinator != nil {
-			permit, err = c.coordinator.Acquire(ctx, c.config.ShopDomain, c.config.ClientID, operationName, operationHash)
+			permit, err = c.acquireGraphQLPermit(ctx, operationName, operationHash)
 			if err != nil {
-				if permit != nil {
-					permit.Close()
-				}
 				return nil, observation, err
 			}
 		}
@@ -857,4 +854,25 @@ func errorCode(err error) string {
 		return classified.Code
 	}
 	return fmt.Sprintf("%T", err)
+}
+
+// Wait briefly for an in-flight call to release the store lock. No HTTP request
+// has been sent yet. Leave actual throttling and longer delays to the caller.
+func (c *APIClient) acquireGraphQLPermit(ctx context.Context, operation, hash string) (GraphQLRatePermit, error) {
+	for retries := 0; ; retries++ {
+		permit, err := c.coordinator.Acquire(ctx, c.config.ShopDomain, c.config.ClientID, operation, hash)
+		if err == nil {
+			return permit, nil
+		}
+		if permit != nil {
+			permit.Close()
+		}
+		var deferred *syncing.DeferredError
+		if retries >= 5 || !errors.As(err, &deferred) || deferred.Reason != shopifyGraphQLRequestDeferredReason || deferred.RetryAfter <= 0 || deferred.RetryAfter > 200*time.Millisecond {
+			return nil, err
+		}
+		if err := c.wait(ctx, deferred.RetryAfter); err != nil {
+			return nil, err
+		}
+	}
 }

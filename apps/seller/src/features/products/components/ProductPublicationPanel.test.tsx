@@ -98,11 +98,31 @@ it('offers the previous publication when reopening sales', async () => {
   expect(screen.queryByRole('button', { name: 'Tạo bản nháp' })).not.toBeInTheDocument();
 });
 
-it('shows allocation withdrawal as progress, not an error', async () => {
-  api.list.mockResolvedValueOnce({ channels: [{ channel_id: 'channel', channel_code: 'shopify', channel_name: 'Shopify',
-    publication_state: 'sync_pending', active_operation: 'unpublish', last_error_code: 'ALLOCATION_REBALANCING', remote_product_id: 'p' }] });
-  renderShopify(false, []);
+it.each(['sync_pending', 'published'])('shows withdrawal progress without reloading Shopify destinations (%s)', async (state) => {
+  api.list.mockResolvedValue({ channels: [{ channel_id: 'channel', channel_code: 'shopify', channel_name: 'Shopify',
+    publication_state: state, active_operation: state === 'sync_pending' ? 'unpublish' : undefined,
+    last_error_code: 'ALLOCATION_REBALANCING', remote_product_id: 'p', remote_publication_id: 'online' }] });
+  render(<ProductPublicationPanel productId="product" productVersion={9} canWrite channelCodeFilter="shopify" />);
+  await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2));
+  expect(api.destinations).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: 'Ẩn khỏi kênh' })).toBeDisabled();
   await screen.findAllByText('Đang thu hồi tồn kho');
   expect(screen.queryByText('Lần gửi gần nhất chưa hoàn tất.')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Kiểm tra điều kiện' })).toBeDisabled();
+});
+
+it('returns to the managed destination after Shopify rejects the final withdrawal', async () => {
+  api.list.mockResolvedValueOnce({ channels: [{ channel_id: 'channel', channel_code: 'shopify', channel_name: 'Shopify',
+    publication_state: 'sync_pending', active_operation: 'unpublish', last_error_code: 'ALLOCATION_REBALANCING',
+    remote_product_id: 'product-id', remote_publication_id: 'online' }] })
+    .mockResolvedValueOnce({ channels: [{ channel_id: 'channel', channel_code: 'shopify', channel_name: 'Shopify',
+      publication_state: 'published', last_error_code: 'API_REJECTED', catalog_sync_state: 'verified',
+      remote_product_id: 'product-id', remote_publication_id: 'online' }] });
+  renderShopify(true, []);
+  await screen.findByText('Online Store');
+  expect(api.destinations).toHaveBeenCalledTimes(1);
+  expect(screen.getByText(/Shopify đã từ chối yêu cầu/)).toBeInTheDocument();
+  expect(screen.queryByText('Đang thu hồi tồn kho')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Kiểm tra điều kiện' })).toBeEnabled();
+  expect(api.preview).not.toHaveBeenCalled();
 });

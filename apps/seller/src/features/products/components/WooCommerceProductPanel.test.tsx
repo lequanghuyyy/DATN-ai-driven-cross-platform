@@ -25,8 +25,13 @@ it.each([['published', 'Ẩn khỏi kênh', 'unpublish'], ['unpublished', 'Đăn
   'sends only the confirmed transition from %s', async (state, label, operation) => {
     showProduct(state);
     await screen.findByRole('button', { name: label });
+    expect(screen.queryByText(/Chỉ ẩn trên WooCommerce/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Ẩn khỏi WooCommerce')).not.toBeInTheDocument();
+    expect(screen.queryAllByRole('button', { name: /Ẩn khỏi/ })).toHaveLength(state === 'published' ? 1 : 0);
     expect(screen.queryByRole('button', { name: 'Tạo bản nháp' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra điều kiện' }));
+    const check = screen.getByRole('button', { name: 'Kiểm tra điều kiện' });
+    await waitFor(() => expect(check).toBeEnabled());
+    fireEvent.click(check);
     fireEvent.click(await screen.findByRole('button', { name: /Xác nhận / }));
     expect(api.queue).not.toHaveBeenCalled();
     fireEvent.click(await screen.findByRole('button', { name: 'Xác nhận' }));
@@ -36,7 +41,9 @@ it.each([['published', 'Ẩn khỏi kênh', 'unpublish'], ['unpublished', 'Đăn
 it('keeps writes disabled during preview', async () => {
   showProduct('published', false);
   await screen.findByRole('button', { name: 'Ẩn khỏi kênh' });
-  fireEvent.click(await screen.findByRole('button', { name: 'Kiểm tra điều kiện' }));
+  const check = await screen.findByRole('button', { name: 'Kiểm tra điều kiện' });
+  await waitFor(() => expect(check).toBeEnabled());
+  fireEvent.click(check);
   await screen.findByText(/Máy chủ đang tắt quyền ghi sản phẩm/);
   expect(screen.queryByRole('button', { name: /Xác nhận/ })).not.toBeInTheDocument();
   expect(api.queue).not.toHaveBeenCalled();
