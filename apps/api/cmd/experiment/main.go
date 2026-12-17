@@ -26,6 +26,18 @@ func main() {
 }
 
 func run() error {
+	if len(os.Args) > 1 && os.Args[1] == "rq1" {
+		fs := flag.NewFlagSet("rq1", flag.ContinueOnError)
+		path := fs.String("hm", "", "prepared H&M cohort CSV")
+		out := fs.String("output", "", "new directory for logical-clock RQ1 evidence")
+		if err := fs.Parse(os.Args[2:]); err != nil {
+			return err
+		}
+		if *path == "" || *out == "" || fs.NArg() != 0 {
+			return fmt.Errorf("usage: experiment rq1 -hm cohort.csv -output new-directory")
+		}
+		return experiment.RunRQ1(*path, *out)
+	}
 	cfg := experiment.DefaultConfig()
 
 	var weights string
