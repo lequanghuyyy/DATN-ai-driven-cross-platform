@@ -7,7 +7,8 @@ const statusPresentation: Record<ProductStatus, { label: string; tone: 'success'
   active: { label: 'Đang bán', tone: 'success' },
   draft: { label: 'Bản nháp', tone: 'neutral' },
   under_review: { label: 'Đang duyệt', tone: 'warning' },
-  archived: { label: 'Đã lưu trữ', tone: 'neutral' },
+  paused: { label: 'Tạm ngừng bán', tone: 'warning' },
+  archived: { label: 'Đã rút bán', tone: 'neutral' },
   // Not the same as archived: the product is live and sellable, it simply has nothing to sell.
   // Badged as danger so a catalogue full of these is obvious at a glance.
   out_of_stock: { label: 'Hết hàng', tone: 'danger' },

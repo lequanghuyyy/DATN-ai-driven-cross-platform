@@ -13,7 +13,8 @@ const statusPresentation: Record<ProductStatus, { label: string; tone: 'success'
   active: { label: 'Đang bán', tone: 'success' },
   draft: { label: 'Bản nháp', tone: 'neutral' },
   under_review: { label: 'Đang duyệt', tone: 'warning' },
-  archived: { label: 'Đã lưu trữ', tone: 'neutral' },
+  paused: { label: 'Tạm ngừng bán', tone: 'warning' },
+  archived: { label: 'Đã rút bán', tone: 'neutral' },
   out_of_stock: { label: 'Hết hàng', tone: 'danger' },
 };
 

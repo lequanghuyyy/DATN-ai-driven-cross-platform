@@ -2,8 +2,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, expect, it, vi } from 'vitest';
 import { ProductDetailPage } from './ProductDetailPage';
 
-vi.mock('../../api/products', () => ({
-  getProduct: vi.fn().mockResolvedValue({ id: 'product', product_version: 1, name: 'Product', currency: 'VND', variants: [] }),
+vi.mock('../../api/products', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../api/products')>(),
+  getProduct: vi.fn().mockResolvedValue({ id: 'product', product_version: 1, name: 'Product', status: 'active', currency: 'VND', variants: [] }),
 }));
 vi.mock('../shared/useSystemSnapshot', () => ({ useSystemSnapshot: () => ({ snapshot: { system: { catalog_write_available: true } } }) }));
 vi.mock('../realtime/RealtimeProvider', () => ({ useRealtimeRefresh: () => {} }));

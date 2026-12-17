@@ -29,11 +29,11 @@ const actionGroups: { title: string; description: string; actions: { value: UiOp
     { value: 'create_draft', label: 'Tạo bản nháp' }, { value: 'sync', label: 'Cập nhật thông tin và giá' },
   ] },
   { title: 'Bán hàng', description: 'Mở hoặc ngừng bán sản phẩm trên WooCommerce.', actions: [
-    { value: 'publish', label: 'Đăng bán' }, { value: 'unpublish', label: 'Ngừng bán' },
+    { value: 'publish', label: 'Đăng bán' }, { value: 'unpublish', label: 'Ẩn khỏi kênh' },
   ] },
 ];
 const actionLabels: Record<UiOperation, string> = {
-  create_draft: 'Tạo bản nháp', sync: 'Cập nhật thông tin và giá', publish: 'Đăng bán', unpublish: 'Ngừng bán',
+  create_draft: 'Tạo bản nháp', sync: 'Cập nhật thông tin và giá', publish: 'Đăng bán', unpublish: 'Ẩn khỏi kênh',
 };
 
 const publicationLabels: Record<string, string> = {
@@ -151,7 +151,7 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
     const issues: string[] = [];
     if (!canWrite) issues.push('Bạn không có quyền quản lý sản phẩm trên kênh này.');
     if (product.currency !== 'VND') issues.push('Tiền tệ sản phẩm phải là VND để khớp với cửa hàng WooCommerce.');
-    if (product.status === 'archived') issues.push('Sản phẩm đã lưu trữ trong Core; hãy mở lại trước khi gửi.');
+    if (product.status === 'archived') issues.push('Sản phẩm đã rút bán vĩnh viễn.');
     if (!skuReady) issues.push('Cần 1–100 mẫu mã đang hoạt động, mỗi mẫu mã có SKU không trùng.');
     if (!priceReady) issues.push('Mỗi SKU cần giá Core hoặc giá riêng WooCommerce lớn hơn 0, đúng tiền VND.');
     if (error) issues.push('Không đọc được trạng thái WooCommerce. Hệ thống sẽ tự thử tải lại.');
@@ -192,7 +192,7 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
 
   const execute = async (action: PendingAction) => {
     if (!action || !state || busy) return;
-    if (action !== 'retry' && issuesFor(action).length) { setError(issuesFor(action).join(' ')); return; }
+    if (action !== 'retry' && issuesFor(action).length) { setPending(null); setError(issuesFor(action).join(' ')); return; }
     setBusy(true); setError(null); setNotice(null);
     try {
       if (action === 'retry') {
@@ -248,6 +248,16 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
       <StatusBadge tone={state ? stateTone(state.publication_state) : 'neutral'}>{state ? publicationLabels[state.publication_state] ?? 'Đang cập nhật' : 'Đang tải trạng thái'}</StatusBadge>
     </header>
 
+    {!wizardMode && state?.publication_state === 'published' && canWrite && !inProgress ? (
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-channel-paper p-3">
+        <p className="text-sm text-graphite">Chỉ ẩn trên WooCommerce. Các kênh khác vẫn bán bình thường.</p>
+        <Button size="sm" variant="secondary" disabled={busy || loading} onClick={() => {
+          const issues = issuesFor('unpublish');
+          if (issues.length) { setError(issues.join(' ')); return; }
+          setPending('unpublish');
+        }}>Ẩn khỏi WooCommerce</Button>
+      </div>
+    ) : null}
     {error ? <ProductChannelNotice kind="error">{error}</ProductChannelNotice> : null}
     {notice ? <ProductChannelNotice kind="success">{notice}</ProductChannelNotice> : null}
     {state?.last_error_code ? <ProductChannelNotice kind="error"><div className="flex flex-wrap items-center justify-between gap-3 text-caption"><div className="grid gap-1"><strong>Lần gửi gần nhất chưa hoàn tất.</strong><span>{wooJobError(state.last_error_code, priceReady)}</span>{state.mapping_state === 'conflict' ? <span>Các SKU của sản phẩm: {product.variants.map((variant) => variant.sku).join(', ')}</span> : null}<code className="break-all font-mono">Mã lỗi: {state.last_error_code}</code></div>{!wizardMode ? <Button size="sm" variant="secondary" onClick={() => setHistoryOpen(true)}>Xem lần xử lý</Button> : null}</div></ProductChannelNotice> : null}
@@ -284,7 +294,7 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
       {state.publication_state === 'published' && inventoryActivation !== 'active' ? <p role="alert" className="rounded-control border border-badge-blocked-text/25 bg-badge-blocked-bg px-3 py-2 text-xs leading-5 text-badge-blocked-text">Sản phẩm đã đăng nhưng WooCommerce chưa xác minh theo dõi tồn. Kiểm tra quyền cập nhật tồn và thử lại tác vụ tồn kho trước khi coi luồng đăng là hoàn tất.</p> : null}
     </> : loading ? <p role="status" className="text-sm text-graphite">Đang tải trạng thái WooCommerce…</p> : null}
 
-    {inProgress && latest ? <ProductChannelProgressNotice channelName="WooCommerce" detail={latest.operation === 'publish' ? 'Đang mở bán và xác minh quản lý tồn kho.' : `${wooOperationLabel(latest.operation)} đang được đồng bộ.`} /> : null}
+    {inProgress && latest ? <ProductChannelProgressNotice channelName="WooCommerce" detail={latest.operation === 'draft' && state?.publication_state === 'published' ? 'Đang thu hồi hạn mức và xác minh trạng thái ẩn. Chờ đến khi sản phẩm chuyển về bản nháp.' : latest.operation === 'publish' ? 'Đang mở bán và xác minh quản lý tồn kho.' : `${wooOperationLabel(latest.operation)} đang được đồng bộ.`} /> : null}
 
     {!wizardMode ? <footer className="flex justify-end border-t border-outline-variant/50 pt-3">
       <Button size="sm" variant="ghost" aria-expanded={historyOpen} aria-controls={`woo-product-history-${product.id}`} disabled={busy} onClick={() => setHistoryOpen((open) => !open)}>{historyOpen ? 'Ẩn lịch sử' : 'Xem lịch sử'}</Button>
@@ -302,10 +312,10 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
       </article>)}
     </section> : null}
 
-    <Modal open={pending !== null} onClose={() => { if (!busy) setPending(null); }} title={pending === 'retry' ? 'Thử lại yêu cầu?' : pending === 'create_draft' ? 'Tạo bản nháp?' : pending === 'publish' ? 'Đăng bán sản phẩm?' : pending === 'unpublish' ? 'Ngừng bán sản phẩm?' : 'Cập nhật thông tin và giá?'} description="OctoFlow sẽ kiểm tra kết quả trực tiếp trên WooCommerce và cập nhật trạng thái tại đây." footer={<><Button variant="ghost" disabled={busy} onClick={() => setPending(null)}>Hủy</Button><Button loading={busy} variant={pending === 'unpublish' ? 'danger' : 'primary'} onClick={() => void submit()}>Xác nhận</Button></>}>
+    <Modal open={pending !== null} onClose={() => { if (!busy) setPending(null); }} title={pending === 'retry' ? 'Thử lại yêu cầu?' : pending === 'create_draft' ? 'Tạo bản nháp?' : pending === 'publish' ? 'Đăng bán sản phẩm?' : pending === 'unpublish' ? 'Ẩn sản phẩm khỏi kênh?' : 'Cập nhật thông tin và giá?'} description="OctoFlow sẽ kiểm tra kết quả trực tiếp trên WooCommerce và cập nhật trạng thái tại đây." footer={<><Button variant="ghost" disabled={busy} onClick={() => setPending(null)}>Hủy</Button><Button loading={busy} variant={pending === 'unpublish' ? 'danger' : 'primary'} onClick={() => void submit()}>Xác nhận</Button></>}>
       <p className="text-sm leading-6 text-graphite">{pending === 'create_draft' ? canRestoreStatusConflict
         ? 'OctoFlow sẽ xác minh mã liên kết rồi chuyển chính sản phẩm WooCommerce hiện có về bản nháp. Nếu không xác minh được quyền sở hữu, tác vụ sẽ dừng để tránh sửa nhầm sản phẩm.'
-        : 'Sản phẩm sẽ được tạo trên WooCommerce ở trạng thái bản nháp. Khách hàng chưa thể mua sản phẩm này.' : pending === 'publish' ? 'OctoFlow sẽ tự chuẩn bị theo dõi tồn kho, xác minh WooCommerce rồi mở bán. Sau đó hệ thống đồng bộ hạn mức tồn từ Core.' : pending === 'unpublish' ? 'Sản phẩm sẽ ngừng bán trên WooCommerce và chuyển về bản nháp.' : pending === 'sync' ? 'OctoFlow sẽ gửi lại thông tin và giá từ Core. Trạng thái bán hiện tại được giữ nguyên.' : 'Tác vụ lỗi sẽ được gửi lại và xác minh kết quả.'}</p>
+        : 'Sản phẩm sẽ được tạo trên WooCommerce ở trạng thái bản nháp. Khách hàng chưa thể mua sản phẩm này.' : pending === 'publish' ? 'OctoFlow sẽ tự chuẩn bị theo dõi tồn kho, xác minh WooCommerce rồi mở bán. Sau đó hệ thống đồng bộ hạn mức tồn từ Core.' : pending === 'unpublish' ? 'OctoFlow sẽ thu hồi hạn mức tồn của từng SKU, xác minh tồn trên WooCommerce về 0 rồi chuyển sản phẩm về bản nháp. Đơn hiện có và tồn kho thực tế được giữ nguyên.' : pending === 'sync' ? 'OctoFlow sẽ gửi lại thông tin và giá từ Core. Trạng thái bán hiện tại được giữ nguyên.' : 'Tác vụ lỗi sẽ được gửi lại và xác minh kết quả.'}</p>
     </Modal>
   </Card>;
 }

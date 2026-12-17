@@ -1364,6 +1364,7 @@
                 "active",
                 "draft",
                 "archived",
+                "paused",
                 "out_of_stock"
               ]
             }
@@ -1658,9 +1659,10 @@
                       "active",
                       "draft",
                       "archived",
+                      "paused",
                       "out_of_stock"
                     ],
-                    "description": "The status to move to. draft is where a product starts, not a state it can move to. Legal moves: draft to active; active to archived or out_of_stock; out_of_stock back to active. archived is terminal — un-archiving is a separate deliberate operation, not a transition offered because the edge list happened to be symmetric. Anything else is 409 STATE_CONFLICT."
+                    "description": "The status to move to. draft is where a product starts, not a state it can move to. Draft becomes active. Active and out_of_stock may switch between each other, pause or archive. Paused may resume to active or archive. Archive is terminal. Hide live listings before pausing or archiving."
                   }
                 }
               }
@@ -16464,7 +16466,7 @@
           },
           "product_name": { "type": "string" },
           "category": { "type": "string" },
-          "product_status": { "type": "string", "enum": ["draft", "active", "out_of_stock", "archived"] },
+          "product_status": { "type": "string", "enum": ["draft", "active", "out_of_stock", "paused", "archived"] },
           "is_active": { "type": "boolean", "description": "Whether both the product and variant are active." },
           "primary_media_id": { "type": "string", "format": "uuid", "description": "Authenticated catalogue image id; omitted when no image exists." },
           "sku": {
@@ -17719,6 +17721,7 @@
               "active",
               "draft",
               "archived",
+              "paused",
               "out_of_stock"
             ]
           },

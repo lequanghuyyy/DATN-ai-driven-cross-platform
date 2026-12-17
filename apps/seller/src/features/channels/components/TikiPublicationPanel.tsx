@@ -42,7 +42,7 @@ export function TikiPublicationPanel({ productId, productVersion, channelId, can
       <div className="flex flex-wrap gap-2">
         <Button disabled={disabled || !connected || !requirementsReady || !confirmed || !state.preview?.ready} loading={state.busy} onClick={() => void state.submit()}>Tạo bản nháp Tiki</Button>
         <Button disabled={disabled || !connected || !state.channel?.can_publish || !confirmed} loading={state.busy} onClick={() => void state.submit('publish')}>Đăng bán Tiki</Button>
-        {state.channel?.can_unpublish ? <Button variant="secondary" disabled={disabled || !confirmed} loading={state.busy} onClick={() => void state.submit('unpublish')}>Ngừng bán Tiki khi đã rút phân bổ</Button> : null}
+        {state.channel?.can_unpublish ? <Button variant="secondary" disabled={disabled || !confirmed} loading={state.busy} onClick={() => void state.submit('unpublish')}>Ẩn khỏi Tiki sau khi rút phân bổ</Button> : null}
       </div>
     </div>
     {state.channel?.tiki_delivery ? <section aria-label="Tracking sản phẩm Tiki" className="grid min-w-0 gap-2 rounded-control border border-outline-variant bg-surface-container-low p-3 text-sm text-on-surface">

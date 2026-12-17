@@ -183,7 +183,7 @@ FROM updated LEFT JOIN previous ON true;
 --
 --   active, out_of_stock  -> is_active = true  (the product is on sale; 'out_of_stock' is
 --                                                   about the stock, not about the listing)
---   draft, archived       -> is_active = false
+--   draft, paused, archived -> is_active = false
 --
 -- 'out_of_stock' is not a free choice. It is a claim that every variant is at zero
 -- available-to-sell, so this statement verifies that claim against the same expression the
@@ -200,7 +200,9 @@ WHERE p.id = sqlc.arg(product_id)::text::uuid
   AND (p.status, sqlc.arg(to_status)::text) IN (
         ('draft', 'active'),
         ('active', 'archived'), ('active', 'out_of_stock'),
-        ('out_of_stock', 'active'))
+        ('out_of_stock', 'active'), ('out_of_stock', 'archived'),
+        ('active', 'paused'), ('out_of_stock', 'paused'),
+        ('paused', 'active'), ('paused', 'archived'))
   AND (
         sqlc.arg(to_status)::text <> 'out_of_stock'
         OR NOT EXISTS (
@@ -228,7 +230,7 @@ SELECT EXISTS (
 -- Read the product's status under the same transaction that will move it, so the Go
 -- lifecycle check decides against the real current value rather than one it inferred.
 SELECT status, is_active::boolean AS is_active FROM products
-WHERE id = sqlc.arg(product_id)::text::uuid;
+WHERE id = sqlc.arg(product_id)::text::uuid FOR UPDATE;
 
 -- name: RecordProductStatusChange :one
 -- The append-only history, written in this transaction rather than after the commit.
