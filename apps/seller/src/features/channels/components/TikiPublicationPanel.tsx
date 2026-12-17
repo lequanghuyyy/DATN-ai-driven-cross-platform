@@ -26,7 +26,7 @@ export function TikiPublicationPanel({ productId, productVersion, channelId, can
   const blockedReason = !canWrite ? 'Chỉ ADMIN có quyền gửi sản phẩm lên Tiki.'
     : !connected ? 'Cần kết nối lại gian hàng Tiki trước khi gửi sản phẩm.'
       : state.channel?.tiki_write_enabled === false ? 'Máy chủ chưa bật chức năng gửi sản phẩm Tiki. Bạn vẫn có thể chuẩn bị và lưu cấu hình.'
-        : !state.preview?.ready && !state.channel?.can_create_draft && !state.channel?.can_publish && !state.channel?.can_unpublish ? 'Chưa đủ điều kiện gửi hoặc đang có yêu cầu cần theo dõi. Kiểm tra điều kiện và lịch sử bên dưới.' : '';
+        : !state.preview?.ready && !state.channel?.can_create_draft && !state.channel?.can_publish && !state.channel?.can_unpublish ? 'Chưa đủ điều kiện gửi hoặc đang có yêu cầu cần theo dõi. Kiểm tra điều kiện và lịch sử gửi yêu cầu.' : '';
   return <section className="grid min-w-0 gap-4" aria-label="Cấu hình publication Tiki">
     {state.error ? <ErrorState error={state.error} retry={state.reload} /> : null}
     {!connected ? <div role="status" className="grid gap-2 rounded-control border border-outline-variant p-3 text-sm text-on-surface"><p>Kết nối Tiki cần được xác minh lại để tải danh mục và điều kiện đăng bán.</p><Button className="justify-self-start" variant="secondary" disabled={disabled} onClick={() => void state.reconnect()}>Kết nối lại Tiki</Button></div> : null}

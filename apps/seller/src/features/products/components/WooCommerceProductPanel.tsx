@@ -59,9 +59,10 @@ function stateTone(value: string): 'neutral' | 'success' | 'warning' | 'danger' 
   return 'neutral';
 }
 
-export function WooCommerceProductPanel({ product, canWrite, wizardMode = false, priceRefreshKey, onDraftReadinessChange, onDraftSubmitReady, onDraftQueued }: {
+export function WooCommerceProductPanel({ product, canWrite, onHistory, wizardMode = false, priceRefreshKey, onDraftReadinessChange, onDraftSubmitReady, onDraftQueued }: {
   product: ProductApiDetail;
   canWrite: boolean;
+  onHistory?: () => void;
   wizardMode?: boolean;
   priceRefreshKey?: number;
   onDraftReadinessChange?: (ready: boolean, reason?: string) => void;
@@ -228,12 +229,11 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
     setChecked({ operation, issues: issuesFor(operation) });
   };
 
-  const retryable = Boolean(latest && latest.state === 'failed' && latest.safe_error_code !== 'MAPPING_CONFLICT');
   const inventoryActivation = state?.inventory_activation_state ?? 'inactive';
   const inventoryState = state?.publication_state === 'published' && inventoryActivation !== 'active' ? 'conflict' : state?.inventory_sync_state ?? 'not_synced';
 
   return <Card className="grid gap-4 p-5" aria-label="Thông tin sản phẩm WooCommerce">
-    {!wizardMode ? <header className="border-b border-outline-variant/60 pb-4">
+    {!onHistory && !wizardMode ? <header className="border-b border-outline-variant/60 pb-4">
       <p className="font-body text-caption font-semibold uppercase tracking-[0.12em] text-octo-ember">HIỆN DIỆN TRÊN KÊNH</p>
       <h2 className="mt-1 font-display text-xl font-bold text-on-surface">Đăng và đồng bộ</h2>
     </header> : null}
@@ -260,7 +260,7 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
     ) : null}
     {error ? <ProductChannelNotice kind="error">{error}</ProductChannelNotice> : null}
     {notice ? <ProductChannelNotice kind="success">{notice}</ProductChannelNotice> : null}
-    {state?.last_error_code ? <ProductChannelNotice kind="error"><div className="flex flex-wrap items-center justify-between gap-3 text-caption"><div className="grid gap-1"><strong>Lần gửi gần nhất chưa hoàn tất.</strong><span>{wooJobError(state.last_error_code, priceReady)}</span>{state.mapping_state === 'conflict' ? <span>Các SKU của sản phẩm: {product.variants.map((variant) => variant.sku).join(', ')}</span> : null}<code className="break-all font-mono">Mã lỗi: {state.last_error_code}</code></div>{!wizardMode ? <Button size="sm" variant="secondary" onClick={() => setHistoryOpen(true)}>Xem lần xử lý</Button> : null}</div></ProductChannelNotice> : null}
+    {state?.last_error_code ? <ProductChannelNotice kind="error"><div className="flex flex-wrap items-center justify-between gap-3 text-caption"><div className="grid gap-1"><strong>Lần gửi gần nhất chưa hoàn tất.</strong><span>{wooJobError(state.last_error_code, priceReady)}</span>{state.mapping_state === 'conflict' ? <span>Các SKU của sản phẩm: {product.variants.map((variant) => variant.sku).join(', ')}</span> : null}<code className="break-all font-mono">Mã lỗi: {state.last_error_code}</code></div>{!wizardMode ? <Button size="sm" variant="secondary" onClick={onHistory ?? (() => setHistoryOpen(true))}>Xem lần xử lý</Button> : null}</div></ProductChannelNotice> : null}
 
     {state ? <>
       <ProductChannelStatusGrid items={[
@@ -296,20 +296,12 @@ export function WooCommerceProductPanel({ product, canWrite, wizardMode = false,
 
     {inProgress && latest ? <ProductChannelProgressNotice channelName="WooCommerce" detail={latest.operation === 'draft' && state?.publication_state === 'published' ? 'Đang thu hồi hạn mức và xác minh trạng thái ẩn. Chờ đến khi sản phẩm chuyển về bản nháp.' : latest.operation === 'publish' ? 'Đang mở bán và xác minh quản lý tồn kho.' : `${wooOperationLabel(latest.operation)} đang được đồng bộ.`} /> : null}
 
-    {!wizardMode ? <footer className="flex justify-end border-t border-outline-variant/50 pt-3">
+    {!onHistory && !wizardMode ? <footer className="flex justify-end border-t border-outline-variant/50 pt-3">
       <Button size="sm" variant="ghost" aria-expanded={historyOpen} aria-controls={`woo-product-history-${product.id}`} disabled={busy} onClick={() => setHistoryOpen((open) => !open)}>{historyOpen ? 'Ẩn lịch sử' : 'Xem lịch sử'}</Button>
     </footer> : null}
-    {!wizardMode && historyOpen ? <section id={`woo-product-history-${product.id}`} className="grid gap-3" aria-label="Lịch sử đăng WooCommerce">
+    {!onHistory && !wizardMode && historyOpen ? <section id={`woo-product-history-${product.id}`} className="grid gap-3" aria-label="Lịch sử đăng WooCommerce">
       <h3 className="font-body text-sm font-semibold text-on-surface">Lịch sử thao tác</h3>
-      {jobs.length === 0 ? <p className="rounded-lg bg-surface-container-low p-3 text-body-sm text-graphite">Chưa có thao tác nào.</p> : null}
-      {jobs.map((job) => <article key={job.id} className="grid gap-2 rounded-lg border border-outline-variant/50 p-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2"><strong className="font-body text-body-sm text-on-surface">{wooOperationLabel(job.operation)}</strong><StatusBadge tone={stateTone(job.state)}>{wooStateLabel(job.state)}</StatusBadge></div>
-          <p className="mt-1 text-caption text-graphite">{formatDate(job.created_at)} · {job.attempt_count} lần thử</p>
-          {job.safe_error_code ? <p className="mt-1 text-caption leading-5 text-error">{wooJobError(job.safe_error_code, priceReady)} <code className="break-all font-mono">Mã lỗi: {job.safe_error_code}</code></p> : null}
-        </div>
-        {job.id === latest?.id && retryable && canWrite ? <Button size="sm" variant="secondary" disabled={busy} onClick={() => setPending('retry')}>Thử lại</Button> : null}
-      </article>)}
+      <WooHistoryRows jobs={jobs} priceReady={priceReady} busy={busy} onRetry={canWrite ? () => setPending('retry') : undefined} />
     </section> : null}
 
     <Modal open={pending !== null} onClose={() => { if (!busy) setPending(null); }} title={pending === 'retry' ? 'Thử lại yêu cầu?' : pending === 'create_draft' ? 'Tạo bản nháp?' : pending === 'publish' ? 'Đăng bán sản phẩm?' : pending === 'unpublish' ? 'Ẩn sản phẩm khỏi kênh?' : 'Cập nhật thông tin và giá?'} description="OctoFlow sẽ kiểm tra kết quả trực tiếp trên WooCommerce và cập nhật trạng thái tại đây." footer={<><Button variant="ghost" disabled={busy} onClick={() => setPending(null)}>Hủy</Button><Button loading={busy} variant={pending === 'unpublish' ? 'danger' : 'primary'} onClick={() => void submit()}>Xác nhận</Button></>}>
@@ -353,4 +345,24 @@ export function wooJobError(code: string, priceReady = false): string {
 function formatDate(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'medium', timeStyle: 'short' });
+}
+
+export function WooHistoryRows({ jobs, priceReady, busy, onRetry }: {
+  jobs: WooCommerceProductSyncJob[];
+  priceReady?: boolean;
+  busy: boolean;
+  onRetry?: (jobId: string) => void;
+}) {
+  const latest = jobs[0];
+  return <>
+    {jobs.length === 0 ? <p className="rounded-lg bg-surface-container-low p-3 text-body-sm text-graphite">Chưa có thao tác nào.</p> : null}
+    {jobs.map((job) => <article key={job.id} className="grid gap-2 rounded-lg border border-outline-variant/50 p-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2"><strong className="font-body text-body-sm text-on-surface">{wooOperationLabel(job.operation)}</strong><StatusBadge tone={stateTone(job.state)}>{wooStateLabel(job.state)}</StatusBadge></div>
+        <p className="mt-1 text-caption text-graphite">{formatDate(job.created_at)} · {job.attempt_count} lần thử</p>
+        {job.safe_error_code ? <p className="mt-1 text-caption leading-5 text-error">{wooJobError(job.safe_error_code, priceReady)} <code className="break-all font-mono">Mã lỗi: {job.safe_error_code}</code></p> : null}
+      </div>
+      {job.id === latest?.id && job.state === 'failed' && job.safe_error_code !== 'MAPPING_CONFLICT' && onRetry ? <Button size="sm" variant="secondary" disabled={busy} onClick={() => onRetry(job.id)}>Thử lại</Button> : null}
+    </article>)}
+  </>;
 }

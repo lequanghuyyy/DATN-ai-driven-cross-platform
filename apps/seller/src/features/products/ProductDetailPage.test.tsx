@@ -4,6 +4,7 @@ import { ProductDetailPage } from './ProductDetailPage';
 
 vi.mock('../../api/products', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../api/products')>(),
+  listProductPublications: vi.fn().mockResolvedValue({ channels: [] }),
   getProduct: vi.fn().mockResolvedValue({ id: 'product', product_version: 1, name: 'Product', status: 'active', currency: 'VND', variants: [] }),
 }));
 vi.mock('../shared/useSystemSnapshot', () => ({ useSystemSnapshot: () => ({ snapshot: { system: { catalog_write_available: true } } }) }));
@@ -20,7 +21,7 @@ vi.mock('../inventory/components/ProductAllocationPanel', () => ({ ProductAlloca
 afterEach(() => { cleanup(); window.history.replaceState({}, '', '/'); });
 
 async function toggleDisclosure(title: string, open: boolean) {
-  const summary = screen.getByText(title, { selector: 'summary', exact: false });
+  const summary = screen.getByText(title, { selector: 'summary > span' }).closest('summary')!;
   const disclosure = summary.closest('details')!;
   fireEvent.click(summary);
   await waitFor(() => expect(disclosure.open).toBe(open));
@@ -40,6 +41,11 @@ it('retains product, Tiki, price and allocation drafts across tabs and disclosur
   await toggleDisclosure('Tiki', true);
   const tiki = await screen.findByLabelText('Tiki draft');
   fireEvent.change(tiki, { target: { value: 'Category draft' } });
+  expect(screen.getAllByRole('heading', { name: 'Đăng và đồng bộ' })).toHaveLength(1);
+  fireEvent.click(screen.getByRole('tab', { name: 'Lịch sử' }));
+  await screen.findByText('Chưa có kênh bán để xem lịch sử.');
+  expect(tiki).not.toBeVisible();
+  fireEvent.click(screen.getByRole('tab', { name: 'Hiện diện trên kênh' }));
   await toggleDisclosure('Tiki', false);
   await toggleDisclosure('Tiki', true);
   expect(screen.getByLabelText('Tiki draft')).toBe(tiki);

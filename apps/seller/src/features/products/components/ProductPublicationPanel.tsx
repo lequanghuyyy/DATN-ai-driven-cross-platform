@@ -124,10 +124,11 @@ function tone(state: string): 'neutral' | 'success' | 'warning' | 'danger' {
   return 'neutral';
 }
 
-export function ProductPublicationPanel({ productId, productVersion, canWrite, channelFilter, channelCodeFilter, draftOnly = false, wizardMode = false, readOnlyWhileProcessing = false, onDraftPreview, onDraftSubmitReady, onDraftQueued }: {
+export function ProductPublicationPanel({ productId, productVersion, canWrite, onHistory, channelFilter, channelCodeFilter, draftOnly = false, wizardMode = false, readOnlyWhileProcessing = false, onDraftPreview, onDraftSubmitReady, onDraftQueued }: {
   productId: string;
   productVersion: number;
   canWrite: boolean;
+  onHistory?: (channelId: string) => void;
   channelFilter?: string;
   channelCodeFilter?: string;
   draftOnly?: boolean;
@@ -435,13 +436,13 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
 
   return (
     <section role="region" className="grid gap-4" aria-label="Quản lý đăng sản phẩm đa kênh">
-      <header className="flex flex-wrap items-end justify-between gap-3 border-b border-outline-variant/60 pb-4">
+      {!onHistory && <header className="flex flex-wrap items-end justify-between gap-3 border-b border-outline-variant/60 pb-4">
         <div>
           <p className="font-body text-caption font-semibold uppercase tracking-[0.12em] text-octo-ember">HIỆN DIỆN TRÊN KÊNH</p>
           <h2 className="mt-1 font-display text-xl font-bold text-on-surface">Đăng và đồng bộ</h2>
         </div>
         {channels.length ? <StatusBadge tone="neutral">{channels.length} {channels.length === 1 ? 'kênh' : 'kênh'}</StatusBadge> : null}
-      </header>
+      </header>}
 
       {error ? <ProductChannelNotice kind="error">{error}</ProductChannelNotice> : null}
       {statusLoadError ? <ProductChannelNotice kind="error"><div className="flex flex-wrap items-center justify-between gap-3"><span>{statusLoadError}</span><Button size="sm" variant="secondary" onClick={() => void retryStatusLoad()}>Tải lại trạng thái</Button></div></ProductChannelNotice> : null}
@@ -498,7 +499,7 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
                   <span>{publicationFailureMessage(channel.last_error_code, channel.channel_name)}</span>
                   <code className="break-all font-mono">Mã lỗi: {channel.last_error_code}</code>
                 </div>
-                <Button size="sm" variant="secondary" onClick={() => void toggleHistory(channel)}>Xem lần xử lý</Button>
+                <Button size="sm" variant="secondary" onClick={() => onHistory ? onHistory(channel.channel_id) : void toggleHistory(channel)}>Xem lần xử lý</Button>
               </div></ProductChannelNotice> : null}
 
               {channel.channel_code === 'tiki' ? <TikiPublicationPanel productId={productId} productVersion={productVersion} channelId={channel.channel_id} canWrite={canWrite && !processing} showPrices={false} /> : lazadaReadOnly ? <ProductChannelNotice kind="info">
@@ -560,31 +561,16 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, c
               </section>}
 
 
-              {!lazadaReadOnly ? <footer className="flex justify-end border-t border-outline-variant/50 pt-3">
+              {!onHistory && !lazadaReadOnly ? <footer className="flex justify-end border-t border-outline-variant/50 pt-3">
                 <Button size="sm" variant="ghost" aria-expanded={historyOpen[channel.channel_id] ?? false} disabled={isBusy} onClick={() => void toggleHistory(channel)}>
                   {historyOpen[channel.channel_id] ? 'Ẩn lịch sử' : 'Xem lịch sử'}
                 </Button>
               </footer> : null}
 
-              {!lazadaReadOnly && historyOpen[channel.channel_id] ? <section className="grid gap-3" aria-label={`Lịch sử đăng ${channel.channel_name}`}>
+              {!onHistory && !lazadaReadOnly && historyOpen[channel.channel_id] ? <section className="grid gap-3" aria-label={`Lịch sử đăng ${channel.channel_name}`}>
                 <h4 className="font-body text-sm font-semibold text-on-surface">Lịch sử thao tác</h4>
-                {!history ? <p className="text-body-sm text-graphite">Đang tải lịch sử…</p> : history.requests.length === 0 ? <p className="rounded-lg bg-surface-container-low p-3 text-body-sm text-graphite">Chưa có thao tác nào.</p> : null}
-                {history?.requests.map((request) => <article key={request.id} className="grid gap-2 rounded-lg border border-outline-variant/50 p-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <strong className="font-body text-body-sm text-on-surface">{operationLabels[request.operation as PublicationActionInput['operation']] ?? 'Thao tác sản phẩm'}</strong>
-                      <StatusBadge tone={tone(request.state)}>{channel.channel_code === 'tiki' && request.last_error_code === 'TIKI_REQUEST_REJECTED' ? 'Tiki từ chối' : requestStateLabels[request.state] ?? 'Đang cập nhật'}</StatusBadge>
-                    </div>
-                    <p className="mt-1 text-caption text-graphite">{formattedTime(request.created_at)} · {request.attempt_count} {channel.channel_code === 'tiki' ? 'lượt xử lý' : 'lần thử'}</p>
-                    {channel.channel_code === 'tiki' && request.tracking_reason ? <p className="mt-1 whitespace-pre-wrap break-words text-caption leading-5 text-error">Lý do từ Tiki: {tikiRejectionMessage(request.tracking_reason)}</p> : null}
-                    {request.issues.map((issue, index) => <p key={`${issue.code}-${index}`} className="mt-1 text-caption leading-5 text-error">{publicationIssueMessage(issue)}</p>)}
-                    {request.last_error_code ? channel.channel_code === 'tiki' ? <>
-                      {!request.tracking_reason ? <p className="mt-1 text-caption leading-5 text-error">{publicationFailureMessage(request.last_error_code, channel.channel_name)}</p> : null}
-                      <details className="mt-2 text-caption text-graphite"><summary className="cursor-pointer">Chi tiết hỗ trợ</summary>{request.tracking_reason ? <p className="mt-1 break-words">Phản hồi gốc: {request.tracking_reason}</p> : null}<p className="mt-1 break-all">Mã lỗi: <code>{request.last_error_code}</code></p></details>
-                    </> : <p className="mt-1 text-caption leading-5 text-error">{publicationFailureMessage(request.last_error_code, channel.channel_name)} <code className="break-all font-mono">Mã lỗi: {request.last_error_code}</code></p> : null}
-                  </div>
-                  {canWrite && channel.channel_code === 'shopify' && request.operation === 'draft' && ['sync_failed', 'blocked'].includes(request.state) ? <Button size="sm" variant="secondary" disabled={isBusy} onClick={() => setConfirmation({ kind: 'retry', channel, requestId: request.id })}>Thử lại</Button> : null}
-                </article>)}
+                <PublicationHistoryRows history={history} channel={channel} busy={isBusy}
+                  onRetry={canWrite ? (requestId) => setConfirmation({ kind: 'retry', channel, requestId }) : undefined} />
               </section> : null}
             </article>
           );
@@ -618,4 +604,31 @@ function confirmationMessage(operation: PublicationActionInput['operation']) {
     inventory_activate: 'Bật theo dõi số lượng cho sản phẩm trên kênh. Số lượng ban đầu theo connector là 0.',
   };
   return messages[operation];
+}
+
+export function PublicationHistoryRows({ history, channel, busy, onRetry }: {
+  history?: ProductPublicationHistory;
+  channel: ProductChannelPublication;
+  busy: boolean;
+  onRetry?: (requestId: string) => void;
+}) {
+  return <>
+    {!history ? <p className="text-body-sm text-graphite">Đang tải lịch sử…</p> : history.requests.length === 0 ? <p className="rounded-lg bg-surface-container-low p-3 text-body-sm text-graphite">Chưa có thao tác nào.</p> : null}
+    {history?.requests.map((request) => <article key={request.id} className="grid gap-2 rounded-lg border border-outline-variant/50 p-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <strong className="font-body text-body-sm text-on-surface">{operationLabels[request.operation as PublicationActionInput['operation']] ?? 'Thao tác sản phẩm'}</strong>
+          <StatusBadge tone={tone(request.state)}>{channel.channel_code === 'tiki' && request.last_error_code === 'TIKI_REQUEST_REJECTED' ? 'Tiki từ chối' : requestStateLabels[request.state] ?? 'Đang cập nhật'}</StatusBadge>
+        </div>
+        <p className="mt-1 text-caption text-graphite">{formattedTime(request.created_at)} · {request.attempt_count} {channel.channel_code === 'tiki' ? 'lượt xử lý' : 'lần thử'}</p>
+        {channel.channel_code === 'tiki' && request.tracking_reason ? <p className="mt-1 whitespace-pre-wrap break-words text-caption leading-5 text-error">Lý do từ Tiki: {tikiRejectionMessage(request.tracking_reason)}</p> : null}
+        {request.issues.map((issue, index) => <p key={`${issue.code}-${index}`} className="mt-1 text-caption leading-5 text-error">{publicationIssueMessage(issue)}</p>)}
+        {request.last_error_code ? channel.channel_code === 'tiki' ? <>
+          {!request.tracking_reason ? <p className="mt-1 text-caption leading-5 text-error">{publicationFailureMessage(request.last_error_code, channel.channel_name)}</p> : null}
+          <details className="mt-2 text-caption text-graphite"><summary className="cursor-pointer">Chi tiết hỗ trợ</summary>{request.tracking_reason ? <p className="mt-1 break-words">Phản hồi gốc: {request.tracking_reason}</p> : null}<p className="mt-1 break-all">Mã lỗi: <code>{request.last_error_code}</code></p></details>
+        </> : <p className="mt-1 text-caption leading-5 text-error">{publicationFailureMessage(request.last_error_code, channel.channel_name)} <code className="break-all font-mono">Mã lỗi: {request.last_error_code}</code></p> : null}
+      </div>
+      {onRetry && channel.channel_code === 'shopify' && request.operation === 'draft' && ['sync_failed', 'blocked'].includes(request.state) ? <Button size="sm" variant="secondary" disabled={busy} onClick={() => onRetry(request.id)}>Thử lại</Button> : null}
+    </article>)}
+  </>;
 }

@@ -108,6 +108,7 @@ export function LazadaPublicationPanel({
   canWrite,
   refreshToken = 0,
   compact = false,
+  inlineHistory = true,
   onPublicationChange,
   onEditFields,
   onStartPublish,
@@ -118,6 +119,7 @@ export function LazadaPublicationPanel({
   canWrite: boolean;
   refreshToken?: number;
   compact?: boolean;
+  inlineHistory?: boolean;
   onPublicationChange?: (publication: LazadaPublication) => void;
   onEditFields?: () => void;
   onStartPublish?: () => void;
@@ -330,31 +332,16 @@ export function LazadaPublicationPanel({
       </div>
     </Card>
 
-    <div className="rounded-lg border border-outline-variant bg-pure-white p-3">
+    {inlineHistory && <div className="rounded-lg border border-outline-variant bg-pure-white p-3">
       <div className="flex justify-end">
         <Button size="sm" variant="ghost" aria-expanded={historyOpen} aria-controls={`lazada-publication-history-${productId}`} onClick={() => void openHistory()}>{historyOpen ? 'Ẩn lịch sử' : 'Xem lịch sử'}</Button>
       </div>
       {historyOpen ? <div id={`lazada-publication-history-${productId}`} className="mt-3 grid gap-3">
         {historyLoading ? <p className="text-xs text-graphite">Đang tải lịch sử…</p> : null}
         {historyError ? <p role="alert" className="text-sm text-error">{historyError}</p> : null}
-        {history?.jobs.length ? <div className="overflow-x-auto rounded-lg border border-outline-variant/50">
-          <table className="w-full min-w-[560px] text-left text-xs">
-            <thead className="bg-surface-container-low text-graphite"><tr><th className="p-2">Thời điểm</th><th className="p-2">Thao tác</th><th className="p-2">Trạng thái</th><th className="p-2">Mã sản phẩm</th><th className="p-2">Lỗi</th></tr></thead>
-            <tbody className="divide-y divide-outline-variant/40">{history.jobs.map((job) => <tr key={job.id}>
-              <td className="p-2 text-graphite">{formatTime(job.created_at)}</td>
-              <td className="p-2">{job.operation === 'create' ? 'Tạo mới' : job.operation === 'update' ? 'Cập nhật' : 'Đối soát'}</td>
-              <td className="p-2"><StatusBadge tone={lazadaPublicationTone(job.state)}>{lazadaPublicationStateLabel(job.state)}</StatusBadge></td>
-              <td className="p-2 font-mono">{job.remote_item_id || '—'}</td>
-              <td className="p-2 text-graphite">{job.last_error_code ? lazadaErrorText(job.last_error_code) : '—'}</td>
-            </tr>)}</tbody>
-          </table>
-        </div> : !historyLoading && !historyError ? <p className="text-xs text-graphite">Chưa có lần gửi Lazada nào cho sản phẩm này.</p> : null}
-        {history?.events.length ? <details className="rounded-lg border border-outline-variant/50 p-3">
-          <summary className="cursor-pointer text-xs font-semibold text-on-surface">Sự kiện xác minh gần đây · {history.events.length}</summary>
-          <ol className="mt-2 grid gap-2">{history.events.slice(0, 20).map((event) => <li key={event.id} className="border-l-2 border-outline-variant pl-2"><p className="text-xs font-semibold text-on-surface">{lazadaEventText(event.event_code)}</p><p className="text-xs text-graphite">{formatTime(event.created_at)} · {lazadaPublicationStateLabel(event.state)}</p></li>)}</ol>
-        </details> : null}
+        {history && <LazadaHistoryRows history={history} />}
       </div> : null}
-    </div>
+    </div>}
   </div>;
 }
 
@@ -362,4 +349,25 @@ function formatTime(value?: string): string {
   if (!value) return '—';
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short' });
+}
+
+export function LazadaHistoryRows({ history }: { history: LazadaPublicationHistory }) {
+  return <>
+    {history.jobs.length ? <div className="overflow-x-auto rounded-lg border border-outline-variant/50">
+      <table className="w-full min-w-[560px] text-left text-xs">
+        <thead className="bg-surface-container-low text-graphite"><tr><th className="p-2">Thời điểm</th><th className="p-2">Thao tác</th><th className="p-2">Trạng thái</th><th className="p-2">Mã sản phẩm</th><th className="p-2">Lỗi</th></tr></thead>
+        <tbody className="divide-y divide-outline-variant/40">{history.jobs.map((job) => <tr key={job.id}>
+          <td className="p-2 text-graphite">{formatTime(job.created_at)}</td>
+          <td className="p-2">{job.operation === 'create' ? 'Tạo mới' : job.operation === 'update' ? 'Cập nhật' : 'Đối soát'}</td>
+          <td className="p-2"><StatusBadge tone={lazadaPublicationTone(job.state)}>{lazadaPublicationStateLabel(job.state)}</StatusBadge></td>
+          <td className="p-2 font-mono">{job.remote_item_id || '—'}</td>
+          <td className="p-2 text-graphite">{job.last_error_code ? lazadaErrorText(job.last_error_code) : '—'}</td>
+        </tr>)}</tbody>
+      </table>
+    </div> : <p className="text-xs text-graphite">Chưa có lần gửi Lazada nào cho sản phẩm này.</p>}
+    {history.events.length ? <details className="rounded-lg border border-outline-variant/50 p-3">
+      <summary className="cursor-pointer text-xs font-semibold text-on-surface">Sự kiện xác minh gần đây · {history.events.length}</summary>
+      <ol className="mt-2 grid gap-2">{history.events.slice(0, 20).map((event) => <li key={event.id} className="border-l-2 border-outline-variant pl-2"><p className="text-xs font-semibold text-on-surface">{lazadaEventText(event.event_code)}</p><p className="text-xs text-graphite">{formatTime(event.created_at)} · {lazadaPublicationStateLabel(event.state)}</p></li>)}</ol>
+    </details> : null}
+  </>;
 }
