@@ -16,6 +16,7 @@ FROM onboarding_sessions s WHERE s.id=sqlc.arg(session_id)::uuid AND s.shop_id=s
 -- name: ListOnboardingSessionIDs :many
 SELECT id::text FROM onboarding_sessions
 WHERE shop_id=sqlc.arg(shop_id)::uuid
+  AND NOT EXISTS (SELECT 1 FROM onboarding_session_events e WHERE e.session_id=onboarding_sessions.id AND e.action='HISTORY_REMOVED')
   AND (sqlc.arg(after_id)::text='' OR id::text>sqlc.arg(after_id)::text)
 ORDER BY id LIMIT sqlc.arg(page_limit)::integer;
 

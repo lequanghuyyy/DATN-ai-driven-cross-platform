@@ -39,7 +39,10 @@ func (s *CatalogService) CatalogImage(ctx context.Context, actor, session, shop,
 	if !sessionUUID.MatchString(preview) || !sessionUUID.MatchString(product) || index < 0 {
 		return empty, 0, ErrSessionInvalid
 	}
-	tx, _, err := s.tx(ctx, actor, session, shop, false)
+	if !sessionUUID.MatchString(session) {
+		return empty, 0, ErrSessionInvalid
+	}
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return empty, 0, err
 	}
@@ -48,8 +51,8 @@ func (s *CatalogService) CatalogImage(ctx context.Context, actor, session, shop,
 		return empty, 0, err
 	}
 	var data []byte
-	err = tx.QueryRow(ctx, `SELECT result FROM onboarding_catalog_previews
-		WHERE id=$1::uuid AND session_id=$2::uuid AND committed_at IS NOT NULL AND result IS NOT NULL`, preview, session).Scan(&data)
+	err = tx.QueryRow(ctx, `SELECT p.result FROM onboarding_catalog_previews p JOIN onboarding_sessions s ON s.id=p.session_id
+		WHERE p.id=$1::uuid AND p.session_id=$2::uuid AND s.shop_id=$3::uuid AND p.committed_at IS NOT NULL AND p.result IS NOT NULL`, preview, session, shop).Scan(&data)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return empty, 0, ErrSessionNotFound
 	}

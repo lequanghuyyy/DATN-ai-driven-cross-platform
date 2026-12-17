@@ -16,8 +16,9 @@ import (
 
 type CatalogService struct {
 	*ReviewService
-	Images  *safeimage.Fetcher
-	readers map[string]NativeReader
+	Images     *safeimage.Fetcher
+	Controller *CheckoutController
+	readers    map[string]NativeReader
 }
 
 func NewCatalogService(pool *pgxpool.Pool, readers map[string]NativeReader) *CatalogService {

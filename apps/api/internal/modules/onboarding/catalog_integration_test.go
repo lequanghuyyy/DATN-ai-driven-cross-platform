@@ -210,6 +210,18 @@ func TestCatalogIndependentPriceAndStagedImage(t *testing.T) {
 		t.Fatal(err)
 	}
 	product := result.Changes[0].ProductID
+	setup, err := f.s.ProductSetup(ctx, f.r.f.admin, product)
+	if err != nil || len(setup.Links) != 2 || setup.MediaPreview != plan.ID || setup.HasImage {
+		t.Fatalf("setup %v %+v", err, setup)
+	}
+	for _, link := range setup.Links {
+		if !contains(link.Issues, "CONTROL_DISABLED") {
+			t.Fatal("unguarded setup")
+		}
+	}
+	if _, err = f.s.ProductSetup(ctx, f.r.f.staff, product); err != ErrSessionForbidden {
+		t.Fatal("staff allowed")
+	}
 	if len(productImageURLs(result, product)) != 1 || len(productImageURLs(result, newSessionID())) != 0 {
 		t.Fatal("unexpected image scope")
 	}

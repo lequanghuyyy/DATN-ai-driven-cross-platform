@@ -17,6 +17,8 @@ services:
     environment:
       ONBOARDING_ENABLED: "true"
       ONBOARDING_IMAGE_HOSTS: ${ONBOARDING_IMAGE_HOSTS:-}
+      ONBOARDING_CHECKOUT_ORIGIN: ${ONBOARDING_CHECKOUT_ORIGIN:-}
+      ONBOARDING_CHECKOUT_KEY: ${ONBOARDING_CHECKOUT_KEY:-}
       SKU_MATCHER_URL: http://sku-matcher:8092
       SKU_MATCHER_API_KEY: ${SKU_MATCHER_API_KEY:?Run node scripts/setup.mjs --ai03}
     networks: [default, matcher-internal]

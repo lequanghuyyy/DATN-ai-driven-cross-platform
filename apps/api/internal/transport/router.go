@@ -219,6 +219,7 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/onboarding/sessions/{sessionID}/related-orders/check", catalog.RelatedOrders)
 		r.With(security.Authenticate, staffOrAdmin).Get(base+"/batches", catalog.Batches)
 		r.With(security.Authenticate, adminOnly).Get(base+"/image", catalog.Image)
+		r.With(security.Authenticate, adminOnly).Get("/api/v1/onboarding/products/{productID}/setup", catalog.Setup)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post(base+"/preview", catalog.Preview)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post(base+"/commit", catalog.Commit)
 	}
@@ -244,7 +245,7 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/onboarding/sessions/{sessionID}/sources/{scopeID}/snapshots", h.Snapshots)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/onboarding/sessions/{sessionID}/sources/{scopeID}/retry", h.RetrySource)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/onboarding/sessions", h.Create)
-		for _, action := range []string{"resume", "retry", "cancel"} {
+		for _, action := range []string{"resume", "retry", "cancel", "remove"} {
 			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/onboarding/sessions/{sessionID}/"+action, h.Action(action))
 		}
 	}

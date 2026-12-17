@@ -27,6 +27,8 @@ func (h SessionHandler) context(r *http.Request) (context.Context, context.Cance
 func sessionHTTPError(w http.ResponseWriter, e error) {
 	status, code, message := 503, "ONBOARDING_UNAVAILABLE", "Onboarding is unavailable"
 	switch {
+	case errors.Is(e, ErrHistoryProtected):
+		status, code, message = 409, "ONBOARDING_HISTORY_PROTECTED", "Check the current session history, pending imports and handoffs"
 	case errors.Is(e, ErrOrderWorkflowRequired):
 		status, code, message = 409, "ORDER_WORKFLOW_REQUIRED", "Use the separate order workflow; product scans do not provide history or cutover coverage"
 	case errors.Is(e, ErrSessionBusy):

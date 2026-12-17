@@ -46,6 +46,7 @@ const statusLabels = {
 };
 const messages = {
   active_session: 'Tài khoản đã có lượt quét đang mở. Tiếp tục lượt đó, hoặc mở và hủy lượt cũ trước khi quét lại.',
+  history_protected: 'Chưa thể xóa phiên. Hãy kiểm tra các lượt nhập đơn và chuyển giao chưa hoàn tất rồi tải lại lịch sử.',
   permission: 'Bạn không còn quyền trong phạm vi này. Chọn lại shop hoặc liên hệ quản trị viên.',
   stale: 'Dữ liệu hoặc kết nối đã thay đổi. Tải lại phiên và xem lại quyết định trước khi duyệt.',
   unavailable: 'Dịch vụ đối chiếu chưa sẵn sàng. Thử tải lại sau.',
@@ -116,6 +117,15 @@ export function ListingReviewPanel({
   const [preview, setPreview] = useState<BatchPreview | null>(null);
   const [confirmBatch, setConfirmBatch] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<SessionRef | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<ReviewSession | null>(null);
+  const [pickedScans, setPickedScans] = useState<ReviewSession[]>([]);
+  const [batchRemoval, setBatchRemoval] = useState<ReviewSession[]>([]);
+  const [progressText, setProgressText] = useState('');
+  useEffect(() => {
+    setPickedScans([]);
+    setBatchRemoval([]);
+    setRemoveTarget(null);
+  }, [shopId, entryTab, sessionId]);
   const [loading, setLoading] = useState(Boolean(port));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -127,6 +137,69 @@ export function ListingReviewPanel({
   const mounted = useRef(true);
   const metrics = useRef({ started: performance.now(), edits: 0, elapsed: 0 });
   const shop = shops.find((item) => item.id === shopId);
+  const selectable = history.filter(item => item.shopId === shopId && item.canManage);
+  const pickedIds = new Set(pickedScans.map(item => item.id));
+  const pageIds = new Set(selectable.map(item => item.id));
+  const pickedHere = selectable.filter(item => pickedIds.has(item.id)).length;
+  const pendingStops = batchRemoval.filter(item => item.status !== 'CANCELLED').length;
+  function togglePage(checked: boolean) {
+    setPickedScans(current => [...current.filter(item => !pageIds.has(item.id)), ...(checked ? selectable : [])]);
+  }
+  async function selectAllScans(signal: AbortSignal) {
+    if (!port?.removeHistory || !shop?.canManage) throw new ReviewError('permission');
+    const cursors = new Set<string>();
+    const items = new Map<string, ReviewSession>();
+    let after: string | null = null;
+    do {
+      const page = await port.history(shopId, after, signal);
+      if (signal.aborted) throw new ReviewError('failed');
+      for (const item of page.sessions) {
+        if (item.shopId !== shopId) throw new ReviewError('permission');
+        if (item.canManage) items.set(item.id, item);
+      }
+      after = page.next;
+      if (after && cursors.has(after)) throw new ReviewError('stale');
+      if (after) cursors.add(after);
+    } while (after);
+    return [...items.values()];
+  }
+  async function removeBatch(signal: AbortSignal) {
+    if (!port?.removeHistory || !shop?.canManage || !batchRemoval.length ||
+      batchRemoval.some(item => item.shopId !== shopId || !item.canManage)) throw new ReviewError('permission');
+    const removed = new Set<string>();
+    let protectedCount = 0;
+    try {
+      for (const [i, item] of batchRemoval.entries()) {
+        if (signal.aborted) break;
+        setProgressText(`Đang xóa phiên ${i + 1} / ${batchRemoval.length}`);
+        const target = {shopId, sessionId: item.id, revision: item.revision};
+        try {
+          await port.removeHistory(target, commandKey(['remove', target]), signal);
+          removed.add(item.id);
+        } catch (cause) {
+          if (!(cause instanceof ReviewError)) throw cause;
+          if (cause.code === 'history_protected') protectedCount++;
+          else if (cause.code !== 'stale') throw cause;
+        }
+      }
+    } finally {
+      if (!signal.aborted) {
+        setHistory(rows => rows.filter(item => !removed.has(item.id)));
+        setPickedScans([]);
+        setBatchRemoval([]);
+        setProgressText('');
+        const left = batchRemoval.length - removed.size;
+        setNotice(`Đã xóa ${removed.size} / ${batchRemoval.length} phiên khỏi lịch sử.` +
+          (protectedCount ? ` Giữ lại ${protectedCount} phiên có dữ liệu đang xử lý.` : '') +
+          (left > protectedCount ? ' Kiểm tra lại các phiên còn lại trước khi chọn lại.' : ''));
+        setHistoryAfter(null);
+        refresh();
+      }
+    }
+  }
+  const removing = !sessionId && entryTab === 'history' && shop?.canManage && removeTarget?.canManage
+    ? history.find(item => item.id === removeTarget.id && item.shopId === shopId &&
+        item.revision === removeTarget.revision && item.canManage) : undefined;
   const selectedChannelIds = shop?.sources.filter((source) => sourceIds.includes(source.id)).map((source) => source.channelId) ?? [];
   const activeScans = history.filter((item) =>
     item.status !== 'CANCELLED' && item.channelIds?.some((id) => selectedChannelIds.includes(id)),
@@ -598,7 +671,7 @@ export function ListingReviewPanel({
               </p> : null}
               {!sessionId && <div role="tablist" aria-label="Quét và lịch sử" className="flex gap-6 border-b border-line">
                 {(['scan','history'] as const).map(tab=><button key={tab} type="button" role="tab"
-                  tabIndex={entryTab===tab?0:-1}
+                  disabled={busy} tabIndex={entryTab===tab?0:-1}
                   onKeyDown={event=>{
                     if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
                     event.preventDefault();
@@ -693,15 +766,42 @@ export function ListingReviewPanel({
               {!sessionId && entryTab==='history' ? (
                 <section role="tabpanel" id="review-history-panel" aria-labelledby="review-history-tab" aria-label="Lịch sử quét" className="space-y-3">
                   <h3 className="font-display text-lg font-bold">Lịch sử quét</h3>
+                  {shop.canManage && port.removeHistory && (selectable.length > 0 || pickedScans.length > 0) && (
+                    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-control bg-surface-container-low px-4 py-2 text-body-sm">
+                      <label className="flex min-h-10 cursor-pointer items-center gap-3 font-semibold">
+                        <input type="checkbox" className="size-4 accent-primary" disabled={busy || loading || !selectable.length}
+                          ref={el => { if (el) el.indeterminate = pickedHere > 0 && pickedHere < selectable.length; }}
+                          checked={pickedHere > 0 && pickedHere === selectable.length}
+                          onChange={event => togglePage(event.target.checked)} />
+                        {historyAfter || historyNext ? 'Chọn cả trang' : 'Chọn tất cả'}
+                      </label>
+                      {(historyAfter || historyNext) && <button type="button" className="min-h-10 font-semibold underline underline-offset-4"
+                        disabled={busy || loading} onClick={() => quiet(run(selectAllScans).then(setPickedScans))}>
+                        Chọn tất cả các trang
+                      </button>}
+                      {pickedScans.length > 0 && <div className="ml-auto flex items-center gap-3">
+                        <button type="button" className="min-h-10" disabled={busy} onClick={() => setPickedScans([])}>Bỏ chọn</button>
+                        <Button size="sm" variant="danger" disabled={busy || loading}
+                          onClick={() => setBatchRemoval(pickedScans)}>Xóa {pickedScans.length} phiên</Button>
+                      </div>}
+                    </div>
+                  )}
                   {!loading && !history.length && !error ? (
                     <p>Chưa có phiên quét trong trang lịch sử này.</p>
                   ) : null}
                   {[...history].sort((a, b) => Number(a.status === 'CANCELLED') - Number(b.status === 'CANCELLED') || b.updatedAt.localeCompare(a.updatedAt)).map((item) => (
                     <div
                       key={item.id}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-line p-4"
+                      className={`flex flex-wrap items-center gap-3 rounded-card border p-4 ${pickedIds.has(item.id) ? 'border-primary bg-surface-container-low' : 'border-line'}`}
                     >
-                      <div>
+                      {shop.canManage && port.removeHistory && item.canManage && (
+                        <input type="checkbox" className="size-4 cursor-pointer accent-primary" disabled={busy || loading}
+                          aria-label={'Chọn phiên quét ' + vietnamTime(item.updatedAt)}
+                          checked={pickedIds.has(item.id)}
+                          onChange={() => setPickedScans(items => pickedIds.has(item.id)
+                            ? items.filter(row => row.id !== item.id) : [...items, item])} />
+                      )}
+                      <div className="min-w-0 flex-1 basis-56">
                         <p>
                           {statusLabels[item.status]} · {vietnamTime(item.updatedAt)} (VN)
                         </p>
@@ -709,19 +809,24 @@ export function ListingReviewPanel({
                           <p className="mt-1 text-caption text-graphite">{item.channelIds.map((id) => shop.sources.find((source) => source.channelId === id)?.name ?? 'Tài khoản kênh').join(' · ')}</p>
                         ) : null}
                       </div>
-                      <Button variant="secondary" onClick={() => openSession(item.id)} disabled={busy}>
-                        Mở phiên
-                      </Button>
+                      <div className="flex items-center gap-2">
+                        <Button variant="secondary" onClick={() => openSession(item.id)} disabled={busy}>Mở phiên</Button>
+                        {shop.canManage && item.canManage && port.removeHistory && (
+                          <Button variant="ghost" className="text-error" disabled={busy || loading}
+                            aria-label={'Xóa phiên quét ' + vietnamTime(item.updatedAt)}
+                            onClick={() => setRemoveTarget(item)}>Xóa</Button>
+                        )}
+                      </div>
                     </div>
                   ))}
                   <div className="flex flex-wrap gap-3">
                     {historyAfter ? (
-                      <Button variant="secondary" onClick={() => setHistoryAfter(null)}>
+                      <Button variant="secondary" disabled={busy || loading} onClick={() => setHistoryAfter(null)}>
                         Lịch sử mới nhất
                       </Button>
                     ) : null}
                     {historyNext ? (
-                      <Button variant="secondary" onClick={() => setHistoryAfter(historyNext)}>
+                      <Button variant="secondary" disabled={busy || loading} onClick={() => setHistoryAfter(historyNext)}>
                         Lịch sử cũ hơn
                       </Button>
                     ) : null}
@@ -1038,6 +1143,51 @@ export function ListingReviewPanel({
         </>}
       >
         <ul className="space-y-2 text-body-sm">{rescan?.sessions.map(old=><li key={old.id}>{old.channelIds?.map(id=>shop?.sources.find(s=>s.channelId===id)?.name).join(' · ')} · {vietnamTime(old.updatedAt)}</li>)}</ul>
+      </Modal>
+      <Modal open={batchRemoval.length > 0 && Boolean(shop?.canManage && port?.removeHistory)}
+        title={`Xóa ${batchRemoval.length} phiên khỏi lịch sử?`}
+        description={pendingStops ? `${pendingStops} phiên chưa hủy sẽ bị dừng và giải phóng tài khoản kênh.` : 'Các phiên đã chọn đều đã hủy.'}
+        onClose={() => { if (!busy) setBatchRemoval([]); }}
+        footer={<>
+          <Button variant="secondary" disabled={busy} onClick={() => setBatchRemoval([])}>Giữ lại</Button>
+          <Button variant="danger" loading={busy} disabled={loading || busy}
+            onClick={() => quiet(run(removeBatch))}>Xác nhận xóa {batchRemoval.length} phiên</Button>
+        </>}>
+        <ul className="max-h-52 divide-y divide-line overflow-y-auto text-body-sm">{batchRemoval.map(item =>
+          <li className="py-2" key={item.id}>{vietnamTime(item.updatedAt)} (VN) · {statusLabels[item.status]}
+            <p className="text-caption text-graphite">{item.channelIds?.map(id => shop?.sources.find(s => s.channelId === id)?.name ?? 'Tài khoản kênh').join(' · ')}</p>
+          </li>)}</ul>
+        <p className="mt-3 text-body-sm">Cả gian hàng sẽ không còn thấy các phiên này trong lịch sử. Sản phẩm, ảnh, đơn hàng đã nhập và tồn kho được giữ nguyên.</p>
+        {progressText && <p role="status">{progressText}</p>}
+      </Modal>
+      <Modal
+        open={Boolean(removing && port?.removeHistory)}
+        title="Xóa phiên khỏi lịch sử?"
+        description={removing?.status === 'CANCELLED'
+          ? 'Phiên này sẽ biến mất khỏi lịch sử của cả gian hàng.'
+          : 'Thao tác này sẽ dừng phiên, giải phóng tài khoản kênh và xóa phiên khỏi lịch sử của cả gian hàng.'}
+        onClose={() => { if (!busy) setRemoveTarget(null); }}
+        footer={<>
+          <Button variant="secondary" disabled={busy} onClick={() => setRemoveTarget(null)}>Giữ lại</Button>
+          <Button className="bg-error text-white" loading={busy} disabled={!removing || loading}
+            onClick={() => {
+              if (!removing || !port?.removeHistory || busy) return;
+              const target = {shopId, sessionId: removing.id, revision: removing.revision};
+              const remove = port.removeHistory;
+              quiet(run(signal => remove(target, commandKey(['remove', target]), signal)).then(() => {
+                setHistory(items => items.filter(item => item.id !== target.sessionId));
+                setPickedScans(items => items.filter(item => item.id !== target.sessionId));
+                if (history.length === 1 && historyAfter) setHistoryAfter(null);
+                setNotice('Đã xóa phiên khỏi lịch sử quét.');
+                refresh();
+              }).finally(() => setRemoveTarget(null)));
+            }}>Xác nhận xóa</Button>
+        </>}>
+        {removing && <div className="space-y-2 text-body-sm">
+          <p className="font-semibold">{vietnamTime(removing.updatedAt)} (VN) · {statusLabels[removing.status]}</p>
+          <p>{removing.channelIds?.map(id => shop?.sources.find(s => s.channelId === id)?.name ?? 'Tài khoản kênh').join(' · ')}</p>
+          <p>Sản phẩm, ảnh, đơn hàng đã nhập và tồn kho được giữ nguyên. Bạn không thể khôi phục phiên từ màn hình này.</p>
+        </div>}
       </Modal>
       <Modal
         open={canConfirmCancel}

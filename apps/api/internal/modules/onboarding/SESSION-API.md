@@ -213,3 +213,13 @@ See [RELATED-ORDERS-API.md](RELATED-ORDERS-API.md) for the independent read prev
 `auto_group: true` on a catalog-only create requests a durable grouping run
 after all selected catalogues complete. Omitting it preserves manual builds.
 Dates and auto_group cannot be combined. See [review](REVIEW-API.md).
+
+### Remove a scan from shop history
+
+`POST /api/v1/onboarding/sessions/{sessionID}/remove` accepts the same
+shop, expected revision, CSRF and idempotency key as cancel. It requires a
+managing ADMIN. The transaction cancels outstanding scan jobs, releases scopes
+and records HISTORY_REMOVED even for an already cancelled session. All shop
+history pages exclude that marker before pagination. Committed data, receipts,
+image sources and audit evidence remain accessible under their original permissions.
+An incomplete historical import or unverified handoff blocks removal.

@@ -63,6 +63,7 @@ type HandoffProvider interface {
 	Release(context.Context, HandoffScope, HandoffControl) error
 }
 type HandoffScope struct {
+	ControlReceipt                                      string
 	ExecutionID, ActorID, ShopID, SessionID, LeaseToken string
 	WindowFrom, WindowTo                                time.Time
 	Targets                                             []CutoverTarget

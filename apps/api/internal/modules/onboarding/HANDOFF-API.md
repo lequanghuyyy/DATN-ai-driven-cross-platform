@@ -22,10 +22,43 @@ transition includes zero. Unselected/outside quotas are not overwritten.
 over every listing consuming this SKU's budget, including old channels. It never
 grants a quota reset. Evidence comes from a **server-supplied capability provider**;
 a browser flag/receipt cannot prove pause, readback or permission. A missing
-provider returns a durable BLOCKED execution before Core/native effects and
-releases the temporary outbound fences. Native checkout capabilities are not
-currently implemented by the existing four readers: production wiring remains
-fail closed. Offline tests inject an HTTP provider with real read/write receipts.
+provider prevents new confirmations in the server. Previously queued work still
+fails closed. The native readers alone cannot pause checkout.
+
+## Product setup and transfer without inventory adjustments
+
+Managing admins can read `GET /api/v1/onboarding/products/{productID}/setup`.
+The server checks the single-shop membership and resolves the committed receipt,
+linked variants, listings, open sessions and stock management issues. These
+observations help the seller prepare. Only a fresh cutover preview and confirmed
+execution can establish authority. Reviewing images remains possible after an
+old scan closes, subject to current permissions and the committed receipt.
+
+The seller enters physical counts and proposed per-listing quantities locally.
+Reading order coverage is a separate choice covering the whole set of accounts.
+The UI asks before closing a prior matching scan. Closing it and opening a new
+one are separate commands. If the new scan fails to start, the old scan stays
+closed. The existing inventory ledger changes only during the confirmed Core
+phase. A verified handoff grants ongoing operational permissions, so running it
+is inappropriate during a read-only test.
+
+The API can integrate a separately operated checkout service via server-only
+`ONBOARDING_CHECKOUT_ORIGIN` (HTTPS) and `ONBOARDING_CHECKOUT_KEY` (32 or more
+characters). Both default to empty. No such service is bundled with Compose.
+The controller must implement the actual store-side controls for Shopify,
+WooCommerce and Lazada. Each platform must also pass its existing write gates.
+An unavailable platform, unknown stock or any proposed quantity different from
+verified stock blocks the transfer. The client implements no stock mutation.
+
+POST JSON under `/v1/checkout/{hold,verify,read,release,released}` uses a bearer
+credential and the checkoutRequest/checkoutReply structs in checkout_controller.go.
+The service must authenticate requests, bind the full account, generation,
+listing and warehouse tuple, hold every checkout until release with automatic
+expiry at the end of the approved window, and read native stock independently.
+Hold/release retries are idempotent by execution and window. Echo the current
+nonce even on retry. Verify and released must re-observe actual state. The read
+response must include quantity (including explicit zero), native identity and
+receipt. Never deploy the test transport as an operational service.
 
 States: QUEUED/RUNNING/PARTIAL/BLOCKED/VERIFIED; phases QUIESCE → REFRESH →
 DECREASE → CORE → INCREASE → VERIFY → ACTIVATE → RELEASE → DONE. Read the returned

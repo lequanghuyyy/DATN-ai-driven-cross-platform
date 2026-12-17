@@ -125,12 +125,22 @@ func run(logger *slog.Logger) error {
 		}
 		catalog := onboarding.NewCatalogService(pool, readers)
 		catalog.Images = safeimage.New(cfg.OnboardingImageHosts)
+		controller, controlErr := onboarding.NewCheckoutController(os.Getenv("ONBOARDING_CHECKOUT_ORIGIN"), os.Getenv("ONBOARDING_CHECKOUT_KEY"), map[string]bool{
+			"shopify":     cfg.Shopify.Enabled && cfg.Shopify.WriteEnabled && cfg.Shopify.InventoryActivationEnabled && (cfg.Shopify.Environment == "production" || cfg.Shopify.SandboxAllowWrites),
+			"woocommerce": cfg.WooCommerce.Enabled && cfg.WooCommerce.InventoryWriteEnabled && cfg.WooCommerce.OrderImportEnabled,
+			"lazada":      cfg.Lazada.Enabled && cfg.Lazada.WriteEnabled && cfg.Lazada.InventoryWriteEnabled,
+		})
+		if controlErr != nil {
+			return controlErr
+		}
+		catalog.Controller = controller
 		deps.OnboardingCatalog = catalog
 		deps.OnboardingHistory = onboarding.NewHistoricalOrderImportService(pool, readers)
 		deps.UnifiedOrders = onboarding.NewUnifiedOrderService(pool)
 		deps.OnboardingCutover = onboarding.NewCutoverService(pool)
 		deps.OnboardingDiscovery = onboarding.NewDiscoveryService(pool)
 		handoffService := onboarding.NewHandoffService(pool)
+		handoffService.CheckTargets = controller.CheckTargets
 		handoffService.AllowTikiImport = cfg.Tiki.OrderImportEnabled
 		deps.OnboardingHandoff = handoffService
 		scanner := onboarding.NewScanCoordinator(onboardingService, onboarding.NewOrderIntake(pool), readers)
@@ -141,9 +151,11 @@ func run(logger *slog.Logger) error {
 		done := make(chan struct{})
 		go reviewService.RunGrouping(workerCtx)
 		go func() { defer close(done); worker.Run(workerCtx) }()
-		handoffWorker := onboarding.NewHandoffWorker(handoffService, nil, readers)
-		// Native checkout/conditional-write capability is deliberately absent.
-		// The worker persists BLOCKED instead of treating a UI assertion as proof.
+		var provider onboarding.HandoffProvider
+		if controller != nil {
+			provider = controller
+		}
+		handoffWorker := onboarding.NewHandoffWorker(handoffService, provider, readers)
 		handoffDone := make(chan struct{})
 		go func() {
 			defer close(handoffDone)

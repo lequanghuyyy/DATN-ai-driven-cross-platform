@@ -174,7 +174,7 @@ func handoffTargets(d handoffData) []CutoverTarget {
 	return out
 }
 func (w *HandoffWorker) scope(r handoffRecord, full bool) HandoffScope {
-	return HandoffScope{ExecutionID: r.View.ID, ActorID: r.Actor, ShopID: r.View.ShopID, SessionID: r.View.SessionID, LeaseToken: r.Token, WindowFrom: r.View.WindowFrom, WindowTo: r.View.WindowTo, Targets: handoffTargets(r.Data), InventoryBindings: r.Data.InventoryBindings, ObservationTime: func(ctx context.Context) (time.Time, error) {
+	return HandoffScope{ControlReceipt: r.Data.Control.ReceiptID, ExecutionID: r.View.ID, ActorID: r.Actor, ShopID: r.View.ShopID, SessionID: r.View.SessionID, LeaseToken: r.Token, WindowFrom: r.View.WindowFrom, WindowTo: r.View.WindowTo, Targets: handoffTargets(r.Data), InventoryBindings: r.Data.InventoryBindings, ObservationTime: func(ctx context.Context) (time.Time, error) {
 		var now time.Time
 		e := w.Service.pool.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now)
 		return now, e

@@ -197,3 +197,11 @@ Từ kết quả nhập, chọn **Thêm ảnh** để xem ảnh từ kênh mẫu
 thiết bị. Chọn ảnh rồi tải lên để lưu vào thư viện. Máy chủ chỉ lấy ảnh JPEG
 hoặc PNG từ các tên miền trong `ONBOARDING_IMAGE_HOSTS`. Mặc định danh sách
 trống. Xem [quy tắc lấy ảnh và giá](apps/api/internal/modules/onboarding/CATALOG-API.md).
+
+Mở sản phẩm đã nhập và chọn **Hoàn thiện sản phẩm → Kiểm kê và đồng bộ**.
+Nhập số đếm thật từng cỡ và số muốn bán trên từng bản đăng. Số liệu thử trên
+màn hình chưa thay đổi kho. Chọn khoảng đọc đơn rồi kiểm tra phân bổ sau khi
+các tài khoản đã đọc đủ. Kết thúc phiên quét cũ sẽ dừng đối chiếu trong phiên đó.
+Chỉ xác nhận chuyển giao khi đã kiểm tra đơn mở, kho và số lượng trên từng kênh.
+Đồng bộ thật cần [dịch vụ kiểm soát nhận đơn](apps/api/internal/modules/onboarding/HANDOFF-API.md).
+Docker mặc định chưa có dịch vụ này.

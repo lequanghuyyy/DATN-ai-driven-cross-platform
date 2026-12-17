@@ -30,6 +30,7 @@ var (
 	ErrSessionBusy        = errors.New("onboarding connection is busy")
 )
 var ErrOrderWorkflowRequired = errors.New("order workflow requires an explicit order window")
+var ErrHistoryProtected = errors.New("session history is protected")
 
 var sessionUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 var sessionKey = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)

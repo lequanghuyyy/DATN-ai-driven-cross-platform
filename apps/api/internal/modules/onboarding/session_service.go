@@ -351,7 +351,7 @@ func (s *SessionService) List(ctx context.Context, actor, shop, after string, li
 func (s *SessionService) Command(ctx context.Context, actor, id, key, operation string, in SessionCommand) (Session, error) {
 	var empty Session
 	rev, e := revisionNumber(in.ExpectedRevision)
-	if e != nil || !validActorShop(actor, in.ShopID) || !sessionUUID.MatchString(id) || !sessionKey.MatchString(key) || (operation != "resume" && operation != "retry" && operation != "cancel") {
+	if e != nil || !validActorShop(actor, in.ShopID) || !sessionUUID.MatchString(id) || !sessionKey.MatchString(key) || (operation != "resume" && operation != "retry" && operation != "cancel" && operation != "remove") {
 		return empty, ErrSessionInvalid
 	}
 	tx, e := s.begin(ctx)
@@ -383,8 +383,20 @@ func (s *SessionService) Command(ctx context.Context, actor, id, key, operation 
 	if rev != current {
 		return empty, ErrSessionStale
 	}
-	if operation == "cancel" {
-		if status == "CANCELLED" {
+	if operation == "remove" {
+		var protected bool
+		e = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM onboarding_history_jobs WHERE session_id=$1 AND status<>'COMPLETE')
+		 OR EXISTS(SELECT 1 FROM onboarding_cutover_executions WHERE session_id=$1 AND status<>'VERIFIED')
+		 OR EXISTS(SELECT 1 FROM onboarding_session_events WHERE session_id=$1 AND action='HISTORY_REMOVED')`, id).Scan(&protected)
+		if e != nil {
+			return empty, e
+		}
+		if protected {
+			return empty, ErrHistoryProtected
+		}
+	}
+	if operation == "cancel" || operation == "remove" {
+		if status == "CANCELLED" && operation == "cancel" {
 			return empty, ErrSessionConflict
 		}
 		_, e = tx.Exec(ctx, `UPDATE onboarding_sessions SET status='CANCELLED',revision=revision+1,updated_at=clock_timestamp(),safe_error_code=NULL WHERE id=$1::uuid`, id)
@@ -446,12 +458,18 @@ func (s *SessionService) Command(ctx context.Context, actor, id, key, operation 
 	if e != nil {
 		return empty, e
 	}
-	if e = sessionAudit(ctx, tx, id, "", actor, "COMMAND_"+map[string]string{"cancel": "CANCEL", "retry": "RETRY", "resume": "RESUME"}[operation], current+1, ""); e != nil {
+	action := map[string]string{"cancel": "COMMAND_CANCEL", "retry": "COMMAND_RETRY", "resume": "COMMAND_RESUME", "remove": "HISTORY_REMOVED"}[operation]
+	if e = sessionAudit(ctx, tx, id, "", actor, action, current+1, ""); e != nil {
 		return empty, e
 	}
 	result, e := sessionDocument(ctx, tx, in.ShopID, id)
 	if e != nil {
 		return empty, e
+	}
+	// Removal is a cancellation with a durable history marker. The replay hash
+	// includes the original operation, so a cancel key cannot remove a session.
+	if operation == "remove" {
+		operation = "cancel"
 	}
 	if e = saveSessionCommand(ctx, tx, actor, key, hash, operation, result); e != nil {
 		return empty, e

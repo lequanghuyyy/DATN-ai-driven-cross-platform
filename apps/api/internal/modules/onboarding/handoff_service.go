@@ -13,6 +13,7 @@ import (
 )
 
 type HandoffService struct {
+	CheckTargets    func([]CutoverTarget) error
 	pool            *pgxpool.Pool
 	AllowTikiImport bool
 }
@@ -178,6 +179,20 @@ func (s *HandoffService) prepare(ctx context.Context, tx pgx.Tx, actor, session 
 	}
 	if len(d.Rows) != len(selected) || len(usedZero) != len(zeros) {
 		return d, ErrSessionInvalid
+	}
+	if s.CheckTargets != nil {
+		if e = s.CheckTargets(handoffTargets(d)); e != nil {
+			return d, e
+		}
+		for _, row := range d.Rows {
+			var active bool
+			if e = tx.QueryRow(ctx, `SELECT v.is_active AND p.is_active AND p.status='active' FROM product_variants v JOIN products p ON p.id=v.product_id WHERE v.id=$1`, row.VariantID).Scan(&active); e != nil {
+				return d, e
+			}
+			if !active {
+				return d, &handoffBlocked{"CORE_VARIANT_INACTIVE"}
+			}
+		}
 	}
 	counts := []CutoverCount{}
 	targets := []CutoverTargetInput{}

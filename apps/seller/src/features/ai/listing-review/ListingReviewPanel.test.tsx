@@ -341,6 +341,60 @@ describe('AI03-16 isolated review UI', () => {
     expect(input).toMatchObject({shopId:fixtureShop.id,channelIds:['channel-b']});
     expect(input).not.toHaveProperty('ordersFrom');expect(input).not.toHaveProperty('ordersTo');
   });
+  it('selects every history page, confirms once and retains protected sessions', async () => {
+    const port = fixturePort();
+    let rows = ['one','two','three'].map(id => ({...fixtureSession,id}));
+    port.history = async (_,after) => ({
+      sessions: after ? rows.slice(2) : rows.slice(0,2),
+      next: !after && rows.length > 2 ? 'cursor' : null,
+    });
+    port.removeHistory = vi.fn(async ({sessionId}: {sessionId:string}) => {
+      if (sessionId === 'two') throw new ReviewError('history_protected');
+      rows = rows.filter(row => row.id !== sessionId);
+    });
+    render(<ListingReviewPanel port={port}/>);
+    fireEvent.click(await screen.findByRole('tab',{name:'Lịch sử quét'}));
+    fireEvent.click(await screen.findByLabelText('Chọn cả trang'));
+    expect(screen.getByText('Xóa 2 phiên')).toBeEnabled();
+    fireEvent.click(screen.getByRole('button',{name:'Chọn tất cả các trang'}));
+    fireEvent.click(await screen.findByText('Xóa 3 phiên'));
+    expect(port.removeHistory).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Xác nhận xóa 3 phiên'));
+    await screen.findByText(/Đã xóa 2 \/ 3 phiên.*Giữ lại 1 phiên/);
+    expect(port.removeHistory).toHaveBeenCalledTimes(3);
+    expect(rows.map(row=>row.id)).toEqual(['two']);
+    await waitFor(()=>expect(screen.getAllByText('Mở phiên')).toHaveLength(1));
+  });
+  it('can deselect one scan and dismiss the bulk confirmation without deleting', async () => {
+    const port=fixturePort();
+    port.history=async()=>({sessions:['one','two','three'].map(id=>({...fixtureSession,id})),next:null});
+    port.removeHistory=vi.fn();
+    render(<ListingReviewPanel port={port}/>);
+    fireEvent.click(await screen.findByRole('tab',{name:'Lịch sử quét'}));
+    fireEvent.click(await screen.findByLabelText('Chọn tất cả'));
+    fireEvent.click(screen.getAllByLabelText(/Chọn phiên quét/)[0]!);
+    expect(screen.getByLabelText('Chọn tất cả')).toBePartiallyChecked();
+    fireEvent.click(screen.getByText('Xóa 2 phiên'));
+    fireEvent.click(screen.getByText('Giữ lại'));
+    fireEvent.click(screen.getByText('Bỏ chọn'));
+    expect(screen.queryByText('Xóa 2 phiên')).toBeNull();
+    expect(port.removeHistory).not.toHaveBeenCalled();
+  });
+  it('removes a scan from shop history only after confirmation', async () => {
+    const port = fixturePort();
+    let sessions = [{...fixtureSession,canManage:true,channelIds:['channel-b']}];
+    port.history = async () => ({sessions, next:null});
+    port.removeHistory = vi.fn(async () => { sessions = []; });
+    render(<ListingReviewPanel port={port}/>);
+    fireEvent.click(await screen.findByRole('tab',{name:'Lịch sử quét'}));
+    fireEvent.click(await screen.findByRole('button',{name:/Xóa phiên quét/}));
+    fireEvent.click(screen.getByText('Giữ lại'));
+    expect(port.removeHistory).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button',{name:/Xóa phiên quét/}));
+    fireEvent.click(screen.getByText('Xác nhận xóa'));
+    await screen.findByText(/Chưa có phiên quét trong trang/);
+    expect(port.removeHistory).toHaveBeenCalledWith({shopId:fixtureShop.id,sessionId:fixtureSession.id,revision:fixtureSession.revision}, expect.any(String),expect.any(AbortSignal));
+  });
   it('offers the overlapping open scan before create and never cancels it implicitly', async () => {
     const port = fixturePort();
     port.history = async () => ({ sessions: [{ ...fixtureSession, channelIds: ['channel-b'] }], next: null });

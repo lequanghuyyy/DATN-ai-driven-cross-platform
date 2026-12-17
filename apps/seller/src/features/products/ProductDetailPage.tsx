@@ -27,6 +27,7 @@ import { ProductSummaryGrid } from './components/ProductSummaryGrid';
 import { VariantMatrix } from './components/VariantMatrix';
 import { ProductCatalogEditor } from './components/ProductCatalogEditor';
 import { ProductPriceEditor } from './components/ProductPriceEditor';
+import { ProductSetupPanel } from './components/ProductSetupPanel';
 import { ProductMediaManager } from './components/ProductMediaManager';
 import { ProductPublicationPanel } from './components/ProductPublicationPanel';
 import { LazadaProductDetailPanel } from './components/LazadaProductDetailPanel';
@@ -168,6 +169,7 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
         onTransitioned={() => { showSuccess('Đã cập nhật trạng thái bán.'); page.revalidate(); }} />
       <Tabs items={apiProductTabs} value={activeApiTab} onValueChange={selectApiTab} ariaLabel="Khu vực chi tiết sản phẩm" idPrefix="api-product" />
       {visitedApiTabs.includes('product') ? <PortalVisibilityProvider active={activeApiTab === 'product'}><div id="api-product-panel-product" role="tabpanel" aria-labelledby="api-product-tab-product" hidden={activeApiTab !== 'product'} className={activeApiTab === 'product' ? 'grid gap-5' : undefined}>
+        {canManageCatalog && <ProductSetupPanel key={id} product={apiProduct} lifecycle={() => document.getElementById('product-lifecycle')?.scrollIntoView({ block: 'center' })} />}
         <Button variant="secondary" className="justify-self-start" onClick={() => { selectOperationTab('allocation'); selectApiTab('operations'); }}>Điều chỉnh tồn theo kênh</Button>
         <ProductApiDetailView product={apiProduct} onEditVariant={setEditingVariantId} />
         {editingVariantId ? (() => {

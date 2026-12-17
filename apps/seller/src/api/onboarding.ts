@@ -11,6 +11,9 @@ export type ReviewChoice = components['schemas']['OnboardingReviewChoice'];
 export type ReviewDecision = components['schemas']['OnboardingReviewDecision'];
 export type ReviewPreview = components['schemas']['OnboardingReviewPreview'];
 export type ReviewVersions = { shop_id: string; session_revision: string; review_revision: string };
+export function getProductSetup(productID:string,signal?:AbortSignal){
+ return result(createApiClient().GET('/api/v1/onboarding/products/{productID}/setup',{params:{path:{productID}},signal,cache:'no-store'}));
+}
 export function listOnboardingShops(signal?: AbortSignal) {
   return result(createApiClient().GET('/api/v1/onboarding/shops', { signal, cache: 'no-store' }));
 }
@@ -68,7 +71,7 @@ export function createOnboardingSession(
 }
 export function commandOnboardingSession(
   sessionID: string,
-  action: 'resume' | 'retry' | 'cancel',
+  action: 'resume' | 'retry' | 'cancel' | 'remove',
   body: components['schemas']['OnboardingSessionCommand'],
   key: string,
   signal?: AbortSignal,
@@ -77,6 +80,7 @@ export function commandOnboardingSession(
   const client = createApiClient();
   if (action === 'resume') return result(client.POST('/api/v1/onboarding/sessions/{sessionID}/resume', options));
   if (action === 'retry') return result(client.POST('/api/v1/onboarding/sessions/{sessionID}/retry', options));
+  if (action === 'remove') return result(client.POST('/api/v1/onboarding/sessions/{sessionID}/remove', options));
   return result(client.POST('/api/v1/onboarding/sessions/{sessionID}/cancel', options));
 }
 export function getOnboardingSnapshots(

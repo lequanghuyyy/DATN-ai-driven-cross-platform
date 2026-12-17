@@ -79,6 +79,7 @@ function fail(error: unknown): never {
     if (error.status === 404) throw new ReviewError('disabled');
     if (error.code === 'REVIEW_IDENTITY_CONFLICT') throw new ReviewError('conflict');
     if (error.code === 'ONBOARDING_ACTIVE_SESSION') throw new ReviewError('active_session');
+    if (error.code === 'ONBOARDING_HISTORY_PROTECTED') throw new ReviewError('history_protected');
     if (error.status === 409) throw new ReviewError('stale');
     if (error.status === 503) throw new ReviewError('unavailable');
   }
@@ -270,6 +271,15 @@ export function createListingReviewPort(loadShops: (signal: AbortSignal) => Prom
       guarded(async () => {
         authorities = await loadShops(signal);
         return authorities;
+      }),
+    removeHistory: (ref, key, signal) =>
+      guarded(async () => {
+        await permission(ref.shopId, signal, true);
+        const removed = await api.commandOnboardingSession(ref.sessionId, 'remove',
+          { shop_id: ref.shopId, expected_revision: ref.revision }, key, signal);
+        if (removed.shop_id !== ref.shopId || removed.id !== ref.sessionId || removed.status !== 'CANCELLED')
+          throw new ReviewError('stale');
+        if (latest?.ref.sessionId === ref.sessionId) latest = null;
       }),
     history: (shopId, after, signal) =>
       guarded(async () => {

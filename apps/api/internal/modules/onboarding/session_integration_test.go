@@ -134,6 +134,54 @@ func TestOnboardingMigrationCleanAndUpgrade(t *testing.T) {
 	}
 }
 
+func TestRemoveScanHistory(t *testing.T) {
+	f := newSessionFixture(t)
+	ctx := context.Background()
+	first, e := f.s.Create(ctx, f.admin, "first", f.input(f.woo))
+	if e != nil {
+		t.Fatal(e)
+	}
+	cmd := SessionCommand{f.shop, first.Revision}
+	if _, e = f.s.Command(ctx, f.staff, first.ID, "staff", "remove", cmd); !errors.Is(e, ErrSessionForbidden) {
+		t.Fatal(e)
+	}
+	if _, e = f.s.Command(ctx, f.admin, first.ID, "stale", "remove", SessionCommand{f.shop, "9"}); !errors.Is(e, ErrSessionStale) {
+		t.Fatal(e)
+	}
+	result, e := f.s.Command(ctx, f.admin, first.ID, "remove-one", "remove", cmd)
+	if e != nil || result.Status != "CANCELLED" {
+		t.Fatal(e, result.Status)
+	}
+	if replay, err := f.s.Command(ctx, f.admin, first.ID, "remove-one", "remove", cmd); err != nil || !replay.Repeated {
+		t.Fatal(err)
+	}
+	if _, err := f.s.Command(ctx, f.admin, first.ID, "remove-one", "cancel", cmd); !errors.Is(err, ErrSessionConflict) {
+		t.Fatal(err)
+	}
+	if _, err := f.s.Get(ctx, f.admin, f.shop, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	second, e := f.s.Create(ctx, f.admin, "second", f.input(f.woo))
+	if e != nil {
+		t.Fatal(e)
+	}
+	stopped, e := f.s.Command(ctx, f.admin, second.ID, "stop", "cancel", SessionCommand{f.shop, second.Revision})
+	if e != nil {
+		t.Fatal(e)
+	}
+	page, e := f.s.List(ctx, f.staff, f.shop, "", 1)
+	if e != nil || len(page.Sessions) != 1 || page.Sessions[0].ID != second.ID || page.NextAfter != "" {
+		t.Fatal(e, page)
+	}
+	if _, e = f.s.Command(ctx, f.admin, second.ID, "remove-two", "remove", SessionCommand{f.shop, stopped.Revision}); e != nil {
+		t.Fatal(e)
+	}
+	page, e = f.s.List(ctx, f.admin, f.shop, "", 1)
+	if e != nil || len(page.Sessions) != 0 {
+		t.Fatal(e, page)
+	}
+}
+
 func TestOnboardingIdempotencyScopeAndStaleCommands(t *testing.T) {
 	f := newSessionFixture(t)
 	ctx := context.Background()

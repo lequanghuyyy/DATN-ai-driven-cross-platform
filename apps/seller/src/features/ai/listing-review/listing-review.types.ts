@@ -181,6 +181,7 @@ export interface ListingReviewPort {
   wireEditing?: boolean;
   grouping?(ref:SessionRef,action:'start'|'cancel',key:string,signal:AbortSignal):Promise<ReviewSession>;
   shops(signal: AbortSignal): Promise<Shop[]>;
+  removeHistory?(ref: SessionRef, key: string, signal: AbortSignal): Promise<void>;
   history(
     shopId: string,
     after: string | null,
@@ -216,7 +217,7 @@ export interface ListingReviewPort {
 }
 export class ReviewError extends Error {
   constructor(
-    public readonly code: 'permission' | 'stale' | 'unavailable' | 'failed' | 'disabled' | 'scope' | 'conflict' | 'active_session',
+    public readonly code: 'permission' | 'stale' | 'unavailable' | 'failed' | 'disabled' | 'scope' | 'conflict' | 'active_session' | 'history_protected',
   ) {
     super(code);
   }

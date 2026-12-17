@@ -74,6 +74,7 @@ func (q *Queries) ListOnboardingDueJobIDs(ctx context.Context) ([]ListOnboarding
 const listOnboardingSessionIDs = `-- name: ListOnboardingSessionIDs :many
 SELECT id::text FROM onboarding_sessions
 WHERE shop_id=$1::uuid
+  AND NOT EXISTS (SELECT 1 FROM onboarding_session_events e WHERE e.session_id=onboarding_sessions.id AND e.action='HISTORY_REMOVED')
   AND ($2::text='' OR id::text>$2::text)
 ORDER BY id LIMIT $3::integer
 `
