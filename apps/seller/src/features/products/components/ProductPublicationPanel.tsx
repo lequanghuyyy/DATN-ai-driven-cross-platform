@@ -51,7 +51,7 @@ const operationLabels: Record<PublicationActionInput['operation'] | 'retry', str
 function defaultOperation(channel: ProductChannelPublication, draftOnly: boolean): PublicationActionInput['operation'] {
   if (draftOnly) return 'draft';
   if (channel.channel_code === 'shopify' && !channel.remote_product_id) return 'draft';
-  if (channel.publication_state === 'published' && channel.can_unpublish) return 'unpublish';
+  if (channel.publication_state === 'published' && (channel.can_unpublish || (channel.channel_code === 'shopify' && channel.remote_publication_id))) return 'unpublish';
   if (channel.catalog_sync_state !== 'verified') return 'catalog_sync';
   return 'publish';
 }
@@ -85,7 +85,12 @@ const publicationIssueMessages: Record<string, string> = {
   SHOPIFY_CATALOG_NOT_VERIFIED: 'Chưa xác minh được sản phẩm trên Shopify. Hãy gửi thông tin sản phẩm trước, sau đó kiểm tra lại sản phẩm trên cửa hàng.',
   SHOPIFY_MAPPING_NOT_READY: 'Chưa sẵn sàng đăng bán: kiểm tra liên kết SKU, mã tồn và địa điểm Shopify.',
   SHOPIFY_INVENTORY_ACTIVATION_DISABLED: 'Máy chủ chưa bật chức năng chuẩn bị tồn Shopify khi đăng bán.',
-  SHOPIFY_PUBLICATION_NOT_OWNED: 'Hãy chọn nơi đăng bán hiện do OctoFlow quản lý trước khi ngừng bán.',
+  SHOPIFY_PUBLICATION_WRITE_DISABLED: 'Máy chủ đang tắt quyền đăng bán và ẩn sản phẩm trên Shopify. Bạn vẫn có thể kiểm tra trạng thái.',
+  SHOPIFY_PRODUCT_WRITE_DISABLED: 'Máy chủ đang tắt quyền tạo và cập nhật sản phẩm trên Shopify.',
+  SHOPIFY_DRAFT_HIDDEN: 'Sản phẩm có trong Shopify Admin dưới dạng bản nháp. Khách hàng chưa thấy sản phẩm tại nơi bán này nên bạn không cần ẩn.',
+  SHOPIFY_ALREADY_HIDDEN: 'Shopify xác nhận sản phẩm chưa được đăng hoặc đã được ẩn tại nơi bán này. Bạn không cần ẩn thêm.',
+  SHOPIFY_VISIBILITY_UNKNOWN: 'Chưa đọc được trạng thái sản phẩm từ Shopify. Hãy kiểm tra kết nối rồi thử lại.',
+  SHOPIFY_PUBLICATION_NOT_OWNED: 'OctoFlow chưa xác nhận được liên kết đăng bán tại nơi này. Hãy đối soát liên kết hoặc quản lý nơi bán trong Shopify Admin.',
   SHOPIFY_INVENTORY_MAPPING_REQUIRED: 'Chưa liên kết được mã hàng tồn kho cho từng SKU. Hãy gửi sản phẩm lên Shopify và xác minh các mã hàng trước.',
   PRODUCT_PUBLIC_IMAGE_URL_REQUIRED: 'Ảnh sản phẩm cần có đường dẫn HTTPS công khai trước khi đăng lên eBay.',
   CHANNEL_CONNECTION_ERROR: 'Kết nối kênh đang gặp sự cố. Hãy kiểm tra kết nối rồi thử lại.',
@@ -278,6 +283,11 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, o
     });
   }, [collection]);
 
+  function publicationTarget(channel: ProductChannelPublication, operation: PublicationActionInput['operation']) {
+    if (operation === 'unpublish' && channel.publication_state === 'published' && channel.remote_publication_id) return channel.remote_publication_id;
+    return selectedPublicationIDs[channel.channel_id] ?? '';
+  }
+
   const runPreview = async (channel: ProductChannelPublication, operation: PublicationActionInput['operation']) => {
     setBusyChannel(channel.channel_id);
     setError(null);
@@ -285,8 +295,8 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, o
     try {
       const preview = await previewProductPublication(productId, {
         channel_id: channel.channel_id, operation, expected_product_version: productVersion,
-        ...(['publish', 'unpublish'].includes(operation) && selectedPublicationIDs[channel.channel_id]
-          ? { publication_id: selectedPublicationIDs[channel.channel_id] }
+        ...(['publish', 'unpublish'].includes(operation)
+          ? { publication_id: publicationTarget(channel, operation) }
           : {}),
       });
       setPreviews((current) => ({ ...current, [`${channel.channel_id}:${operation}`]: preview }));
@@ -303,7 +313,7 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, o
 
   const createLifecycleAction = async (channel: ProductChannelPublication, operation: PublicationActionInput['operation']) => {
     const preview = previews[`${channel.channel_id}:${operation}`];
-    const publicationId = selectedPublicationIDs[channel.channel_id];
+    const publicationId = publicationTarget(channel, operation);
     if (!preview?.supported || !preview.ready || !canWrite) return;
     setBusyChannel(channel.channel_id);
     setError(null);
@@ -455,14 +465,17 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, o
           const selectedOperation = selectedOperations[channel.channel_id] ?? defaultOperation(channel, draftOnly);
           const selectedPreview = previews[`${channel.channel_id}:${selectedOperation}`];
           const lazadaReadOnly = channel.channel_code === 'lazada';
-          const selectedPublicationID = selectedPublicationIDs[channel.channel_id] ?? '';
+          const selectedPublicationID = publicationTarget(channel, selectedOperation);
+          const managedTarget = selectedOperation === 'unpublish' && channel.publication_state === 'published' && Boolean(channel.remote_publication_id);
+          const hidden = selectedPreview?.issues.find(({ code }) => code === 'SHOPIFY_DRAFT_HIDDEN' || code === 'SHOPIFY_ALREADY_HIDDEN');
+          const writeDisabled = selectedPreview?.issues.some(({ code }) => code === 'SHOPIFY_PUBLICATION_WRITE_DISABLED' || code === 'SHOPIFY_PRODUCT_WRITE_DISABLED');
           const selectedPublicationAvailable = shopifyPublications.some((publication) => publication.id === selectedPublicationID);
           const history = histories[channel.channel_id];
           const isBusy = busyChannel === channel.channel_id;
           const channelIsProcessing = channel.channel_code === 'shopify' && ['queued', 'publishing', 'sync_pending', 'verification_pending'].includes(channel.publication_state);
           const processing = channelIsProcessing || (readOnlyWhileProcessing && (!history || history.requests.some((request) => ['queued', 'publishing', 'sync_pending'].includes(request.state))));
           const showWorkingIndicator = processing;
-          const previewTone = selectedPreview?.ready ? 'success' : selectedPreview?.supported ? 'danger' : 'neutral';
+          const previewTone = hidden || writeDisabled ? 'neutral' : selectedPreview?.ready ? 'success' : selectedPreview?.supported ? 'danger' : 'neutral';
           const showPublication = channel.channel_code === 'shopify' && ['publish', 'unpublish'].includes(selectedOperation);
           const canCreateSelectedDraft = selectedOperation !== 'draft' || channel.can_create_draft;
           const canConfirm = Boolean(selectedPreview?.supported && selectedPreview.ready && canWrite && canCreateSelectedDraft && !isBusy && !processing);
@@ -521,10 +534,12 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, o
                   {showPublication ? <div className="grid gap-1.5">
                     <span className="font-body text-caption font-semibold text-on-surface">Nơi khách mua hàng</span>
                     {publicationsLoading ? <p role="status" className="min-h-11 content-center rounded-control border border-sandstone bg-warm-alabaster px-3 text-body-sm text-graphite">Đang tải lựa chọn từ Shopify…</p> : null}
-                    {!publicationsLoading && !publicationsError && shopifyPublications.length === 1 ? <div className="min-h-11 content-center rounded-control border border-sandstone bg-warm-alabaster px-3 text-body-sm text-on-surface">
+                    {!publicationsLoading && !publicationsError && managedTarget && selectedPublicationAvailable ? <p className="text-body-sm text-on-surface">{shopifyPublications.find(({ id }) => id === selectedPublicationID)?.name}</p> : null}
+                    {!publicationsLoading && !publicationsError && managedTarget && !selectedPublicationAvailable ? <p role="alert">Nơi bán đã liên kết không có trong danh sách Shopify. Hãy kiểm tra lại kết nối.</p> : null}
+                    {!publicationsLoading && !publicationsError && !managedTarget && shopifyPublications.length === 1 ? <div className="min-h-11 content-center rounded-control border border-sandstone bg-warm-alabaster px-3 text-body-sm text-on-surface">
                       {shopifyPublications[0]?.name}<span className="ml-2 text-caption text-graphite">· tự chọn vì cửa hàng chỉ có một nơi bán</span>
                     </div> : null}
-                    {!publicationsLoading && !publicationsError && shopifyPublications.length > 1 ? <select aria-label={`Chọn nơi khách mua hàng trên ${channel.channel_name}`} className="min-h-11 rounded-control border border-sandstone bg-pure-white px-3 text-body-sm font-normal disabled:cursor-not-allowed disabled:bg-warm-alabaster" value={selectedPublicationID} disabled={isBusy} onChange={(event) => {
+                    {!publicationsLoading && !publicationsError && !managedTarget && shopifyPublications.length > 1 ? <select aria-label={`Chọn nơi khách mua hàng trên ${channel.channel_name}`} className="min-h-11 rounded-control border border-sandstone bg-pure-white px-3 text-body-sm font-normal disabled:cursor-not-allowed disabled:bg-warm-alabaster" value={selectedPublicationID} disabled={isBusy} onChange={(event) => {
                       const value = event.target.value;
                       setSelectedPublicationIDs((current) => ({ ...current, [channel.channel_id]: value }));
                       setPreviews((current) => { const next = { ...current }; delete next[`${channel.channel_id}:publish`]; delete next[`${channel.channel_id}:unpublish`]; return next; });
@@ -546,12 +561,12 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, o
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <p className="font-body text-caption text-graphite">{operationLabels[selectedOperation]}</p>
-                      <h4 className="mt-1 font-body text-base font-semibold text-on-surface">{selectedPreview.ready ? (selectedOperation === 'draft' ? 'Đủ điều kiện tạo bản nháp' : 'Có thể tiếp tục') : selectedPreview.supported ? 'Cần xử lý trước khi tiếp tục' : 'Thao tác chưa khả dụng'}</h4>
+                      <h4 className="mt-1 font-body text-base font-semibold text-on-surface">{hidden ? (hidden.code === 'SHOPIFY_DRAFT_HIDDEN' ? 'Bản nháp trên Shopify' : 'Sản phẩm đã ẩn tại nơi bán này') : writeDisabled ? 'Máy chủ đang tắt quyền ghi Shopify' : selectedPreview.ready ? (selectedOperation === 'draft' ? 'Đủ điều kiện tạo bản nháp' : 'Có thể tiếp tục') : selectedPreview.supported ? 'Cần xử lý trước khi tiếp tục' : 'Thao tác chưa khả dụng'}</h4>
                     </div>
-                    <StatusBadge tone={previewTone}>{selectedPreview.ready ? (selectedOperation === 'draft' ? 'Có thể gửi' : 'Đã sẵn sàng') : selectedPreview.supported ? 'Cần kiểm tra' : 'Chưa hỗ trợ'}</StatusBadge>
+                    <StatusBadge tone={previewTone}>{hidden ? 'Không cần ẩn' : writeDisabled ? 'Chỉ đọc' : selectedPreview.ready ? (selectedOperation === 'draft' ? 'Có thể gửi' : 'Đã sẵn sàng') : selectedPreview.supported ? 'Cần kiểm tra' : 'Chưa hỗ trợ'}</StatusBadge>
                   </div>
                   {!selectedPreview.supported && selectedPreview.issues.length === 0 ? <p className="text-body-sm text-graphite">Kênh này chưa hỗ trợ thao tác đã chọn.</p> : null}
-                  {selectedPreview.issues.map((issue, index) => <p key={`${issue.code}-${index}`} className="text-body-sm leading-5 text-error">{publicationIssueMessage(issue)}</p>)}
+                  {selectedPreview.issues.map((issue, index) => <p key={`${issue.code}-${index}`} className={issue === hidden || issue.code.endsWith('_WRITE_DISABLED') ? 'text-body-sm leading-5 text-graphite' : 'text-body-sm leading-5 text-error'}>{publicationIssueMessage(issue)}</p>)}
                   {selectedPreview.ready && selectedOperation === 'draft' ? <p className="text-caption leading-5 text-graphite">Dữ liệu hiện tại đủ điều kiện để gửi. Kết quả kiểm tra này chưa xóa lỗi lần gửi trước; sau khi bạn xác nhận, OctoFlow sẽ gửi hoặc thử lại yêu cầu tạo bản nháp.</p> : null}
                   {selectedPreview.ready && !wizardMode ? <div className="flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant/50 pt-3">
                     <p className="text-caption text-graphite">{canWrite ? 'Xác nhận để gửi thao tác lên kênh.' : 'Bạn không có quyền thay đổi sản phẩm trên kênh này.'}</p>

@@ -261,6 +261,17 @@ func webhookFound(subscriptions []webhookSubscription, topic, uri string) bool {
 	return false
 }
 
+func (a *ShopifyAdapter) PublicationVisibility(ctx context.Context, channelID, productID, publicationID string) (string, bool, error) {
+	if !productGIDPattern.MatchString(productID) || !publicationGIDPattern.MatchString(publicationID) {
+		return "", false, &ClientError{Code: "API_REJECTED"}
+	}
+	if _, err := a.Channel(ctx, channelID); err != nil {
+		return "", false, err
+	}
+	state, err := a.client.readPublishableState(ctx, productID, publicationID)
+	return state.Status, state.PublishedOnPublication, err
+}
+
 func (a *ShopifyAdapter) ProductVariants(ctx context.Context, after string, limit int) (ProductVariantPage, error) {
 	connection, err := a.repo.ConnectionByDomain(ctx, a.config.ShopDomain)
 	if err != nil {

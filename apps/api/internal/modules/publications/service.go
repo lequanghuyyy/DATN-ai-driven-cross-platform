@@ -17,7 +17,17 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/tiki"
 )
 
+type ShopifyVisibilityReader interface {
+	PublicationVisibility(ctx context.Context, channelID, productID, publicationID string) (status string, published bool, err error)
+}
+
+func (s *Service) WithShopifyVisibility(reader ShopifyVisibilityReader) *Service {
+	s.visibility = reader
+	return s
+}
+
 type Service struct {
+	visibility                        ShopifyVisibilityReader
 	pool                              *pgxpool.Pool
 	shopifyDraftEnabled               bool
 	shopifyPublicationEnabled         bool
@@ -241,11 +251,11 @@ func (s *Service) Preview(ctx context.Context, productID string, input ActionInp
 		}
 		input.RetryRequestID = previous
 	}
-	result, err := s.preflight(ctx, s.pool, productID, input)
+	result, err := s.preflight(ctx, s.pool, productID, input, s.visibility)
 	return result, err
 }
 
-func (s *Service) preflight(ctx context.Context, q queryer, productID string, input ActionInput) (Preview, error) {
+func (s *Service) preflight(ctx context.Context, q queryer, productID string, input ActionInput, visibility ShopifyVisibilityReader) (Preview, error) {
 	if input.RetryRequestID != "" && (!validUUID(input.RetryRequestID) || input.Operation != OperationDraft || input.ConfigurationOnly) {
 		return Preview{}, ErrInvalid
 	}
@@ -492,7 +502,14 @@ func (s *Service) preflight(ctx context.Context, q queryer, productID string, in
 			}
 		case OperationUnpublish:
 			if publicationState != "published" || remotePublicationID == "" || input.PublicationID != remotePublicationID {
-				result.addIssue("SHOPIFY_PUBLICATION_NOT_OWNED", "Select the publication currently managed by OctoFlow before unpublishing.", "publication_id")
+				// A live read can explain a blocked preview, but never grants ownership.
+				// Create runs inside a transaction and always passes a nil reader.
+				if channelCode == "shopify" && visibility != nil && channelStatus == "connected" && hasConnection && environment == "sandbox" && remoteProductID != "" && catalogState == "verified" && shopifyPublicationGIDPattern.MatchString(input.PublicationID) && !remoteOwnershipConflict && remoteProducts <= 1 && duplicateRemoteVariants == 0 {
+					status, published, err := visibility.PublicationVisibility(ctx, input.ChannelID, remoteProductID, input.PublicationID)
+					result.addVisibilityIssue(status, published, err)
+				} else {
+					result.addIssue("SHOPIFY_PUBLICATION_NOT_OWNED", "No matching managed publication was found.", "publication_id")
+				}
 			}
 		}
 	}
@@ -505,6 +522,19 @@ func (s *Service) preflight(ctx context.Context, q queryer, productID string, in
 	}
 	result.Ready = len(result.Issues) == 0
 	return result, nil
+}
+
+func (p *Preview) addVisibilityIssue(status string, published bool, err error) {
+	switch {
+	case err != nil:
+		p.addIssue("SHOPIFY_VISIBILITY_UNKNOWN", "Could not verify the selected Shopify publication.", "publication_id")
+	case published:
+		p.addIssue("SHOPIFY_PUBLICATION_NOT_OWNED", "The selected publication does not match a managed listing.", "publication_id")
+	case status == "DRAFT":
+		p.addIssue("SHOPIFY_DRAFT_HIDDEN", "This Shopify draft is not published on the selected destination.", "publication_id")
+	default:
+		p.addIssue("SHOPIFY_ALREADY_HIDDEN", "This product is not published on the selected destination.", "publication_id")
+	}
 }
 
 func (p *Preview) addIssue(code, message, field string) {
@@ -628,7 +658,7 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 			return RequestResult{}, ErrNotRetryable
 		}
 	}
-	preview, err := s.preflight(ctx, tx, productID, input)
+	preview, err := s.preflight(ctx, tx, productID, input, nil)
 	if err != nil {
 		return RequestResult{}, err
 	}
@@ -877,7 +907,7 @@ func (s *Service) Retry(ctx context.Context, productID, channelID, requestKey st
 	if originalVersion != version || (originalState != "sync_failed" && originalState != "blocked") || jobID == "" {
 		return RequestResult{}, ErrNotRetryable
 	}
-	preview, err := s.preflight(ctx, tx, productID, ActionInput{ChannelID: channelID, Operation: OperationDraft, ExpectedProductVersion: version})
+	preview, err := s.preflight(ctx, tx, productID, ActionInput{ChannelID: channelID, Operation: OperationDraft, ExpectedProductVersion: version}, nil)
 	if err != nil {
 		return RequestResult{}, err
 	}

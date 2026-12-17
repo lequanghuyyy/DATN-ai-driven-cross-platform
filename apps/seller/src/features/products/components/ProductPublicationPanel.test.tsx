@@ -3,10 +3,11 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { ProductPublicationPanel } from './ProductPublicationPanel';
 import { notifyChannelChanged } from '../../../api/channel-changes';
 
-const api = vi.hoisted(() => ({ list: vi.fn(), history: vi.fn() }));
+const api = vi.hoisted(() => ({ list: vi.fn(), history: vi.fn(), preview: vi.fn(), destinations: vi.fn() }));
+vi.mock('../../../api/shopify', () => ({ listShopifyPublications: api.destinations }));
 vi.mock('../../../api/products', () => ({
   listProductPublications: api.list, getProductPublicationHistory: api.history,
-  createProductPublication: vi.fn(), previewProductPublication: vi.fn(), retryProductPublication: vi.fn(),
+  createProductPublication: vi.fn(), previewProductPublication: api.preview, retryProductPublication: vi.fn(),
 }));
 vi.mock('../../channels/components/TikiPublicationPanel', () => ({ TikiPublicationPanel: () => <div>Thiết lập Tiki</div> }));
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
@@ -53,4 +54,37 @@ it('labels Tiki retry history and failures as Tiki without showing the Shopify r
   expect(screen.getByText('Tiki từ chối')).toBeInTheDocument();
   expect(screen.getByText(/2 lượt xử lý/)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Thử lại' })).not.toBeInTheDocument();
+});
+
+function renderShopify(published: boolean, issueCodes: string[]) {
+  api.list.mockResolvedValue({ product_id: 'product', product_version: 9, channels: [{
+    channel_id: 'channel', channel_code: 'shopify', channel_name: 'Shopify', connection_state: 'connected',
+    publication_state: published ? 'published' : 'draft', mapping_state: 'mapped', catalog_sync_state: 'verified',
+    remote_product_id: 'product-id', remote_publication_id: published ? 'online' : undefined, can_unpublish: false,
+  }] });
+  api.destinations.mockResolvedValue([{ id: 'shop', name: 'Shop' }, { id: 'online', name: 'Online Store' }]);
+  api.preview.mockResolvedValue({ supported: false, ready: false, issues: issueCodes.map(code => ({ code })) });
+  render(<ProductPublicationPanel productId="product" productVersion={9} canWrite channelCodeFilter="shopify" />);
+}
+
+it('explains why a Shopify Admin draft needs no hide action even with writes disabled', async () => {
+  renderShopify(false, ['SHOPIFY_PUBLICATION_WRITE_DISABLED', 'SHOPIFY_DRAFT_HIDDEN']);
+  fireEvent.click(await screen.findByRole('button', { name: 'Ẩn khỏi kênh' }));
+  fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'online' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra điều kiện' }));
+  await screen.findByText('Không cần ẩn');
+  expect(screen.getByText(/Sản phẩm có trong Shopify Admin/)).toBeInTheDocument();
+  expect(screen.queryByText('Chưa hỗ trợ')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Xác nhận/ })).not.toBeInTheDocument();
+});
+
+it('uses the managed destination for hiding even after a different publish selection', async () => {
+  renderShopify(true, ['SHOPIFY_PUBLICATION_WRITE_DISABLED']);
+  fireEvent.click(await screen.findByRole('button', { name: 'Đăng bán' }));
+  fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'shop' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Ẩn khỏi kênh' }));
+  expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra điều kiện' }));
+  await screen.findByText('Chỉ đọc');
+  expect(api.preview).toHaveBeenCalledWith('product', expect.objectContaining({ operation: 'unpublish', publication_id: 'online' }));
 });

@@ -367,7 +367,7 @@ func run(logger *slog.Logger) error {
 		Webhook:        shopify.WebhookHandler{Config: cfg.Shopify, Repo: shopifyRepo, Pool: pool}, Timeout: 15 * time.Second}
 	deps.Publications = publications.NewService(pool, cfg.Shopify.Enabled && cfg.Shopify.ProductWriteEnabled,
 		cfg.Shopify.Enabled && cfg.Shopify.PublicationWriteEnabled,
-		cfg.Shopify.Enabled && cfg.Shopify.InventoryActivationEnabled).WithTikiConfig(cfg.Tiki)
+		cfg.Shopify.Enabled && cfg.Shopify.InventoryActivationEnabled).WithTikiConfig(cfg.Tiki).WithShopifyVisibility(shopifyAdapter)
 	ebayClient := ebay.NewClient(cfg.Ebay)
 	ebayRepo := ebay.NewRepository(pool, cfg.Ebay.TokenEncryptionKey)
 	ebayProductLifecycle := ebay.NewProductLifecycle(cfg.Ebay, pool)
