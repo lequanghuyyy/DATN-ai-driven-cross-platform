@@ -28,12 +28,37 @@ evidence/mobile/
 # Locally installed agent skill bundles (tooling only, not app source)
 /.agents/
 apps/ai/artifacts/**/*.joblib
-apps/ai/**/__pycache__/
+**/__pycache__/
 .pytest_cache/
 apps/ai/data/
 apps/ai/models/
 apps/ai/results/
+# AI-03 generated test reports and archived run snapshots
+/docs/ai/listing-allocation/ai03/**/AI03-*-results*.json
+/docs/ai/listing-allocation/ai03/**/AI03-*-evidence*.json
+/docs/ai/listing-allocation/ai03/**/AI03-*-sku-audit*.json
+/docs/ai/listing-allocation/ai03/**/AI03-25-rq2.json
+/docs/ai/listing-allocation/ai03/demo26/**/AT01-22.json
+/docs/ai/listing-allocation/ai03/demo26/**/DEPENDENCIES.json
+/docs/ai/listing-allocation/ai03/demo26/**/AT01-22.csv
+/docs/ai/listing-allocation/ai03/progress/AI03-*-r*-review-results.txt
+/docs/ai/listing-allocation/ai03/progress/AI03-*-validation.csv
+/docs/ai/listing-allocation/ai03/progress/AI03-*-feature-importance.csv
+/docs/ai/listing-allocation/ai03/progress/AI03-*-comparison.csv
+/docs/ai/listing-allocation/ai03/progress/AI03-*-comparison.png
+/docs/ai/listing-allocation/ai03/progress/AI03-*-reliability.png
+/docs/ai/listing-allocation/ai03/**/AI03-25-rq2.csv
 apps/ai/.venv*/
 # Ảnh sản phẩm H&M (thuộc H&M / điều khoản cuộc thi Kaggle): sinh lại bằng scripts/catalog-hm, không commit
 apps/seller/public/catalog/
 octoflow_hm_products/
+
+# Local AI-03 progress notes, test reports and implementation logs
+/docs/ai/listing-allocation/ai03/progress/AI03-*.md
+/docs/ai/listing-allocation/ai03/demo26/**/AT01-22.md
+/docs/ai/listing-allocation/ai03/demo26/**/CHANNELS.md
+/docs/ai/listing-allocation/ai03/demo26/**/DEBTS.md
+/docs/ai/listing-allocation/ai03/demo26/archive/*/AI03-26.md
+/docs/ai/listing-allocation/ai03/study25/archive/*/AI03-25.md
+/docs/mobile/mobile-density-verification.md
+/docs/integrations/shopify-webhook-url-update-2026-12-17.md

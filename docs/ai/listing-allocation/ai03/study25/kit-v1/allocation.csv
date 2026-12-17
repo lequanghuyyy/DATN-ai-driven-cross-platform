@@ -1,0 +1,17 @@
+participant_id,cell,period_1,period_2
+P001,1,manual/A,ai03/B
+P002,2,ai03/B,manual/A
+P003,3,manual/B,ai03/A
+P004,4,ai03/A,manual/B
+P005,1,manual/A,ai03/B
+P006,2,ai03/B,manual/A
+P007,3,manual/B,ai03/A
+P008,4,ai03/A,manual/B
+P009,1,manual/A,ai03/B
+P010,2,ai03/B,manual/A
+P011,3,manual/B,ai03/A
+P012,4,ai03/A,manual/B
+P013,1,manual/A,ai03/B
+P014,2,ai03/B,manual/A
+P015,3,manual/B,ai03/A
+P016,4,ai03/A,manual/B

@@ -354,7 +354,7 @@ class Examples:
             require(preserved_quantities.get(variant, 0) + quantities.get(variant, 0) + line["pos_remaining"] + line["unallocated"] == ats,
                     "QUOTA_EXCEEDED", "preserved plus proposed plus POS plus unallocated differs from Core ATS")
 
-    def run(self, show_review=False):
+    def run(self, show_review=False, contracts_only=False):
         reference_maps = {name: copy.deepcopy(getattr(self, name)) for name in
                           ("snapshots", "candidates", "coverages", "candidate_sets", "budgets")}
         review_results = {}
@@ -382,7 +382,10 @@ class Examples:
         files = {p.relative_to(BASE).as_posix() for p in (BASE / "fixtures").rglob("*.json") if p.name != "manifest.json"}
         require(files == set(self.documents), "MANIFEST", "unlisted or missing fixture")
         self.check_scenarios()
-        self.check_source_audit()
+        if contracts_only:
+            print("NOT_RUN historical source audit: contracts-only mode; baseline hashes are not current runtime evidence")
+        else:
+            self.check_source_audit()
         valid = sum(c["expect"] == "VALID" for c in self.manifest["cases"])
         print(f"PASS schema 2.0.0: {valid} valid, {len(files) - valid} rejected as expected; all JSON parsed")
         for review, results in sorted(review_results.items()):
@@ -433,8 +436,9 @@ class Examples:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--review", action="store_true", help="show each review counterexample and reason")
+    parser.add_argument("--contracts-only", action="store_true", help="validate examples without claiming historical source hashes match current runtime")
     args = parser.parse_args()
     try:
-        Examples().run(show_review=args.review)
+        Examples().run(show_review=args.review, contracts_only=args.contracts_only)
     except (ContractError, OSError, ValueError) as error:
         raise SystemExit(f"FAIL {getattr(error, 'code', 'INPUT')}: {error}") from error

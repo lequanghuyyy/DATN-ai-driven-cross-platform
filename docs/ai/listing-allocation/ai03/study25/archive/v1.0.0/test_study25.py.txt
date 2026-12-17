@@ -1,0 +1,64 @@
+import csv
+import json
+import pytest
+from study25 import prepare, rq1, grade, FIELDS, csv_write
+from study25_rq2 import analyze
+@pytest.fixture
+def kit(tmp_path):
+    prepare(tmp_path)
+    return tmp_path
+def read(path):
+    with path.open(encoding="utf-8",newline="") as f:return list(csv.DictReader(f))
+def test_packets_equivalent_blind_and_reproducible(kit):
+    m=json.loads((kit/"kit-manifest.json").read_text());assert m["equivalence"]["A"]==m["equivalence"]["B"]
+    a=json.loads((kit/"packet-A.json").read_text());b=json.loads((kit/"packet-B.json").read_text());assert len(a["listings"])==33
+    assert not {r["listing_id"] for r in a["listings"]}&{r["listing_id"] for r in b["listings"]}
+    assert all("case" not in r and r["synthetic"] for r in a["listings"])
+    with pytest.raises(ValueError):prepare(kit)
+    second=kit/"second";prepare(second);assert (second/"kit-manifest.json").read_bytes()==(kit/"kit-manifest.json").read_bytes()
+def test_grade_stops_only_at_correct(kit):
+    rows=[r for r in read(kit/"facilitator-key.csv") if r["packet"]=="A"]
+    csv_write(kit/"answers.csv",list(rows[0]),rows);assert grade(kit/"facilitator-key.csv",kit/"answers.csv","A")["correct_verified"]
+    rows[0]["action"]="create";csv_write(kit/"answers.csv",list(rows[0]),rows);assert grade(kit/"facilitator-key.csv",kit/"answers.csv","A")["remaining_errors"]==1
+    rows.append(rows[0]);csv_write(kit/"answers.csv",list(rows[0]),rows)
+    with pytest.raises(ValueError):grade(kit/"facilitator-key.csv",kit/"answers.csv","A")
+def test_empty_humans_not_run(kit):assert rq1(kit/"observations-template.csv")["status"]=="NOT_RUN"
+def test_paired_exclusions_and_completion_denominator(kit):
+    r=rq1(kit/"synthetic-observations.csv");assert r["human_participants"]==0 and r["paired_participants"]==4
+    assert r["excluded_pairs"]=={"missing_condition":1,"zero_manual_denominator":1}
+    assert r["completion"]["ai03"]["rate"]==5/6
+    assert r["metrics_paired_complete"]["manual/active_s"]["n"]==4
+    assert r["paired_active_savings_percent"]["median"]==pytest.approx(100*30/110)
+    assert r["paired_active_minutes_saved"]["median"]==.5
+@pytest.mark.parametrize("kind",["duplicate","mixed_source","bad_wait","wrong_assignment","wrong_order","incorrect_complete","missing_time"])
+def test_invalid_or_missing_measurement(kit,kind):
+    rows=read(kit/"synthetic-observations.csv")[:2]
+    if kind=="duplicate":rows.append(rows[0])
+    if kind=="mixed_source":rows[0]["data_kind"]="human"
+    if kind=="bad_wait":rows[0]["network_wait_s"]="NaN"
+    if kind=="wrong_assignment":rows[0]["packet"]="B"
+    if kind=="wrong_order":rows[1]["start_utc"]=rows[0]["start_utc"]
+    if kind=="incorrect_complete":rows[0]["remaining_errors"]="1"
+    if kind=="missing_time":rows[0]["start_utc"]=""
+    csv_write(kit/"input.csv",FIELDS,rows)
+    if kind=="missing_time":assert rq1(kit/"input.csv")["excluded_pairs"]=={"missing_timing":1}
+    else:
+        with pytest.raises(ValueError):rq1(kit/"input.csv")
+def test_rq2_frozen_input_rejected_before_read(tmp_path):
+    f=tmp_path/"bad";f.write_text("{}")
+    with pytest.raises(ValueError,match="anchor"):analyze(tmp_path,f,f,f,f,2)
+
+@pytest.mark.parametrize("kind",["pii_id","false_human"])
+def test_anonymous_source_labels(kit,kind):
+    rows=read(kit/"synthetic-observations.csv")[:2]
+    if kind=="pii_id": rows[0]["participant_id"]="Nguyen"
+    else:
+        for r in rows:r["data_kind"]="human"
+    csv_write(kit/"input.csv",FIELDS,rows)
+    with pytest.raises(ValueError):rq1(kit/"input.csv")
+
+def test_missing_sku_is_verification_not_committable_match(kit):
+    packet=json.loads((kit/"packet-A.json").read_text())
+    key={r["listing_id"]:r for r in read(kit/"facilitator-key.csv") if r["packet"]=="A"}
+    for r in packet["listings"]:
+        if not r["sku"]:assert key[r["listing_id"]]["action"] in {"verify","reconcile"}
