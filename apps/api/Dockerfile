@@ -3,7 +3,7 @@ WORKDIR /src
 COPY apps/api/go.mod apps/api/go.sum ./
 RUN go mod download
 COPY apps/api/ ./
-RUN CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/server ./cmd/server && \
+RUN --mount=type=cache,target=/root/.cache/go-build CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/server ./cmd/server && \
     CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/dbtool ./cmd/dbtool
 
 FROM golang:1.26.8-bookworm AS migration-build
