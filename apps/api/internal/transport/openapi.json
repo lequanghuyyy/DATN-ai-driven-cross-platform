@@ -15838,9 +15838,9 @@
         "type": "object",
         "required": ["operation", "expected_product_version"],
         "properties": {
-          "operation": { "type": "string", "enum": ["sync", "draft", "publish", "inventory_activate"] },
+          "operation": { "type": "string", "enum": ["sync", "draft", "publish", "unpublish", "inventory_activate"] },
           "expected_product_version": { "type": "integer", "format": "int64", "minimum": 1 },
-          "confirm": { "type": "boolean", "description": "Required true for draft, publish, and inventory activation." }
+          "confirm": { "type": "boolean", "description": "Required true for draft, publish, unpublish, and inventory activation." }
         },
         "additionalProperties": false
       },
@@ -15868,6 +15868,7 @@
           "allocation_states": { "type": "array", "items": { "type": "string" } },
           "inventory_tracking_ready": { "type": "boolean" }, "ready_to_sell": { "type": "boolean" },
           "last_error_code": { "type": "string" },
+          "write_blocked": { "type": "boolean" },
           "latest_job": { "$ref": "#/components/schemas/WooCommerceProductSyncJob" },
           "channel_connected": { "type": "boolean" }, "product_write_enabled": { "type": "boolean" }, "inventory_write_enabled": { "type": "boolean" }
         },
@@ -17559,6 +17560,7 @@
           "remote_product_id": { "type": "string" },
           "remote_listing_id": { "type": "string" },
           "remote_publication_id": { "type": "string" },
+          "active_operation": { "type": "string" },
           "last_error_code": { "type": "string" },
           "can_create_draft": { "type": "boolean" },
           "can_publish": { "type": "boolean" },

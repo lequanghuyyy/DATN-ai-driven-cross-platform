@@ -307,8 +307,15 @@ func (w *ShopifyLifecycleWorker) process(ctx context.Context, job shopifyLifecyc
 		return w.finish(ctx, job, "published", "", remoteProductID, job.PublicationID)
 	case "unpublish":
 		publicationID := job.PublicationID
-		if !publicationGIDPattern.MatchString(publicationID) || publicationID != storedPublicationID {
+		if publicationState != "published" || !publicationGIDPattern.MatchString(publicationID) || publicationID != storedPublicationID {
 			return w.completeErr(ctx, job, &ClientError{Code: "REMOTE_OWNERSHIP_CONFLICT"})
+		}
+		var expired bool
+		if err := w.Pool.QueryRow(ctx, `SELECT started_at <= clock_timestamp()-interval '30 minutes' FROM channel_publication_requests WHERE id=$1::uuid`, job.ID).Scan(&expired); err != nil {
+			return err
+		}
+		if expired {
+			return w.finish(ctx, job, "blocked", "ALLOCATION_REBALANCING_TIMEOUT", "", "")
 		}
 		ready, err := syncing.RequestProductAllocationWithdrawal(ctx, w.Pool, job.ChannelID, job.ProductID, job.ID)
 		if err != nil {
@@ -326,10 +333,6 @@ func (w *ShopifyLifecycleWorker) process(ctx context.Context, job shopifyLifecyc
 		}
 		if err := w.Adapter.client.UnpublishProduct(ctx, remoteProductID, publicationID); err != nil {
 			return w.completeErr(ctx, job, err)
-		}
-		if _, err := w.Pool.Exec(ctx, `UPDATE channel_listings SET listed=false,allocation_state='excluded',pushed_on_hand=NULL,reported_on_hand=NULL,
-			updated_at=clock_timestamp() WHERE channel_id=$1::uuid AND variant_id IN (SELECT id FROM product_variants WHERE product_id=$2::uuid)`, job.ChannelID, job.ProductID); err != nil {
-			return err
 		}
 		return w.finish(ctx, job, "unpublished", "", remoteProductID, publicationID)
 	case "inventory_activate":
@@ -600,14 +603,22 @@ func (w *ShopifyLifecycleWorker) finish(ctx context.Context, job shopifyLifecycl
 		return err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	_, err = tx.Exec(ctx, `UPDATE channel_publication_requests SET state=$2::text,last_error_code=NULLIF($3,''),
+	completed, err := tx.Exec(ctx, `UPDATE channel_publication_requests SET state=$2::text,last_error_code=NULLIF($3,''),
 		remote_product_id=COALESCE(NULLIF($4,''),remote_product_id),selected_publication_id=COALESCE(NULLIF($5,''),selected_publication_id),
 		lease_until=NULL,finished_at=CASE WHEN $2::text IN ('sync_pending','publishing') THEN NULL ELSE clock_timestamp() END,
 		verified_at=CASE WHEN $2::text IN ('published','unpublished','verified') THEN clock_timestamp() ELSE verified_at END,
 		next_attempt_at=CASE WHEN $2::text='sync_pending' THEN clock_timestamp()+LEAST(1800,power(2,LEAST(attempt_count,10))::int)*interval '1 second' ELSE next_attempt_at END,
-		updated_at=clock_timestamp() WHERE id=$1::uuid`, job.ID, requestState, code, remoteProductID, publicationID)
+		updated_at=clock_timestamp() WHERE id=$1::uuid AND state='publishing' AND attempt_count=$6`, job.ID, requestState, code, remoteProductID, publicationID, job.Attempt)
 	if err != nil {
 		return err
+	}
+	if completed.RowsAffected() != 1 {
+		return errors.New("Shopify publication lease lost")
+	}
+	if publicationState == "unpublished" {
+		if err := syncing.CompleteProductWithdrawal(ctx, tx, job.ChannelID, job.ProductID); err != nil {
+			return err
+		}
 	}
 	_, err = tx.Exec(ctx, `UPDATE channel_publication_attempts SET state=$2,safe_error_code=NULLIF($3,''),finished_at=clock_timestamp()
 		WHERE correlation_id=$1::uuid AND attempt_number=$4`, job.CorrelationID, requestState, code, job.Attempt)
@@ -615,8 +626,9 @@ func (w *ShopifyLifecycleWorker) finish(ctx context.Context, job shopifyLifecycl
 		return err
 	}
 	if publicationState != "" {
-		_, err = tx.Exec(ctx, `UPDATE channel_product_publications SET publication_state=$3,
-			remote_product_id=COALESCE(NULLIF($4,''),remote_product_id),remote_publication_id=COALESCE(NULLIF($5,''),remote_publication_id),
+		_, err = tx.Exec(ctx, `UPDATE channel_product_publications SET publication_state=$3::text,
+			inventory_sync_state=CASE WHEN $3::text='unpublished' THEN 'not_synced' ELSE inventory_sync_state END,
+            remote_product_id=COALESCE(NULLIF($4,''),remote_product_id),remote_publication_id=COALESCE(NULLIF($5,''),remote_publication_id),
 			last_error_code=NULLIF($6,''),updated_at=clock_timestamp() WHERE channel_id=$1::uuid AND product_id=$2::uuid`,
 			job.ChannelID, job.ProductID, publicationState, remoteProductID, publicationID, code)
 	} else if job.Operation == "unpublish" || job.Operation == "publish" {

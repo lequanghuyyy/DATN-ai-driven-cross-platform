@@ -32,6 +32,7 @@ const (
 	WooProductSync              WooProductOperation = "sync"
 	WooProductDraft             WooProductOperation = "draft"
 	WooProductPublish           WooProductOperation = "publish"
+	WooProductUnpublish         WooProductOperation = "unpublish"
 	WooProductInventoryActivate WooProductOperation = "inventory_activate"
 )
 
@@ -55,6 +56,7 @@ type WooProductSyncJob struct {
 }
 
 type WooProductPublicationState struct {
+	WriteBlocked             bool               `json:"write_blocked,omitempty"`
 	ProductID                string             `json:"product_id"`
 	ProductVersion           int64              `json:"product_version"`
 	RemoteProductID          int64              `json:"remote_product_id,omitempty"`
@@ -93,7 +95,12 @@ func (s *WooProductLifecycle) State(ctx context.Context, productID string) (WooP
 	err := s.Pool.QueryRow(ctx, `SELECT p.shopify_sync_version,
 		COALESCE(pub.remote_product_id,0),
 		CASE WHEN pub.remote_product_id IS NULL AND pub.last_error_code IN ('CORE_PRICE_MISSING','CORE_PRICE_INVALID','CURRENCY_MISMATCH')
-			THEN 'blocked' ELSE COALESCE(pub.publication_state,'not_exported') END,
+			THEN 'blocked'
+            WHEN pub.publication_state='draft' AND EXISTS (
+                SELECT 1 FROM woocommerce_product_sync_jobs j
+                WHERE j.channel_id=pub.channel_id AND j.product_id=p.id AND j.remote_product_id=pub.remote_product_id
+                AND j.operation IN ('publish','unpublish') AND j.state='succeeded')
+            THEN 'unpublished' ELSE COALESCE(pub.publication_state,'not_exported') END,
 		CASE WHEN pub.remote_product_id IS NULL AND pub.last_error_code IN ('CORE_PRICE_MISSING','CORE_PRICE_INVALID','CURRENCY_MISMATCH')
 			THEN 'unmapped' ELSE COALESCE(pub.mapping_state,'unmapped') END,
 		CASE WHEN pub.remote_product_id IS NULL AND pub.last_error_code IN ('CORE_PRICE_MISSING','CORE_PRICE_INVALID','CURRENCY_MISMATCH')
@@ -121,12 +128,13 @@ func (s *WooProductLifecycle) State(ctx context.Context, productID string) (WooP
 		EXISTS(SELECT 1 FROM channels c JOIN shops sh ON sh.id=c.shop_id
 		JOIN woocommerce_connections w ON w.channel_id=c.id AND w.shop_id=c.shop_id
 		WHERE c.code='woocommerce' AND c.type='website' AND c.environment='development' AND c.status='connected'
-		AND w.connection_status='connected' AND w.store_origin=$2 AND w.currency='VND' AND sh.currency='VND')
+		AND w.connection_status='connected' AND w.store_origin=$2 AND w.currency='VND' AND sh.currency='VND'),
+        EXISTS(SELECT 1 FROM channels wc WHERE wc.code='woocommerce' AND wc.environment='development' AND wc.type='website' AND NOT onboarding_product_write_allowed(wc.id,p.id))
 		FROM products p LEFT JOIN woocommerce_product_publications pub ON pub.product_id=p.id AND pub.channel_id=(
 			SELECT id FROM channels WHERE code='woocommerce' AND type='website' AND environment='development' LIMIT 1)
 		WHERE p.id=$1::uuid`, productID, strings.TrimRight(s.Config.BaseURL, "/")).Scan(&state.ProductVersion, &state.RemoteProductID, &state.PublicationState,
 		&state.MappingState, &state.CatalogSyncState, &state.InventoryActivationState, &state.InventorySyncState,
-		&state.LastErrorCode, &state.AllocationStates, &state.InventoryTrackingReady, &state.ReadyToSell, &state.ChannelConnected)
+		&state.LastErrorCode, &state.AllocationStates, &state.InventoryTrackingReady, &state.ReadyToSell, &state.ChannelConnected, &state.WriteBlocked)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return WooProductPublicationState{}, ErrProductActionNotFound
 	}
@@ -158,7 +166,7 @@ func (s *WooProductLifecycle) Queue(ctx context.Context, productID, idempotencyK
 	if input.ExpectedProductVersion <= 0 || !validWooProductOperation(input.Operation) {
 		return WooProductSyncJob{}, ErrProductActionInvalid
 	}
-	if (input.Operation == WooProductPublish || input.Operation == WooProductDraft || input.Operation == WooProductInventoryActivate) && !input.Confirm {
+	if (input.Operation == WooProductPublish || input.Operation == WooProductUnpublish || input.Operation == WooProductDraft || input.Operation == WooProductInventoryActivate) && !input.Confirm {
 		return WooProductSyncJob{}, ErrProductActionInvalid
 	}
 	if input.Operation == WooProductInventoryActivate && !s.Config.InventoryWriteEnabled {
@@ -199,6 +207,66 @@ func (s *WooProductLifecycle) Queue(ctx context.Context, productID, idempotencyK
 	if err != nil {
 		return WooProductSyncJob{}, err
 	}
+	fingerprint, err := json.Marshal(struct {
+		ProductID string `json:"product_id"`
+		Operation string `json:"operation"`
+		Version   int64  `json:"product_version"`
+	}{productID, string(input.Operation), input.ExpectedProductVersion})
+	if err != nil {
+		return WooProductSyncJob{}, err
+	}
+	sum := sha256.Sum256(fingerprint)
+	requestHash := hex.EncodeToString(sum[:])
+
+	var replayID, replayHash string
+	err = tx.QueryRow(ctx, `SELECT id::text, request_sha256 FROM woocommerce_product_sync_jobs
+        WHERE channel_id=$1::uuid AND idempotency_key=$2`, channelID, idempotencyKey).Scan(&replayID, &replayHash)
+	if err == nil {
+		if replayHash != requestHash {
+			return WooProductSyncJob{}, ErrProductActionConflict
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return WooProductSyncJob{}, err
+		}
+		return s.job(ctx, replayID)
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return WooProductSyncJob{}, err
+	}
+	var allowed bool
+	if err := tx.QueryRow(ctx, `SELECT onboarding_product_write_allowed($1::uuid,$2::uuid)`, channelID, productID).Scan(&allowed); err != nil {
+		return WooProductSyncJob{}, err
+	}
+	if !allowed {
+		return WooProductSyncJob{}, ErrProductActionNotReady
+	}
+	var busy bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM woocommerce_product_sync_jobs
+        WHERE channel_id=$1::uuid AND product_id=$2::uuid AND product_version >= $3
+        AND state IN ('pending','processing','retrying'))`, channelID, productID, actualVersion).Scan(&busy); err != nil {
+		return WooProductSyncJob{}, err
+	}
+	if busy {
+		return WooProductSyncJob{}, ErrProductActionConflict
+	}
+	if input.Operation == WooProductUnpublish || input.Operation == WooProductDraft {
+		var published, mapped bool
+		err = tx.QueryRow(ctx, `SELECT publication_state='published', remote_product_id IS NOT NULL AND mapping_state='mapped'
+            FROM woocommerce_product_publications WHERE channel_id=$1::uuid AND product_id=$2::uuid`, channelID, productID).Scan(&published, &mapped)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return WooProductSyncJob{}, err
+		}
+		if input.Operation == WooProductUnpublish {
+			if !s.Config.InventoryWriteEnabled {
+				return WooProductSyncJob{}, ErrProductActionDisabled
+			}
+			if !published || !mapped {
+				return WooProductSyncJob{}, ErrProductActionNotReady
+			}
+		} else if published {
+			return WooProductSyncJob{}, ErrProductActionNotReady
+		}
+	}
 	err = tx.QueryRow(ctx, `SELECT count(v.id)::bigint,
 		count(v.id) FILTER (WHERE COALESCE(cp.override_amount,v.price_minor::numeric)>0
 			AND COALESCE(cp.override_amount,v.price_minor::numeric)=trunc(COALESCE(cp.override_amount,v.price_minor::numeric))
@@ -213,7 +281,7 @@ func (s *WooProductLifecycle) Queue(ctx context.Context, productID, idempotencyK
 	if actualVersion != input.ExpectedProductVersion {
 		return WooProductSyncJob{}, ErrProductActionStale
 	}
-	if currency != "VND" || productStatus == "archived" || variants < 1 || variants > 100 || priced != variants || active != variants || uniqueSKU != variants {
+	if input.Operation != WooProductUnpublish && (currency != "VND" || productStatus == "archived" || variants < 1 || variants > 100 || priced != variants || active != variants || uniqueSKU != variants) {
 		return WooProductSyncJob{}, ErrProductActionNotReady
 	}
 	if input.Operation == WooProductPublish && (productStatus != "active" || !isActive) {
@@ -245,16 +313,6 @@ func (s *WooProductLifecycle) Queue(ctx context.Context, productID, idempotencyK
 			return WooProductSyncJob{}, ErrProductActionNotReady
 		}
 	}
-	fingerprint, err := json.Marshal(struct {
-		ProductID string `json:"product_id"`
-		Operation string `json:"operation"`
-		Version   int64  `json:"product_version"`
-	}{productID, string(input.Operation), input.ExpectedProductVersion})
-	if err != nil {
-		return WooProductSyncJob{}, err
-	}
-	sum := sha256.Sum256(fingerprint)
-	requestHash := hex.EncodeToString(sum[:])
 	var jobID string
 	err = tx.QueryRow(ctx, `INSERT INTO woocommerce_product_sync_jobs(channel_id,product_id,product_version,operation,idempotency_key,request_sha256,actor_user_id)
 		VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,$7::uuid)
@@ -361,7 +419,7 @@ func (s *WooProductLifecycle) job(ctx context.Context, jobID string) (WooProduct
 
 func validWooProductOperation(operation WooProductOperation) bool {
 	switch operation {
-	case WooProductSync, WooProductDraft, WooProductPublish, WooProductInventoryActivate:
+	case WooProductSync, WooProductDraft, WooProductPublish, WooProductUnpublish, WooProductInventoryActivate:
 		return true
 	default:
 		return false

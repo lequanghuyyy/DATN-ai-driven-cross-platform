@@ -61,6 +61,7 @@ type ChannelPublication struct {
 	ProductVersion         int64                 `json:"product_version"`
 	RemoteProductID        string                `json:"remote_product_id,omitempty"`
 	RemoteListingID        string                `json:"remote_listing_id,omitempty"`
+	ActiveOperation        string                `json:"active_operation,omitempty"`
 	RemotePublicationID    string                `json:"remote_publication_id,omitempty"`
 	LastErrorCode          string                `json:"last_error_code,omitempty"`
 	CanCreateDraft         bool                  `json:"can_create_draft"`

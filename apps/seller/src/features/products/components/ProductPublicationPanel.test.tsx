@@ -69,7 +69,8 @@ function renderShopify(published: boolean, issueCodes: string[]) {
 
 it('explains why a Shopify Admin draft needs no hide action even with writes disabled', async () => {
   renderShopify(false, ['SHOPIFY_PUBLICATION_WRITE_DISABLED', 'SHOPIFY_DRAFT_HIDDEN']);
-  fireEvent.click(await screen.findByRole('button', { name: 'Ẩn khỏi kênh' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Kiểm tra hiển thị' }));
+  expect(screen.queryByRole('button', { name: 'Ẩn khỏi kênh' })).not.toBeInTheDocument();
   fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'online' } });
   fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra điều kiện' }));
   await screen.findByText('Không cần ẩn');
@@ -78,13 +79,30 @@ it('explains why a Shopify Admin draft needs no hide action even with writes dis
   expect(screen.queryByRole('button', { name: /Xác nhận/ })).not.toBeInTheDocument();
 });
 
-it('uses the managed destination for hiding even after a different publish selection', async () => {
+it('locks hiding to the managed destination', async () => {
   renderShopify(true, ['SHOPIFY_PUBLICATION_WRITE_DISABLED']);
-  fireEvent.click(await screen.findByRole('button', { name: 'Đăng bán' }));
-  fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'shop' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Ẩn khỏi kênh' }));
+  await screen.findByText('Online Store');
+  expect(screen.queryByRole('button', { name: 'Đăng bán' })).not.toBeInTheDocument();
   expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra điều kiện' }));
   await screen.findByText('Chỉ đọc');
   expect(api.preview).toHaveBeenCalledWith('product', expect.objectContaining({ operation: 'unpublish', publication_id: 'online' }));
+});
+
+it('offers the previous publication when reopening sales', async () => {
+  api.list.mockResolvedValueOnce({ channels: [{ channel_id: 'channel', channel_code: 'shopify', channel_name: 'Shopify',
+    publication_state: 'unpublished', catalog_sync_state: 'verified', remote_product_id: 'p', remote_publication_id: 'online' }] });
+  renderShopify(false, []);
+  await screen.findByRole('button', { name: 'Đăng bán lại' });
+  expect(await screen.findByRole('combobox')).toHaveValue('online');
+  expect(screen.queryByRole('button', { name: 'Tạo bản nháp' })).not.toBeInTheDocument();
+});
+
+it('shows allocation withdrawal as progress, not an error', async () => {
+  api.list.mockResolvedValueOnce({ channels: [{ channel_id: 'channel', channel_code: 'shopify', channel_name: 'Shopify',
+    publication_state: 'sync_pending', active_operation: 'unpublish', last_error_code: 'ALLOCATION_REBALANCING', remote_product_id: 'p' }] });
+  renderShopify(false, []);
+  await screen.findAllByText('Đang thu hồi tồn kho');
+  expect(screen.queryByText('Lần gửi gần nhất chưa hoàn tất.')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Kiểm tra điều kiện' })).toBeDisabled();
 });

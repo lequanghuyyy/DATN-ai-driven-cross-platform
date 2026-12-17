@@ -1,0 +1,43 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { WooCommerceProductPanel } from './WooCommerceProductPanel';
+import type { ProductApiDetail } from '../product.detail.api';
+
+const api = vi.hoisted(() => ({ state: vi.fn(), queue: vi.fn() }));
+vi.mock('../../../api/woocommerce', () => ({
+  getWooCommerceStatus: async () => ({}), getWooCommerceProductJobs: async () => [],
+  getWooCommerceProductState: api.state, queueWooCommerceProductAction: api.queue,
+}));
+vi.mock('../../../api/products', () => ({ getChannelPrices: async () => ({ prices: [] }) }));
+afterEach(() => { cleanup(); vi.resetAllMocks(); });
+
+function showProduct(publication_state: string, enabled = true) {
+  api.state.mockResolvedValue({ publication_state, mapping_state: 'mapped', remote_product_id: 12,
+    channel_connected: true, catalog_sync_state: 'verified', inventory_activation_state: 'active',
+    product_write_enabled: enabled, inventory_write_enabled: enabled });
+  api.queue.mockResolvedValue({ id: 'job' });
+  const product = { id: 'p', productVersion: 2, currency: 'VND', status: 'active',
+    variants: [{ id: 'v', sku: 'tee', isActive: true, priceMinor: 100 }] } as ProductApiDetail;
+  render(<WooCommerceProductPanel product={product} canWrite />);
+}
+
+it.each([['published', 'Ẩn khỏi kênh', 'unpublish'], ['unpublished', 'Đăng bán lại', 'publish'], ['draft', 'Đăng bán', 'publish']])(
+  'sends only the confirmed transition from %s', async (state, label, operation) => {
+    showProduct(state);
+    await screen.findByRole('button', { name: label });
+    expect(screen.queryByRole('button', { name: 'Tạo bản nháp' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra điều kiện' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Xác nhận / }));
+    expect(api.queue).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: 'Xác nhận' }));
+    await waitFor(() => expect(api.queue).toHaveBeenCalledWith('p', { operation, confirm: true, expected_product_version: 2 }, expect.any(String)));
+  });
+
+it('keeps writes disabled during preview', async () => {
+  showProduct('published', false);
+  await screen.findByRole('button', { name: 'Ẩn khỏi kênh' });
+  fireEvent.click(await screen.findByRole('button', { name: 'Kiểm tra điều kiện' }));
+  await screen.findByText(/Máy chủ đang tắt quyền ghi sản phẩm/);
+  expect(screen.queryByRole('button', { name: /Xác nhận/ })).not.toBeInTheDocument();
+  expect(api.queue).not.toHaveBeenCalled();
+});

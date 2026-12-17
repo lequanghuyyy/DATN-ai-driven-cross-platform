@@ -4783,10 +4783,10 @@ export interface components {
         };
         WooCommerceProductAction: {
             /** @enum {string} */
-            operation: "sync" | "draft" | "publish" | "inventory_activate";
+            operation: "sync" | "draft" | "publish" | "unpublish" | "inventory_activate";
             /** Format: int64 */
             expected_product_version: number;
-            /** @description Required true for draft, publish, and inventory activation. */
+            /** @description Required true for draft, publish, unpublish, and inventory activation. */
             confirm?: boolean;
         };
         WooCommerceProductSyncJob: {
@@ -4824,6 +4824,7 @@ export interface components {
             inventory_tracking_ready: boolean;
             ready_to_sell: boolean;
             last_error_code?: string;
+            write_blocked?: boolean;
             latest_job?: components["schemas"]["WooCommerceProductSyncJob"];
             channel_connected: boolean;
             product_write_enabled: boolean;
@@ -6006,6 +6007,7 @@ export interface components {
             remote_product_id?: string;
             remote_listing_id?: string;
             remote_publication_id?: string;
+            active_operation?: string;
             last_error_code?: string;
             can_create_draft: boolean;
             can_publish: boolean;

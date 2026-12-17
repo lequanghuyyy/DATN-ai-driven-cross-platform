@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Channel } from '../../../api/channels';
 import { listChannels } from '../../../api/channels';
 import { listChannelProducts, type ChannelProduct, type ChannelProductState } from '../../../api/channel-operations';
-import { getChannelPrices, getProduct, getProductPublicationHistory, listProductMedia, type ChannelVariantPrice, type ProductMedia } from '../../../api/products';
+import { getChannelPrices, getProduct, getProductPublicationHistory, listProductPublications, listProductMedia, type ChannelVariantPrice, type ProductMedia } from '../../../api/products';
 import { getProductMediaContent } from '../../../api/products';
 import { getEbayProductJobs, type EbayProductSyncJob } from '../../../api/ebay';
 import { getWooCommerceProductJobs, getWooCommerceProductState, type WooCommerceProductSyncJob } from '../../../api/woocommerce';
@@ -239,19 +239,22 @@ export function ChannelProductPublishingWizard({
       return;
     }
     const controller = new AbortController();
-    void listShopifyPublications(controller.signal).then((values) => {
+    if (!selected) return;
+    setShopifyPublicationsError('');
+    void Promise.all([listShopifyPublications(controller.signal), listProductPublications(selected.product_id, controller.signal)]).then(([values, saved]) => {
       if (controller.signal.aborted) return;
       setShopifyPublications(values);
-      if (values.length === 1 && values[0]) {
-        const publication = values[0];
-        const shopify = chosenChannels.find((item) => item.code === 'shopify');
-        if (shopify) setWorkflowConfigs((current) => ({ ...current, [shopify.id]: { ...current[shopify.id], publication_id: publication.id, ready: current[shopify.id]?.ready ?? true } }));
-      }
+      const shopify = chosenChannels.find(item => item.code === 'shopify');
+      if (!shopify) return;
+      const previous = saved.channels.find(item => item.channel_id === shopify.id)?.remote_publication_id;
+      const preferred = previous ? values.find(item => item.id === previous) : values.length === 1 ? values[0] : undefined;
+      if (preferred) setWorkflowConfigs(current => current[shopify.id]?.publication_id ? current :
+        { ...current, [shopify.id]: { publication_id: preferred.id, ready: true } });
     }).catch((cause: unknown) => {
       if (!controller.signal.aborted) setShopifyPublicationsError(productWriteErrorMessage(cause, 'Không tải được nơi bán Shopify.'));
     });
     return () => controller.abort();
-  }, [chosenChannels, open, workflowMode]);
+  }, [chosenChannels, open, selected, workflowMode]);
 
   useEffect(() => {
     if (!open || !workflow?.id || !detail) return;
@@ -311,6 +314,7 @@ export function ChannelProductPublishingWizard({
   };
 
   const choose = (product: ChannelProduct) => {
+    setWorkflowConfigs({});
     setSelected(product);
     setReceipt(null);
     setWorkflow(null);
@@ -514,7 +518,7 @@ export function ChannelProductPublishingWizard({
               <ProductPublicationPanel productId={detail.id} productVersion={detail.productVersion} canWrite={canWrite} channelFilter={item.id} draftOnly wizardMode onDraftPreview={setPreview} />
             </div> : null}
             {item.code === 'ebay' ? <EbayProductPanel product={detail} canWrite={canWrite} initialChannelId={item.id} wizardMode onWorkflowConfigurationChange={receiveEbayWorkflowConfig} /> : null}
-            {item.code === 'woocommerce' ? <WooCommerceProductPanel product={detail} canWrite={canWrite} wizardMode onDraftReadinessChange={receiveWooWorkflowReadiness} /> : null}
+            {item.code === 'woocommerce' ? <WooCommerceProductPanel product={detail} canWrite={canWrite} wizardMode workflowMode onDraftReadinessChange={receiveWooWorkflowReadiness} /> : null}
             {item.code === 'tiki' ? <TikiPublicationPanel productId={detail.id} productVersion={detail.productVersion} channelId={item.id} canWrite={canWrite} onConfigurationChange={receiveTikiWorkflowConfig} /> : null}
             {workflowConfigs[item.id]?.reason ? <p role="status" className="text-sm text-badge-blocked-text">{workflowConfigs[item.id]?.reason}</p> : null}
           </Card>)}

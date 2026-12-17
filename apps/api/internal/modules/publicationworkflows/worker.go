@@ -183,6 +183,25 @@ func (s *Service) advance(ctx context.Context, workflowID string) error {
 func (s *Service) advanceDraft(ctx context.Context, workflow workflowRow, channel channelRow) (bool, bool, error) {
 	key := connectorRequestKey(workflow.id, channel.id, "draft", channel.attemptCount+1)
 	if channel.draftRequestID == "" && channel.draftJobID == "" {
+		// A verified existing listing needs no draft write. In particular a
+		// WooCommerce draft write must never be used to prepare a live listing.
+		if channel.code == "shopify" || channel.code == "woocommerce" {
+			query := `SELECT EXISTS(SELECT 1 FROM channel_product_publications WHERE channel_id=$1::uuid AND product_id=$2::uuid
+                AND product_version=$3 AND remote_product_id IS NOT NULL AND catalog_sync_state='verified'
+                AND mapping_state IN ('mapped','verified') AND publication_state IN ('draft','published','unpublished'))`
+			if channel.code == "woocommerce" {
+				query = `SELECT EXISTS(SELECT 1 FROM woocommerce_product_publications WHERE channel_id=$1::uuid AND product_id=$2::uuid
+                    AND product_version=$3 AND remote_product_id IS NOT NULL AND catalog_sync_state='verified'
+                    AND mapping_state='mapped' AND publication_state IN ('draft','published'))`
+			}
+			var verified bool
+			if err := s.pool.QueryRow(ctx, query, channel.id, workflow.productID, workflow.productVersion).Scan(&verified); err != nil {
+				return false, false, err
+			}
+			if verified {
+				return s.markPrepared(ctx, workflow, channel, "existing")
+			}
+		}
 		requestID, jobID, err := s.queueConnector(ctx, workflow, channel, "draft", key)
 		if err != nil {
 			return true, false, s.failChannel(ctx, workflow.id, channel.id, "DRAFT_QUEUE_FAILED", err)
@@ -201,12 +220,7 @@ func (s *Service) advanceDraft(ctx context.Context, workflow workflowRow, channe
 	}
 	switch state {
 	case "verified", "published", "succeeded":
-		_, err := s.pool.Exec(ctx, `UPDATE channel_publication_workflow_channels SET state='prepared',prepared_at=COALESCE(prepared_at,clock_timestamp()),
-			last_error_code=NULL,last_error_message=NULL,updated_at=clock_timestamp() WHERE workflow_id=$1::uuid AND channel_id=$2::uuid`, workflow.id, channel.id)
-		if err == nil {
-			_ = s.event(ctx, workflow.id, channel.id, "draft_verified", "Channel draft and mapping were verified.", map[string]any{"connector_state": state})
-		}
-		return true, false, err
+		return s.markPrepared(ctx, workflow, channel, state)
 	case "failed", "sync_failed", "conflict", "blocked", "superseded", "preflight_failed":
 		if err := s.failChannelCode(ctx, workflow.id, channel.id, "DRAFT_"+code, "Draft could not be verified."); err != nil {
 			return false, false, err
@@ -215,6 +229,15 @@ func (s *Service) advanceDraft(ctx context.Context, workflow workflowRow, channe
 	default:
 		return false, true, nil
 	}
+}
+
+func (s *Service) markPrepared(ctx context.Context, workflow workflowRow, channel channelRow, state string) (bool, bool, error) {
+	_, err := s.pool.Exec(ctx, `UPDATE channel_publication_workflow_channels SET state='prepared',prepared_at=COALESCE(prepared_at,clock_timestamp()),
+			last_error_code=NULL,last_error_message=NULL,updated_at=clock_timestamp() WHERE workflow_id=$1::uuid AND channel_id=$2::uuid`, workflow.id, channel.id)
+	if err == nil {
+		_ = s.event(ctx, workflow.id, channel.id, "draft_verified", "Channel draft and mapping were verified.", map[string]any{"connector_state": state})
+	}
+	return true, false, err
 }
 
 func (s *Service) advancePublish(ctx context.Context, workflow workflowRow, channel channelRow) (bool, bool, error) {

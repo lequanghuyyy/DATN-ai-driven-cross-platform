@@ -374,7 +374,7 @@ func recordPublicationClaim(ctx context.Context, tx pgx.Tx, job shopifyProductSy
 		ON CONFLICT(correlation_id,attempt_number) DO UPDATE SET state='publishing',started_at=COALESCE(channel_publication_attempts.started_at,EXCLUDED.started_at)`, job.ID, job.Attempt); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `UPDATE channel_product_publications p SET publication_state='publishing',catalog_sync_state='syncing',
+	_, err := tx.Exec(ctx, `UPDATE channel_product_publications p SET publication_state=CASE WHEN p.publication_state IN ('published','unpublished') THEN p.publication_state ELSE 'publishing' END,catalog_sync_state='syncing',
 		last_error_code=NULL,updated_at=clock_timestamp()
 		WHERE p.channel_id=$1::uuid AND p.product_id=$2::uuid AND p.product_version=$3
 		AND EXISTS (SELECT 1 FROM channel_publication_requests r WHERE r.shopify_product_sync_job_id=$4::uuid AND r.state='publishing')`,
@@ -434,7 +434,7 @@ func recordPublicationOutcome(ctx context.Context, tx pgx.Tx, job shopifyProduct
 		return err
 	}
 	if workerState == "superseded" {
-		_, err = tx.Exec(ctx, `UPDATE channel_product_publications SET publication_state=$4,catalog_sync_state=$5,
+		_, err = tx.Exec(ctx, `UPDATE channel_product_publications SET publication_state=CASE WHEN publication_state IN ('published','unpublished') THEN publication_state ELSE $4 END,catalog_sync_state=$5,
 			product_version=$6,last_error_code=NULLIF($7,''),updated_at=clock_timestamp()
 			WHERE channel_id=$1::uuid AND product_id=$2::uuid AND product_version<=$3`,
 			job.ChannelID, job.ProductID, job.Version, publicationState, catalogState, currentVersion, errorCode)
@@ -458,8 +458,7 @@ func recordPublicationOutcome(ctx context.Context, tx pgx.Tx, job shopifyProduct
 			job.ChannelID, job.ProductID, job.Version, mappingState, remoteProductID)
 		return err
 	}
-	_, err = tx.Exec(ctx, `UPDATE channel_product_publications SET publication_state=CASE WHEN $4='draft'
-			AND publication_state IN ('published','unpublished') THEN publication_state ELSE $4 END,catalog_sync_state=$5,
+	_, err = tx.Exec(ctx, `UPDATE channel_product_publications SET publication_state=CASE WHEN publication_state IN ('published','unpublished') THEN publication_state ELSE $4 END,catalog_sync_state=$5,
 		mapping_state=CASE WHEN $6::varchar(24)='' THEN mapping_state ELSE $6::varchar(24) END,
 		remote_product_id=COALESCE(NULLIF($7,''),remote_product_id),last_error_code=NULLIF($8,''),updated_at=clock_timestamp()
 		WHERE channel_id=$1::uuid AND product_id=$2::uuid AND product_version=$3`,

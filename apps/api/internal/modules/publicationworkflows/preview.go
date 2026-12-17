@@ -297,6 +297,15 @@ func (s *Service) loadPreviewChannels(ctx context.Context, productID string, pro
 		if channel.status != "connected" {
 			add("CHANNEL_NOT_CONNECTED", "Kênh chưa kết nối hoặc chưa được xác minh.")
 		}
+		if channel.code == "shopify" || channel.code == "woocommerce" {
+			var allowed bool
+			if err := s.pool.QueryRow(ctx, `SELECT onboarding_product_write_allowed($1::uuid,$2::uuid)`, channel.id, productID).Scan(&allowed); err != nil {
+				return nil, nil, err
+			}
+			if !allowed {
+				add("ONBOARDING_WRITE_BLOCKED", "Kênh chưa cho phép ghi tất cả SKU của sản phẩm. Kiểm tra phê duyệt liên kết trong AI03.")
+			}
+		}
 		switch channel.code {
 		case "tiki":
 			add("TIKI_ASYNC_APPROVAL_REQUIRED", "Tạo và theo dõi yêu cầu Tiki trong wizard chung; sau khi duyệt, xác nhận bật bán rồi áp dụng phân bổ đa kênh.")
@@ -320,6 +329,9 @@ func (s *Service) loadPreviewChannels(ctx context.Context, productID string, pro
 				}
 			}
 		case "shopify":
+			if !s.shopify.ShopifyPublishingEnabled() {
+				add("SHOPIFY_PUBLICATION_WRITE_DISABLED", "Máy chủ đang tắt quyền tạo nháp, đăng bán hoặc chuẩn bị tồn Shopify.")
+			}
 			preview.ConnectionVerified = channel.shopifyConnection && channel.environment == "sandbox"
 			if !preview.ConnectionVerified {
 				add("SHOPIFY_CONNECTION_NOT_VERIFIED", "Chưa xác minh cửa hàng Shopify thử nghiệm.")
@@ -348,11 +360,11 @@ func (s *Service) loadPreviewChannels(ctx context.Context, productID string, pro
 				add("EBAY_SPEC_INCOMPLETE", "Thông tin bắt buộc của eBay chưa đầy đủ. "+err.Error())
 			}
 		case "woocommerce":
-			lifecycleReady := s.woo != nil && s.woo.Config.Enabled && s.woo.Config.ProductWriteEnabled &&
+			lifecycleReady := s.woo != nil && s.woo.Config.Enabled && s.woo.Config.ProductWriteEnabled && s.woo.Config.InventoryWriteEnabled &&
 				s.woo.Config.AppEnvironment != "production"
 			preview.ConnectionVerified = lifecycleReady && channel.wooConnection == "connected" && channel.wooEnvironment == "development"
 			if !preview.ConnectionVerified {
-				add("WOOCOMMERCE_CONNECTION_NOT_VERIFIED", "Cửa hàng WooCommerce chưa kết nối, chưa bật ghi sản phẩm, hoặc chưa được xác minh.")
+				add("WOOCOMMERCE_CONNECTION_NOT_VERIFIED", "Cửa hàng WooCommerce chưa kết nối, chưa bật ghi sản phẩm và tồn kho, hoặc chưa được xác minh.")
 			}
 		default:
 			add("CHANNEL_OPERATION_UNSUPPORTED", "Kênh này chưa hỗ trợ đăng sản phẩm theo quy trình nhiều kênh.")
