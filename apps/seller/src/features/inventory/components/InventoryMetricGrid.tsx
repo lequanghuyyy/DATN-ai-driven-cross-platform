@@ -1,4 +1,5 @@
 import { MetricCard } from '../../../components/common/MetricCard';
+import { Capacitor } from '@capacitor/core';
 import type { DataSource } from '../../shared/useApiPage';
 import type { InventoryLedgerRow } from '../inventory.types';
 import type { Metric } from '../../../types/metric';
@@ -25,7 +26,7 @@ const metrics: Metric[] = [
  */
 export function InventoryMetricGrid({ rows, source }: { rows: InventoryLedgerRow[]; source: DataSource }) {
   if (source === 'fixture') {
-    return <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Chỉ số tồn kho">{metrics.map((metric) => <MetricCard key={metric.label} metric={metric} />)}</section>;
+    return <InventoryMetrics items={metrics} note="Số liệu mẫu" />;
   }
 
   const totals = rows.reduce((total, row) => ({
@@ -43,5 +44,18 @@ export function InventoryMetricGrid({ rows, source }: { rows: InventoryLedgerRow
     { id: 'available', label: 'Có thể bán', value: counter.format(totals.available), detail: 'Số khách có thể mua', icon: 'broadcast_on_personal', tone: 'success' },
   ];
 
-  return <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Chỉ số tồn kho">{live.map((metric) => <MetricCard key={metric.label} metric={metric} />)}</section>;
+  return <InventoryMetrics items={live} note={`${rows.length.toLocaleString('vi-VN')} biến thể đang hiển thị`} />;
+}
+
+function InventoryMetrics({ items, note }: { items: readonly Metric[]; note: string }) {
+  if (Capacitor.isNativePlatform()) return <section aria-label="Chỉ số tồn kho" className="grid gap-1.5" data-mobile-inventory-metrics>
+    <dl className="grid grid-cols-4 divide-x divide-sandstone rounded-control border border-sandstone bg-channel-paper py-2">
+      {items.map((metric, index) => <div key={metric.id} className="min-w-0 px-2 text-center">
+        <dt className="whitespace-nowrap font-body text-caption text-graphite" aria-label={metric.label} title={metric.label}>{['Tồn kho', 'Đang giữ', 'Tồn đệm', 'Có thể bán'][index]}</dt>
+        <dd className="mt-1 break-words font-display text-lg font-bold tabular-nums leading-6 text-on-surface">{metric.value}</dd>
+      </div>)}
+    </dl>
+    <p className="font-body text-caption leading-4 text-graphite">{note}</p>
+  </section>;
+  return <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Chỉ số tồn kho">{items.map(metric => <MetricCard key={metric.label} metric={metric} />)}</section>;
 }

@@ -1,4 +1,5 @@
 import { useEffect, useState, useTransition } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { href, navigate } from '../../app/routes';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
@@ -8,6 +9,7 @@ import { Card } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
 import { Tabs, type TabItem } from '../../components/ui/Tabs';
 import { listReceipts, type ReceiptSummary } from '../../api/receipts';
+import { MobileReceiptFilters, MobileReceiptList } from './MobileReceiptList';
 
 const statusPresentation: Record<string, { label: string; tone: 'neutral' | 'warning' | 'success' | 'danger' }> = {
   DRAFT: { label: 'Bản nháp', tone: 'neutral' },
@@ -89,17 +91,17 @@ export function ReceiptsPage() {
   return (
     <section className="mx-auto flex w-full max-w-[1240px] flex-col gap-7 py-8">
       <PageIntroFrame>
-      <div className="flex flex-col justify-between gap-5 md:flex-row md:items-end">
+      <div className="flex flex-col justify-between gap-5 md:flex-row md:items-end native:flex-row native:items-center native:gap-2">
         <div className="min-w-0">
-          <div className="mb-2 flex flex-wrap items-center gap-2 font-body text-caption">
+          <div className="mb-2 flex flex-wrap items-center gap-2 font-body text-caption native:hidden">
             <span className="font-semibold uppercase tracking-[0.16em] text-channel-accent">Nhập kho</span>
             <span className="size-1.5 rounded-full bg-traffic-maximize motion-safe:animate-pulse" aria-hidden="true" />
             <span className="font-semibold text-badge-progress-text">Cập nhật tồn kho tự động</span>
           </div>
           <h1 className="whitespace-nowrap font-display text-2xl sm:text-3xl lg:text-headline-md font-bold tracking-tight text-on-surface">
-            Quản lý nhập hàng
+            {Capacitor.isNativePlatform() ? 'Phiếu nhập' : 'Quản lý nhập hàng'}
           </h1>
-          <p className="mt-1 max-w-3xl font-body text-body-sm leading-5 text-on-surface-variant">
+          <p className="mt-1 max-w-3xl font-body text-body-sm leading-5 text-on-surface-variant native:hidden">
             Tạo phiếu nhập từ nhà cung cấp, kiểm đếm hàng thực tế và xác nhận để tăng tồn kho.
           </p>
         </div>
@@ -108,13 +110,13 @@ export function ReceiptsPage() {
             onClick={() => navigate(href({ name: 'receipt-create' }))}
             leadingIcon={<span className="material-symbols-outlined text-lg" aria-hidden="true">add</span>}
           >
-            Tạo phiếu nhập mới
+            {Capacitor.isNativePlatform() ? 'Tạo phiếu' : 'Tạo phiếu nhập mới'}
           </Button>
         </div>
       </div>
       </PageIntroFrame>
 
-      <div className="grid gap-4 sm:flex sm:items-center sm:justify-between">
+      {Capacitor.isNativePlatform() ? <MobileReceiptFilters query={query} status={status} onQueryChange={setQuery} onStatusChange={value => startTransition(() => setStatus(value))} onSearch={() => void loadData()} /> : <div className="grid gap-4 sm:flex sm:items-center sm:justify-between">
         <Tabs items={statusTabs} value={status} onValueChange={(val) => startTransition(() => setStatus(val))} ariaLabel="Lọc theo trạng thái" />
         <form onSubmit={handleSearchSubmit} className="flex gap-2 sm:w-80">
           <Input
@@ -128,7 +130,7 @@ export function ReceiptsPage() {
             Tìm
           </Button>
         </form>
-      </div>
+      </div>}
 
       {loading ? (
         <LoadingState label="Đang tải danh sách phiếu nhập…" />
@@ -158,9 +160,9 @@ export function ReceiptsPage() {
             </Button>
           )}
         </Card>
-      ) : (
+      ) : Capacitor.isNativePlatform() ? <MobileReceiptList receipts={receipts} hasMore={Boolean(nextCursor)} loadingMore={loadingMore} onLoadMore={() => void loadData(nextCursor)} onOpen={id => navigate(href({ name: 'receipt-detail', id }))} /> : (
         <Card className="overflow-hidden p-0">
-          <div className="grid gap-4 p-4 md:grid-cols-2 xl:grid-cols-3" aria-label="Phiếu nhập hàng">
+          <div className="grid gap-4 p-4 md:grid-cols-2 xl:grid-cols-3 native:gap-2 native:p-2" aria-label="Phiếu nhập hàng">
             {receipts.map((r) => {
               const s = statusPresentation[r.status] ?? { label: r.status, tone: 'neutral' };
               const inspected = r.total_inspected ?? ((r.total_accepted || 0) + (r.total_rejected || 0));

@@ -4,7 +4,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 // Native projects are generated and validated in the 22/09 mobile task.
 const config: CapacitorConfig = {
   appId: 'com.datt.seller',
-  appName: 'Octoflow',
+  appName: 'octoflow',
   webDir: 'dist',
   server: { hostname: 'localhost', androidScheme: 'https', iosScheme: 'capacitor' },
 };

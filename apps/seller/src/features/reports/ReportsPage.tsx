@@ -19,6 +19,7 @@ import { ReportsHeader } from './components/ReportsHeader';
 import { SalesVelocityPanel } from './components/SalesVelocityPanel';
 import { TopSkuLedger } from './components/TopSkuLedger';
 import type { ReportFixture, ReportFilters, ReportPeriod, ReportSection } from './report.types';
+import { UnifiedOrdersEntry } from '../orders/unified/UnifiedOrdersEntry';
 
 const sections: readonly TabItem<ReportSection>[] = [
   { value: 'overview', label: 'Tổng quan' }, { value: 'sales', label: 'Bán hàng' }, { value: 'inventory', label: 'Tồn kho' }, { value: 'channels', label: 'Kênh bán' }, { value: 'synchronization', label: 'Đồng bộ' },
@@ -37,6 +38,10 @@ const snapshotFor = (fixture: ReportFixture, period: PeriodChoice) =>
   fixture.snapshots[period === '90d' ? '30d' : period];
 
 export function ReportsPage({ mode }: { mode: DemoMode }) {
+  return new URLSearchParams(location.search).get('view') === 'unified'
+    ? <UnifiedOrdersEntry kind="reports" /> : <CurrentReportsPage mode={mode} />;
+}
+function CurrentReportsPage({ mode }: { mode: DemoMode }) {
   const [period, setPeriod] = useState<PeriodChoice>('7d');
   const [section, setSection] = useState<ReportSection>('overview');
   const [filters, setFilters] = useState<ReportFilters>(initialFilters);
@@ -99,6 +104,7 @@ export function ReportsPage({ mode }: { mode: DemoMode }) {
   return (
     <section className="mx-auto flex w-full max-w-[1240px] flex-col gap-7 py-8">
       <ReportsHeader />
+      <a className="font-body text-body-sm font-semibold underline" href="/reports?view=unified">Xem báo cáo đơn lịch sử và hiện hành cùng phạm vi</a>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap gap-2" role="group" aria-label="Khoảng thời gian báo cáo">
           {(isApi ? apiPeriods : fixturePeriods).map((option) => (

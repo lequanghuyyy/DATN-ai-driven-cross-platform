@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { href, navigate } from '../../app/routes';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { ErrorState, LoadingState } from '../../components/common/ScreenState';
@@ -851,9 +852,9 @@ export function ReceiptDetailPage({ id }: { id: string }) {
 
       {/* Screen Interactive UI (no-print) */}
       <section className="print:hidden mx-auto flex w-full max-w-[1150px] flex-col gap-6 py-7 sm:gap-7 sm:py-8">
-        <header className="relative rounded-lg border border-metric-ink bg-channel-paper p-5 shadow-metric sm:p-7">
+        <header className="relative rounded-lg border border-metric-ink bg-channel-paper p-5 shadow-metric sm:p-7 native:p-3 native:shadow-mobile-metric">
           <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1 rounded-l-lg bg-channel-accent" />
-          <Button variant="ghost" onClick={() => navigate(href({ name: 'receipts' }))} className="mb-3 self-start">
+          <Button variant="ghost" onClick={() => navigate(href({ name: 'receipts' }))} className="mb-3 self-start native:mb-1 native:min-h-11">
             ← Danh sách phiếu nhập
           </Button>
           <p className="mb-1 font-body text-caption font-bold uppercase tracking-[0.14em] text-channel-accent">
@@ -870,7 +871,7 @@ export function ReceiptDetailPage({ id }: { id: string }) {
                   v{receipt.version}
                 </span>
               </div>
-              <p className="mt-3 font-body text-body-sm leading-6 text-graphite">
+              <p className="mt-3 font-body text-body-sm leading-6 text-graphite native:mt-1 native:leading-5">
                 Nhà cung cấp: <strong className="text-on-surface">{receipt.supplier_name}</strong>
                 {receipt.reference_number ? ` · Số tham chiếu: ${receipt.reference_number}` : ''}
               </p>
@@ -980,7 +981,16 @@ export function ReceiptDetailPage({ id }: { id: string }) {
         ) : null}
 
         {/* Distinct Quantity Concepts Summary Cards (Yêu cầu 5) */}
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        {Capacitor.isNativePlatform() ? <dl className="grid grid-cols-3 gap-2" aria-label="Số lượng phiếu nhập">
+          {[
+            { label: 'Dự kiến', value: receipt.total_expected, detail: 'Tổng theo đơn đặt' },
+            { label: 'Đã kiểm', value: inspectedTotal, detail: 'Đạt chuẩn + Từ chối' },
+            { label: 'Đạt chuẩn', value: acceptedTotal, detail: 'Đã tăng tồn kho' },
+            { label: 'Lỗi/Từ chối', value: rejectedTotal, detail: 'Không tăng tồn kho' },
+            { label: 'Đã giao bù', value: replacedTotal, detail: 'Hàng bù đã đạt chuẩn' },
+            { label: receipt.status === 'CLOSED_SHORT' ? 'Thiếu' : 'Còn lại', value: remainingTotal, detail: receipt.status === 'CLOSED_SHORT' ? 'Không nhận thêm' : 'Chờ giao tiếp' },
+          ].map(metric => <div key={metric.label} className="rounded-control border border-sandstone bg-channel-paper p-2.5" title={metric.detail}><dt className="font-body text-caption text-graphite">{metric.label}</dt><dd className="mt-1 font-display text-lg font-bold tabular-nums text-on-surface">{metric.value}</dd></div>)}
+        </dl> : <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
           <Card className="p-4 bg-channel-paper border-sandstone">
             <span className="text-[11px] font-bold uppercase tracking-wider text-graphite block">1. Dự kiến</span>
             <span className="text-xl font-mono font-bold text-on-surface mt-1 block tabular-nums">
@@ -1033,6 +1043,8 @@ export function ReceiptDetailPage({ id }: { id: string }) {
             </span>
           </Card>
         </div>
+
+        }
 
         {/* Edit Mode Panel (Yêu cầu 3) */}
         {isEditingDraft ? (

@@ -1,4 +1,5 @@
 import { categoryLabel } from '../../../lib/category';
+import { Capacitor } from '@capacitor/core';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { Button } from '../../../components/ui/Button';
 import { Card } from '../../../components/ui/Card';
@@ -60,7 +61,7 @@ export function ProductApiTable({ rows, totalRows, selectedIds, onToggle, onTogg
 
   return (
     <Card className="overflow-hidden p-0" aria-label={viewMode === 'grid' ? 'Lưới sản phẩm API' : undefined}>
-      <header className="flex flex-col justify-between gap-3 border-b border-outline-variant/50 px-5 py-4 sm:flex-row sm:items-center">{header}</header>
+      <header className="flex flex-col justify-between gap-3 border-b border-outline-variant/50 px-5 py-4 sm:flex-row sm:items-center native:hidden">{header}</header>
       <div className={cn('w-full overflow-x-auto', viewMode === 'table' ? 'hidden lg:block' : 'hidden')}>
         <table className="w-full min-w-[1040px] border-collapse text-left">
           <caption className="sr-only">Danh sách sản phẩm</caption>
@@ -87,9 +88,23 @@ export function ProductApiTable({ rows, totalRows, selectedIds, onToggle, onTogg
           </tbody>
         </table>
       </div>
-      <div className={cn('grid gap-3 p-4', viewMode === 'table' ? 'lg:hidden' : 'sm:grid-cols-2 lg:grid-cols-3')}>
+      <div className={cn('grid gap-3 p-4 native:gap-2 native:p-2', viewMode === 'table' ? 'lg:hidden' : 'sm:grid-cols-2 lg:grid-cols-3')}>
         {rows.map((row) => {
           const status = statusPresentation[row.status];
+          if (Capacitor.isNativePlatform()) return <article key={row.id} className="grid min-w-0 gap-2 rounded-control bg-surface-container-low p-2.5" data-mobile-product>
+            <div className="flex min-w-0 items-center gap-1">
+              <div className="grid min-h-11 min-w-11 place-items-center"><Checkbox label={<span className="sr-only">Chọn {row.name}</span>} checked={selectedIds.has(row.id)} onChange={() => onToggle(row.id)} /></div>
+              <button type="button" onClick={() => onOpen(row.id)} aria-label={`Chi tiết ${row.name}`} className="flex min-h-12 min-w-0 flex-1 items-center gap-2 text-left">
+                <ProductThumbnail productId={row.id} mediaId={row.primaryMediaId} category={row.category} className="size-10 shrink-0" />
+                <span className="min-w-0 flex-1"><strong className="line-clamp-2 font-body text-body-sm leading-4 text-on-surface">{row.name}</strong><code className="mt-1 block truncate font-mono text-caption text-graphite">{row.masterSku || '—'}</code></span>
+                <span className="material-symbols-outlined text-lg text-graphite" aria-hidden="true">chevron_right</span>
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-outline-variant/50 pt-2 font-body text-caption">
+              <span className="text-graphite">{row.variantCount} SKU · Tồn {row.onHand} · Giữ {row.reserved} · <strong className="text-on-surface">Bán {row.availableToSell}</strong></span>
+              <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
+            </div>
+          </article>;
           return <article key={row.id} className="grid min-w-0 gap-4 rounded-card bg-surface-container-low p-4">
             <div className="flex items-start gap-3"><Checkbox label={<span className="sr-only">Chọn {row.name}</span>} checked={selectedIds.has(row.id)} onChange={() => onToggle(row.id)} /><ProductThumbnail productId={row.id} mediaId={row.primaryMediaId} category={row.category} className="size-12" /><div className="min-w-0 flex-1"><strong className="block font-body text-body-sm text-on-surface">{row.name}</strong><code className="block font-mono text-caption text-graphite">{row.masterSku || '—'}</code></div><StatusBadge tone={status.tone}>{status.label}</StatusBadge></div>
             <dl className="grid grid-cols-4 gap-1 rounded-control bg-pure-white p-3 text-center"><div><dt className="font-body text-[9px] text-graphite">Biến thể</dt><dd className="mt-1 font-display font-bold tabular-nums">{row.variantCount}</dd></div><div><dt className="font-body text-[9px] text-graphite">Tồn</dt><dd className="mt-1 font-display font-bold tabular-nums">{row.onHand}</dd></div><div><dt className="font-body text-[9px] text-graphite">Giữ</dt><dd className="mt-1 font-display font-bold tabular-nums">{row.reserved}</dd></div><div><dt className="font-body text-[9px] text-graphite">Bán</dt><dd className={cn('mt-1 font-display font-bold tabular-nums', row.availableToSell === 0 ? 'text-error' : 'text-badge-progress-text')}>{row.availableToSell}</dd></div></dl>

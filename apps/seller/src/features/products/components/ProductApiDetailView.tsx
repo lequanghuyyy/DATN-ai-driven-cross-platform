@@ -4,6 +4,7 @@ import { StatusBadge } from '../../../components/common/StatusBadge';
 import { MetricCard } from '../../../components/common/MetricCard';
 import { href, navigate } from '../../../app/routes';
 import { useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import type { Metric } from '../../../types/metric';
 import { priceLabel, type ProductApiDetail, type ProductApiVariant, variantLabel } from '../product.detail.api';
 
@@ -32,8 +33,8 @@ export function ProductApiDetailView({ product, onEditVariant }: { product: Prod
   ];
 
   return (
-    <div className="grid gap-6">
-      <Card className="grid gap-3 p-5" variant="muted">
+    <div className="grid gap-6 native:gap-3">
+      <Card className="grid gap-3 p-5 native:gap-2 native:p-3" variant="muted">
         <h2 className="font-display text-xl font-bold text-on-surface">{product.name}</h2>
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge tone={statusTone[product.status] ?? 'neutral'}>{statusLabels[product.status] ?? product.status}</StatusBadge>
@@ -41,10 +42,10 @@ export function ProductApiDetailView({ product, onEditVariant }: { product: Prod
           {product.brand ? <span className="font-body text-caption text-graphite">{product.brand}</span> : null}
           {product.masterSku ? <code className="font-mono text-caption text-graphite">{product.masterSku}</code> : <span className="font-body text-caption text-graphite">Chưa có SKU gốc</span>}
         </div>
-        {product.description ? <p className="font-body text-body-sm leading-6 text-on-surface-variant">{product.description}</p> : null}
+        {product.description ? Capacitor.isNativePlatform() ? <details className="font-body text-body-sm text-on-surface-variant"><summary className="min-h-11 cursor-pointer content-center font-semibold">Mô tả sản phẩm</summary><p className="pb-2 leading-5">{product.description}</p></details> : <p className="font-body text-body-sm leading-6 text-on-surface-variant">{product.description}</p> : null}
       </Card>
 
-      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Tổng tồn kho của sản phẩm">
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 native:grid-cols-2 native:gap-2" aria-label="Tổng tồn kho của sản phẩm">
         {metrics.map((metric) => <MetricCard key={metric.id} metric={metric} />)}
       </section>
 
@@ -77,7 +78,7 @@ export function ProductApiDetailView({ product, onEditVariant }: { product: Prod
             </tbody>
           </table>
         </div> : null}
-        {product.variants.length > 0 ? <div className="grid gap-3 p-4 lg:hidden">{product.variants.map((variant) => <VariantCard status={product.status} key={variant.id} variant={variant} currency={product.currency} onEdit={() => onEditVariant(variant.id)} />)}</div> : null}
+        {product.variants.length > 0 ? <div className="grid gap-3 p-4 lg:hidden native:gap-2 native:p-2">{product.variants.map((variant) => <VariantCard status={product.status} key={variant.id} variant={variant} currency={product.currency} onEdit={() => onEditVariant(variant.id)} />)}</div> : null}
       </Card>
     </div>
   );
@@ -146,7 +147,7 @@ function VariantCard({ variant, currency, onEdit, status }: { status: ProductApi
     try { await navigator.clipboard.writeText(variant.sku); setMessage(`Đã sao chép ${variant.sku}`); }
     catch { setMessage(`Không thể sao chép ${variant.sku}`); }
   };
-  return <article className="grid gap-3 rounded-card bg-surface-container-low p-4">
+  return <article className="grid gap-3 rounded-card bg-surface-container-low p-4 native:gap-2 native:p-2.5">
     <div className="flex items-center justify-between gap-2"><code className="font-mono text-body-sm font-semibold">{variant.sku}</code><button type="button" aria-label={`Sao chép ${variant.sku}`} onClick={() => void copy()} className="underline">Sao chép</button></div>
     <span className="sr-only" aria-live="polite">{message}</span>
     <VariantState variant={variant} status={status} />
