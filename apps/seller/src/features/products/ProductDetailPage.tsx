@@ -153,16 +153,16 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
       </> : null,
       presence: <>
         <ChannelHeading label="Hiện diện trên kênh" title="Đăng và đồng bộ" />
-        <OperationDisclosure title="Shopify" reveal={liveChannels.shopify} description="Chọn nơi đăng bán rồi chọn Ẩn khỏi kênh.">
+        <OperationDisclosure title="Shopify" reveal={liveChannels.shopify}>
           <ProductPublicationPanel productId={id} productVersion={apiProduct.productVersion} canWrite={canManageCatalog} channelCodeFilter="shopify" onHistory={openHistory} />
         </OperationDisclosure>
-        <OperationDisclosure title="WooCommerce" reveal={liveChannels.woocommerce} description="Ẩn khỏi kênh sẽ chuyển sản phẩm về bản nháp.">
+        <OperationDisclosure title="WooCommerce" reveal={liveChannels.woocommerce}>
           <WooCommerceProductPanel onHistory={() => openHistory('woocommerce')} product={apiProduct} canWrite={canManageCatalog} priceRefreshKey={channelPriceRevision} />
         </OperationDisclosure>
-        <OperationDisclosure title="Lazada" reveal={liveChannels.lazada} description="Ẩn tại Lazada Seller Center rồi kiểm tra lại trạng thái tại đây.">
+        <OperationDisclosure title="Lazada" reveal={liveChannels.lazada}>
           <LazadaProductDetailPanel product={apiProduct} canWrite={canManageCatalog} />
         </OperationDisclosure>
-        <OperationDisclosure title="Tiki" reveal={liveChannels.tiki} description="Rút phân bổ tồn trước khi ẩn trên Tiki.">
+        <OperationDisclosure title="Tiki" reveal={liveChannels.tiki}>
           <TikiProductPanel onHistory={openHistory} product={apiProduct} canWrite={canManageCatalog} />
         </OperationDisclosure>
       </>,
@@ -233,7 +233,7 @@ function ChannelHeading({ label, title }: { label: string; title: string }) {
   </header>;
 }
 
-function OperationDisclosure({ title, description, reveal, children }: { title: string; description?: string; reveal?: number; children: ReactNode }) {
+function OperationDisclosure({ title, reveal, children }: { title: string; reveal?: number; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [visited, setVisited] = useState(false);
   useEffect(() => {
@@ -241,7 +241,7 @@ function OperationDisclosure({ title, description, reveal, children }: { title: 
   }, [reveal]);
   return <details open={open} onToggle={(event) => { const next = event.currentTarget.open; setOpen(next); if (next) setVisited(true); }} className="group/channel min-w-0 rounded-card border border-outline-variant bg-pure-white p-4 open:bg-surface-container-low">
     <summary className="flex cursor-pointer items-center gap-3 rounded-control font-display text-lg font-bold text-on-surface focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
-      <span className="min-w-0 flex-1">{title}{description && <span className="mt-1 block font-body text-caption font-normal text-graphite">{description}</span>}</span>
+      <span className="min-w-0 flex-1">{title}</span>
       <svg aria-hidden="true" className="size-5 shrink-0 text-graphite group-open/channel:rotate-180" viewBox="0 0 20 20" fill="none">
         <path d="m5 8 5 5 5-5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
