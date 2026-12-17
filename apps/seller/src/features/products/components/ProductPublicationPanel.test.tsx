@@ -94,7 +94,11 @@ it('offers the previous publication when reopening sales', async () => {
     publication_state: 'unpublished', catalog_sync_state: 'verified', remote_product_id: 'p', remote_publication_id: 'online' }] });
   renderShopify(false, []);
   await screen.findByRole('button', { name: 'Đăng bán lại' });
-  expect(await screen.findByRole('combobox')).toHaveValue('online');
+  const target = await screen.findByRole('combobox');
+  expect(target).toHaveValue('online');
+  expect(await screen.findByText('Đã ẩn khỏi Online Store')).toBeInTheDocument();
+  fireEvent.change(target, { target: { value: 'shop' } });
+  expect(screen.getByText('Đã ẩn khỏi Online Store')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Tạo bản nháp' })).not.toBeInTheDocument();
 });
 

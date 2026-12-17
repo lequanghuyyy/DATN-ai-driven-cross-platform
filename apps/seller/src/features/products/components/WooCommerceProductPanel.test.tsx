@@ -5,7 +5,7 @@ import type { ProductApiDetail } from '../product.detail.api';
 
 const api = vi.hoisted(() => ({ state: vi.fn(), queue: vi.fn() }));
 vi.mock('../../../api/woocommerce', () => ({
-  getWooCommerceStatus: async () => ({}), getWooCommerceProductJobs: async () => [],
+  getWooCommerceProductJobs: async () => [],
   getWooCommerceProductState: api.state, queueWooCommerceProductAction: api.queue,
 }));
 vi.mock('../../../api/products', () => ({ getChannelPrices: async () => ({ prices: [] }) }));
@@ -25,6 +25,7 @@ it.each([['published', 'Ẩn khỏi kênh', 'unpublish'], ['unpublished', 'Đăn
   'sends only the confirmed transition from %s', async (state, label, operation) => {
     showProduct(state);
     await screen.findByRole('button', { name: label });
+    expect(screen.getByRole('heading', { level: 3, name: 'WooCommerce' })).toBeInTheDocument();
     expect(screen.queryByText(/Chỉ ẩn trên WooCommerce/)).not.toBeInTheDocument();
     expect(screen.queryByText('Ẩn khỏi WooCommerce')).not.toBeInTheDocument();
     expect(screen.queryAllByRole('button', { name: /Ẩn khỏi/ })).toHaveLength(state === 'published' ? 1 : 0);

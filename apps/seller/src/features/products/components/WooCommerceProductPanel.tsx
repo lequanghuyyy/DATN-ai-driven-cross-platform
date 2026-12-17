@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  getWooCommerceStatus,
   getWooCommerceProductJobs,
   getWooCommerceProductState,
   queueWooCommerceProductAction,
@@ -71,7 +70,6 @@ export function WooCommerceProductPanel({ product, canWrite, onHistory, wizardMo
   onDraftQueued?: (job: WooCommerceProductSyncJob) => void;
 }) {
   const [state, setState] = useState<WooCommerceProductPublicationState | null>(null);
-  const [storeLabel, setStoreLabel] = useState('WooCommerce');
   const [jobs, setJobs] = useState<WooCommerceProductSyncJob[]>([]);
   const [prices, setPrices] = useState<ChannelVariantPrice[]>([]);
   const [loading, setLoading] = useState(true);
@@ -105,21 +103,6 @@ export function WooCommerceProductPanel({ product, canWrite, onHistory, wizardMo
     void refresh(controller.signal);
     return () => controller.abort();
   }, [refresh, product.productVersion, priceRefreshKey]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void (async () => {
-      try {
-        const status = await getWooCommerceStatus(controller.signal);
-        if (!controller.signal.aborted) {
-          setStoreLabel(status.store_name?.trim() || status.store_origin || status.site_url || 'WooCommerce');
-        }
-      } catch {
-        // Product state still supplies the connection status when the store label is unavailable.
-      }
-    })();
-    return () => controller.abort();
-  }, []);
 
   const latest = jobs.find(job => ['pending', 'processing', 'retrying'].includes(job.state)) ?? jobs[0];
   const inProgress = Boolean(latest && ['pending', 'processing', 'retrying'].includes(latest.state));
@@ -265,7 +248,7 @@ export function WooCommerceProductPanel({ product, canWrite, onHistory, wizardMo
       <div className="flex min-w-0 items-center gap-3">
         <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-channel-paper text-carbon"><ChannelBrandIcon code="woocommerce" /></span>
         <div className="min-w-0">
-          <h3 className="truncate font-body text-base font-semibold text-on-surface">{storeLabel}</h3>
+          <h3 className="truncate font-body text-base font-semibold text-on-surface">WooCommerce</h3>
           <p className="mt-1 font-body text-caption text-graphite">{state?.channel_connected ? 'Đã kết nối' : loading ? 'Đang kiểm tra kết nối' : 'Chưa kết nối'}</p>
         </div>
       </div>

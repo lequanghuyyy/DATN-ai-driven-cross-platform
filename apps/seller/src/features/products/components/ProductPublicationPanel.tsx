@@ -76,7 +76,10 @@ function isShopifyProcessing(channel: ProductChannelPublication) {
     || ['queued', 'publishing', 'sync_pending', 'verification_pending'].includes(channel.publication_state));
 }
 
-function progressLabel(channel: ProductChannelPublication) {
+function progressLabel(channel: ProductChannelPublication, destination?: string) {
+  if (channel.channel_code === 'shopify' && channel.publication_state === 'unpublished' && !isShopifyProcessing(channel)) {
+    return destination ? 'Đã ẩn khỏi ' + destination : 'Đã ẩn khỏi nơi bán';
+  }
   if (channel.last_error_code === 'ALLOCATION_REBALANCING') return 'Đang thu hồi tồn kho';
   switch (channel.active_operation) {
     case 'publish': return 'Đang đăng bán';
@@ -517,6 +520,7 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, o
           const selectedPreview = previews[`${channel.channel_id}:${selectedOperation}`];
           const lazadaReadOnly = channel.channel_code === 'lazada';
           const selectedPublicationID = publicationTarget(channel, selectedOperation);
+          const managedDestination = shopifyPublications.find(({ id }) => id === channel.remote_publication_id)?.name;
           const managedTarget = selectedOperation === 'unpublish' && channel.publication_state === 'published' && Boolean(channel.remote_publication_id);
           const hidden = selectedPreview?.issues.find(({ code }) => code === 'SHOPIFY_DRAFT_HIDDEN' || code === 'SHOPIFY_ALREADY_HIDDEN');
           const writeDisabled = selectedPreview?.issues.some(({ code }) => code === 'SHOPIFY_PUBLICATION_WRITE_DISABLED' || code === 'SHOPIFY_PRODUCT_WRITE_DISABLED');
@@ -540,7 +544,7 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, o
                     <p className="mt-1 font-body text-caption text-graphite">{connectionLabels[channel.connection_state] ?? 'Trạng thái kết nối chưa rõ'}</p>
                   </div>
                 </div>
-                <StatusBadge tone={tone(lazadaReadOnly ? channel.mapping_state : channel.publication_state)}>{lazadaReadOnly ? mappingLabels[channel.mapping_state] ?? 'Mapping chưa rõ' : progressLabel(channel)}</StatusBadge>
+                <StatusBadge tone={tone(lazadaReadOnly ? channel.mapping_state : channel.publication_state)}>{lazadaReadOnly ? mappingLabels[channel.mapping_state] ?? 'Mapping chưa rõ' : progressLabel(channel, managedDestination)}</StatusBadge>
               </header>
 
               <ProductChannelStatusGrid items={lazadaReadOnly ? [
@@ -585,7 +589,7 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, o
                   {showPublication ? <div className="grid gap-1.5">
                     <span className="font-body text-caption font-semibold text-on-surface">Nơi khách mua hàng</span>
                     {publicationsLoading ? <p role="status" className="min-h-11 content-center rounded-control border border-sandstone bg-warm-alabaster px-3 text-body-sm text-graphite">Đang tải lựa chọn từ Shopify…</p> : null}
-                    {!publicationsLoading && !publicationsError && managedTarget && selectedPublicationAvailable ? <p className="text-body-sm text-on-surface">{shopifyPublications.find(({ id }) => id === selectedPublicationID)?.name}</p> : null}
+                    {!publicationsLoading && !publicationsError && managedTarget && selectedPublicationAvailable ? <p className="text-body-sm text-on-surface">{managedDestination}</p> : null}
                     {!publicationsLoading && !publicationsError && managedTarget && !selectedPublicationAvailable ? <p role="alert">Nơi bán đã liên kết không có trong danh sách Shopify. Hãy kiểm tra lại kết nối.</p> : null}
                     {!publicationsLoading && !publicationsError && !managedTarget && shopifyPublications.length === 1 ? <div className="min-h-11 content-center rounded-control border border-sandstone bg-warm-alabaster px-3 text-body-sm text-on-surface">
                       {shopifyPublications[0]?.name}<span className="ml-2 text-caption text-graphite">· tự chọn vì cửa hàng chỉ có một nơi bán</span>
