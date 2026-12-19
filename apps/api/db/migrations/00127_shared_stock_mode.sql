@@ -20,6 +20,11 @@ BEGIN
     IF EXISTS (SELECT 1 FROM variant_allocation_state WHERE stock_mode = 'shared') THEN
         RAISE EXCEPTION 'cannot roll back shared stock mode while a variant still uses it; switch those variants to split first';
     END IF;
+    -- Một kế hoạch chuyển sang tồn chung còn dang dở có thể đã nâng số trên vài kênh trong khi biến thể vẫn ghi là
+    -- chia riêng. Đổi nhãn nó thành equal/weighted sẽ để lại các mục tiêu vượt ngân sách mà mã cũ không hiểu.
+    IF EXISTS (SELECT 1 FROM allocation_plans WHERE policy_type = 'shared' AND status IN ('projected', 'applying', 'paused', 'blocked')) THEN
+        RAISE EXCEPTION 'cannot roll back shared stock mode while a shared allocation plan is unfinished; let it complete or replace it with a split plan first';
+    END IF;
 END
 $$;
 -- +goose StatementEnd

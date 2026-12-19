@@ -68,6 +68,15 @@ gợi ý ─► xem trước phân bổ (stock_mode = shared, hoặc split + tr�
 - Yêu cầu xem trước nhận `stock_mode`. Gửi `shared` kèm trọng số hoặc điều chỉnh theo kênh thì bị từ chối. Gửi trọng số từ màn hình phân bổ nghĩa là chia riêng.
 - Khi tồn lõi đổi (bán, nhập, huỷ), listing tồn chung được hạ hoặc nâng cùng nhau.
 - Màn hình phân bổ của sản phẩm có thêm lựa chọn **Tồn chung**, và không còn cộng nhầm số của các kênh khi sản phẩm đang tồn chung. `GET /api/v1/inventory/{sku}` trả thêm `stock_mode`.
+- Phục hồi kế hoạch bị "cũ" (`PLAN_STALE`): với tồn chung, một kênh vừa bán sẽ hiện **nhiều hơn** mục tiêu mới (10 cái, A bán 2, B bán 1: A hiện 8, B hiện 9, mục tiêu của cả hai là 7). Phép kiểm trước khi thay kế hoạch chỉ còn đòi phần giảm của kênh khớp với đơn đã ghi của chính kênh đó, không đòi kênh đã ở đúng mục tiêu. Chia riêng giữ nguyên điều kiện cũ.
+- Lùi migration `00127` bị từ chối khi còn biến thể đang tồn chung, hoặc còn kế hoạch tồn chung chưa xong.
+
+Các tệp của module đã sửa: `allocation.go`, `allocation_plan.go`, `allocation_runtime.go`, `allocation_core_sync.go`, `allocation_orchestrator.go`, `handler.go` (nhận trường `stock_mode`), `posquota/repository.go`, `publicationworkflows/preview.go` và `service.go` (nhãn chính sách).
+
+**Hai điều người phụ trách module nên biết:**
+
+1. Khi đã xảy ra bán trùng, đơn bán trùng bị giữ lại chờ xử lý, và theo cơ chế sẵn có (`INBOUND_ORDERS_PENDING`) mọi kế hoạch của sản phẩm đó dừng cho tới khi người bán xử lý đơn. Nếu đơn được ghi nhận **trước khi** lệnh hạ số kịp tới kênh, kênh đó tiếp tục hiện số cũ và có thể bán trùng thêm. Tồn chung làm tình huống này dễ gặp hơn chia riêng. Phần này chưa đổi.
+2. Phần sửa này đã qua một lượt soát độc lập và có test cho từng điểm, nhưng chưa chạy với kênh thật.
 
 ## 4. Cài đặt, API, giao diện
 
@@ -162,8 +171,9 @@ Những điều phải nói đúng khi báo cáo:
 3. **Độ trễ ngắn thì gần như không cần chia.** Ở 30 giây, luôn tồn chung đã tốt gần bằng. Với mặc định 5 phút, luật chỉ gợi ý chia riêng cho sản phẩm bán chạy còn 1 đến 2 cái; đa số sản phẩm sẽ là tồn chung. Đó là hành vi đúng của luật, không phải lỗi.
 4. Quyết định một lần đầu mỗi kỳ. Trong ngày tồn giảm mạnh thì gợi ý không tự đổi, trừ khi bấm "Tính lại".
 5. Mô hình huấn luyện trên dữ liệu thời trang H&M. Shop có mặt hàng khác nhiều thì nên coi dự báo là tham khảo.
-6. Với kênh mô phỏng (`shop-a/b/c`), bước xem trước phân bổ báo kênh chưa sẵn sàng (chưa có liên kết sản phẩm với sàn thật), nên bấm áp dụng sẽ ra "Chưa đổi được" kèm lý do. Trên dữ liệu demo cục bộ vì vậy chỉ xem được **gợi ý**; việc đổi chế độ thật được kiểm bằng test tích hợp với kênh giả (mục 8) và cần kênh đã kết nối để chạy tay.
-7. Dữ liệu demo là số bán của H&M dời ngày, chia cho ba kênh theo tỉ lệ bịa 55/30/15, và (với `--fill-gap`) vài ngày cuối là bản chép của tuần trước. Nó dùng để thử tính năng, không phải để đo chất lượng mô hình.
+6. **Sau một lần bán trùng, sản phẩm đó ngừng đồng bộ cho tới khi người bán xử lý đơn bị giữ lại** (xem mục 3). Mô phỏng nghiên cứu coi như kênh được sửa lại sau đúng độ trễ; sản phẩm thật có thể chậm hơn thế, nên thiệt hại thật của một lần bán trùng có thể lớn hơn con số mô phỏng.
+7. Với kênh mô phỏng (`shop-a/b/c`), bước xem trước phân bổ báo kênh chưa sẵn sàng (chưa có liên kết sản phẩm với sàn thật), nên bấm áp dụng sẽ ra "Chưa đổi được" kèm lý do. Trên dữ liệu demo cục bộ vì vậy chỉ xem được **gợi ý**; việc đổi chế độ thật được kiểm bằng test tích hợp với kênh giả (mục 8) và cần kênh đã kết nối để chạy tay.
+8. Dữ liệu demo là số bán của H&M dời ngày, chia cho ba kênh theo tỉ lệ bịa 55/30/15, và (với `--fill-gap`) vài ngày cuối là bản chép của tuần trước. Nó dùng để thử tính năng, không phải để đo chất lượng mô hình.
 
 ## 8. Kiểm thử
 
@@ -171,7 +181,7 @@ Những điều phải nói đúng khi báo cáo:
 |---|---|---|
 | Luật | `ai/stock_mode_test.go` | 369 trường hợp đối chiếu với bộ mô phỏng nghiên cứu; chia phần; hệ số; chống đổi qua lại |
 | Dịch vụ | `ai/stock_mode_service_test.go`, `ai/stock_mode_integration_test.go` | Chọn nguồn dự báo; lưu một lần mỗi kỳ; áp dụng thật qua xem trước + bộ điều phối với kênh giả; tự động; lỗi hiện rõ và có giới hạn; HTTP và phân quyền |
-| Bộ đồng bộ | `syncing/shared_stock_mode_test.go`, `syncing/shared_stock_mode_integration_test.go` | Tồn chung hiện đủ trên mọi kênh, theo tồn lõi, từ chối yêu cầu sai, chia riêng không đổi |
+| Bộ đồng bộ | `syncing/shared_stock_mode_test.go`, `syncing/shared_stock_mode_integration_test.go` | Tồn chung hiện đủ trên mọi kênh, theo tồn lõi, từ chối yêu cầu sai, chia riêng không đổi; hai kênh cùng bán; kế hoạch cũ được thay sau khi kênh thứ hai bán giữa chừng; đường HTTP nhận `stock_mode`; lùi migration bị từ chối khi còn đang dùng |
 | Dịch vụ dự báo | `apps/ai/tests/test_sku24h_lgbm.py` | Nạp mô hình, khớp dự đoán nghiên cứu, phân tán NB, thiếu mô hình thì báo rõ |
 | Bơm dữ liệu | `platform/seed/history_hm_test.go`, `ai/ai_demo_integration_test.go` | Dời ngày giữ đúng thứ; lấp ngày cuối bằng tuần trước; `--reset-today` chỉ xoá kỳ đang chạy và giữ gợi ý đã áp dụng |
 | Giao diện | `StockModePanel.test.tsx`, `AiSettingsPanel.test.tsx`, `allocation.presentation.test.ts` | Danh sách, lý do, phân quyền nút áp dụng, áp dụng tất cả có xác nhận, cài đặt, tổng số khi tồn chung |

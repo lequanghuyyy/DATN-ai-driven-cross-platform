@@ -918,7 +918,11 @@ func (o *AllocationOrchestrator) validateAllocationPlan(ctx context.Context, pla
 		return nil, o.blockAllocationPlan(ctx, plan.id, "LISTINGS_MISSING", "The plan no longer has any mapped listings")
 	}
 	if targetTotal > plan.onlineBudget {
-		return nil, o.blockAllocationPlan(ctx, plan.id, "POS_BUDGET_EXCEEDED", "The listing targets exceed the POS-adjusted online budget")
+		message := "The sum of listing targets exceeds the POS-adjusted online budget"
+		if shared {
+			message = "A listing target exceeds the POS-adjusted online budget"
+		}
+		return nil, o.blockAllocationPlan(ctx, plan.id, "POS_BUDGET_EXCEEDED", message)
 	}
 	return items, nil
 }

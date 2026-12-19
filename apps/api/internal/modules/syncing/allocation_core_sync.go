@@ -261,8 +261,20 @@ func (o *AllocationOrchestrator) recoverCorePlanBeforeWrite(ctx context.Context)
 	return 0, err
 }
 
+// recoveryDropNeedsSaleProof says whether a channel quantity that fell below its recorded baseline may still be
+// explained by that channel's own sales (which the caller then has to prove from the recorded orders).
+//
+// With split stock a sale lowers the channel's own part by the same amount, so the channel must already show its new
+// target; anything else is a change nobody recorded. With shared stock the target is the whole online budget, which
+// the other channels' sales lower too: after A sells 2 and B sells 1 out of 10, A shows 8 and B shows 9 while both
+// targets are 7. Demanding "already at the target" there would leave the stale plan paused for good.
+func recoveryDropNeedsSaleProof(shared bool, remote, baseline, target int64) bool {
+	return remote < baseline && (shared || remote == target)
+}
+
 func (o *AllocationOrchestrator) coreRecoveryBaselinesReady(ctx context.Context, preview AllocationPlanPreview) (bool, error) {
 	plan := allocationPlanRun{variantID: preview.VariantID, coreVersion: preview.CoreVersion, kind: "core_reallocation"}
+	shared := preview.StockMode == StockModeShared
 	for _, item := range preview.Items {
 		var snapshot ChannelStockSnapshot
 		err := withListingLease(ctx, o.pool, item.ListingID, func(verify func(context.Context) error) error {
@@ -289,7 +301,7 @@ func (o *AllocationOrchestrator) coreRecoveryBaselinesReady(ctx context.Context,
 			continue
 		}
 		runItem := allocationRunItem{listingID: item.ListingID, channelID: item.ChannelID, proposed: item.ProposedQuantity, reportedAt: item.reportedAt}
-		if snapshot.Quantity < *item.ReportedQuantity && snapshot.Quantity == item.ProposedQuantity {
+		if recoveryDropNeedsSaleProof(shared, snapshot.Quantity, *item.ReportedQuantity, item.ProposedQuantity) {
 			matched, err := o.coreSaleDecreaseMatches(ctx, plan, runItem, *item.ReportedQuantity-snapshot.Quantity)
 			if err != nil || !matched {
 				return false, err

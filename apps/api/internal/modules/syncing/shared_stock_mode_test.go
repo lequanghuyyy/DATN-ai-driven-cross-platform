@@ -1,7 +1,11 @@
 package syncing
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -172,5 +176,76 @@ func TestSplitCoreSyncIsUnchangedByTheSharedMode(t *testing.T) {
 	}
 	if total > 8 {
 		t.Fatalf("split targets add up to %d, more than the budget 8", total)
+	}
+}
+
+// previewSpy records the request the HTTP handler hands to the allocation service.
+type previewSpy struct{ got []AllocationPreviewRequest }
+
+func (p *previewSpy) PreviewAllocation(_ context.Context, request AllocationPreviewRequest) (AllocationPlanPreview, error) {
+	p.got = append(p.got, request)
+	return AllocationPlanPreview{ID: "plan-1", StockMode: request.StockMode}, nil
+}
+
+func TestPreviewEndpointAcceptsTheStockModeTheAllocationScreenSends(t *testing.T) {
+	post := func(body string) (*httptest.ResponseRecorder, *previewSpy) {
+		spy := &previewSpy{}
+		request := httptest.NewRequest(http.MethodPost, "/api/v1/inventory/allocations/preview", strings.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		Handler{Allocation: spy}.PreviewAllocation(response, request)
+		return response, spy
+	}
+
+	// what the "Tồn chung" option of the allocation screen posts
+	response, spy := post(`{"variant_id":"v-1","listing_ids":["l-1","l-2"],"stock_mode":"shared"}`)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+	}
+	if len(spy.got) != 1 || spy.got[0].StockMode != StockModeShared || !spy.got[0].Interactive || spy.got[0].Weights != nil {
+		t.Fatalf("the service received %+v", spy.got)
+	}
+
+	// going back to split without typing parts
+	if response, spy = post(`{"variant_id":"v-1","listing_ids":["l-1","l-2"],"stock_mode":"split"}`); response.Code != http.StatusOK || spy.got[0].StockMode != StockModeSplit {
+		t.Fatalf("split: status = %d, request = %+v", response.Code, spy.got)
+	}
+
+	// a request that does not mention the mode is passed on untouched, as before
+	if response, spy = post(`{"variant_id":"v-1","listing_ids":["l-1"],"weights":{"shopify":2}}`); response.Code != http.StatusOK || spy.got[0].StockMode != "" || spy.got[0].Weights["shopify"] != 2 {
+		t.Fatalf("weights only: status = %d, request = %+v", response.Code, spy.got)
+	}
+
+	// the field list stays closed: a misspelt field is still refused and never reaches the service
+	if response, spy = post(`{"variant_id":"v-1","listing_ids":["l-1"],"stockmode":"shared"}`); response.Code != http.StatusBadRequest || len(spy.got) != 0 {
+		t.Fatalf("unknown field: status = %d, service calls = %d", response.Code, len(spy.got))
+	}
+}
+
+func TestRecoveryAcceptsAChannelsOwnSalesBelowTheSharedTarget(t *testing.T) {
+	for _, c := range []struct {
+		name                     string
+		shared                   bool
+		remote, baseline, target int64
+		want                     bool
+	}{
+		// split: a sale lowers the channel's own part, so it must already show the new target
+		{"split, channel at its new target", false, 8, 10, 8, true},
+		{"split, channel between baseline and target", false, 9, 10, 8, false},
+		{"split, channel below its target", false, 6, 10, 8, false},
+		// shared, 10 units: A sold 2 and B sold 1, both targets are 7
+		{"shared, the channel that sold 2", true, 8, 10, 7, true},
+		{"shared, the channel that sold 1", true, 9, 10, 7, true},
+		{"shared, channel already at the target", true, 7, 10, 7, true},
+		// shared after a restock: the channel sold 3, the target went up
+		{"shared, target above the remote", true, 7, 10, 12, true},
+		// nothing dropped: not a sale, in either mode
+		{"split, unchanged", false, 10, 10, 8, false},
+		{"shared, unchanged", true, 10, 10, 7, false},
+		{"shared, remote went up", true, 11, 10, 7, false},
+	} {
+		if got := recoveryDropNeedsSaleProof(c.shared, c.remote, c.baseline, c.target); got != c.want {
+			t.Errorf("%s: got %t, want %t", c.name, got, c.want)
+		}
 	}
 }

@@ -5,9 +5,11 @@ package syncing
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/seed"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/testdb"
 )
@@ -281,5 +283,193 @@ func TestSharedStockModeRequestsAreValidated(t *testing.T) {
 	parts := smProposed(plan)
 	if plan.Policy.Type != "equal" || plan.StockMode != StockModeSplit || parts["shopify"]+parts["ebay"] != smStock {
 		t.Fatalf("default preview = %q %q %v", plan.Policy.Type, plan.StockMode, parts)
+	}
+}
+
+// sell leaves behind what a real sale on one channel leaves: the channel's own quantity drops by itself, the Core loses
+// the units, and an order-backed "sold" event names the channel. It returns the new Core version.
+func (f *smFixture) sell(t *testing.T, channel string, quantity int64) int64 {
+	t.Helper()
+	ctx := context.Background()
+	smExec(t, f.db, `UPDATE simulated_channel_inventory SET actual_quantity=actual_quantity-$2,
+		remote_revision=remote_revision+1,observed_at=clock_timestamp() WHERE listing_id=$1::uuid`, f.listings[channel], quantity)
+	var version, onHand int64
+	if err := f.db.Pool.QueryRow(ctx, `UPDATE inventory_balances SET on_hand=on_hand-$2,version=version+1,updated_at=clock_timestamp()
+		WHERE variant_id=$1::uuid RETURNING version,on_hand`, smVariant, quantity).Scan(&version, &onHand); err != nil {
+		t.Fatal(err)
+	}
+	var orderID, reservation string
+	if err := f.db.Pool.QueryRow(ctx, `INSERT INTO orders (reference,channel_code,status,payment_status,fulfillment_status,item_count,total_minor,placed_at,updated_at)
+		SELECT 'sm-sale-'||($1::bigint)::text, c.code, 'delivered','paid','delivered',$2::int,$2::bigint*1000,clock_timestamp(),clock_timestamp()
+		FROM channels c WHERE c.id=$3::uuid RETURNING id::text`, version, quantity, channel).Scan(&orderID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.Pool.QueryRow(ctx, `INSERT INTO order_items (order_id,variant_id,reservation_id,sku,name,quantity,unit_price_minor)
+		VALUES ($1::uuid,$2::uuid,gen_random_uuid(),$3,'Shared mode item',$4::int,1000) RETURNING reservation_id::text`,
+		orderID, smVariant, smSKU, quantity).Scan(&reservation); err != nil {
+		t.Fatal(err)
+	}
+	smExec(t, f.db, `INSERT INTO sync_events (variant_id,sku,channel_id,operation,source,correlation_id,before,after,version,state)
+		VALUES ($1::uuid,$2,$3::uuid,'sold','orders',$4::uuid,
+			jsonb_build_object('on_hand',$5::bigint+$6::bigint,'reserved',0,'safety_buffer',0,'available_to_sell',$5::bigint+$6::bigint),
+			jsonb_build_object('on_hand',$5::bigint,'reserved',0,'safety_buffer',0,'available_to_sell',$5::bigint),$7,'pending')`,
+		smVariant, smSKU, channel, reservation, onHand, quantity, version)
+	return version
+}
+
+// corePlan returns the newest automatic plan of the variant for one Core version.
+func (f *smFixture) corePlan(t *testing.T, version int64) (id, status, lastError string) {
+	t.Helper()
+	err := f.db.Pool.QueryRow(context.Background(), `SELECT id::text,status,COALESCE(last_error,'') FROM allocation_plans
+		WHERE variant_id=$1::uuid AND plan_kind IN ('core_sync','core_reallocation') AND core_version=$2
+		ORDER BY created_at DESC,id DESC LIMIT 1`, smVariant, version).Scan(&id, &status, &lastError)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatal(err)
+	}
+	return id, status, lastError
+}
+
+// stepUntil steps the orchestrator until done says so, and fails with the plans it left behind otherwise.
+func (f *smFixture) stepUntil(t *testing.T, what string, done func() bool) {
+	t.Helper()
+	ctx := context.Background()
+	for i := 0; i < smMaxSteps; i++ {
+		if done() {
+			return
+		}
+		if _, err := f.run.Step(ctx); err != nil {
+			t.Fatalf("%s: step %d: %v", what, i, err)
+		}
+	}
+	if done() {
+		return
+	}
+	rows, _ := f.db.Pool.Query(ctx, `SELECT plan_kind||' v'||core_version||' '||status||' '||COALESCE(last_error,'') FROM allocation_plans
+		WHERE variant_id=$1::uuid ORDER BY created_at`, smVariant)
+	var plans []string
+	for rows != nil && rows.Next() {
+		var line string
+		_ = rows.Scan(&line)
+		plans = append(plans, line)
+	}
+	shopify, ebay := f.remote(t)
+	t.Fatalf("%s: not reached after %d steps; channels show %d and %d; plans: %v", what, smMaxSteps, shopify, ebay, plans)
+}
+
+func (f *smFixture) shareStock(t *testing.T) {
+	t.Helper()
+	f.execute(t, f.preview(t, AllocationPreviewRequest{StockMode: StockModeShared}))
+	if shopify, ebay := f.remote(t); shopify != smStock || ebay != smStock {
+		t.Fatalf("channels show %d and %d, want %d on both", shopify, ebay, smStock)
+	}
+}
+
+// Two channels sell before the engine has reacted to the first sale. Each channel lowered itself by what it sold,
+// so neither is at the new shared quantity; both must still be brought down to what the Core has left.
+func TestSharedStockFollowsSalesOnTwoChannelsAtOnce(t *testing.T) {
+	f := newSMFixture(t)
+	f.shareStock(t)
+
+	f.sell(t, smShopify, 2)
+	last := f.sell(t, smEbay, 1)
+	if shopify, ebay := f.remote(t); shopify != 5 || ebay != 6 {
+		t.Fatalf("right after the two sales the channels show %d and %d, want 5 and 6", shopify, ebay)
+	}
+	f.stepUntil(t, "automatic sync after sales on both channels", func() bool {
+		_, status, _ := f.corePlan(t, last)
+		return status == "completed"
+	})
+	if shopify, ebay := f.remote(t); shopify != 4 || ebay != 4 {
+		t.Fatalf("7 units, 3 sold: the channels show %d and %d, want 4 on both", shopify, ebay)
+	}
+	if mode := f.mode(t); mode != StockModeShared {
+		t.Fatalf("the automatic sync changed the stock mode to %q", mode)
+	}
+}
+
+// The second sale arrives while the plan for the first one is still running. That plan is paused as stale and has to
+// be replaced by a fresh one. The replacement is only allowed when every channel's quantity is explained by recorded
+// sales; in shared mode a channel that sold shows more than the new target, which must not count as unexplained.
+func TestSharedStockRecoversWhenASecondChannelSellsDuringThePlan(t *testing.T) {
+	f := newSMFixture(t)
+	ctx := context.Background()
+	f.shareStock(t)
+
+	first := f.sell(t, smShopify, 2)
+	var stale string
+	f.stepUntil(t, "the plan for the first sale to start", func() bool {
+		id, status, _ := f.corePlan(t, first)
+		stale = id
+		return status == "applying"
+	})
+	second := f.sell(t, smEbay, 1)
+	f.stepUntil(t, "the running plan to be paused as stale", func() bool {
+		_, status, lastError := f.corePlan(t, first)
+		if status == "completed" {
+			t.Fatal("the plan for the first sale completed before the second sale was noticed; the scenario was not reproduced")
+		}
+		return status == "paused" && strings.HasPrefix(lastError, "PLAN_STALE:")
+	})
+	// Recovery waits a minute before it touches a paused plan; the test does not.
+	smExec(t, f.db, `UPDATE allocation_plans SET updated_at=clock_timestamp()-interval '2 minutes' WHERE id=$1::uuid`, stale)
+
+	f.stepUntil(t, "a fresh plan to replace the stale one and complete", func() bool {
+		_, status, _ := f.corePlan(t, second)
+		return status == "completed"
+	})
+	if shopify, ebay := f.remote(t); shopify != 4 || ebay != 4 {
+		t.Fatalf("7 units, 3 sold: the channels show %d and %d, want 4 on both", shopify, ebay)
+	}
+	var status string
+	if err := f.db.Pool.QueryRow(ctx, `SELECT status FROM allocation_plans WHERE id=$1::uuid`, stale).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "superseded" {
+		t.Fatalf("the stale plan is %q, want superseded", status)
+	}
+}
+
+// Rolling the migration back must not leave quantities on the channels that the older code cannot explain: it is
+// refused while a variant is shared, and also while a plan that switches to shared stock is still unfinished.
+func TestRollingBackSharedModeIsRefusedWhileItIsInUse(t *testing.T) {
+	f := newSMFixture(t)
+	ctx := context.Background()
+	const before = 126 // the migration just before shared stock mode
+	t.Cleanup(func() { _ = f.db.MigrateBackUp(f.db.MigrationDir) })
+	refused := func(when, want string) {
+		t.Helper()
+		err := f.db.MigrateTo(f.db.MigrationDir, before)
+		if err == nil {
+			t.Fatalf("%s: the rollback went through", when)
+		}
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("%s: rollback failed for another reason: %v", when, err)
+		}
+	}
+
+	// A shared plan was previewed but has not run: the variant still says split, yet the plan could start any moment.
+	plan := f.preview(t, AllocationPreviewRequest{StockMode: StockModeShared})
+	if mode := f.mode(t); mode != StockModeSplit {
+		t.Fatalf("a preview alone changed the stock mode to %q", mode)
+	}
+	refused("with an unfinished shared plan", "shared allocation plan is unfinished")
+
+	f.execute(t, plan)
+	refused("with a shared variant", "a variant still uses it")
+
+	// Back to split and nothing unfinished: now the rollback is allowed, and old shared plans keep a valid label.
+	f.execute(t, f.preview(t, AllocationPreviewRequest{StockMode: StockModeSplit}))
+	if err := f.db.MigrateTo(f.db.MigrationDir, before); err != nil {
+		t.Fatalf("rollback after every variant is split again: %v", err)
+	}
+	var columns, shared int
+	if err := f.db.Pool.QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM information_schema.columns WHERE table_schema=current_schema()
+			AND table_name='variant_allocation_state' AND column_name='stock_mode'),
+		(SELECT count(*) FROM allocation_plans WHERE policy_type NOT IN ('equal','weighted'))`).Scan(&columns, &shared); err != nil {
+		t.Fatal(err)
+	}
+	if columns != 0 || shared != 0 {
+		t.Fatalf("after the rollback: stock_mode columns = %d, plans with a label the old code does not know = %d", columns, shared)
 	}
 }
