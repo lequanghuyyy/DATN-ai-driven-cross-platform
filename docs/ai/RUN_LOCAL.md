@@ -56,14 +56,9 @@ npm run dev            # http://127.0.0.1:5173
 
 Python dùng môi trường có `torch` (ví dụ `.venv-gpu`). Bỏ `SHOP_LSTM_PATH` thì lựa chọn LSTM bị khoá kèm lý do.
 
-Mô hình LightGBM của dự báo 24 giờ (dùng cho gợi ý tồn chung / chia riêng) cài một lần trên mỗi máy, rồi khởi động lại dịch vụ dự báo:
+Mô hình 24 giờ (Poisson và LightGBM, dùng cho gợi ý tồn chung / chia riêng) có sẵn trong `apps/ai/models/` khi pull về; không cần cài. Thiếu tệp thì gợi ý vẫn chạy bằng trung bình 7 ngày, và lựa chọn LightGBM bị khoá kèm lý do. Thay bằng mô hình huấn luyện lại: xem `docs/ai/stock-mode/README.md` mục 5.
 
-```bash
-cd apps/ai
-python -m forecast.sku24h.install_lgbm --booster <đường dẫn>/lgbm.txt --dispersion <đường dẫn>/phan_tan.json
-```
-
-Không cài thì gợi ý vẫn chạy bằng trung bình 7 ngày, và lựa chọn LightGBM bị khoá kèm lý do.
+Dữ liệu bán dùng để bơm demo (`seed-hm-history --sales .../sales_daily.csv`) không có trong repo vì thuộc bộ dữ liệu H&M; máy nào cần thì lấy tệp `ml-forecasting/data/shop_hm/sales_daily.csv` từ người có nó.
 
 ## 3. Thử gì
 

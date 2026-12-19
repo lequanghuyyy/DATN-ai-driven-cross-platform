@@ -48,9 +48,9 @@ cd apps/ai
 SHOP_MODEL_DIR=artifacts/forecast/shop-hm uvicorn forecast.serve:app --port 8090
 #    thêm SHOP_LSTM_PATH=artifacts/forecast/lstm/lstm_hm.pt để người bán chọn được LSTM (cạnh file phải có lstm_hm.json ghi sha256)
 
-#    mô hình LightGBM cho dự báo 24 giờ (dùng cho gợi ý tồn chung / chia riêng) không nằm trong git (thư mục models/ bị bỏ qua).
-#    Cài một lần trước khi chạy: python -m forecast.sku24h.install_lgbm --booster <lgbm.txt> --dispersion <phan_tan.json>
-#    Thiếu file thì dịch vụ vẫn chạy và GET /health không liệt kê lgbm_nb trong sku24h_methods; xem docs/ai/stock-mode/README.md mục 5.
+#    mô hình 24 giờ (models/sku24h_hm.json = Poisson, models/sku24h_lgbm_hm.txt + .json = LightGBM cho gợi ý tồn chung / chia riêng)
+#    có sẵn trong git. Thiếu file thì dịch vụ vẫn chạy và GET /health không liệt kê lgbm_nb trong sku24h_methods;
+#    thay mô hình huấn luyện lại: python -m forecast.sku24h.install_lgbm (xem docs/ai/stock-mode/README.md mục 5).
 
 # 2b. dịch vụ giám sát đồng bộ (artifact .joblib không commit: tạo bằng `python -m sync_health.evaluate ... --save-model artifacts/sync_health/iforest.joblib`)
 uvicorn sync_health.serve:app --port 8091

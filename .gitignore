@@ -31,7 +31,11 @@ apps/ai/artifacts/**/*.joblib
 apps/ai/**/__pycache__/
 .pytest_cache/
 apps/ai/data/
-apps/ai/models/
+# Mô hình 24 giờ: chỉ commit đúng các tệp dịch vụ dự báo nạp mặc định (forecast/sku24h/serve24.py); các bản thử khác giữ ở máy.
+apps/ai/models/*
+!apps/ai/models/sku24h_hm.json
+!apps/ai/models/sku24h_lgbm_hm.txt
+!apps/ai/models/sku24h_lgbm_hm.json
 apps/ai/results/
 apps/ai/.venv*/
 # Ảnh sản phẩm H&M (thuộc H&M / điều khoản cuộc thi Kaggle): sinh lại bằng scripts/catalog-hm, không commit
