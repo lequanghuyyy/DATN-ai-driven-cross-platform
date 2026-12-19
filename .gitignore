@@ -28,6 +28,8 @@ evidence/mobile/
 # Locally installed agent skill bundles (tooling only, not app source)
 /.agents/
 apps/ai/artifacts/**/*.joblib
+# Ngoại lệ: mô hình giám sát đồng bộ mà dịch vụ nạp mặc định (được kiểm sha256 theo iforest.json trước khi mở pickle).
+!apps/ai/artifacts/sync_health/iforest.joblib
 apps/ai/**/__pycache__/
 .pytest_cache/
 apps/ai/data/

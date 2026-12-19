@@ -17,7 +17,7 @@ pip install -r requirements.txt
 python -m pytest -q                                  # 104 test
 python -m sync_health.evaluate --out ../../docs/ai/sync-health-monitor/results.json --save-model artifacts/sync_health/iforest.joblib
 ```
-Seed cố định nên kết quả và artifact tái tạo được (khoảng 35 giây). File `*.joblib` không commit (pickle, 5,7MB); chỉ commit `iforest.json` (manifest + sha256).
+Seed cố định nên kết quả và artifact tái tạo được (khoảng 35 giây). `artifacts/sync_health/iforest.joblib` (pickle, khoảng 5,5 MB) có trong git cùng `iforest.json` (manifest + sha256); dịch vụ kiểm sha256 trước khi mở. Chạy lại lệnh trên sẽ ghi đè cả hai tệp; các `*.joblib` khác không commit.
 `Monitor.load` từ chối nạp nếu sha256 không khớp manifest.
 
 ## Dùng
@@ -52,7 +52,7 @@ SHOP_MODEL_DIR=artifacts/forecast/shop-hm uvicorn forecast.serve:app --port 8090
 #    có sẵn trong git. Thiếu file thì dịch vụ vẫn chạy và GET /health không liệt kê lgbm_nb trong sku24h_methods;
 #    thay mô hình huấn luyện lại: python -m forecast.sku24h.install_lgbm (xem docs/ai/stock-mode/README.md mục 5).
 
-# 2b. dịch vụ giám sát đồng bộ (artifact .joblib không commit: tạo bằng `python -m sync_health.evaluate ... --save-model artifacts/sync_health/iforest.joblib`)
+# 2b. dịch vụ giám sát đồng bộ (artifacts/sync_health/iforest.joblib có sẵn trong git; tạo lại bằng `python -m sync_health.evaluate ... --save-model artifacts/sync_health/iforest.joblib`)
 uvicorn sync_health.serve:app --port 8091
 
 # 3. API Go trỏ tới các dịch vụ

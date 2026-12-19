@@ -5,3 +5,4 @@
 # Mô hình đã huấn luyện: giữ nguyên từng byte. Booster LightGBM được kiểm sha256 trên đúng các byte của nó
 # (forecast/sku24h/lgbm.py); đổi kiểu xuống dòng là dịch vụ từ chối nạp.
 apps/ai/models/** binary
+apps/ai/artifacts/**/*.joblib binary
