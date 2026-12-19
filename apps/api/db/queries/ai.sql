@@ -142,12 +142,14 @@ SELECT pv.id::text AS variant_id,
        COALESCE(sum(b.reserved), 0)::bigint AS reserved,
        COALESCE(sum(b.safety_buffer), 0)::bigint AS safety_buffer,
        COALESCE(pa.mode, 'shared')::text AS pos_mode,
-       COALESCE(pa.active_quota, 0)::bigint AS pos_quota
+       COALESCE(pa.active_quota, 0)::bigint AS pos_quota,
+       COALESCE(vas.stock_mode, 'split')::text AS stock_mode
 FROM product_variants pv
 LEFT JOIN inventory_balances b ON b.variant_id = pv.id
 LEFT JOIN variant_pos_allocations pa ON pa.variant_id = pv.id
+LEFT JOIN variant_allocation_state vas ON vas.variant_id = pv.id
 WHERE pv.id = sqlc.arg(variant_id)::uuid
-GROUP BY pv.id, pv.sku, pa.mode, pa.active_quota;
+GROUP BY pv.id, pv.sku, pa.mode, pa.active_quota, vas.stock_mode;
 
 -- name: VariantParticipatingListings :many
 -- The online listings that currently share this variant's stock. Only these can be given a quota.
@@ -391,3 +393,83 @@ SELECT EXISTS (
   WHERE d.variant_id = sqlc.arg(variant_id)::uuid AND d.period_start = sqlc.arg(period_start)::timestamptz
     AND d.action = 'transfer' AND d.status <> 'rejected' AND p.status IN ('applying', 'completed')
 )::boolean AS used;
+
+-- name: InsertSKUModeDecision :one
+-- One stock-mode recommendation per variant and period (AI-01). A second insert for the same key changes nothing and
+-- returns no row, so a re-run never replaces advice somebody already read.
+INSERT INTO ai_sku_mode_decisions (variant_id, period_start, forecast_id, strategy, mode_at_decision, recommended_mode, reason, detail)
+VALUES (sqlc.arg(variant_id)::uuid, sqlc.arg(period_start)::timestamptz, sqlc.narg(forecast_id)::uuid, sqlc.arg(strategy),
+        sqlc.arg(mode_at_decision), sqlc.arg(recommended_mode), sqlc.arg(reason), sqlc.arg(detail)::jsonb)
+ON CONFLICT (variant_id, period_start) DO NOTHING
+RETURNING id::text AS id;
+
+-- name: RecomputeSKUModeDecision :exec
+-- "Tính lại" replaces advice that nobody has applied yet. Advice already turned into a plan is history and stays.
+UPDATE ai_sku_mode_decisions
+SET forecast_id = sqlc.narg(forecast_id)::uuid, strategy = sqlc.arg(strategy), mode_at_decision = sqlc.arg(mode_at_decision),
+    recommended_mode = sqlc.arg(recommended_mode), reason = sqlc.arg(reason), detail = sqlc.arg(detail)::jsonb,
+    attempts = 0, last_error = NULL, updated_at = clock_timestamp()
+WHERE variant_id = sqlc.arg(variant_id)::uuid AND period_start = sqlc.arg(period_start)::timestamptz AND status = 'suggested';
+
+-- name: PreviousSKUModeRecommendation :one
+-- What the rule said the last time it ran for this variant, within a week. The rule leans towards its own previous
+-- answer when the two costs are equal, so a SKU does not flip back and forth.
+SELECT recommended_mode
+FROM ai_sku_mode_decisions
+WHERE variant_id = sqlc.arg(variant_id)::uuid
+  AND period_start < sqlc.arg(period_start)::timestamptz
+  AND period_start >= sqlc.arg(period_start)::timestamptz - interval '7 days'
+  AND reason = 'cost_rule'
+ORDER BY period_start DESC
+LIMIT 1;
+
+-- name: ListSKUModeDecisions :many
+-- The recommendations of one period with the variant's mode as it is NOW and, when a plan was created, how far the
+-- plan got. Variants whose recommendation differs from the current mode come first.
+SELECT d.id::text AS id, d.variant_id::text AS variant_id, v.sku, p.name AS product_name, v.color, v.size,
+       d.period_start, d.strategy, d.mode_at_decision, d.recommended_mode, d.reason, d.detail, d.status,
+       COALESCE(d.applied_by, '')::text AS applied_by, d.applied_at, COALESCE(d.plan_id::text, '')::text AS plan_id,
+       COALESCE(pl.status, '')::text AS plan_status, d.attempts, COALESCE(d.last_error, '')::text AS last_error,
+       COALESCE(vas.stock_mode, 'split')::text AS current_mode, d.created_at, d.updated_at
+FROM ai_sku_mode_decisions d
+JOIN product_variants v ON v.id = d.variant_id
+JOIN products p ON p.id = v.product_id
+LEFT JOIN variant_allocation_state vas ON vas.variant_id = d.variant_id
+LEFT JOIN allocation_plans pl ON pl.id = d.plan_id
+WHERE d.period_start = sqlc.arg(period_start)::timestamptz
+  AND (sqlc.narg(variant_id)::uuid IS NULL OR d.variant_id = sqlc.narg(variant_id)::uuid)
+ORDER BY (d.recommended_mode <> COALESCE(vas.stock_mode, 'split')) DESC, v.sku
+LIMIT sqlc.arg(row_limit)::int OFFSET sqlc.arg(row_offset)::int;
+
+-- name: MarkSKUModeDecisionSubmitted :one
+-- The recommendation became an allocation plan. Allowed again after a plan that did not complete, so a failed attempt
+-- can be retried; never while a plan for it is still running.
+UPDATE ai_sku_mode_decisions d
+SET status = 'submitted', plan_id = sqlc.arg(plan_id)::uuid, applied_by = sqlc.arg(applied_by), applied_user = sqlc.narg(actor)::uuid,
+    applied_at = clock_timestamp(), attempts = d.attempts + 1, last_error = NULL, updated_at = clock_timestamp()
+WHERE d.variant_id = sqlc.arg(variant_id)::uuid AND d.period_start = sqlc.arg(period_start)::timestamptz
+  AND NOT EXISTS (SELECT 1 FROM allocation_plans pl WHERE pl.id = d.plan_id AND pl.status = 'applying')
+RETURNING d.id::text AS id;
+
+-- name: NoteSKUModeDecisionFailure :exec
+UPDATE ai_sku_mode_decisions
+SET attempts = attempts + 1, last_error = sqlc.arg(last_error), updated_at = clock_timestamp()
+WHERE variant_id = sqlc.arg(variant_id)::uuid AND period_start = sqlc.arg(period_start)::timestamptz;
+
+-- name: SKUModeDecisionsToApply :many
+-- Recommendations of one period that differ from the variant's current mode and have no plan running or finished.
+-- max_attempts bounds the automatic retries; a person pressing "áp dụng" passes a large number.
+SELECT d.variant_id::text AS variant_id
+FROM ai_sku_mode_decisions d
+LEFT JOIN variant_allocation_state vas ON vas.variant_id = d.variant_id
+LEFT JOIN allocation_plans pl ON pl.id = d.plan_id
+WHERE d.period_start = sqlc.arg(period_start)::timestamptz
+  AND d.recommended_mode <> COALESCE(vas.stock_mode, 'split')
+  AND COALESCE(pl.status, '') NOT IN ('applying', 'completed')
+  AND d.attempts < sqlc.arg(max_attempts)::int
+ORDER BY d.variant_id
+LIMIT sqlc.arg(row_limit)::int;
+
+-- name: LatestSKUModePeriod :one
+-- The newest period that has any stock-mode recommendation; NULL when none was ever computed.
+SELECT max(period_start)::timestamptz AS period_start FROM ai_sku_mode_decisions;

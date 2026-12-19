@@ -127,6 +127,8 @@ type skuInputs struct {
 	quotaUnknown  bool
 	notInSync     bool
 	hasOrders     bool
+	// stockMode is how the listings hold this variant's stock right now: "split" (each its own part) or "shared".
+	stockMode string
 }
 
 func (s *Service) gatherSKUInputs(ctx context.Context, variantID string, cutoff time.Time) (*skuInputs, error) {
@@ -147,6 +149,7 @@ func (s *Service) gatherSKUInputs(ctx context.Context, variantID string, cutoff 
 		in.pos = stock.PosQuota
 	}
 	in.budget = max(0, in.ats-in.pos)
+	in.stockMode = stock.StockMode
 	if in.listings, err = s.repo.queries.VariantSKUTransferListings(ctx, in.variant); err != nil {
 		return nil, err
 	}
@@ -270,12 +273,9 @@ func forecastView(r dbgen.GetSKUForecastByPeriodRow) *SKUForecastResult {
 	if r.Status != "ok" {
 		f.Needed = skuMinCommon
 	}
-	var shadow struct {
-		Mean7   *SKUForecastDist `json:"mean7"`
-		Poisson *SKUForecastDist `json:"poisson"`
-	}
+	var shadow SKUForecastShadow
 	if json.Unmarshal(r.Shadow, &shadow) == nil {
-		f.Shadow.Mean7, f.Shadow.Poisson = shadow.Mean7, shadow.Poisson
+		f.Shadow = shadow
 	}
 	if r.ActualProvisional.Valid {
 		v := r.ActualProvisional.Int64
@@ -325,6 +325,10 @@ func (s *Service) ProposeSKUTransfer(ctx context.Context, variantID, actor strin
 	}
 	if in.quotaUnknown {
 		return blocked(SKUReasonQuotaUnset)
+	}
+	if in.stockMode == StockModeShared {
+		// Every listing shows the whole stock, so there are no parts to move between channels.
+		return blocked(SKUBlockSharedStock)
 	}
 	row, err := s.ensureSKUForecast(ctx, in, now.After(cutoff.Add(skuApprovalWindow)))
 	if errors.Is(err, errSKUForecastUnavailable) {

@@ -21,9 +21,9 @@ Nếu có thể tạo database riêng thì đặt `DB_NAME` sang database đó v
 cd apps/api
 go run ./cmd/dbtool up                          # áp migration tới 00110
 go run ./cmd/dbtool seed-hm                     # danh mục H&M: 120 sản phẩm, 183 biến thể
-go run ./cmd/dbtool seed-hm-history --sales PATH/sales_daily.csv --end 2026-11-21   # đơn quá khứ (doanh số H&M thật, dịch ngày)
+go run ./cmd/dbtool seed-hm-history --sales PATH/sales_daily.csv --end 2026-11-21   # đơn quá khứ (doanh số H&M thật, dịch ngày); thêm --fill-gap để không trống các ngày cuối, --replace để nhập lại
 go run ./cmd/dbtool seed-hm-stock --weeks 3     # tồn đầu kỳ
-go run ./cmd/dbtool seed-ai-demo --variants 8   # 3 kênh mô phỏng, đơn chia theo kênh, lịch sử giao hàng bịa (có gắn nhãn demo)
+go run ./cmd/dbtool seed-ai-demo --variants 8   # 3 kênh mô phỏng, đơn chia theo kênh, lịch sử giao hàng bịa (có gắn nhãn demo); thêm --reset-today nếu nhập lịch sử sau 8:00 sáng
 # tuỳ chọn: giả lập một kênh bị lỗi để xem chốt chặn của AI
 go run ./cmd/dbtool seed-ai-demo --variants 8 --degrade shop-c
 # Trên 2 kênh thật đã kết nối (Shopify, WooCommerce), bỏ 3 kênh mô phỏng; dữ liệu đơn và giao hàng là dữ liệu tổng hợp:
@@ -56,6 +56,15 @@ npm run dev            # http://127.0.0.1:5173
 
 Python dùng môi trường có `torch` (ví dụ `.venv-gpu`). Bỏ `SHOP_LSTM_PATH` thì lựa chọn LSTM bị khoá kèm lý do.
 
+Mô hình LightGBM của dự báo 24 giờ (dùng cho gợi ý tồn chung / chia riêng) cài một lần trên mỗi máy, rồi khởi động lại dịch vụ dự báo:
+
+```bash
+cd apps/ai
+python -m forecast.sku24h.install_lgbm --booster <đường dẫn>/lgbm.txt --dispersion <đường dẫn>/phan_tan.json
+```
+
+Không cài thì gợi ý vẫn chạy bằng trung bình 7 ngày, và lựa chọn LightGBM bị khoá kèm lý do.
+
 ## 3. Thử gì
 
 Đăng nhập quản trị, vào **Trợ lý AI**:
@@ -64,6 +73,7 @@ Python dùng môi trường có `torch` (ví dụ `.venv-gpu`). Bỏ `SHOP_LSTM_
 2. **Chia hàng:** chọn một trong 8 SKU, tạo đề xuất, xem trước. Với `--degrade shop-c`, shop-c bị loại và hàng dồn cho hai kênh còn lại.
 3. **Giám sát đồng bộ:** đổi giữa "Isolation Forest + luật" và "Độ trễ và tỉ lệ lỗi từng kênh".
 4. **Hàng đệm:** chọn "Động theo độ trễ đo thật"; gợi ý vẫn bằng 0 vì độ trễ đo được (khoảng 2 phút) chưa tới ngưỡng 60 phút của EX03.
+5. **Tồn chung / chia riêng:** nhập lịch sử với `--end <hôm qua> --replace --fill-gap` và chạy `seed-ai-demo --variants 8 --reset-today` (không thì dự báo hôm nay vẫn là bản cũ), mở tab, bấm "Tính lại"; với tồn đầu kỳ đủ 3 tuần bán, mọi sản phẩm được gợi ý tồn chung. Chạy `node scripts/ai01-stock-mode-demo.mjs --apply` (cần `SMOKE_AUTH_EMAIL`, `SMOKE_AUTH_PASSWORD` của tài khoản quản trị) để hạ tồn vài sản phẩm bán chạy xuống còn 2 cái qua API điều chỉnh tồn, rồi xem các dòng đó chuyển sang gợi ý chia riêng. Bấm "Vì sao?" để xem lý do. Với kênh mô phỏng, nút đổi chế độ báo "Chưa đổi được" (kênh chưa nối sàn thật). Chi tiết: `docs/ai/stock-mode/README.md`.
 
 ## 4. Giới hạn của môi trường này (không phải của AI)
 

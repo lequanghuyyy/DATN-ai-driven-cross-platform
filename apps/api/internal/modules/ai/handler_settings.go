@@ -227,6 +227,113 @@ func (h Handler) skuFail(w http.ResponseWriter, err error) {
 	}
 }
 
+// stockModeFail maps the stock-mode errors to HTTP. Conflicts say what the caller can do next.
+func (h Handler) stockModeFail(w http.ResponseWriter, err error) {
+	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
+	switch {
+	case errors.Is(err, ErrStockModeNotFound), errors.Is(err, ErrVariantNotFound):
+		fail(http.StatusNotFound, "STOCK_MODE_NOT_FOUND", "There is no stock mode advice for this product in the current period")
+	case errors.Is(err, ErrStockModeBusy):
+		fail(http.StatusConflict, "STOCK_MODE_BUSY", "A stock mode change for this product is still running")
+	case errors.Is(err, ErrStockModeBlocked):
+		fail(http.StatusConflict, "STOCK_MODE_BLOCKED", "The allocation plan has issues; open the allocation screen for this product to see them")
+	case errors.Is(err, ErrSKUStale):
+		fail(http.StatusConflict, "STOCK_MODE_STALE", "Stock or listings changed since this advice; recompute it and try again")
+	case errors.Is(err, ErrStockModeOff):
+		fail(http.StatusConflict, "STOCK_MODE_OFF", "Stock mode advice is switched off in the AI settings")
+	case errors.Is(err, ErrStockModeUnavailable):
+		fail(http.StatusServiceUnavailable, "STOCK_MODE_UNAVAILABLE", "This deployment cannot change stock modes")
+	default:
+		h.skuFail(w, err)
+	}
+}
+
+// ListStockModes answers GET /api/v1/ai/stock-mode?date=&limit=&offset=: per SKU, shared or split stock for one
+// 08:00 period, with the figures behind the advice. Read-only.
+func (h Handler) ListStockModes(w http.ResponseWriter, r *http.Request) {
+	if h.Service == nil {
+		h.skuFail(w, ErrInconsistent)
+		return
+	}
+	query := r.URL.Query()
+	limit, offset := stockModeMaxListed, 0
+	for name, target := range map[string]*int{"limit": &limit, "offset": &offset} {
+		if v := query.Get(name); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil {
+				h.skuFail(w, ErrValidation)
+				return
+			}
+			*target = n
+		}
+	}
+	ctx, cancel := h.context(r)
+	defer cancel()
+	report, err := h.Service.ListStockModes(ctx, query.Get("date"), limit, offset)
+	if err != nil {
+		h.stockModeFail(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	_ = httpjson.Encode(w, report)
+}
+
+// RefreshStockModes answers POST /api/v1/ai/stock-mode/refresh: recompute the advice of the running period from the
+// stock as it is now. It changes advice nobody applied yet and nothing else.
+func (h Handler) RefreshStockModes(w http.ResponseWriter, r *http.Request) {
+	if h.Service == nil {
+		h.skuFail(w, ErrInconsistent)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	report, err := h.Service.RefreshStockModes(ctx)
+	if err != nil {
+		h.stockModeFail(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	_ = httpjson.Encode(w, report)
+}
+
+// ApplyStockMode answers POST /api/v1/ai/stock-mode/{variantId}/apply: create and start the allocation plan that puts
+// one SKU in its advised mode. Administrator only, like executing any allocation plan.
+func (h Handler) ApplyStockMode(w http.ResponseWriter, r *http.Request) {
+	if h.Service == nil {
+		h.skuFail(w, ErrInconsistent)
+		return
+	}
+	principal, _ := auth.PrincipalFromContext(r.Context())
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	item, err := h.Service.ApplyStockMode(ctx, chi.URLParam(r, "variantId"), principal.User.ID, stockModeAppliedBySeller)
+	if err != nil {
+		h.stockModeFail(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	_ = httpjson.Encode(w, item)
+}
+
+// ApplyAllStockModes answers POST /api/v1/ai/stock-mode/apply-all: the same for every SKU whose advice differs from
+// its current mode. One SKU that cannot change does not stop the others; the answer lists it.
+func (h Handler) ApplyAllStockModes(w http.ResponseWriter, r *http.Request) {
+	if h.Service == nil {
+		h.skuFail(w, ErrInconsistent)
+		return
+	}
+	principal, _ := auth.PrincipalFromContext(r.Context())
+	ctx, cancel := context.WithTimeout(r.Context(), 120*time.Second)
+	defer cancel()
+	result, err := h.Service.ApplyAllStockModes(ctx, principal.User.ID)
+	if err != nil {
+		h.stockModeFail(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	_ = httpjson.Encode(w, result)
+}
+
 // GetSKUTransfer answers GET /api/v1/ai/sku-transfer/proposals/{id}: the advice exactly as it was shown, plus its status.
 func (h Handler) GetSKUTransfer(w http.ResponseWriter, r *http.Request) {
 	if h.Service == nil {

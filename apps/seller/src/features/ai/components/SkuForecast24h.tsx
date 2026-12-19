@@ -16,7 +16,7 @@ const dayShort = (iso: string) => {
 // A history date is a calendar day; noon keeps it on that day in any zone.
 const atNoon = (date: string) => `${date}T12:00:00+07:00`;
 
-const methodLabel: Record<string, string> = { poisson: 'Mô hình học máy (Poisson)', mean7: 'Trung bình 7 ngày' };
+const methodLabel: Record<string, string> = { poisson: 'Mô hình học máy (Poisson)', lgbm_nb: 'Mô hình học máy (LightGBM)', mean7: 'Trung bình 7 ngày' };
 
 /** The figure each method gave for this row, so both are judged against the same sold count. */
 function mean7Of(row: Pick<AiSkuForecastRow, 'shadow' | 'method' | 'expected'>): number | undefined {
@@ -25,10 +25,19 @@ function mean7Of(row: Pick<AiSkuForecastRow, 'shadow' | 'method' | 'expected'>):
 function poissonOf(row: Pick<AiSkuForecastRow, 'shadow' | 'method' | 'expected'>): number | undefined {
   return row.shadow.poisson?.expected ?? (row.method === 'poisson' ? row.expected : undefined);
 }
+function lgbmOf(row: Pick<AiSkuForecastRow, 'shadow' | 'method' | 'expected'>): number | undefined {
+  return row.shadow.lgbm_nb?.expected ?? (row.method === 'lgbm_nb' ? row.expected : undefined);
+}
+/** The learned model's figure for a row: the one in use when a model is in use, otherwise LightGBM before Poisson. */
+function modelOf(row: Pick<AiSkuForecastRow, 'shadow' | 'method' | 'expected'>): number | undefined {
+  if (row.method === 'lgbm_nb') return lgbmOf(row);
+  if (row.method === 'poisson') return poissonOf(row);
+  return lgbmOf(row) ?? poissonOf(row);
+}
 
 /** The figure of the method that was NOT used, kept so the two can be compared on the same day. */
 function other(row: AiSkuForecastRow): { label: string; value?: number } {
-  return row.method === 'poisson' ? { label: 'Trung bình 7 ngày', value: mean7Of(row) } : { label: 'Mô hình học máy', value: poissonOf(row) };
+  return row.method === 'mean7' ? { label: 'Mô hình học máy', value: modelOf(row) } : { label: 'Trung bình 7 ngày', value: mean7Of(row) };
 }
 
 const soldOf = (row: AiSkuForecastRow) => row.actual_units ?? row.actual_provisional;
@@ -50,6 +59,8 @@ function scored(items: AiSkuForecastRow[]) {
     count: done.length,
     mean7: mae(mean7Of),
     poisson: mae(poissonOf),
+    lgbm_nb: mae(lgbmOf),
+    model: mae(modelOf),
     forecastTotal: done.reduce((sum, row) => sum + row.expected, 0),
     soldTotal: done.reduce((sum, row) => sum + (row.actual_units as number), 0),
   };
@@ -102,8 +113,8 @@ export function SkuForecast24h() {
   const soldRows = okRows.filter((row) => soldOf(row) !== undefined);
   const soldTotal = soldRows.reduce((sum, row) => sum + (soldOf(row) as number), 0);
   const allFinal = soldRows.length > 0 && soldRows.every((row) => row.actual_units !== undefined);
-  const mainMae = mainMethod === 'mean7' ? score.mean7 : score.poisson;
-  const otherMae = mainMethod === 'mean7' ? score.poisson : score.mean7;
+  const mainMae = mainMethod === 'mean7' ? score.mean7 : mainMethod === 'lgbm_nb' ? score.lgbm_nb : mainMethod === 'poisson' ? score.poisson : score.model;
+  const otherMae = mainMethod === 'mean7' ? score.model : score.mean7;
 
   return (
     <section aria-label="Dự báo 24 giờ tới" className="flex flex-col gap-5">
@@ -162,7 +173,7 @@ export function SkuForecast24h() {
             <p className="rounded-card bg-surface-container-low px-4 py-3 font-body text-body-sm text-on-surface" aria-label="Độ chính xác kỳ này">
               <strong>{score.count} sản phẩm đã chốt số bán.</strong> AI dự báo tổng {fmt1(score.forecastTotal)} cái, bán thật {score.soldTotal} cái.
               {score.mean7 !== undefined ? <> Mỗi sản phẩm lệch trung bình: trung bình 7 ngày <strong>{fmt1(score.mean7)}</strong> cái</> : null}
-              {score.mean7 !== undefined && score.poisson !== undefined ? <>, mô hình học máy <strong>{fmt1(score.poisson)}</strong> cái</> : null}
+              {score.mean7 !== undefined && score.model !== undefined ? <>, mô hình học máy <strong>{fmt1(score.model)}</strong> cái</> : null}
               {score.mean7 !== undefined ? '.' : null} Một ngày là quá ít để kết luận cách nào tốt hơn.
             </p>
           ) : null}
@@ -206,8 +217,8 @@ export function SkuForecast24h() {
             <div className="mt-3 grid gap-2 font-body text-body-sm text-on-surface-variant">
               <p>
                 {mainMethod ? <>Số chính của ngày này tính bằng <strong>{methodLabel[mainMethod] ?? mainMethod}</strong>. </> : <>Ngày này có sản phẩm tính bằng cách khác nhau (xem cột "Cách tính" ở dạng bảng). </>}
-                Mô hình học máy (Poisson) học từ dữ liệu bán H&amp;M: nó nhìn số bán 7 và 28 ngày gần nhất, số bán hôm trước, cùng thứ tuần trước và thứ trong tuần.
-                Trung bình 7 ngày là cách đơn giản: cộng số bán 7 ngày gần nhất rồi chia 7. Cả hai được tính cùng lúc để so sánh.
+                Mô hình học máy (Poisson hoặc LightGBM) học từ dữ liệu bán H&amp;M: nó nhìn số bán 7 và 28 ngày gần nhất, số bán hôm trước, cùng thứ tuần trước và thứ trong tuần.
+                Trung bình 7 ngày là cách đơn giản: cộng số bán 7 ngày gần nhất rồi chia 7. Các cách được tính cùng lúc để so sánh.
               </p>
               <p>AI chỉ dùng số bán trước 8:00 sáng, và không tính những ngày trước khi sản phẩm có đơn đầu tiên. Đổi cách tính ở tab "Cài đặt AI"; thay đổi áp dụng từ ngày bán sau, vì dự báo đã chốt thì không sửa.</p>
               <p>Cột "Đã bán" cho thấy số thật sau khi ngày kết thúc: "tạm tính" trong 24 giờ đầu, "đã chốt" sau đó và không đổi nữa.</p>
@@ -292,7 +303,7 @@ function SkuHistoryCard({ row, date, mainMethod }: { row: AiSkuForecastRow; date
   const before = past.slice(0, past.length - emptyRun);
   const usual = before.length > 0 ? before.reduce((sum, p) => sum + p.sold, 0) / before.length : 0;
   const suspicious = emptyRun >= 3 && usual >= 1;
-  const mean7 = row.status === 'ok' && mainMethod === 'poisson' ? mean7Of(row) : undefined;
+  const mean7 = row.status === 'ok' && mainMethod !== undefined && mainMethod !== 'mean7' ? mean7Of(row) : undefined;
 
   return (
     <ChartCard label={`Lịch sử bán của ${row.sku}`} title={<>Lịch sử bán · <span className="font-mono text-base">{row.sku}</span></>}

@@ -1,0 +1,8500 @@
+{
+"source": "ml-forecasting/ai01/may_mo_phong.py (cost_gap ver=1, h=2, gamma=1, eps=1e-3)",
+"cases": [
+{
+"stock": 0,
+"mu": 0.4977617284688218,
+"alpha": 0.0,
+"weights": [
+0.10990743989532742,
+0.003879505960097675,
+0.47395683602683303,
+0.4122562181177419
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.04825071969137655,
+"quota": [
+0,
+0,
+0,
+0
+],
+"split": true
+},
+{
+"stock": 5,
+"mu": 1.8323036179814427,
+"alpha": 0.0,
+"weights": [
+0.457196313198975,
+0.542803686801025
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.03878847700574515,
+"expected_served": 1.8174475240521022,
+"gap": -0.02042790214333457,
+"quota": [
+2,
+3
+],
+"split": false
+},
+{
+"stock": 2,
+"mu": 0.4989734689752941,
+"alpha": 0.0,
+"weights": [
+0.2247382175748772,
+0.7752617824251228
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.08989285911066788,
+"expected_served": 0.4827392571783495,
+"gap": -0.047569156798523485,
+"quota": [
+1,
+1
+],
+"split": false
+},
+{
+"stock": 7,
+"mu": 16.987964601006773,
+"alpha": 0.0,
+"weights": [
+0.024275787167505426,
+0.9757242128324946
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.9979208002156613,
+"expected_served": 6.997005266098116,
+"gap": 8.67107381567002,
+"quota": [
+1,
+6
+],
+"split": true
+},
+{
+"stock": 14,
+"mu": 1.8149813123000174,
+"alpha": 0.07084623793724555,
+"weights": [
+0.8720882385974107,
+0.12791176140258942
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 3.1104363988898424e-07,
+"expected_served": 1.8149812294169037,
+"gap": -0.00015252657937489455,
+"quota": [
+11,
+3
+],
+"split": false
+},
+{
+"stock": 2,
+"mu": 0.23686175653744945,
+"alpha": 0.0,
+"weights": [
+0.028734421278513344,
+0.6927885312235595,
+0.2784770474979271
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.0239919322009645,
+"expected_served": 0.23489156375612277,
+"gap": -0.0116109328362247,
+"quota": [
+0,
+1,
+1
+],
+"split": false
+},
+{
+"stock": 10,
+"mu": 3.1249885728208358,
+"alpha": 0.0,
+"weights": [
+0.604561098565821,
+0.39543890143417904
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.001484917355673831,
+"expected_served": 3.124443743823295,
+"gap": 0.00710662224793749,
+"quota": [
+6,
+4
+],
+"split": true
+},
+{
+"stock": 19,
+"mu": 21.622973092648888,
+"alpha": 0.26242491672239976,
+"weights": [
+0.8122390815650592,
+0.18776091843494078
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.5390834524767818,
+"expected_served": 15.688993875407354,
+"gap": 0.33045106236029087,
+"quota": [
+15,
+4
+],
+"split": true
+},
+{
+"stock": 905,
+"mu": 112.99410620314755,
+"alpha": 0.0,
+"weights": [
+0.055704891729266924,
+0.350840467077497,
+0.5476959564161266,
+0.045758684777109676
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.0,
+"expected_served": 112.99410620314755,
+"gap": 0.0,
+"quota": [
+51,
+317,
+495,
+42
+],
+"split": false
+},
+{
+"stock": 1,
+"mu": 0.09333290829779782,
+"alpha": 0.0,
+"weights": [
+0.44814968245260084,
+0.551850317547399
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.08910979309376328,
+"expected_served": 0.08910979309376328,
+"gap": -0.036388113772860164,
+"quota": [
+0,
+1
+],
+"split": false
+},
+{
+"stock": 1,
+"mu": 0.09206816726870348,
+"alpha": 0.0,
+"weights": [
+0.07373557394032525,
+0.9262644260596747
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.08795702405259821,
+"expected_served": 0.08795702405259821,
+"gap": -0.0062119530315975025,
+"quota": [
+0,
+1
+],
+"split": false
+},
+{
+"stock": 2,
+"mu": 3.007826321070175,
+"alpha": 0.0,
+"weights": [
+0.24649516462234658,
+0.7362072266455206,
+0.01729760873213261
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.8020176297301232,
+"expected_served": 1.752618690153068,
+"gap": 0.8129862844172724,
+"quota": [
+1,
+1,
+0
+],
+"split": true
+},
+{
+"stock": 1,
+"mu": 0.5365380813131599,
+"alpha": 0.0,
+"weights": [
+0.17144115627970444,
+0.25581801931846065,
+0.2558498356987079,
+0.316890988703127
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.41523082444390563,
+"expected_served": 0.41523082444390563,
+"gap": -0.25589365524186414,
+"quota": [
+0,
+0,
+0,
+1
+],
+"split": false
+},
+{
+"stock": 160,
+"mu": 106.2805087941309,
+"alpha": 0.0,
+"weights": [
+0.5050119817504058,
+0.15437205385233435,
+0.1716531944858748,
+0.16896276991138492
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 7.270424035362916e-07,
+"expected_served": 106.28050746686206,
+"gap": -0.10745648759160786,
+"quota": [
+80,
+25,
+28,
+27
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 2.95448423356326,
+"alpha": 0.0,
+"weights": [
+0.18710299331759206,
+0.22268009965742416,
+0.016920230201843512,
+0.5732966768231402
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.04562161474543779,
+"quota": [
+0,
+0,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 4,
+"mu": 1.2733236332939142,
+"alpha": 0.1222586618395939,
+"weights": [
+0.33962940456911855,
+0.36646549709898213,
+0.2939050983318994
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.05242849307709894,
+"expected_served": 1.2503466456767798,
+"gap": -0.1496768545295891,
+"quota": [
+1,
+2,
+1
+],
+"split": false
+},
+{
+"stock": 23,
+"mu": 29.36036510334696,
+"alpha": 1.0214763886013876,
+"weights": [
+0.05761434176189726,
+0.3993921303329264,
+0.5009756037287662,
+0.04201792417641005
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.4603986883224401,
+"expected_served": 15.68722062197705,
+"gap": 2.502727798347342,
+"quota": [
+2,
+9,
+10,
+2
+],
+"split": true
+},
+{
+"stock": 70,
+"mu": 22.70039692675975,
+"alpha": 0.0,
+"weights": [
+0.25006582325152815,
+0.2436711485226706,
+0.03293693864332618,
+0.47332608958247513
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 1.4167845961422227e-15,
+"expected_served": 22.700396926759744,
+"gap": -0.00033802857457425074,
+"quota": [
+18,
+17,
+3,
+32
+],
+"split": false
+},
+{
+"stock": 58,
+"mu": 19.662400664919357,
+"alpha": 0.0,
+"weights": [
+0.36722256806863185,
+0.1828911972722702,
+0.1385613518868054,
+0.3113248827722926
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 1.9714420127429713e-12,
+"expected_served": 19.662400664918394,
+"gap": -0.003275455161764771,
+"quota": [
+21,
+11,
+8,
+18
+],
+"split": false
+},
+{
+"stock": 386,
+"mu": 48.2769651542289,
+"alpha": 0.0,
+"weights": [
+0.7775594603743711,
+0.166442057780108,
+0.05599848184552089
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.0,
+"expected_served": 48.2769651542289,
+"gap": -6.189812063098397e-27,
+"quota": [
+299,
+65,
+22
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 0.3566073091951207,
+"alpha": 0.0,
+"weights": [
+0.22111935010619588,
+0.7788806498938042
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.12281441793948158,
+"quota": [
+0,
+0
+],
+"split": false
+},
+{
+"stock": 2,
+"mu": 1.6286254908427937,
+"alpha": 0.0,
+"weights": [
+0.6774788975724738,
+0.020158572818710824,
+0.013323354104071625,
+0.2890391755047439
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 0.48426613307578936,
+"expected_served": 1.2880670667877823,
+"gap": -0.18878751434559193,
+"quota": [
+1,
+0,
+0,
+1
+],
+"split": false
+},
+{
+"stock": 16,
+"mu": 21.626840773152637,
+"alpha": 0.04021150289308333,
+"weights": [
+0.2529826470697931,
+0.3156535799765621,
+0.2028198852806525,
+0.22854388767299236
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.8330333215910163,
+"expected_served": 15.465435244478895,
+"gap": 166.81587915098433,
+"quota": [
+4,
+5,
+3,
+4
+],
+"split": true
+},
+{
+"stock": 41,
+"mu": 26.01653707476177,
+"alpha": 0.02693517095953744,
+"weights": [
+0.40964788468704816,
+0.18179512387502425,
+0.23221890648295465,
+0.176338084954973
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 0.022538200950653703,
+"expected_served": 25.955514567934337,
+"gap": 0.021108229052978253,
+"quota": [
+16,
+8,
+10,
+7
+],
+"split": true
+},
+{
+"stock": 2,
+"mu": 3.318658483069035,
+"alpha": 0.0,
+"weights": [
+0.40283656756309144,
+0.5971634324369085
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.8436586725389504,
+"expected_served": 1.8074573086029102,
+"gap": -0.19842007842975073,
+"quota": [
+1,
+1
+],
+"split": false
+},
+{
+"stock": 174,
+"mu": 21.93118579672528,
+"alpha": 0.40136868623456246,
+"weights": [
+0.3348868826885419,
+0.36449582852691104,
+0.30061728878454697
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 4.4434740310447017e-07,
+"expected_served": 21.931181567499888,
+"gap": -5.986340564503449e-08,
+"quota": [
+58,
+63,
+53
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 0.06936177369923525,
+"alpha": 0.0,
+"weights": [
+0.2880179872217855,
+0.11239690986005152,
+0.17376513974702915,
+0.4258199631711338
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 8.946043930580826e-05,
+"quota": [
+0,
+0,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 6,
+"mu": 7.145957012503837,
+"alpha": 0.261079743936214,
+"weights": [
+0.2460331071399226,
+0.33112330342685725,
+0.14447313913799703,
+0.27837045029522317
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.5831070375955345,
+"expected_served": 4.8353558360805895,
+"gap": 0.1627545196378848,
+"quota": [
+1,
+2,
+1,
+2
+],
+"split": true
+},
+{
+"stock": 1,
+"mu": 0.436579371026895,
+"alpha": 0.0,
+"weights": [
+0.7202891239193296,
+0.1092531357675982,
+0.17045774031307193
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.3537567971360594,
+"expected_served": 0.3537567971360594,
+"gap": -0.0724674908508608,
+"quota": [
+1,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 38,
+"mu": 45.674127475768714,
+"alpha": 0.0,
+"weights": [
+0.01711106845725474,
+0.9828889315427451
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.8893401257048451,
+"expected_served": 37.61124414703486,
+"gap": 0.28826944488330253,
+"quota": [
+2,
+36
+],
+"split": true
+},
+{
+"stock": 37,
+"mu": 44.94369844439456,
+"alpha": 0.0,
+"weights": [
+0.43559905535786103,
+0.09229949290175533,
+0.06512864184446283,
+0.4069728098959206
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.8991272751321139,
+"expected_served": 36.65470626860812,
+"gap": -1.5300928217187875,
+"quota": [
+15,
+4,
+3,
+15
+],
+"split": false
+},
+{
+"stock": 6,
+"mu": 0.7619591230087132,
+"alpha": 0.0,
+"weights": [
+0.19403451926405968,
+0.28859615991424253,
+0.2889041287400164,
+0.22846519208168126
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.00014211051591968372,
+"expected_served": 0.7619423118127702,
+"gap": -0.02788692495799953,
+"quota": [
+1,
+2,
+2,
+1
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 0.7305780359938198,
+"alpha": 1.266854925572983,
+"weights": [
+0.7746714610651962,
+0.22532853893480376
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.0009536298772089438,
+"quota": [
+0,
+0
+],
+"split": false
+},
+{
+"stock": 7,
+"mu": 17.78433810538063,
+"alpha": 0.02087077367456239,
+"weights": [
+0.20746512445859952,
+0.17744096824182715,
+0.16394685728199485,
+0.45114705001757854
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 0.9960834945853638,
+"expected_served": 6.9939275322058965,
+"gap": 0.8235993969154517,
+"quota": [
+2,
+2,
+1,
+2
+],
+"split": true
+},
+{
+"stock": 69,
+"mu": 8.767543074577524,
+"alpha": 0.0,
+"weights": [
+0.34900559370028156,
+0.48887828892529017,
+0.16211611737442827
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.0,
+"expected_served": 8.767543074577524,
+"gap": -1.7789487468545836e-16,
+"quota": [
+24,
+33,
+12
+],
+"split": false
+},
+{
+"stock": 1,
+"mu": 0.1093481084265778,
+"alpha": 0.0,
+"weights": [
+0.028764566691805157,
+0.7691864352174855,
+0.12240074030946814,
+0.07964825778124109
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.10358168759010697,
+"expected_served": 0.10358168759010697,
+"gap": -0.022909394884973202,
+"quota": [
+0,
+1,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 213,
+"mu": 26.42878583110526,
+"alpha": 0.0,
+"weights": [
+0.042292125889254,
+0.03417624371972313,
+0.9235316303910229
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.0,
+"expected_served": 26.42878583110526,
+"gap": -2.673019176647608e-12,
+"quota": [
+10,
+8,
+195
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 0.2574550559548265,
+"alpha": 0.0,
+"weights": [
+0.8090935143445368,
+0.1909064856554631
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.0020058703320581695,
+"quota": [
+0,
+0
+],
+"split": false
+},
+{
+"stock": 1,
+"mu": 1.5629759167481512,
+"alpha": 0.0,
+"weights": [
+0.5013635820202004,
+0.49863641797979963
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.7904883466842668,
+"expected_served": 0.7904883466842668,
+"gap": 0.3558401787690756,
+"quota": [
+1,
+0
+],
+"split": true
+},
+{
+"stock": 4,
+"mu": 1.8187059721974892,
+"alpha": 0.0,
+"weights": [
+0.24098066981152017,
+0.6306921186290328,
+0.12832721155944707
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.11173254841233007,
+"expected_served": 1.766595782677367,
+"gap": -0.14258956370523965,
+"quota": [
+1,
+2,
+1
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 0.057224699317105464,
+"alpha": 0.0,
+"weights": [
+0.37542483678296495,
+0.3299056483432588,
+0.2946695148737762
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.00017594895481091606,
+"quota": [
+0,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 6,
+"mu": 7.02543029497719,
+"alpha": 0.0,
+"weights": [
+0.19159189765260776,
+0.06392948791977833,
+0.744478614427614
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.7025277902427305,
+"expected_served": 5.414297501178416,
+"gap": -0.14421967277834227,
+"quota": [
+2,
+1,
+3
+],
+"split": false
+},
+{
+"stock": 135,
+"mu": 44.80130254921208,
+"alpha": 0.0,
+"weights": [
+0.38909483640274034,
+0.1380172085384927,
+0.4728879550587669
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 1.090057584271829e-27,
+"expected_served": 44.80130254921209,
+"gap": -1.1134033840676238e-05,
+"quota": [
+52,
+19,
+64
+],
+"split": false
+},
+{
+"stock": 3,
+"mu": 0.1770604912122225,
+"alpha": 1.0480003206789543,
+"weights": [
+0.4914641349527032,
+0.35463332173766177,
+0.153902543309635
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.0035405494068417903,
+"expected_served": 0.17641181153710064,
+"gap": -0.010209992545973288,
+"quota": [
+1,
+1,
+1
+],
+"split": false
+},
+{
+"stock": 4,
+"mu": 6.09807471961463,
+"alpha": 0.07964361937398325,
+"weights": [
+0.35573465526615355,
+0.6442653447338464
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.8013511810311343,
+"expected_served": 3.66044703378039,
+"gap": 0.17886692210427235,
+"quota": [
+2,
+2
+],
+"split": true
+},
+{
+"stock": 65,
+"mu": 21.127553092166394,
+"alpha": 0.0,
+"weights": [
+0.2390719121074338,
+0.39502600295636303,
+0.36590208493620313
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 1.5469059215884236e-14,
+"expected_served": 21.12755309216639,
+"gap": -2.3952860074484126e-09,
+"quota": [
+16,
+25,
+24
+],
+"split": false
+},
+{
+"stock": 2,
+"mu": 0.9207258405431012,
+"alpha": 0.6700718078900312,
+"weights": [
+0.24674200074562952,
+0.25607482060840897,
+0.16174660229383117,
+0.3354365763521303
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 0.23390209287807212,
+"expected_served": 0.7457614619269153,
+"gap": -0.1310627872119273,
+"quota": [
+0,
+1,
+0,
+1
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 0.45889067306295855,
+"alpha": 0.0,
+"weights": [
+0.29112468845888984,
+0.4886820406110843,
+0.22019327093002594
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.35349247962874203,
+"quota": [
+0,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 2,
+"mu": 0.15193233817550708,
+"alpha": 0.0,
+"weights": [
+0.9560360994653406,
+0.04396390053465945
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.010436667905137881,
+"expected_served": 0.1513902644834003,
+"gap": -0.0021897708824789304,
+"quota": [
+1,
+1
+],
+"split": false
+},
+{
+"stock": 40,
+"mu": 5.186084580939999,
+"alpha": 0.0,
+"weights": [
+0.5917243518414901,
+0.4082756481585098
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 3.0715546066057933e-22,
+"expected_served": 5.186084580939999,
+"gap": -2.3005425667462136e-21,
+"quota": [
+23,
+17
+],
+"split": false
+},
+{
+"stock": 1,
+"mu": 0.08505803324615362,
+"alpha": 0.0,
+"weights": [
+0.45329063095137717,
+0.11978056315503309,
+0.4269288058935898
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.08154101830135904,
+"expected_served": 0.08154101830135904,
+"gap": -0.04352564619334317,
+"quota": [
+1,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 762,
+"mu": 95.10105550392775,
+"alpha": 0.0,
+"weights": [
+0.644273551696396,
+0.35572644830360406
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.0,
+"expected_served": 95.10105550392775,
+"gap": 0.0,
+"quota": [
+491,
+271
+],
+"split": false
+},
+{
+"stock": 3,
+"mu": 0.496138727074265,
+"alpha": 0.0,
+"weights": [
+0.04426911215494157,
+0.9557308878450584
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.01409662524579622,
+"expected_served": 0.4942547475035923,
+"gap": -0.0015813367291900933,
+"quota": [
+1,
+2
+],
+"split": false
+},
+{
+"stock": 341,
+"mu": 42.67552596658777,
+"alpha": 0.0,
+"weights": [
+0.32492702676295054,
+0.4176168542691097,
+0.2574561189679398
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.0,
+"expected_served": 42.67552596658777,
+"gap": 0.0,
+"quota": [
+111,
+142,
+88
+],
+"split": false
+},
+{
+"stock": 3,
+"mu": 1.2276541316525122,
+"alpha": 0.0,
+"weights": [
+0.40949183743664774,
+0.17014558047041597,
+0.027306734890344023,
+0.39305584720259235
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.12656453011848473,
+"expected_served": 1.1809294486375552,
+"gap": -0.07106822984929959,
+"quota": [
+1,
+1,
+0,
+1
+],
+"split": false
+},
+{
+"stock": 1,
+"mu": 0.38261784983334646,
+"alpha": 0.0,
+"weights": [
+0.1093122281726977,
+0.7142122087271425,
+0.17647556310015977
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.3179264960090266,
+"expected_served": 0.3179264960090266,
+"gap": -0.07872340512364984,
+"quota": [
+0,
+1,
+0
+],
+"split": false
+},
+{
+"stock": 4,
+"mu": 2.2781642354827367,
+"alpha": 0.0,
+"weights": [
+0.29042241910507555,
+0.7095775808949246
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.19622847702133778,
+"expected_served": 2.155998380427501,
+"gap": -0.06047622822350308,
+"quota": [
+2,
+2
+],
+"split": false
+},
+{
+"stock": 16,
+"mu": 20.531667420049388,
+"alpha": 0.0,
+"weights": [
+0.5940713255192281,
+0.4059286744807719
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.869156880252648,
+"expected_served": 15.66930744786901,
+"gap": 0.1428493924239762,
+"quota": [
+9,
+7
+],
+"split": true
+},
+{
+"stock": 8,
+"mu": 6.215500375265124,
+"alpha": 0.0,
+"weights": [
+0.22820292436020062,
+0.1544263226801701,
+0.6173707529596294
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.2861839258309011,
+"expected_served": 5.843073441789085,
+"gap": 7.250936553304014,
+"quota": [
+2,
+2,
+4
+],
+"split": true
+},
+{
+"stock": 0,
+"mu": 0.07396241136748984,
+"alpha": 0.0,
+"weights": [
+0.917004095648721,
+0.08299590435127906
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.0006688628315075848,
+"quota": [
+0,
+0
+],
+"split": false
+},
+{
+"stock": 101,
+"mu": 102.37330749514877,
+"alpha": 0.0,
+"weights": [
+0.7527865741021018,
+0.2472134258978982
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.5671697626082897,
+"expected_served": 97.62529093604185,
+"gap": 0.03510975156575413,
+"quota": [
+76,
+25
+],
+"split": true
+},
+{
+"stock": 5,
+"mu": 3.916001054738323,
+"alpha": 0.0,
+"weights": [
+0.3946670483941718,
+0.4056266765161059,
+0.19970627508972216
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.35475733303213014,
+"expected_served": 3.5361850316142327,
+"gap": 1.3221425805533995,
+"quota": [
+2,
+2,
+1
+],
+"split": true
+},
+{
+"stock": 10,
+"mu": 36.933667516860346,
+"alpha": 0.4582251355777985,
+"weights": [
+0.37388826794288166,
+0.3051512652359523,
+0.3209604668211661
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 0.905935814768557,
+"expected_served": 9.608132398517744,
+"gap": 2.9522302893024697,
+"quota": [
+4,
+3,
+3
+],
+"split": true
+},
+{
+"stock": 2,
+"mu": 2.4065719131080567,
+"alpha": 0.4098486627766663,
+"weights": [
+0.0006782356664308648,
+0.9661231354488387,
+0.0331986288847303
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.5855455058673897,
+"expected_served": 1.3981424007460346,
+"gap": -0.44926600464704985,
+"quota": [
+0,
+1,
+1
+],
+"split": false
+},
+{
+"stock": 2,
+"mu": 0.08368439724540258,
+"alpha": 0.0,
+"weights": [
+0.27100338178035244,
+0.23385816980889854,
+0.3233931267908517,
+0.1717453216198975
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.00331218564265914,
+"expected_served": 0.08359070871560983,
+"gap": -0.03446242527884834,
+"quota": [
+1,
+0,
+1,
+0
+],
+"split": false
+},
+{
+"stock": 3,
+"mu": 2.7310285335040625,
+"alpha": 0.0,
+"weights": [
+0.05168135026757759,
+0.1088496979329794,
+0.0012841618455835928,
+0.8381847899538595
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 0.5139455642734727,
+"expected_served": 2.2057084392240407,
+"gap": 0.47858086934060395,
+"quota": [
+1,
+1,
+0,
+1
+],
+"split": true
+},
+{
+"stock": 20,
+"mu": 60.61756266115083,
+"alpha": 0.0,
+"weights": [
+0.40850674982556984,
+0.5914932501744301
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 0.999999999585732,
+"expected_served": 19.999999999408413,
+"gap": 0.054247842553853724,
+"quota": [
+8,
+12
+],
+"split": true
+},
+{
+"stock": 8,
+"mu": 8.249398968543355,
+"alpha": 0.0555263422386295,
+"weights": [
+0.7750999844110413,
+0.05067966481552035,
+0.17422035077343828
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.5503245873161937,
+"expected_served": 6.762759144464699,
+"gap": -0.07845983806106785,
+"quota": [
+5,
+1,
+2
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 1.933483542626041,
+"alpha": 2.6183153127729404,
+"weights": [
+0.7992057264336538,
+0.0947116360244418,
+0.10608263754190433
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.0030378983278197373,
+"quota": [
+0,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 1,
+"mu": 0.4057450523512338,
+"alpha": 0.0,
+"weights": [
+0.12672438101917083,
+0.22583322969409195,
+0.33826854453701977,
+0.3091738447497175
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.33351993670822394,
+"expected_served": 0.33351993670822394,
+"gap": -0.2052200980428527,
+"quota": [
+0,
+0,
+1,
+0
+],
+"split": false
+},
+{
+"stock": 2,
+"mu": 0.4449758128471684,
+"alpha": 0.0,
+"weights": [
+0.600550306318624,
+0.399449693681376
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.07400202386429214,
+"expected_served": 0.43316224792982233,
+"gap": -0.03369903240914755,
+"quota": [
+1,
+1
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 0.10901680196522287,
+"alpha": 0.0,
+"weights": [
+0.5319310113433159,
+0.0066241071117936505,
+0.4614448815448906
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.002364897891914334,
+"quota": [
+0,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 3,
+"mu": 5.231897618290193,
+"alpha": 0.0,
+"weights": [
+0.08425130676543584,
+0.9157486932345643
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.893569173188029,
+"expected_served": 2.85492642510724,
+"gap": -0.5433877067517484,
+"quota": [
+1,
+2
+],
+"split": false
+},
+{
+"stock": 66,
+"mu": 8.248013427541679,
+"alpha": 0.0,
+"weights": [
+0.2758911216013063,
+0.3018279962107013,
+0.19440054564345666,
+0.22788033654453574
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.0,
+"expected_served": 8.248013427541679,
+"gap": -2.3728716769255698e-09,
+"quota": [
+18,
+20,
+13,
+15
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 0.08376006067950112,
+"alpha": 0.0,
+"weights": [
+0.22860031630555216,
+0.430622273848898,
+0.3407774098455499
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 1.2079854849130404e-05,
+"quota": [
+0,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 5,
+"mu": 1.0571019915537654,
+"alpha": 0.0,
+"weights": [
+0.06763112612285016,
+0.93236887387715
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.004612464312340413,
+"expected_served": 1.0561776333974378,
+"gap": -0.005651284305529872,
+"quota": [
+1,
+4
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 0.4209526510103897,
+"alpha": 0.0,
+"weights": [
+0.5336424716956291,
+0.16048872150248938,
+0.18619280671957716,
+0.11967600008230436
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 1.235103197436292,
+"quota": [
+0,
+0,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 1,
+"mu": 0.5226912834125638,
+"alpha": 0.0,
+"weights": [
+0.1870819818375584,
+0.8129180181624415
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.40707732419111486,
+"expected_served": 0.40707732419111486,
+"gap": -0.05919275960429134,
+"quota": [
+0,
+1
+],
+"split": false
+},
+{
+"stock": 3,
+"mu": 0.1738309853924973,
+"alpha": 0.03011091796305912,
+"weights": [
+0.08856235876551931,
+0.2552538514392218,
+0.656183789795259
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.0008302300263521549,
+"expected_served": 0.17379063921270085,
+"gap": -0.000417394006555418,
+"quota": [
+1,
+1,
+1
+],
+"split": false
+},
+{
+"stock": 10,
+"mu": 35.59070202956983,
+"alpha": 0.08717139540943701,
+"weights": [
+0.5927600562464261,
+0.40723994375357375
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.9978817578060684,
+"expected_served": 9.995539195772091,
+"gap": 1.4212008503445304,
+"quota": [
+6,
+4
+],
+"split": true
+},
+{
+"stock": 194,
+"mu": 65.07140600214439,
+"alpha": 0.2811061050765272,
+"weights": [
+0.8392704723918835,
+0.16072952760811673
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 0.004424929507281018,
+"expected_served": 64.9694140615328,
+"gap": 0.009552587233455916,
+"quota": [
+162,
+32
+],
+"split": true
+},
+{
+"stock": 10,
+"mu": 3.7829431916362743,
+"alpha": 0.02782015906978784,
+"weights": [
+0.5256692191337073,
+0.4743307808662927
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.008579683257839865,
+"expected_served": 3.7778590156498604,
+"gap": -0.03822971004418538,
+"quota": [
+5,
+5
+],
+"split": false
+},
+{
+"stock": 831,
+"mu": 104.04141982952697,
+"alpha": 0.0,
+"weights": [
+0.33347620509636006,
+0.284879545286871,
+0.24648675527825623,
+0.13515749433851265
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.0,
+"expected_served": 104.04141982952697,
+"gap": -1.4210854715202004e-14,
+"quota": [
+277,
+236,
+205,
+113
+],
+"split": false
+},
+{
+"stock": 335,
+"mu": 111.00614037343657,
+"alpha": 0.0,
+"weights": [
+0.44739662906037164,
+0.40011014465626465,
+0.1524932262833638
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.0,
+"expected_served": 111.00614037343657,
+"gap": -2.7995383788947947e-12,
+"quota": [
+149,
+134,
+52
+],
+"split": false
+},
+{
+"stock": 15,
+"mu": 1.8179180944732354,
+"alpha": 2.1391799155685964,
+"weights": [
+0.22577898271887117,
+0.13602183743234045,
+0.39314099023007326,
+0.24505818961871512
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.008386110057842141,
+"expected_served": 1.7888503430618665,
+"gap": -0.04456824059360566,
+"quota": [
+3,
+3,
+5,
+4
+],
+"split": false
+},
+{
+"stock": 166,
+"mu": 20.689651813887124,
+"alpha": 0.0,
+"weights": [
+0.47268261102425846,
+0.5273173889757415
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.0,
+"expected_served": 20.689651813887124,
+"gap": 0.0,
+"quota": [
+79,
+87
+],
+"split": false
+},
+{
+"stock": 1,
+"mu": 0.6232726295116977,
+"alpha": 2.35043572083189,
+"weights": [
+0.6125069870131347,
+0.3874930129868653
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.3187553070521065,
+"expected_served": 0.3187553070521065,
+"gap": -0.08012846136470256,
+"quota": [
+1,
+0
+],
+"split": false
+},
+{
+"stock": 8,
+"mu": 6.311418962770277,
+"alpha": 0.0,
+"weights": [
+0.4466113951252192,
+0.5533886048747808
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.2998914449454426,
+"expected_served": 5.910885504342497,
+"gap": -0.11530021576840618,
+"quota": [
+4,
+4
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 0.1374672855308555,
+"alpha": 0.0,
+"weights": [
+0.11838688785090255,
+0.1691432930635775,
+0.2222727895401451,
+0.49019702954537503
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 3.274565950456364e-05,
+"quota": [
+0,
+0,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 15,
+"mu": 52.05792211517623,
+"alpha": 0.09457886737078268,
+"weights": [
+0.2822563327915964,
+0.6065950783626384,
+0.11114858884576545
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.9978945630820831,
+"expected_served": 14.994239148575685,
+"gap": 2.3235846505625823,
+"quota": [
+5,
+8,
+2
+],
+"split": true
+},
+{
+"stock": 7,
+"mu": 2.375730479841592,
+"alpha": 0.0,
+"weights": [
+0.4767828116239982,
+0.11673032705447663,
+0.2693858610516927,
+0.13710100026983232
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.011020274625046896,
+"expected_served": 2.3715493854202383,
+"gap": -0.14634035772431805,
+"quota": [
+3,
+1,
+2,
+1
+],
+"split": false
+},
+{
+"stock": 6,
+"mu": 0.43864120446929666,
+"alpha": 0.0,
+"weights": [
+0.534744318491667,
+0.4652556815083329
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 6.802889288724392e-06,
+"expected_served": 0.4386407574317198,
+"gap": -3.2452079718028293e-06,
+"quota": [
+3,
+3
+],
+"split": true
+},
+{
+"stock": 73,
+"mu": 73.35970014720813,
+"alpha": 1.4042494141728272,
+"weights": [
+0.1476480751444546,
+0.5833061891608264,
+0.2690457356947189
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.34819485048250415,
+"expected_served": 42.063385247288274,
+"gap": -0.031930720856227446,
+"quota": [
+11,
+42,
+20
+],
+"split": false
+},
+{
+"stock": 22,
+"mu": 75.14102020702546,
+"alpha": 0.0,
+"weights": [
+0.47724121840698897,
+0.5227587815930109
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.9999999999998447,
+"expected_served": 21.99999999999979,
+"gap": 15.621945192201242,
+"quota": [
+11,
+11
+],
+"split": true
+},
+{
+"stock": 1,
+"mu": 0.5108995093815677,
+"alpha": 0.0,
+"weights": [
+0.24247023779866084,
+0.7575297622013393
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.40004432973166126,
+"expected_served": 0.40004432973166126,
+"gap": -0.07879570397510326,
+"quota": [
+0,
+1
+],
+"split": false
+},
+{
+"stock": 2,
+"mu": 0.057928891273096396,
+"alpha": 0.0,
+"weights": [
+0.23621050652026906,
+0.25166683267450496,
+0.19967365086000874,
+0.3124490099452171
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.0016144659580713172,
+"expected_served": 0.05789741438905149,
+"gap": -0.025487345855483335,
+"quota": [
+0,
+1,
+0,
+1
+],
+"split": false
+},
+{
+"stock": 43,
+"mu": 52.70851548770968,
+"alpha": 0.0,
+"weights": [
+0.23243277673568546,
+0.33294768243806794,
+0.041910839175066564,
+0.3927087016511798
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.9238971973575992,
+"expected_served": 42.73381737995225,
+"gap": 106.8166276014515,
+"quota": [
+10,
+14,
+3,
+16
+],
+"split": true
+},
+{
+"stock": 2,
+"mu": 0.7259935109658466,
+"alpha": 0.07436054165421262,
+"weights": [
+0.4527070345242988,
+0.5472929654757013
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 0.16727512155792335,
+"expected_served": 0.6741907289415333,
+"gap": -0.07133725957703585,
+"quota": [
+1,
+1
+],
+"split": false
+},
+{
+"stock": 22,
+"mu": 76.97060470495575,
+"alpha": 0.06845184178367282,
+"weights": [
+0.6500601613219226,
+0.34993983867807726
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.9996899563722678,
+"expected_served": 21.99907702391902,
+"gap": 0.32385740330229346,
+"quota": [
+14,
+8
+],
+"split": true
+},
+{
+"stock": 13,
+"mu": 11.442696370766345,
+"alpha": 0.0,
+"weights": [
+0.502284369552628,
+0.497715630447372
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.36057748968190184,
+"expected_served": 10.712910561152645,
+"gap": -0.5344864885031482,
+"quota": [
+7,
+6
+],
+"split": false
+},
+{
+"stock": 5,
+"mu": 3.1825113163381986,
+"alpha": 0.0,
+"weights": [
+0.48699140415224723,
+0.5130085958477528
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.21627974139678127,
+"expected_served": 3.0113214822121757,
+"gap": 0.08496310035764115,
+"quota": [
+2,
+3
+],
+"split": true
+},
+{
+"stock": 0,
+"mu": 0.2975735346795437,
+"alpha": 0.0,
+"weights": [
+0.4301338832007826,
+0.21520788383526682,
+0.35465823296395055
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.0013677455275209994,
+"quota": [
+0,
+0,
+0
+],
+"split": true
+},
+{
+"stock": 4,
+"mu": 1.6259740101613158,
+"alpha": 0.0,
+"weights": [
+0.4086437910244934,
+0.3446905811271747,
+0.24666562784833185
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.08243394891615323,
+"expected_served": 1.5925075965466071,
+"gap": -0.04751928008154502,
+"quota": [
+2,
+1,
+1
+],
+"split": false
+},
+{
+"stock": 4,
+"mu": 1.9332292873447308,
+"alpha": 0.0,
+"weights": [
+0.009548706404592062,
+0.9843163880972114,
+0.00613490549819654
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.1310335217834741,
+"expected_served": 1.8672305505970104,
+"gap": -0.416089263759866,
+"quota": [
+1,
+2,
+1
+],
+"split": false
+},
+{
+"stock": 2,
+"mu": 0.5262277474765151,
+"alpha": 0.0,
+"weights": [
+0.16674075656350337,
+0.13103911786318062,
+0.7022201255733159
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.098259578165851,
+"expected_served": 0.5074300487426714,
+"gap": -0.11443082554728216,
+"quota": [
+1,
+0,
+1
+],
+"split": false
+},
+{
+"stock": 2,
+"mu": 1.9580415266767337,
+"alpha": 0.0,
+"weights": [
+0.6920221558302178,
+0.0913406486676045,
+0.2166371955021777
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.5825181145258284,
+"expected_served": 1.4413835558290817,
+"gap": -0.19790069860079118,
+"quota": [
+1,
+0,
+1
+],
+"split": false
+},
+{
+"stock": 56,
+"mu": 56.800009643782985,
+"alpha": 0.0,
+"weights": [
+0.15590207639968476,
+0.8440979236003153
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.5599769365038756,
+"expected_served": 53.38787760581482,
+"gap": 24.634655132271632,
+"quota": [
+9,
+47
+],
+"split": true
+},
+{
+"stock": 52,
+"mu": 62.19561945470654,
+"alpha": 0.0,
+"weights": [
+0.1791484821929714,
+0.38899697026673097,
+0.4318545475402977
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.9156387552031666,
+"expected_served": 51.675301354677316,
+"gap": -0.44140173059655585,
+"quota": [
+10,
+20,
+22
+],
+"split": false
+},
+{
+"stock": 944,
+"mu": 117.78323211286562,
+"alpha": 0.0,
+"weights": [
+0.19118764867417318,
+0.13494267602146054,
+0.44226833132602406,
+0.23160134397834228
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.0,
+"expected_served": 117.78323211286562,
+"gap": 0.0,
+"quota": [
+181,
+128,
+417,
+218
+],
+"split": false
+},
+{
+"stock": 5,
+"mu": 0.9366173066143798,
+"alpha": 0.07257094707602717,
+"weights": [
+0.24358352850280968,
+0.3770753028193309,
+0.3793411686778594
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.0041873155196901725,
+"expected_served": 0.9356292858365753,
+"gap": -0.03857973082212371,
+"quota": [
+1,
+2,
+2
+],
+"split": false
+},
+{
+"stock": 26,
+"mu": 3.119078176153519,
+"alpha": 2.33636131588813,
+"weights": [
+0.24940544582678967,
+0.27172933173748587,
+0.24177484877946348,
+0.2370903736562609
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.007820966747977422,
+"expected_served": 3.0684802356581713,
+"gap": -0.043565404046226074,
+"quota": [
+7,
+7,
+6,
+6
+],
+"split": false
+},
+{
+"stock": 2,
+"mu": 0.05506132814194437,
+"alpha": 0.0,
+"weights": [
+0.7168167014981163,
+0.28318329850188373
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 0.0014613631306921364,
+"expected_served": 0.05503425957281454,
+"gap": -0.0005902805391949687,
+"quota": [
+1,
+1
+],
+"split": true
+},
+{
+"stock": 22,
+"mu": 22.287593350621446,
+"alpha": 1.107688611726327,
+"weights": [
+0.20971651957223683,
+0.31169388924809716,
+0.14403528888715442,
+0.3345543022925115
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.3733739660970848,
+"expected_served": 13.454404351008687,
+"gap": -0.32173291827954864,
+"quota": [
+5,
+7,
+3,
+7
+],
+"split": false
+},
+{
+"stock": 7,
+"mu": 0.7670937926560364,
+"alpha": 0.0,
+"weights": [
+0.1577910863540942,
+0.028215583335282443,
+0.6553177085664809,
+0.15867562174414238
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 1.5908215787940916e-05,
+"expected_served": 0.7670921466901721,
+"gap": -0.0008459420029295094,
+"quota": [
+1,
+1,
+3,
+2
+],
+"split": true
+},
+{
+"stock": 88,
+"mu": 59.29245930670079,
+"alpha": 2.408272923681795,
+"weights": [
+0.5582577718679641,
+0.2218359190443669,
+0.1563753962135861,
+0.06353091287408295
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.2194207706296043,
+"expected_served": 35.91115701876953,
+"gap": -0.2922511887518915,
+"quota": [
+48,
+20,
+14,
+6
+],
+"split": false
+},
+{
+"stock": 399,
+"mu": 49.96508492922742,
+"alpha": 0.0,
+"weights": [
+0.4813823691779871,
+0.5186176308220131
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.0,
+"expected_served": 49.96508492922742,
+"gap": 0.0,
+"quota": [
+192,
+207
+],
+"split": false
+},
+{
+"stock": 200,
+"mu": 25.00043145445784,
+"alpha": 0.0,
+"weights": [
+0.5363231168706077,
+0.4636768831293923
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 0.0,
+"expected_served": 25.00043145445784,
+"gap": 0.0,
+"quota": [
+107,
+93
+],
+"split": true
+},
+{
+"stock": 5,
+"mu": 2.0776738104488053,
+"alpha": 0.0,
+"weights": [
+0.5857329964536412,
+0.40328376024144313,
+0.01098324330491572
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.05993305558342664,
+"expected_served": 2.050816843763966,
+"gap": -0.20825122661203516,
+"quota": [
+2,
+2,
+1
+],
+"split": false
+},
+{
+"stock": 20,
+"mu": 5.893376906524474,
+"alpha": 0.0,
+"weights": [
+0.26802096550754456,
+0.48173239990688466,
+0.25024663458557095
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 3.999165116368117e-06,
+"expected_served": 5.893375414561889,
+"gap": -8.913948101331941e-05,
+"quota": [
+6,
+9,
+5
+],
+"split": false
+},
+{
+"stock": 15,
+"mu": 5.316724345468388,
+"alpha": 0.0,
+"weights": [
+0.36642580750054266,
+0.3518877921935828,
+0.2816864003058746
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.00042557321852708765,
+"expected_served": 5.316527813911427,
+"gap": -0.002295389110414424,
+"quota": [
+6,
+5,
+4
+],
+"split": false
+},
+{
+"stock": 1,
+"mu": 2.059755226535151,
+"alpha": 0.0,
+"weights": [
+0.006978441308302805,
+0.009587022708150395,
+0.9834345359835469
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.872514828936906,
+"expected_served": 0.872514828936906,
+"gap": -0.0040443938703670175,
+"quota": [
+0,
+0,
+1
+],
+"split": false
+},
+{
+"stock": 14,
+"mu": 11.681921342465367,
+"alpha": 0.0,
+"weights": [
+0.6508090821603844,
+0.3491909178396157
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 0.28537653279966374,
+"expected_served": 11.14801261853248,
+"gap": 1.0737196658915036,
+"quota": [
+9,
+5
+],
+"split": true
+},
+{
+"stock": 4,
+"mu": 1.3755095504240018,
+"alpha": 0.0,
+"weights": [
+0.6079034753580937,
+0.3920965246419062
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.05100200232955818,
+"expected_served": 1.3585896358898752,
+"gap": -0.0672545488562008,
+"quota": [
+2,
+2
+],
+"split": false
+},
+{
+"stock": 2,
+"mu": 0.31678607145134363,
+"alpha": 0.059987757361929524,
+"weights": [
+0.14328868114473617,
+0.2769104184481368,
+0.3557973478187663,
+0.22400355258836072
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.04219997397866759,
+"expected_served": 0.31154482359888813,
+"gap": -0.1214883054610903,
+"quota": [
+0,
+1,
+1,
+0
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 2.912199536106289,
+"alpha": 0.0,
+"weights": [
+0.5490278610188702,
+0.45097213898112987
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.5682136088710272,
+"quota": [
+0,
+0
+],
+"split": true
+},
+{
+"stock": 16,
+"mu": 50.445036431889704,
+"alpha": 0.766445207980379,
+"weights": [
+0.27313460585410526,
+0.43178307983132724,
+0.2950823143145677
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.7855745019695338,
+"expected_served": 14.283283438165002,
+"gap": 1.6499395113902828,
+"quota": [
+4,
+7,
+5
+],
+"split": true
+},
+{
+"stock": 2,
+"mu": 0.1925715247926459,
+"alpha": 0.0,
+"weights": [
+0.6020051590406691,
+0.3467327766787743,
+0.05126206428055662
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.016324884821983316,
+"expected_served": 0.19148956490349903,
+"gap": -0.00818783499793899,
+"quota": [
+1,
+1,
+0
+],
+"split": false
+},
+{
+"stock": 2,
+"mu": 3.5261049130072997,
+"alpha": 0.0,
+"weights": [
+0.14629217564802358,
+0.5535129133960168,
+0.3001949109559596
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.866845235710579,
+"expected_served": 1.837425952055276,
+"gap": -0.2094331281717946,
+"quota": [
+0,
+1,
+1
+],
+"split": false
+},
+{
+"stock": 11,
+"mu": 8.631657915065768,
+"alpha": 0.0,
+"weights": [
+0.3560254162600433,
+0.6439745837399568
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 0.25133580004136413,
+"expected_served": 8.252832984799243,
+"gap": 0.3821989806463941,
+"quota": [
+4,
+7
+],
+"split": true
+},
+{
+"stock": 0,
+"mu": 0.3606874591319216,
+"alpha": 0.0,
+"weights": [
+0.01932014472696957,
+0.11529048386736215,
+0.12546510720515097,
+0.7399242642005173
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.616139055965315,
+"quota": [
+0,
+0,
+0,
+0
+],
+"split": true
+},
+{
+"stock": 3,
+"mu": 0.40779462055575844,
+"alpha": 0.0,
+"weights": [
+0.38093236637291455,
+0.0893329854509773,
+0.26401436916866566,
+0.26572027900744255
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.008350853887093298,
+"expected_served": 0.4068894131877324,
+"gap": -0.05814625130610993,
+"quota": [
+1,
+0,
+1,
+1
+],
+"split": false
+},
+{
+"stock": 14,
+"mu": 15.190867144861395,
+"alpha": 0.0,
+"weights": [
+0.5757492806505062,
+0.16900236753746004,
+0.25524835181203376
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.6547938757189691,
+"expected_served": 12.99671554949332,
+"gap": -0.0719488561055252,
+"quota": [
+7,
+3,
+4
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 1.4848489930226336,
+"alpha": 0.0,
+"weights": [
+0.10360133741819354,
+0.46041624401288467,
+0.3577125015051609,
+0.07826991706376099
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.20519421028160872,
+"quota": [
+0,
+0,
+0,
+0
+],
+"split": true
+},
+{
+"stock": 13,
+"mu": 17.819251625552972,
+"alpha": 0.7048573532874522,
+"weights": [
+0.09326196547234274,
+0.583006438954018,
+0.19175282074333225,
+0.13197877483030704
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.5366043148895963,
+"expected_served": 9.790356142902704,
+"gap": 0.023752774352103975,
+"quota": [
+2,
+6,
+3,
+2
+],
+"split": true
+},
+{
+"stock": 2,
+"mu": 2.7270196698867357,
+"alpha": 0.0,
+"weights": [
+0.02873100540406522,
+0.02552806084634527,
+0.41337155039643597,
+0.5323693833531535
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.7562009044465187,
+"expected_served": 1.690786949826609,
+"gap": 0.06835854400936958,
+"quota": [
+0,
+0,
+1,
+1
+],
+"split": true
+},
+{
+"stock": 1,
+"mu": 1.2304487348359823,
+"alpha": 0.0,
+"weights": [
+0.3414919898225996,
+0.12432896811096535,
+0.5341790420664351
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 0.7078385547569981,
+"expected_served": 0.7078385547569981,
+"gap": 0.19008210071427195,
+"quota": [
+0,
+0,
+1
+],
+"split": true
+},
+{
+"stock": 167,
+"mu": 20.78380703682419,
+"alpha": 0.0,
+"weights": [
+0.1985027975236104,
+0.8014972024763896
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.0,
+"expected_served": 20.78380703682419,
+"gap": -3.552713678800501e-15,
+"quota": [
+34,
+133
+],
+"split": false
+},
+{
+"stock": 752,
+"mu": 93.89514596548739,
+"alpha": 0.0,
+"weights": [
+0.09939090055845927,
+0.5078764425608813,
+0.3927326568806594
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.0,
+"expected_served": 93.89514596548739,
+"gap": 0.0,
+"quota": [
+76,
+381,
+295
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 0.9521433518782634,
+"alpha": 0.0,
+"weights": [
+0.29322940474538756,
+0.7067705952546124
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.8078430315785752,
+"quota": [
+0,
+0
+],
+"split": false
+},
+{
+"stock": 4,
+"mu": 2.0023936660793185,
+"alpha": 0.9066864240024991,
+"weights": [
+0.3327857408993866,
+0.29135021084546525,
+0.375864048255148
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.19701695761458685,
+"expected_served": 1.631087764088866,
+"gap": -0.08021161633562829,
+"quota": [
+1,
+1,
+2
+],
+"split": false
+},
+{
+"stock": 1,
+"mu": 0.13715900162362743,
+"alpha": 0.0482465958347068,
+"weights": [
+0.4626509171664997,
+0.5373490828335002
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 0.12777439925274156,
+"expected_served": 0.12777439925274156,
+"gap": -0.0567764357210608,
+"quota": [
+0,
+1
+],
+"split": false
+},
+{
+"stock": 59,
+"mu": 74.58391049812172,
+"alpha": 0.0,
+"weights": [
+0.24501522201708822,
+0.032455680241145056,
+0.6790081467578384,
+0.043520950983928317
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.9723212536089968,
+"expected_served": 58.90227510271723,
+"gap": 0.8917042435802844,
+"quota": [
+15,
+3,
+38,
+3
+],
+"split": true
+},
+{
+"stock": 17,
+"mu": 2.2864404191186662,
+"alpha": 0.04274466998195852,
+"weights": [
+0.18404308881803028,
+0.6434624810051859,
+0.03885371586804163,
+0.13364071430874222
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 1.243013983290069e-08,
+"expected_served": 2.2864404160680625,
+"gap": -7.842892345513584e-06,
+"quota": [
+3,
+9,
+2,
+3
+],
+"split": true
+},
+{
+"stock": 81,
+"mu": 53.80787921173943,
+"alpha": 0.0,
+"weights": [
+0.07086788937606381,
+0.3347443777389573,
+0.5407583263937866,
+0.05362940649119225
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.00032683425105023954,
+"expected_served": 53.80731889258933,
+"gap": -0.001715493591653001,
+"quota": [
+6,
+27,
+43,
+5
+],
+"split": false
+},
+{
+"stock": 2,
+"mu": 0.3606278422551962,
+"alpha": 2.2497354311369238,
+"weights": [
+0.9717006971221127,
+0.028299302877887407
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.07917605507331281,
+"expected_served": 0.31124490470176114,
+"gap": -0.003550533032731651,
+"quota": [
+1,
+1
+],
+"split": false
+},
+{
+"stock": 20,
+"mu": 65.16248349044791,
+"alpha": 0.0,
+"weights": [
+0.03788225830122142,
+0.35939818993868067,
+0.602719551760098
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.9999999999831259,
+"expected_served": 19.999999999976563,
+"gap": 0.23218901812199866,
+"quota": [
+2,
+7,
+11
+],
+"split": true
+},
+{
+"stock": 3,
+"mu": 2.0225244659837607,
+"alpha": 0.13308748586671296,
+"weights": [
+0.6540445414989062,
+0.06464946759858796,
+0.054700156386767444,
+0.22660583451573849
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.32746628122055244,
+"expected_served": 1.7281068670975228,
+"gap": -0.47121697089153985,
+"quota": [
+1,
+1,
+0,
+1
+],
+"split": false
+},
+{
+"stock": 3,
+"mu": 1.0256652830140829,
+"alpha": 1.4734600538418214,
+"weights": [
+0.1891287720354013,
+0.005718518593630886,
+0.7334301365428753,
+0.07172257282809251
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.13563007061616048,
+"expected_served": 0.8463876379478258,
+"gap": -0.22421234851536456,
+"quota": [
+1,
+0,
+1,
+1
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 0.1355278275672562,
+"alpha": 0.0,
+"weights": [
+0.4697485329682556,
+0.5302514670317445
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.0023770296090961443,
+"quota": [
+0,
+0
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 0.5971201779669422,
+"alpha": 0.0,
+"weights": [
+0.6061827236999112,
+0.15657097791175537,
+0.2372462983883334
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.004114595897159125,
+"quota": [
+0,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 360,
+"mu": 44.691871463859194,
+"alpha": 0.0,
+"weights": [
+0.4924880706760875,
+0.5075119293239124
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 0.0,
+"expected_served": 44.691871463859194,
+"gap": 0.0,
+"quota": [
+177,
+183
+],
+"split": true
+},
+{
+"stock": 0,
+"mu": 0.28400475545583337,
+"alpha": 0.22471327419225354,
+"weights": [
+0.018100601180262244,
+0.034897280682164245,
+0.004355407203357838,
+0.9426467109342156
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.025027963793589375,
+"quota": [
+0,
+0,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 2,
+"mu": 0.12218565584734963,
+"alpha": 0.0,
+"weights": [
+0.06860806215137132,
+0.43973397485957627,
+0.49165796298905245
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 0.0068835925542829685,
+"expected_served": 0.12189954176829594,
+"gap": -0.005100100414605066,
+"quota": [
+0,
+1,
+1
+],
+"split": false
+},
+{
+"stock": 4,
+"mu": 3.7073626726464664,
+"alpha": 0.0,
+"weights": [
+0.347482111396774,
+0.2665741120130491,
+0.01602751452727658,
+0.3699162620629003
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.5073824210192338,
+"expected_served": 3.08312217582444,
+"gap": -0.14563872344025616,
+"quota": [
+1,
+1,
+1,
+1
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 0.14095624824802946,
+"alpha": 0.0,
+"weights": [
+0.18896757490435617,
+0.46890344862831473,
+0.3421289764673291
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.0001614768035131478,
+"quota": [
+0,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 21,
+"mu": 67.36701950418912,
+"alpha": 0.0,
+"weights": [
+0.552932060562856,
+0.44706793943714396
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.9999999999881144,
+"expected_served": 20.99999999998337,
+"gap": 0.09251359931561269,
+"quota": [
+12,
+9
+],
+"split": true
+},
+{
+"stock": 0,
+"mu": 0.09758882092421664,
+"alpha": 0.0,
+"weights": [
+0.2860325719393839,
+0.5401208414944715,
+0.1738465865661446
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.00015027760050900047,
+"quota": [
+0,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 1,
+"mu": 0.4794950632398922,
+"alpha": 0.0,
+"weights": [
+0.5677473858411741,
+0.1442795413606009,
+0.16969704892415052,
+0.11827602387407435
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.38090408281665655,
+"expected_served": 0.38090408281665655,
+"gap": -0.14189412393704787,
+"quota": [
+1,
+0,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 19,
+"mu": 2.1873923690303037,
+"alpha": 0.0,
+"weights": [
+0.2991795151148403,
+0.3848575353283669,
+0.20749821311265965,
+0.10846473644413306
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 2.9753492390989504e-12,
+"expected_served": 2.187392369029942,
+"gap": -4.0069161331629534e-07,
+"quota": [
+5,
+7,
+4,
+3
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 0.3279931934735237,
+"alpha": 2.8333154224727632,
+"weights": [
+0.9408144461913722,
+0.05918555380862779
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.002520450518541158,
+"quota": [
+0,
+0
+],
+"split": false
+},
+{
+"stock": 14,
+"mu": 5.1223154674348,
+"alpha": 0.15747725540369165,
+"weights": [
+0.07186738595129535,
+0.9281326140487046
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.012930091851111698,
+"expected_served": 5.104192243479992,
+"gap": -0.007622597987260234,
+"quota": [
+2,
+12
+],
+"split": false
+},
+{
+"stock": 6,
+"mu": 5.225445122865744,
+"alpha": 0.0,
+"weights": [
+0.1295766987292741,
+0.4566611067674391,
+0.4137621945032867
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.4235321573344229,
+"expected_served": 4.641112420104186,
+"gap": 0.06743919467583803,
+"quota": [
+2,
+2,
+2
+],
+"split": true
+},
+{
+"stock": 5,
+"mu": 12.126105131764392,
+"alpha": 0.0,
+"weights": [
+0.2514252719631637,
+0.7485747280368362
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.9930416371880021,
+"expected_served": 4.990416939232771,
+"gap": 59.663182860138015,
+"quota": [
+2,
+3
+],
+"split": true
+},
+{
+"stock": 36,
+"mu": 4.61992512025372,
+"alpha": 0.0,
+"weights": [
+0.2513485653578916,
+0.2062685539992947,
+0.24150277636783343,
+0.30088010427498024
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 2.55622698662808e-20,
+"expected_served": 4.619925120253721,
+"gap": -8.949422711346244e-06,
+"quota": [
+9,
+7,
+9,
+11
+],
+"split": true
+},
+{
+"stock": 15,
+"mu": 8.547368279764123,
+"alpha": 0.0,
+"weights": [
+0.636088413052087,
+0.36391158694791303
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.028579023842492782,
+"expected_served": 8.520427821467962,
+"gap": 0.0005330091302260462,
+"quota": [
+9,
+6
+],
+"split": false
+},
+{
+"stock": 81,
+"mu": 53.95731325819139,
+"alpha": 1.04772507325971,
+"weights": [
+0.5445092562024533,
+0.4554907437975467
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.22649873369285875,
+"expected_served": 41.34959516938822,
+"gap": 79.23391808203674,
+"quota": [
+44,
+37
+],
+"split": true
+},
+{
+"stock": 0,
+"mu": 0.05730042923657823,
+"alpha": 0.0,
+"weights": [
+0.15320147334928066,
+0.30196420885179065,
+0.24239184687686088,
+0.3024424709220679
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.00026064490997220754,
+"quota": [
+0,
+0,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 62,
+"mu": 20.43159583705821,
+"alpha": 0.0,
+"weights": [
+0.4244100686795984,
+0.258858376896797,
+0.31673155442360457
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 1.0870824652161976e-13,
+"expected_served": 20.43159583705817,
+"gap": -6.215018821633849e-05,
+"quota": [
+26,
+16,
+20
+],
+"split": false
+},
+{
+"stock": 3,
+"mu": 3.6117240065678655,
+"alpha": 0.0,
+"weights": [
+0.3960689016973314,
+0.38599843922848925,
+0.2179326590741795
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.6993235750349762,
+"expected_served": 2.5477775682060835,
+"gap": -0.47964006568950274,
+"quota": [
+1,
+1,
+1
+],
+"split": false
+},
+{
+"stock": 3,
+"mu": 1.0921755597183456,
+"alpha": 0.07952708490134021,
+"weights": [
+0.37461684555958497,
+0.14446451783740888,
+0.22006099339128332,
+0.26085764321172283
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.10528365324009742,
+"expected_served": 1.0509393810256413,
+"gap": -0.26189566344528015,
+"quota": [
+1,
+0,
+1,
+1
+],
+"split": false
+},
+{
+"stock": 49,
+"mu": 50.17747818861715,
+"alpha": 0.0,
+"weights": [
+0.3894727008609161,
+0.6105272991390838
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.5848941810483482,
+"expected_served": 46.73947869853065,
+"gap": 167.12314149155273,
+"quota": [
+19,
+30
+],
+"split": true
+},
+{
+"stock": 1,
+"mu": 0.2503196880786378,
+"alpha": 0.0,
+"weights": [
+0.0885491483337471,
+0.061049746340538065,
+0.8504011053257149
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.2214481504619153,
+"expected_served": 0.2214481504619153,
+"gap": -0.029576988722264722,
+"quota": [
+0,
+0,
+1
+],
+"split": false
+},
+{
+"stock": 679,
+"mu": 84.83485813879305,
+"alpha": 0.0,
+"weights": [
+0.3769309645070906,
+0.16364950769256675,
+0.45941952780034256
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.0,
+"expected_served": 84.83485813879305,
+"gap": -1.4210854715202004e-14,
+"quota": [
+256,
+112,
+311
+],
+"split": false
+},
+{
+"stock": 3,
+"mu": 7.824283131842204,
+"alpha": 0.0,
+"weights": [
+0.3333346859959723,
+0.20893056393804493,
+0.24594073174029682,
+0.2117940183256859
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.9842301452486991,
+"expected_served": 2.980301363702975,
+"gap": 4.2035412511485974,
+"quota": [
+1,
+0,
+1,
+1
+],
+"split": true
+},
+{
+"stock": 0,
+"mu": 1.0904427251165787,
+"alpha": 0.03319456305739079,
+"weights": [
+0.18891784652000237,
+0.19111210728106237,
+0.4452151671881076,
+0.17475487901082754
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 1.670331665568619,
+"quota": [
+0,
+0,
+0,
+0
+],
+"split": true
+},
+{
+"stock": 1,
+"mu": 0.19831161474758557,
+"alpha": 0.0,
+"weights": [
+0.3734981130929355,
+0.4464391294026493,
+0.18006275750441542
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.1798857463805233,
+"expected_served": 0.1798857463805233,
+"gap": -0.06648253759770693,
+"quota": [
+0,
+1,
+0
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 0.21020652363792855,
+"alpha": 0.0,
+"weights": [
+0.32074873131262094,
+0.24678996448765905,
+0.33304106420358365,
+0.09942023999613639
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.00791955864656834,
+"quota": [
+0,
+0,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 20,
+"mu": 20.213095494469524,
+"alpha": 0.0,
+"weights": [
+0.3245824696066098,
+0.14319341398507657,
+0.3033763374884509,
+0.22884777891986266
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.5485659333370374,
+"expected_served": 18.321493867988423,
+"gap": 9.565515313777592,
+"quota": [
+6,
+3,
+6,
+5
+],
+"split": true
+},
+{
+"stock": 0,
+"mu": 0.10373619431195294,
+"alpha": 0.0325460995046292,
+"weights": [
+0.40554874874344976,
+0.5944512512565503
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.000364493699933879,
+"quota": [
+0,
+0
+],
+"split": false
+},
+{
+"stock": 2,
+"mu": 0.14987978891447326,
+"alpha": 0.0,
+"weights": [
+0.3636157920365993,
+0.3282648916726608,
+0.30811931629073996
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.010170312401700198,
+"expected_served": 0.14935886311730706,
+"gap": -0.006719876831307552,
+"quota": [
+1,
+1,
+0
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 0.15447435876627671,
+"alpha": 0.39352977027298036,
+"weights": [
+0.2827323027704124,
+0.22210707934661253,
+0.4951606178829751
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.011213904241938823,
+"quota": [
+0,
+0,
+0
+],
+"split": true
+},
+{
+"stock": 3,
+"mu": 2.1923299769809215,
+"alpha": 0.37692860055175403,
+"weights": [
+0.3966214955242625,
+0.3368907222667025,
+0.26648778220903485
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.35415225773330283,
+"expected_served": 1.7066919248867576,
+"gap": -0.28621205069596845,
+"quota": [
+1,
+1,
+1
+],
+"split": false
+},
+{
+"stock": 30,
+"mu": 36.66739505041271,
+"alpha": 0.0,
+"weights": [
+0.5070851350971924,
+0.49291486490280745
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 0.884368508583118,
+"expected_served": 29.62961942986561,
+"gap": 6.27598598369871,
+"quota": [
+15,
+15
+],
+"split": true
+},
+{
+"stock": 5,
+"mu": 16.24942289627118,
+"alpha": 0.0,
+"weights": [
+0.37882836365876316,
+0.2806558821945601,
+0.3405157541466767
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.999669456137281,
+"expected_served": 4.9995789669599935,
+"gap": 1.4346778866093985,
+"quota": [
+2,
+1,
+2
+],
+"split": true
+},
+{
+"stock": 0,
+"mu": 0.09245697719995137,
+"alpha": 0.0,
+"weights": [
+0.97457963931215,
+0.02542036068785007
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.005394175269174731,
+"quota": [
+0,
+0
+],
+"split": false
+},
+{
+"stock": 3,
+"mu": 0.09947675711075166,
+"alpha": 0.2528160573602541,
+"weights": [
+0.8703337248726154,
+0.12966627512738452
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.00027192666993985226,
+"expected_served": 0.09946473315263082,
+"gap": -6.053847331259933e-05,
+"quota": [
+2,
+1
+],
+"split": false
+},
+{
+"stock": 5,
+"mu": 11.933319944160075,
+"alpha": 0.0,
+"weights": [
+0.4590501999796807,
+0.12736262819651087,
+0.12970005922368402,
+0.28388711260012445
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.992037653523196,
+"expected_served": 4.988980768276591,
+"gap": -0.26626418189771023,
+"quota": [
+2,
+1,
+1,
+1
+],
+"split": false
+},
+{
+"stock": 3,
+"mu": 0.1947164173665803,
+"alpha": 0.0,
+"weights": [
+0.5610470530142971,
+0.10140393715628813,
+0.33754900982941477
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.0010640090999550849,
+"expected_served": 0.19466308498283416,
+"gap": -0.0011752191350167037,
+"quota": [
+1,
+1,
+1
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 0.1355866165965703,
+"alpha": 0.0,
+"weights": [
+0.30984024290850026,
+0.31837735036595216,
+0.37178240672554747
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.00031729223538823207,
+"quota": [
+0,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 1,
+"mu": 2.035399842919018,
+"alpha": 0.0,
+"weights": [
+0.4152398888387875,
+0.3688133900113191,
+0.21594672114989358
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.8693717587167209,
+"expected_served": 0.8693717587167209,
+"gap": -0.2966516338984535,
+"quota": [
+1,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 4,
+"mu": 2.8471182533866246,
+"alpha": 0.0,
+"weights": [
+0.47193027076114463,
+0.5126038561230397,
+0.015465873115815562
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.3185617982341905,
+"expected_served": 2.5790762353161956,
+"gap": -0.6000980358065533,
+"quota": [
+1,
+2,
+1
+],
+"split": false
+},
+{
+"stock": 2,
+"mu": 0.2794357109588202,
+"alpha": 0.05843932016995892,
+"weights": [
+0.3462437743166841,
+0.6537562256833159
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 0.03369422353478265,
+"expected_served": 0.2757751426689176,
+"gap": -0.014508826396454021,
+"quota": [
+1,
+1
+],
+"split": false
+},
+{
+"stock": 106,
+"mu": 70.56211469210659,
+"alpha": 0.0,
+"weights": [
+0.31518990757464693,
+0.6722260677644215,
+0.01258402466093149
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 5.002510133984368e-05,
+"expected_served": 70.56202596236763,
+"gap": -0.09497926180227667,
+"quota": [
+34,
+70,
+2
+],
+"split": false
+},
+{
+"stock": 9,
+"mu": 2.841850464037963,
+"alpha": 2.795052794372988,
+"weights": [
+0.5794269316012624,
+0.4205730683987376
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.09994767147369867,
+"expected_served": 2.234272210865354,
+"gap": -0.014102202985551475,
+"quota": [
+5,
+4
+],
+"split": false
+},
+{
+"stock": 44,
+"mu": 56.69785045753027,
+"alpha": 0.0,
+"weights": [
+0.7656086816499403,
+0.13676075424335474,
+0.09763056410670509
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.9644772002343845,
+"expected_served": 43.885840126993315,
+"gap": 223.16553835120482,
+"quota": [
+32,
+7,
+5
+],
+"split": true
+},
+{
+"stock": 66,
+"mu": 21.825496660169,
+"alpha": 0.6490373141562961,
+"weights": [
+0.3285956144015277,
+0.11639160121606008,
+0.2621543781743363,
+0.29285840620807596
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.030758134068916084,
+"expected_served": 21.34818286158706,
+"gap": -0.0042119305265415855,
+"quota": [
+22,
+8,
+17,
+19
+],
+"split": false
+},
+{
+"stock": 15,
+"mu": 1.6633638143264444,
+"alpha": 0.06355197613616269,
+"weights": [
+0.27476544016422993,
+0.08304821643068766,
+0.08158241276971401,
+0.5606039306353684
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 1.6606671102599005e-08,
+"expected_served": 1.6633638106452782,
+"gap": -0.0011707566059160348,
+"quota": [
+4,
+2,
+2,
+7
+],
+"split": false
+},
+{
+"stock": 2,
+"mu": 0.2156166764344873,
+"alpha": 0.047875277320718,
+"weights": [
+0.6117965534430475,
+0.14276003319253136,
+0.24385466926476854,
+0.0015887440996525878
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.02085329947506626,
+"expected_served": 0.21391768863259292,
+"gap": -0.03953650769314572,
+"quota": [
+1,
+0,
+1,
+0
+],
+"split": false
+},
+{
+"stock": 2,
+"mu": 0.11731480172864345,
+"alpha": 0.14055948022077025,
+"weights": [
+0.31292553320033084,
+0.130560816840777,
+0.26326821149749774,
+0.2932454384613943
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.007109100151030107,
+"expected_served": 0.11695266475372984,
+"gap": -0.005182127827165026,
+"quota": [
+1,
+0,
+0,
+1
+],
+"split": false
+},
+{
+"stock": 2,
+"mu": 0.1672486605958067,
+"alpha": 0.0567296421032281,
+"weights": [
+0.14483403736553646,
+0.05396111814245944,
+0.5050480939182571,
+0.296156750573747
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.01307222633509508,
+"expected_served": 0.16641572988725398,
+"gap": -0.03733562078602978,
+"quota": [
+0,
+0,
+1,
+1
+],
+"split": false
+},
+{
+"stock": 2,
+"mu": 0.06599583603730688,
+"alpha": 0.0,
+"weights": [
+0.37537689358488313,
+0.18967217936510836,
+0.43495092705000854
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.0020842414037906404,
+"expected_served": 0.06594947909006141,
+"gap": -0.013177271596395458,
+"quota": [
+1,
+0,
+1
+],
+"split": false
+},
+{
+"stock": 371,
+"mu": 46.09668102685201,
+"alpha": 1.839853239239656,
+"weights": [
+0.48624400021998077,
+0.5137559997800193
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.003722960379527687,
+"expected_served": 45.80344496336466,
+"gap": 0.27338559210831315,
+"quota": [
+180,
+191
+],
+"split": true
+},
+{
+"stock": 11,
+"mu": 3.2589452173610756,
+"alpha": 0.0,
+"weights": [
+0.5688379519568818,
+0.4311620480431182
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.0005765412937512147,
+"expected_served": 3.2587444251923245,
+"gap": -0.007682220748798307,
+"quota": [
+6,
+5
+],
+"split": false
+},
+{
+"stock": 43,
+"mu": 14.747887988251303,
+"alpha": 0.0,
+"weights": [
+0.11934845751163037,
+0.058881941909620386,
+0.08481696601989466,
+0.7369526345588546
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 1.7550157582053677e-09,
+"expected_served": 14.747887987393852,
+"gap": -0.028532570127300032,
+"quota": [
+6,
+3,
+4,
+30
+],
+"split": false
+},
+{
+"stock": 4,
+"mu": 1.112900781540941,
+"alpha": 0.0,
+"weights": [
+0.30098151894183395,
+0.3588396911952107,
+0.3401787898629555
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.02670506150315998,
+"expected_served": 1.105987677207958,
+"gap": -0.11549890111138338,
+"quota": [
+1,
+2,
+1
+],
+"split": false
+},
+{
+"stock": 16,
+"mu": 2.11165394424989,
+"alpha": 0.523060235302226,
+"weights": [
+0.2949025548102756,
+0.7050974451897245
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.00024353638013632808,
+"expected_served": 2.111356563879828,
+"gap": -6.677842237745047e-05,
+"quota": [
+5,
+11
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 0.40363892957031994,
+"alpha": 1.8199543739964932,
+"weights": [
+0.6589195790308929,
+0.34108042096910707
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.07896200773594456,
+"quota": [
+0,
+0
+],
+"split": false
+},
+{
+"stock": 76,
+"mu": 74.29445244340762,
+"alpha": 0.07701260627583716,
+"weights": [
+0.1952782750907971,
+0.1974749412544972,
+0.46790479280206426,
+0.1393419908526414
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.44174209995419966,
+"expected_served": 66.20184843296181,
+"gap": 70.21261410918707,
+"quota": [
+15,
+15,
+35,
+11
+],
+"split": true
+},
+{
+"stock": 27,
+"mu": 18.29264987280312,
+"alpha": 0.0,
+"weights": [
+0.24224487762909608,
+0.7577551223709038
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 0.03334546619793564,
+"expected_served": 18.243020916403108,
+"gap": 0.006017565615149037,
+"quota": [
+7,
+20
+],
+"split": true
+},
+{
+"stock": 0,
+"mu": 1.8713940630412125,
+"alpha": 0.0,
+"weights": [
+0.3519589793705345,
+0.6441444886874944,
+0.003896531941971106
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 2.434101517183377,
+"quota": [
+0,
+0,
+0
+],
+"split": true
+},
+{
+"stock": 1,
+"mu": 1.8252310190483467,
+"alpha": 0.0,
+"weights": [
+0.0852271794762321,
+0.40193441888148546,
+0.2358724641980141,
+0.27696593744426834
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.8388195959152013,
+"expected_served": 0.8388195959152013,
+"gap": -0.29968858305943,
+"quota": [
+0,
+1,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 4,
+"mu": 0.2169869571572196,
+"alpha": 0.0,
+"weights": [
+0.1418180990856476,
+0.1437680892790079,
+0.18844350696198808,
+0.5259703046733563
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 7.769808714616163e-05,
+"expected_served": 0.21698348588033525,
+"gap": -0.00026950584799290817,
+"quota": [
+1,
+1,
+1,
+1
+],
+"split": false
+},
+{
+"stock": 20,
+"mu": 2.343806579118682,
+"alpha": 0.0,
+"weights": [
+0.13234117385850844,
+0.10468145809272376,
+0.7629773680487677
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 1.1104531861603796e-12,
+"expected_served": 2.343806579118544,
+"gap": -1.5343895611591456e-06,
+"quota": [
+3,
+3,
+14
+],
+"split": false
+},
+{
+"stock": 7,
+"mu": 3.496163659624263,
+"alpha": 0.0,
+"weights": [
+0.3482096449683606,
+0.6517903550316394
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.06499272674974353,
+"expected_served": 3.455077675195289,
+"gap": -0.12546392106256024,
+"quota": [
+3,
+4
+],
+"split": false
+},
+{
+"stock": 8,
+"mu": 0.9719429921433238,
+"alpha": 0.0,
+"weights": [
+0.3666597931083888,
+0.18794227818503909,
+0.44539792870657213
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 8.366039420059345e-06,
+"expected_served": 0.9719420049583095,
+"gap": -1.340539738095542e-05,
+"quota": [
+3,
+2,
+3
+],
+"split": false
+},
+{
+"stock": 84,
+"mu": 102.07841105354436,
+"alpha": 0.0,
+"weights": [
+0.5664638981196062,
+0.3891690513113724,
+0.04436705056902135
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.9700993103650879,
+"expected_served": 83.87642806453856,
+"gap": -0.06852287761485099,
+"quota": [
+47,
+32,
+5
+],
+"split": false
+},
+{
+"stock": 32,
+"mu": 21.571451591079548,
+"alpha": 0.0,
+"weights": [
+0.32992010752993156,
+0.6071157165574235,
+0.062964175912645
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 0.021044729940851003,
+"expected_served": 21.539291467037838,
+"gap": -0.014178100388198181,
+"quota": [
+10,
+19,
+3
+],
+"split": false
+},
+{
+"stock": 53,
+"mu": 67.59654654033673,
+"alpha": 0.0,
+"weights": [
+0.18973918159779785,
+0.27368279793126676,
+0.29323693226623865,
+0.24334108820469688
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.9706641985873014,
+"expected_served": 52.90031141954019,
+"gap": 80.17816826011908,
+"quota": [
+10,
+15,
+15,
+13
+],
+"split": true
+},
+{
+"stock": 0,
+"mu": 0.20022970229131012,
+"alpha": 0.0,
+"weights": [
+0.4331466206515813,
+0.5668533793484186
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.007434081976951988,
+"quota": [
+0,
+0
+],
+"split": true
+},
+{
+"stock": 289,
+"mu": 96.62831380107936,
+"alpha": 0.46064579400303357,
+"weights": [
+0.2007302212756256,
+0.3705585462789732,
+0.24660677684348062,
+0.18210445560192057
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.015535066357267317,
+"expected_served": 95.82469314931267,
+"gap": 0.017483653097344346,
+"quota": [
+58,
+107,
+71,
+53
+],
+"split": true
+},
+{
+"stock": 3,
+"mu": 0.71316068847579,
+"alpha": 0.0,
+"weights": [
+0.18996492520800884,
+0.5315645563863471,
+0.278470518405644
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.0357622956482854,
+"expected_served": 0.7060620035932347,
+"gap": -0.020366815337618055,
+"quota": [
+1,
+1,
+1
+],
+"split": false
+},
+{
+"stock": 22,
+"mu": 24.939769258359664,
+"alpha": 0.0,
+"weights": [
+0.4234190826961887,
+0.5765809173038113
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.7489606161667791,
+"expected_served": 21.181726222816298,
+"gap": 26.834070477960697,
+"quota": [
+9,
+13
+],
+"split": true
+},
+{
+"stock": 224,
+"mu": 28.040719083820115,
+"alpha": 0.0,
+"weights": [
+0.12656062930317513,
+0.30903833065496233,
+0.34629421842250535,
+0.21810682161935716
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.0,
+"expected_served": 28.040719083820115,
+"gap": 2.935549031456217e-32,
+"quota": [
+29,
+69,
+77,
+49
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 0.32139553883944155,
+"alpha": 0.0,
+"weights": [
+0.22101967859099858,
+0.5822014255374317,
+0.026872528503738714,
+0.1699063673678309
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.000714819206568228,
+"quota": [
+0,
+0,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 2,
+"mu": 0.06511273970024888,
+"alpha": 0.023472217450492404,
+"weights": [
+0.35033937615282523,
+0.6496606238471748
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.0020735206361101838,
+"expected_served": 0.06506512168743465,
+"gap": -0.0011004019280139892,
+"quota": [
+1,
+1
+],
+"split": false
+},
+{
+"stock": 4,
+"mu": 0.5625963282280014,
+"alpha": 1.1650786723312134,
+"weights": [
+0.005683180388272654,
+0.12609539109542256,
+0.2514258907025192,
+0.6167955378137856
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.019024739104535983,
+"expected_served": 0.5506061538496985,
+"gap": -0.10569218331868072,
+"quota": [
+1,
+1,
+1,
+1
+],
+"split": false
+},
+{
+"stock": 606,
+"mu": 75.89372120964394,
+"alpha": 0.07460837192978696,
+"weights": [
+0.0011597241097791027,
+0.40659872229192073,
+0.5922415535983002
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.0,
+"expected_served": 75.89372120964394,
+"gap": -0.00013303422825572397,
+"quota": [
+2,
+246,
+358
+],
+"split": false
+},
+{
+"stock": 8,
+"mu": 0.8940011477185084,
+"alpha": 0.0,
+"weights": [
+0.3688307908974982,
+0.41356605959415194,
+0.007869417671563001,
+0.20973373183678687
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 4.59042884249385e-06,
+"expected_served": 0.8940006530974254,
+"gap": -0.006730673460421463,
+"quota": [
+2,
+3,
+1,
+2
+],
+"split": false
+},
+{
+"stock": 15,
+"mu": 18.32221526174612,
+"alpha": 0.067367018801025,
+"weights": [
+0.17565232317632729,
+0.2811692637308656,
+0.5342568197305206,
+0.00892159336228638
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.7056515825991626,
+"expected_served": 13.897738751566916,
+"gap": 22.373119560723218,
+"quota": [
+3,
+4,
+7,
+1
+],
+"split": true
+},
+{
+"stock": 7,
+"mu": 1.0494615628385084,
+"alpha": 0.0,
+"weights": [
+0.6026003044587802,
+0.30011451246079734,
+0.076662317054151,
+0.02062286602627136
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.00011184003062177505,
+"expected_served": 1.0494452698276344,
+"gap": -0.0006063665742038564,
+"quota": [
+3,
+2,
+1,
+1
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 0.5311148188414228,
+"alpha": 0.0,
+"weights": [
+0.2546699887647837,
+0.652892151816021,
+0.0016851765852773971,
+0.09075268283391782
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.00030433993083080446,
+"quota": [
+0,
+0,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 0.0925894799414984,
+"alpha": 0.0,
+"weights": [
+0.2016897846196503,
+0.2844358369413871,
+0.40103736689464164,
+0.11283701154432105
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 8.015668182162971e-05,
+"quota": [
+0,
+0,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 71,
+"mu": 22.95865608779441,
+"alpha": 0.0,
+"weights": [
+0.7727806885692817,
+0.03675573338994592,
+0.1904635780407722
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 7.802332990613029e-16,
+"expected_served": 22.9586560877944,
+"gap": -0.01299292088809855,
+"quota": [
+54,
+3,
+14
+],
+"split": false
+},
+{
+"stock": 2,
+"mu": 2.571409277861736,
+"alpha": 0.2586301783625776,
+"weights": [
+0.6243351714807094,
+0.37566482851929056
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.6456530965560803,
+"expected_served": 1.5063849032250791,
+"gap": 0.3954614981167752,
+"quota": [
+1,
+1
+],
+"split": true
+},
+{
+"stock": 5,
+"mu": 7.706125905001093,
+"alpha": 0.11048731179263972,
+"weights": [
+0.2277645401562091,
+0.772235459843791
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.7965598036322251,
+"expected_served": 4.599309983969646,
+"gap": -0.45850043038831906,
+"quota": [
+2,
+3
+],
+"split": false
+},
+{
+"stock": 101,
+"mu": 67.28662618021868,
+"alpha": 1.2630195833159987,
+"weights": [
+0.26143186219571785,
+0.3959867159657262,
+0.3425814218385559
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.22705278746662438,
+"expected_served": 49.42871089514525,
+"gap": 131.90184902971382,
+"quota": [
+27,
+40,
+34
+],
+"split": true
+},
+{
+"stock": 1,
+"mu": 5.627308261050446,
+"alpha": 0.1702040596041592,
+"weights": [
+0.5931212680060584,
+0.4068787319939416
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.9806898556650453,
+"expected_served": 0.9806898556650453,
+"gap": 0.9951906747125819,
+"quota": [
+1,
+0
+],
+"split": true
+},
+{
+"stock": 1,
+"mu": 0.9291438140002454,
+"alpha": 0.0,
+"weights": [
+0.06453011665964173,
+0.33770304776015375,
+0.23145665305980942,
+0.36631018252039527
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 0.6051083336094665,
+"expected_served": 0.6051083336094665,
+"gap": 0.19538693409809643,
+"quota": [
+0,
+0,
+0,
+1
+],
+"split": true
+},
+{
+"stock": 0,
+"mu": 0.19325242184417393,
+"alpha": 0.0840386488869708,
+"weights": [
+0.46525396178613826,
+0.32151896363910326,
+0.21322707457475848
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.00594359996425275,
+"quota": [
+0,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 2,
+"mu": 0.09710258306888654,
+"alpha": 0.0,
+"weights": [
+0.41291694905412096,
+0.587083050945879
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.004420096271915698,
+"expected_served": 0.09695718524386616,
+"gap": -0.002231121065907506,
+"quota": [
+1,
+1
+],
+"split": false
+},
+{
+"stock": 4,
+"mu": 0.5520400669265867,
+"alpha": 0.0,
+"weights": [
+0.14666039692441085,
+0.529219717847772,
+0.3241198852278171
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.002498583842190742,
+"expected_served": 0.551742919401699,
+"gap": -0.004112419938331792,
+"quota": [
+1,
+2,
+1
+],
+"split": false
+},
+{
+"stock": 2,
+"mu": 0.39242040642135817,
+"alpha": 2.3419915400534794,
+"weights": [
+0.668194158124791,
+0.33180584187520906
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 0.08813926973132777,
+"expected_served": 0.33108627107418453,
+"gap": -0.029342885607454093,
+"quota": [
+1,
+1
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 1.602325592129012,
+"alpha": 0.0,
+"weights": [
+0.11310213392222011,
+0.27852269110194733,
+0.3177864363171082,
+0.2905887386587243
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.12870425775005606,
+"quota": [
+0,
+0,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 28,
+"mu": 88.1084996599543,
+"alpha": 0.0,
+"weights": [
+0.35727667840631755,
+0.47563133667235613,
+0.16709198492132613
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.9999999999999766,
+"expected_served": 27.999999999999968,
+"gap": 1.513039478568233,
+"quota": [
+10,
+13,
+5
+],
+"split": true
+},
+{
+"stock": 120,
+"mu": 14.755192937139018,
+"alpha": 1.9133205440883807,
+"weights": [
+0.3844426960578197,
+0.3689985826923356,
+0.24655872124984463
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.0042060009425527265,
+"expected_served": 14.645649721624238,
+"gap": 3.846645946648929e-06,
+"quota": [
+46,
+44,
+30
+],
+"split": false
+},
+{
+"stock": 1,
+"mu": 0.35708078594154935,
+"alpha": 0.0,
+"weights": [
+0.22636599696182402,
+0.18542955596129496,
+0.588204447076881
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.30028403176206375,
+"expected_served": 0.30028403176206375,
+"gap": 0.025629385201095173,
+"quota": [
+0,
+0,
+1
+],
+"split": true
+},
+{
+"stock": 3,
+"mu": 2.5010192439070544,
+"alpha": 0.0,
+"weights": [
+0.43123894116985995,
+0.4256417475458522,
+0.14311931128428793
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.4564483094391287,
+"expected_served": 2.0873585352814525,
+"gap": -0.46628906086487937,
+"quota": [
+1,
+1,
+1
+],
+"split": false
+},
+{
+"stock": 1,
+"mu": 0.74869815748919,
+"alpha": 2.210695497588538,
+"weights": [
+0.3893125791351102,
+0.6106874208648898
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.35706756061328476,
+"expected_served": 0.35706756061328476,
+"gap": -0.068764393725519,
+"quota": [
+0,
+1
+],
+"split": false
+},
+{
+"stock": 24,
+"mu": 27.93767923746228,
+"alpha": 0.0,
+"weights": [
+0.36358694504741806,
+0.20562572411987692,
+0.24013945151858504,
+0.19064787931412
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 0.7969632286304421,
+"expected_served": 23.344391525116812,
+"gap": 49.30473389649225,
+"quota": [
+8,
+5,
+6,
+5
+],
+"split": true
+},
+{
+"stock": 4,
+"mu": 5.339462758880377,
+"alpha": 0.0,
+"weights": [
+0.7788960536523248,
+0.21523924830134616,
+0.005864698046328873
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 0.7794363704674119,
+"expected_served": 3.6453972128342182,
+"gap": -0.00012666549982645603,
+"quota": [
+2,
+1,
+1
+],
+"split": true
+},
+{
+"stock": 0,
+"mu": 0.1713729352583744,
+"alpha": 0.3910066362229393,
+"weights": [
+0.34030631147548657,
+0.24528528654728124,
+0.13508678072814628,
+0.2793216212490859
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.006354311040211464,
+"quota": [
+0,
+0,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 2,
+"mu": 0.1269632602577836,
+"alpha": 1.2941240399421923,
+"weights": [
+0.22137869913621672,
+0.6606781398821412,
+0.11794316098164195
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.013952164037262411,
+"expected_served": 0.12485686290197917,
+"gap": -0.007490915137491988,
+"quota": [
+1,
+1,
+0
+],
+"split": false
+},
+{
+"stock": 3,
+"mu": 1.8762760736329485,
+"alpha": 0.0,
+"weights": [
+0.3844063594411131,
+0.2835297100113497,
+0.33206393054753724
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.28987919749041713,
+"expected_served": 1.6961910820627621,
+"gap": 1.7010055285291577,
+"quota": [
+1,
+1,
+1
+],
+"split": true
+},
+{
+"stock": 0,
+"mu": 0.3028124793242967,
+"alpha": 0.0,
+"weights": [
+0.23504658848801355,
+0.6038795706710336,
+0.09430068840284386,
+0.06677315243810893
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.001245447292944215,
+"quota": [
+0,
+0,
+0,
+0
+],
+"split": true
+},
+{
+"stock": 161,
+"mu": 52.964573726254216,
+"alpha": 0.0,
+"weights": [
+0.14451436676911253,
+0.444758290162213,
+0.0046056204576506955,
+0.4061217226110238
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.0,
+"expected_served": 52.964573726254216,
+"gap": -0.00214714038872188,
+"quota": [
+23,
+71,
+2,
+65
+],
+"split": false
+},
+{
+"stock": 1,
+"mu": 0.06125486790030363,
+"alpha": 0.0,
+"weights": [
+0.34565120499827295,
+0.654348795001727
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.05941651531343289,
+"expected_served": 0.05941651531343289,
+"gap": -0.020123428920125693,
+"quota": [
+0,
+1
+],
+"split": false
+},
+{
+"stock": 146,
+"mu": 48.04874768948204,
+"alpha": 0.0,
+"weights": [
+0.42362907637670705,
+0.2810178443958782,
+0.29535307922741466
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.0,
+"expected_served": 48.04874768948204,
+"gap": -9.696413294075762e-19,
+"quota": [
+62,
+41,
+43
+],
+"split": false
+},
+{
+"stock": 39,
+"mu": 24.98464349146873,
+"alpha": 0.02637587453855742,
+"weights": [
+0.25024227813261785,
+0.13791572460887896,
+0.2268360886099482,
+0.385005908648555
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.026112273223369162,
+"expected_served": 24.915572808239418,
+"gap": 0.041313459953525936,
+"quota": [
+10,
+6,
+9,
+14
+],
+"split": true
+},
+{
+"stock": 1,
+"mu": 0.05711235963939758,
+"alpha": 0.9427490614460026,
+"weights": [
+0.6758673208727856,
+0.32413267912721455
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.05410893828416808,
+"expected_served": 0.05410893828416808,
+"gap": -0.01687439412788946,
+"quota": [
+1,
+0
+],
+"split": false
+},
+{
+"stock": 1,
+"mu": 1.0540404717203693,
+"alpha": 1.219172881540602,
+"weights": [
+0.38050763113779834,
+0.360541376828655,
+0.25895099203354655
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 0.4922821468170494,
+"expected_served": 0.4922821468170494,
+"gap": -0.20873685508924605,
+"quota": [
+1,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 14,
+"mu": 45.139975051964264,
+"alpha": 0.0,
+"weights": [
+0.25719388183821723,
+0.03536018256040313,
+0.35587815259660666,
+0.351567783004773
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.9999999820745451,
+"expected_served": 13.99999997537612,
+"gap": 0.5588161833442192,
+"quota": [
+4,
+1,
+5,
+4
+],
+"split": true
+},
+{
+"stock": 0,
+"mu": 0.3539605449642954,
+"alpha": 0.0,
+"weights": [
+0.5808992668837667,
+0.41910073311623336
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.042813521778813424,
+"quota": [
+0,
+0
+],
+"split": false
+},
+{
+"stock": 1,
+"mu": 0.5910034705614465,
+"alpha": 0.0,
+"weights": [
+0.3576422950084202,
+0.306826772429033,
+0.3355309325625468
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.4462286873796528,
+"expected_served": 0.4462286873796528,
+"gap": -0.177747471792319,
+"quota": [
+1,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 17,
+"mu": 5.107620154293343,
+"alpha": 0.0,
+"weights": [
+0.3951099734822545,
+0.6048900265177454
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 2.5828219134018847e-05,
+"expected_served": 5.107610440296338,
+"gap": -3.441122949134663e-06,
+"quota": [
+7,
+10
+],
+"split": false
+},
+{
+"stock": 5,
+"mu": 0.3621976740407586,
+"alpha": 0.07077438450421725,
+"weights": [
+0.2566349937521589,
+0.31165983628646976,
+0.21707580969472315,
+0.21462936026664817
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 6.608345400626995e-05,
+"expected_served": 0.36219205208348965,
+"gap": -0.01108516590708496,
+"quota": [
+1,
+2,
+1,
+1
+],
+"split": false
+},
+{
+"stock": 10,
+"mu": 3.309901757502701,
+"alpha": 0.0,
+"weights": [
+0.44790608231410256,
+0.3124600201953339,
+0.23963389749056346
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.0022416536497201975,
+"expected_served": 3.3090162478261362,
+"gap": -0.005011053047142641,
+"quota": [
+4,
+3,
+3
+],
+"split": false
+},
+{
+"stock": 1,
+"mu": 1.4639783014270604,
+"alpha": 0.6260995990483907,
+"weights": [
+0.6320491877964014,
+0.3679508122035986
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.6462105215054331,
+"expected_served": 0.6462105215054331,
+"gap": -0.0428204488738462,
+"quota": [
+1,
+0
+],
+"split": false
+},
+{
+"stock": 1,
+"mu": 0.19248453562300863,
+"alpha": 0.16601794909318374,
+"weights": [
+0.8137140752075651,
+0.019547362885102153,
+0.1640476154504241,
+0.002690946456908549
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.17260495835294912,
+"expected_served": 0.17260495835294912,
+"gap": -0.029219432421578678,
+"quota": [
+1,
+0,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 3,
+"mu": 8.788232994724241,
+"alpha": 0.06721375896614289,
+"weights": [
+0.15503209889921452,
+0.31720079594762507,
+0.3562761742828319,
+0.1714909308703284
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.9771441942032842,
+"expected_served": 2.9696050352114,
+"gap": -0.18443638406130405,
+"quota": [
+0,
+1,
+1,
+1
+],
+"split": false
+},
+{
+"stock": 1,
+"mu": 0.38293045069240805,
+"alpha": 0.5802008370325424,
+"weights": [
+0.5098432078760833,
+0.1689746873446689,
+0.32118210477924797
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.2923458643716172,
+"expected_served": 0.2923458643716172,
+"gap": -0.12120926670125447,
+"quota": [
+1,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 2,
+"mu": 0.06626610178612688,
+"alpha": 0.06538449456953685,
+"weights": [
+0.1290130337992719,
+0.3105020272249025,
+0.23000980775387872,
+0.33047513122194694
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.0022257022416410743,
+"expected_served": 0.06620993475371495,
+"gap": -0.0016251214029828931,
+"quota": [
+0,
+1,
+0,
+1
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 1.3388593978625376,
+"alpha": 0.0,
+"weights": [
+0.39623901535128064,
+0.15020667851408062,
+0.4535543061346387
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.08434355557748727,
+"quota": [
+0,
+0,
+0
+],
+"split": true
+},
+{
+"stock": 1,
+"mu": 0.13411836839398983,
+"alpha": 0.0,
+"weights": [
+0.9183091124700501,
+0.08169088752994991
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.12551345309127998,
+"expected_served": 0.12551345309127998,
+"gap": -0.009621505215942594,
+"quota": [
+1,
+0
+],
+"split": false
+},
+{
+"stock": 3,
+"mu": 0.988570571996767,
+"alpha": 0.02569504692003092,
+"weights": [
+0.020563368372100838,
+0.4986352663392441,
+0.48080136528865525
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.08049387504113274,
+"expected_served": 0.9638322603298767,
+"gap": -0.17964278249513388,
+"quota": [
+1,
+1,
+1
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 0.2897290341310754,
+"alpha": 0.0,
+"weights": [
+0.63119020893575,
+0.18115827157316375,
+0.18765151949108635
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.04320509644559402,
+"quota": [
+0,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 33,
+"mu": 32.50431835937174,
+"alpha": 0.0,
+"weights": [
+0.1417220196402306,
+0.2958873565320871,
+0.4306315023521159,
+0.13175912147556643
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.4885987360316517,
+"expected_served": 30.469118724010563,
+"gap": 7.3113410305281805,
+"quota": [
+5,
+10,
+13,
+5
+],
+"split": true
+},
+{
+"stock": 5,
+"mu": 2.22834746509563,
+"alpha": 0.0,
+"weights": [
+0.4904729352070765,
+0.5095270647929235
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 0.07559760990484403,
+"expected_served": 2.1913054610349083,
+"gap": -0.05966244560428154,
+"quota": [
+2,
+3
+],
+"split": false
+},
+{
+"stock": 2,
+"mu": 2.257131624898792,
+"alpha": 0.0,
+"weights": [
+0.06694316467993873,
+0.22560789946979118,
+0.2963760445267729,
+0.4110728913234972
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.6591404237945857,
+"expected_served": 1.554490193021058,
+"gap": -0.33203549365225754,
+"quota": [
+0,
+0,
+1,
+1
+],
+"split": false
+},
+{
+"stock": 11,
+"mu": 7.39033343562054,
+"alpha": 0.0,
+"weights": [
+0.2514754925063774,
+0.28650103249938613,
+0.2040841435665884,
+0.25793933142764797
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.1285225473912815,
+"expected_served": 7.243370794741426,
+"gap": -0.7481536407635146,
+"quota": [
+3,
+3,
+2,
+3
+],
+"split": false
+},
+{
+"stock": 4,
+"mu": 13.950594549355348,
+"alpha": 0.0,
+"weights": [
+0.8157530238566177,
+0.005290808620492832,
+0.1789561675228895
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.9995065939530765,
+"expected_served": 3.9993945836036966,
+"gap": -0.9522637737477235,
+"quota": [
+2,
+1,
+1
+],
+"split": false
+},
+{
+"stock": 2,
+"mu": 10.17825574732529,
+"alpha": 0.0,
+"weights": [
+0.18588181513653795,
+0.22792613887382324,
+0.35683019837523117,
+0.22936184761440767
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.9995753670066697,
+"expected_served": 1.999537379595849,
+"gap": 0.7210961165187728,
+"quota": [
+0,
+0,
+1,
+1
+],
+"split": true
+},
+{
+"stock": 940,
+"mu": 117.35890504015602,
+"alpha": 0.0,
+"weights": [
+0.373813946659441,
+0.20157178446843202,
+0.14422975258632728,
+0.2803845162857997
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.0,
+"expected_served": 117.35890504015602,
+"gap": 0.0,
+"quota": [
+351,
+190,
+136,
+263
+],
+"split": false
+},
+{
+"stock": 13,
+"mu": 37.09785239759172,
+"alpha": 0.0,
+"weights": [
+0.22143024929137972,
+0.4104732386973767,
+0.214814080635264,
+0.1532824313759795
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.999998404965633,
+"expected_served": 12.999997717214393,
+"gap": 88.09006851706953,
+"quota": [
+3,
+5,
+3,
+2
+],
+"split": true
+},
+{
+"stock": 37,
+"mu": 36.11320440111971,
+"alpha": 2.4556618475545764,
+"weights": [
+0.11091364071758353,
+0.27149724371456585,
+0.1808528984079797,
+0.4367362171598709
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.2978452135338061,
+"expected_served": 17.476323924388005,
+"gap": 0.27419444793234293,
+"quota": [
+5,
+10,
+7,
+15
+],
+"split": true
+},
+{
+"stock": 9,
+"mu": 28.967736279978187,
+"alpha": 2.318935798193848,
+"weights": [
+0.1771698502876032,
+0.28156071852509457,
+0.3000835843901518,
+0.24118584679715044
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.550989575740157,
+"expected_served": 5.998511413187672,
+"gap": 9.245199259807556,
+"quota": [
+2,
+2,
+3,
+2
+],
+"split": true
+},
+{
+"stock": 763,
+"mu": 95.44883096154088,
+"alpha": 0.0,
+"weights": [
+0.5594698347319211,
+0.4405301652680788
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.0,
+"expected_served": 95.44883096154088,
+"gap": -1.4210854715202004e-14,
+"quota": [
+427,
+336
+],
+"split": false
+},
+{
+"stock": 449,
+"mu": 55.845185838334956,
+"alpha": 0.0,
+"weights": [
+0.24834427315500848,
+0.2795357974603901,
+0.3795965950940126,
+0.09252333429058882
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 0.0,
+"expected_served": 55.845185838334956,
+"gap": 0.0,
+"quota": [
+112,
+125,
+170,
+42
+],
+"split": true
+},
+{
+"stock": 4,
+"mu": 2.5906509686767456,
+"alpha": 0.05056335878786482,
+"weights": [
+0.2434657052643146,
+0.07180978882054263,
+0.6068578530059621,
+0.07786665290918067
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.2669605520717545,
+"expected_served": 2.360961222008001,
+"gap": -0.10222374620467613,
+"quota": [
+1,
+1,
+1,
+1
+],
+"split": false
+},
+{
+"stock": 135,
+"mu": 16.966157932899563,
+"alpha": 0.10834178228163616,
+"weights": [
+0.24716445455122427,
+0.15087505249283645,
+0.40268330630289667,
+0.19927718665304273
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.0,
+"expected_served": 16.966157932899563,
+"gap": -4.811141707250499e-09,
+"quota": [
+33,
+21,
+54,
+27
+],
+"split": false
+},
+{
+"stock": 1,
+"mu": 0.06943887036413411,
+"alpha": 0.2249202699358206,
+"weights": [
+0.0628635266607122,
+0.3651055483505561,
+0.5720309249887318
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.06658203206888376,
+"expected_served": 0.06658203206888376,
+"gap": -0.02780702446757023,
+"quota": [
+0,
+0,
+1
+],
+"split": false
+},
+{
+"stock": 17,
+"mu": 22.04087791610036,
+"alpha": 0.0,
+"weights": [
+0.1081175012942123,
+0.3119157642729074,
+0.3607981210064259,
+0.2191686134264544
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.8845923678111078,
+"expected_served": 16.706691689828272,
+"gap": 3.09356701752053,
+"quota": [
+2,
+5,
+6,
+4
+],
+"split": true
+},
+{
+"stock": 60,
+"mu": 57.6406295271455,
+"alpha": 0.0,
+"weights": [
+0.3103583788889589,
+0.18509709517657666,
+0.2755151286672775,
+0.22902939726718682
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.3953170488811517,
+"expected_served": 55.630994799268535,
+"gap": -2.813847055261853,
+"quota": [
+18,
+11,
+17,
+14
+],
+"split": false
+},
+{
+"stock": 437,
+"mu": 54.46516953380114,
+"alpha": 2.7156018099339727,
+"weights": [
+0.27219794735083014,
+0.22788164697972643,
+0.22534663028754773,
+0.27457377538189565
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.009416434410865926,
+"expected_served": 53.24624174001648,
+"gap": 0.019160045875947315,
+"quota": [
+119,
+100,
+98,
+120
+],
+"split": true
+},
+{
+"stock": 2,
+"mu": 0.09515645048734689,
+"alpha": 0.0,
+"weights": [
+0.6841400819120187,
+0.016734873148096217,
+0.06767164868178106,
+0.23145339625810402
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.004250162652835465,
+"expected_served": 0.09501948889471279,
+"gap": -0.01020857309916711,
+"quota": [
+1,
+0,
+0,
+1
+],
+"split": false
+},
+{
+"stock": 6,
+"mu": 4.810059607393202,
+"alpha": 0.0,
+"weights": [
+0.3348041659199988,
+0.6651958340800012
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.350751817853621,
+"expected_served": 4.3865434198788735,
+"gap": -0.28998951752256613,
+"quota": [
+2,
+4
+],
+"split": false
+},
+{
+"stock": 5,
+"mu": 0.5795632404000233,
+"alpha": 0.34981250263425073,
+"weights": [
+0.5685424516504185,
+0.4314575483495816
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.0018445068930957886,
+"expected_served": 0.5790519073517528,
+"gap": -0.0056048242626257315,
+"quota": [
+3,
+2
+],
+"split": false
+},
+{
+"stock": 47,
+"mu": 5.984294479488493,
+"alpha": 0.0,
+"weights": [
+0.14898848276450408,
+0.25360136528403043,
+0.14893328423439497,
+0.44847686771707046
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.0,
+"expected_served": 5.984294479488493,
+"gap": -5.465713685204321e-06,
+"quota": [
+8,
+12,
+7,
+20
+],
+"split": false
+},
+{
+"stock": 35,
+"mu": 114.91638215290233,
+"alpha": 0.0,
+"weights": [
+0.2706360504204463,
+0.7293639495795537
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 1.0,
+"expected_served": 35.0,
+"gap": 6.300994209141119,
+"quota": [
+10,
+25
+],
+"split": true
+},
+{
+"stock": 4,
+"mu": 3.4744435152831374,
+"alpha": 0.0,
+"weights": [
+0.36858605522629667,
+0.6314139447737034
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.45784268283493207,
+"expected_served": 2.962649526542327,
+"gap": -0.34057191205050524,
+"quota": [
+2,
+2
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 0.7433616509325235,
+"alpha": 0.0,
+"weights": [
+0.27684533044397935,
+0.2161633397163237,
+0.24915952420505144,
+0.2578318056346456
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.004050850630900482,
+"quota": [
+0,
+0,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 16,
+"mu": 2.051504895767649,
+"alpha": 0.0,
+"weights": [
+0.22829430225102748,
+0.11937890570595361,
+0.08321400055991066,
+0.5691127914831083
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 6.870599956964522e-10,
+"expected_served": 2.051504895674919,
+"gap": -6.545665656480607e-05,
+"quota": [
+4,
+2,
+2,
+8
+],
+"split": false
+},
+{
+"stock": 87,
+"mu": 84.57092603506854,
+"alpha": 0.16374174259424276,
+"weights": [
+0.038020674809361735,
+0.18352894659548485,
+0.2133361681500418,
+0.5651142104451115
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.4249411713272024,
+"expected_served": 71.67765418510888,
+"gap": -0.8933742165803659,
+"quota": [
+4,
+16,
+19,
+48
+],
+"split": false
+},
+{
+"stock": 128,
+"mu": 42.86002366912907,
+"alpha": 0.054278626413679865,
+"weights": [
+0.9057008265925865,
+0.09429917340741341
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 2.2009387715547508e-07,
+"expected_served": 42.86002284672444,
+"gap": -8.715017179338142e-08,
+"quota": [
+115,
+13
+],
+"split": false
+},
+{
+"stock": 4,
+"mu": 7.496735794783182,
+"alpha": 0.0,
+"weights": [
+0.394136570090526,
+0.21657577025114225,
+0.12464256724209363,
+0.26464509241623807
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.9407274749463033,
+"expected_served": 3.9151502533599163,
+"gap": 61.43172161529527,
+"quota": [
+1,
+1,
+1,
+1
+],
+"split": true
+},
+{
+"stock": 3,
+"mu": 0.4790213604084088,
+"alpha": 0.16873297597765752,
+"weights": [
+0.2180919245209493,
+0.18405187694863379,
+0.20243658015530985,
+0.39541961837510703
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.017105911959402406,
+"expected_served": 0.4757507203503765,
+"gap": -0.1155482838809796,
+"quota": [
+1,
+0,
+1,
+1
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 0.613400496190395,
+"alpha": 1.2724063342742877,
+"weights": [
+0.3650242531388531,
+0.30379088362988815,
+0.17338272377735203,
+0.15780213945390661
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.5362741063408747,
+"quota": [
+0,
+0,
+0,
+0
+],
+"split": true
+},
+{
+"stock": 5,
+"mu": 0.33220460770424415,
+"alpha": 0.022806639044955057,
+"weights": [
+0.4334173132045777,
+0.4187000299173552,
+0.14788265687806712
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 3.09569506884499e-05,
+"expected_served": 0.3322026225738145,
+"gap": -2.3212355682978056e-05,
+"quota": [
+2,
+2,
+1
+],
+"split": true
+},
+{
+"stock": 1,
+"mu": 0.10648809279788837,
+"alpha": 0.11717409218428082,
+"weights": [
+0.01927841463406978,
+0.6027180069038804,
+0.16226511041305552,
+0.2157384680489943
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.10042172398742864,
+"expected_served": 0.10042172398742864,
+"gap": -0.037319316060377444,
+"quota": [
+0,
+1,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 1,
+"mu": 0.13252746576828076,
+"alpha": 0.05488077256608664,
+"weights": [
+0.6895132603060191,
+0.310486739693981
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.12370092802865847,
+"expected_served": 0.12370092802865847,
+"gap": -0.035785747485494325,
+"quota": [
+1,
+0
+],
+"split": false
+},
+{
+"stock": 5,
+"mu": 5.011081137625717,
+"alpha": 0.038425669185067145,
+"weights": [
+0.8375727491671471,
+0.16242725083285306
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.5459895259363527,
+"expected_served": 4.04727600131377,
+"gap": -0.2547746321881002,
+"quota": [
+4,
+1
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 0.8915798184048606,
+"alpha": 0.0,
+"weights": [
+0.6693306467549175,
+0.33066935324508256
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.0006467982990628885,
+"quota": [
+0,
+0
+],
+"split": false
+},
+{
+"stock": 27,
+"mu": 34.739204516850435,
+"alpha": 0.0,
+"weights": [
+0.19213788131705828,
+0.24569990839795286,
+0.17711468124284438,
+0.38504752904214457
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 0.9236124211250374,
+"expected_served": 26.779335029400187,
+"gap": 6.994218956710649,
+"quota": [
+5,
+7,
+5,
+10
+],
+"split": true
+},
+{
+"stock": 1,
+"mu": 0.5033856841929302,
+"alpha": 0.0,
+"weights": [
+0.3402521820802432,
+0.16237761297138747,
+0.18065621166850723,
+0.3167139932798621
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.3955193891871213,
+"expected_served": 0.3955193891871213,
+"gap": -0.23718184952436094,
+"quota": [
+1,
+0,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 3,
+"mu": 1.7507747063414902,
+"alpha": 0.0,
+"weights": [
+0.3752808683904841,
+0.3246920363764669,
+0.1384766511572379,
+0.16155044407581118
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.2562364586538473,
+"expected_served": 1.6049542948515583,
+"gap": -0.15552873187368538,
+"quota": [
+1,
+1,
+0,
+1
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 0.1869019659310282,
+"alpha": 0.0,
+"weights": [
+0.3099024950730247,
+0.30095624497828516,
+0.38914125994869025
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.0005858687133490246,
+"quota": [
+0,
+0,
+0
+],
+"split": true
+},
+{
+"stock": 0,
+"mu": 0.08494149707474413,
+"alpha": 0.0,
+"weights": [
+0.23334074181469097,
+0.7666592581853089
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.0008249493090178013,
+"quota": [
+0,
+0
+],
+"split": false
+},
+{
+"stock": 4,
+"mu": 2.1767668758114307,
+"alpha": 0.0,
+"weights": [
+0.5738736114935686,
+0.4261263885064314
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 0.17609854626599036,
+"expected_served": 2.073471526607935,
+"gap": -0.0643609954213781,
+"quota": [
+2,
+2
+],
+"split": false
+},
+{
+"stock": 6,
+"mu": 1.5831519661548443,
+"alpha": 0.0,
+"weights": [
+0.4484161912684535,
+0.5515838087315466
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.005748343036319887,
+"expected_served": 1.5816013608101163,
+"gap": -0.019894420370929606,
+"quota": [
+3,
+3
+],
+"split": false
+},
+{
+"stock": 55,
+"mu": 65.74073019973623,
+"alpha": 0.2902470376834067,
+"weights": [
+0.8973546221783463,
+0.10264537782165385
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.5577180363042233,
+"expected_served": 46.34326003738652,
+"gap": -0.05394792879185656,
+"quota": [
+49,
+6
+],
+"split": false
+},
+{
+"stock": 26,
+"mu": 31.920120088341825,
+"alpha": 0.0615179625353725,
+"weights": [
+0.35462301601500607,
+0.32438901373546175,
+0.3209879702495321
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 0.7306948860202728,
+"expected_served": 24.57303065150182,
+"gap": 48.04224944966829,
+"quota": [
+9,
+9,
+8
+],
+"split": true
+},
+{
+"stock": 4,
+"mu": 1.8878293840857758,
+"alpha": 0.0,
+"weights": [
+0.44207942540916617,
+0.2664223646296453,
+0.2914982099611884
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.12322418890696303,
+"expected_served": 1.8276015201649265,
+"gap": -0.0857890521427815,
+"quota": [
+2,
+1,
+1
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 0.37682765174477956,
+"alpha": 0.0,
+"weights": [
+0.9825897200082084,
+0.01741027999179154
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 7.496165663381883e-05,
+"quota": [
+0,
+0
+],
+"split": true
+},
+{
+"stock": 72,
+"mu": 88.31329402432893,
+"alpha": 0.0,
+"weights": [
+0.39369896234992835,
+0.25428094648734734,
+0.11953000957496518,
+0.23249008158775925
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.966565475052057,
+"expected_served": 71.86897305332539,
+"gap": 66.78630209103954,
+"quota": [
+28,
+18,
+9,
+17
+],
+"split": true
+},
+{
+"stock": 12,
+"mu": 14.819164554924166,
+"alpha": 0.0,
+"weights": [
+0.9512835241994768,
+0.04871647580052316
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.8029706945941059,
+"expected_served": 11.525433578952455,
+"gap": 0.07126118549735178,
+"quota": [
+11,
+1
+],
+"split": true
+},
+{
+"stock": 9,
+"mu": 3.159593062673838,
+"alpha": 0.0,
+"weights": [
+0.0857377754541316,
+0.9142622245458685
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.005278419078749502,
+"expected_served": 3.1573868095994473,
+"gap": -0.014369372897167582,
+"quota": [
+2,
+7
+],
+"split": false
+},
+{
+"stock": 30,
+"mu": 96.49073332414156,
+"alpha": 0.0,
+"weights": [
+0.07826276254319786,
+0.002764561701987773,
+0.028890540223248815,
+0.8900821355315655
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.9999999999999993,
+"expected_served": 30.0,
+"gap": -0.8160134776936724,
+"quota": [
+3,
+1,
+2,
+24
+],
+"split": false
+},
+{
+"stock": 2,
+"mu": 0.3215864315532287,
+"alpha": 0.0,
+"weights": [
+0.17349869671368648,
+0.25265740684718047,
+0.221339970359585,
+0.35250392607954806
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.04185252705558867,
+"expected_served": 0.3168545624364123,
+"gap": -0.12993146823856108,
+"quota": [
+0,
+1,
+0,
+1
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 0.18363052781891684,
+"alpha": 0.12868287913898083,
+"weights": [
+0.5955785898038733,
+0.22651867371482615,
+0.17655338629771913,
+0.0013493501835812433
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.00238241152435768,
+"quota": [
+0,
+0,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 3,
+"mu": 1.2686938729591866,
+"alpha": 1.2754634589342433,
+"weights": [
+0.46881700648312946,
+0.5311829935168706
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.1763497029295934,
+"expected_served": 1.0081180561961331,
+"gap": -0.04936776989184954,
+"quota": [
+1,
+2
+],
+"split": false
+},
+{
+"stock": 1,
+"mu": 0.07103437927493549,
+"alpha": 0.0,
+"weights": [
+0.37584865553496744,
+0.6241513444650325
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.06857013030643208,
+"expected_served": 0.06857013030643208,
+"gap": -0.025193499049595107,
+"quota": [
+0,
+1
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 0.21454622166223122,
+"alpha": 0.0,
+"weights": [
+0.08298431457029978,
+0.2068816040789205,
+0.7101340813507796
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.061591733953693516,
+"quota": [
+0,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 82,
+"mu": 100.74501110491946,
+"alpha": 0.0,
+"weights": [
+0.9493465562020358,
+0.05065344379796425
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.9753883734709107,
+"expected_served": 81.9014382339929,
+"gap": -0.6459788662305374,
+"quota": [
+77,
+5
+],
+"split": false
+},
+{
+"stock": 41,
+"mu": 52.91960301834132,
+"alpha": 0.0,
+"weights": [
+0.34591301144192804,
+0.5906244059076977,
+0.06346258265037429
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.960590729966971,
+"expected_served": 40.87552863611432,
+"gap": 0.1937017002090704,
+"quota": [
+14,
+24,
+3
+],
+"split": true
+},
+{
+"stock": 44,
+"mu": 54.52399543446912,
+"alpha": 0.0,
+"weights": [
+0.4779622273201498,
+0.5220377726798502
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.9363167025461898,
+"expected_served": 43.780508894861285,
+"gap": -0.4765907044169303,
+"quota": [
+21,
+23
+],
+"split": false
+},
+{
+"stock": 132,
+"mu": 86.91336759661816,
+"alpha": 0.0,
+"weights": [
+0.5174681762246701,
+0.4221231649082141,
+0.06040865886711585
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 4.119146129530342e-06,
+"expected_served": 86.9133603547965,
+"gap": -0.006244765493183974,
+"quota": [
+68,
+55,
+9
+],
+"split": false
+},
+{
+"stock": 7,
+"mu": 20.981240722574082,
+"alpha": 0.0459300957833828,
+"weights": [
+0.579623996076006,
+0.4203760039239941
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.9972107589849091,
+"expected_served": 6.995466734858273,
+"gap": 0.1121451314294219,
+"quota": [
+4,
+3
+],
+"split": true
+},
+{
+"stock": 0,
+"mu": 0.05930617986136718,
+"alpha": 0.09744488102733216,
+"weights": [
+0.1976291336408451,
+0.48597795322788734,
+0.31639291313126766
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.0035453994973531568,
+"quota": [
+0,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 1,
+"mu": 0.4144338736819224,
+"alpha": 0.0,
+"weights": [
+0.23786422775559843,
+0.21914381554689005,
+0.1329513615154876,
+0.41004059518202407
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.3392857774440489,
+"expected_served": 0.3392857774440489,
+"gap": -0.17658858139456235,
+"quota": [
+0,
+0,
+0,
+1
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 0.2024512618374974,
+"alpha": 0.0,
+"weights": [
+0.35057247235894795,
+0.2522011362323481,
+0.3972263914087038
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 6.758128983466126e-05,
+"quota": [
+0,
+0,
+0
+],
+"split": true
+},
+{
+"stock": 2,
+"mu": 1.2340732801846048,
+"alpha": 0.0,
+"weights": [
+0.26242934557905556,
+0.24960432970452953,
+0.487966324716415
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.3496514167026503,
+"expected_served": 1.0585470070730743,
+"gap": -0.31567808880460074,
+"quota": [
+1,
+0,
+1
+],
+"split": false
+},
+{
+"stock": 31,
+"mu": 36.88080851496409,
+"alpha": 0.0,
+"weights": [
+0.34251302386419213,
+0.24543926180090428,
+0.2326173038173217,
+0.17943041051758196
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 0.8542861981296848,
+"expected_served": 30.50788458772525,
+"gap": 0.24650295094983965,
+"quota": [
+10,
+8,
+7,
+6
+],
+"split": true
+},
+{
+"stock": 2,
+"mu": 0.08083930520905108,
+"alpha": 0.0,
+"weights": [
+0.3739460302447087,
+0.36468372762170626,
+0.26137024213358506
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.003096626962449912,
+"expected_served": 0.080754731887924,
+"gap": -0.021923399008075984,
+"quota": [
+1,
+1,
+0
+],
+"split": false
+},
+{
+"stock": 13,
+"mu": 8.717860675947097,
+"alpha": 0.0,
+"weights": [
+0.26084932088772533,
+0.28761341991518213,
+0.06346638627732908,
+0.3880708729197634
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.10467064492979625,
+"expected_served": 8.592126013708798,
+"gap": -0.13656956599126768,
+"quota": [
+3,
+4,
+2,
+4
+],
+"split": false
+},
+{
+"stock": 3,
+"mu": 3.182181238302888,
+"alpha": 0.10736308580155433,
+"weights": [
+0.08240735413795501,
+0.25899608731632245,
+0.24264404301921774,
+0.415952515526505
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.5800778698986816,
+"expected_served": 2.29706096295216,
+"gap": 2.328268756025157,
+"quota": [
+0,
+1,
+1,
+1
+],
+"split": true
+},
+{
+"stock": 2,
+"mu": 0.2564839820195367,
+"alpha": 0.0,
+"weights": [
+0.3482355444623454,
+0.2670143751310349,
+0.38475008040661973
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.027773670350779104,
+"expected_served": 0.2540062816996566,
+"gap": -0.01782306739838043,
+"quota": [
+1,
+0,
+1
+],
+"split": false
+},
+{
+"stock": 76,
+"mu": 51.55836215857529,
+"alpha": 1.5438402745988944,
+"weights": [
+0.3538691285056642,
+0.6461308714943357
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.23158015607600255,
+"expected_served": 35.62468598796627,
+"gap": -0.002067906295438411,
+"quota": [
+27,
+49
+],
+"split": false
+},
+{
+"stock": 7,
+"mu": 4.360315542022834,
+"alpha": 0.03658759014412841,
+"weights": [
+0.469157560164424,
+0.5308424398355759
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.16567866016023788,
+"expected_served": 4.1858670509641955,
+"gap": 0.42549587484512963,
+"quota": [
+3,
+4
+],
+"split": true
+},
+{
+"stock": 2,
+"mu": 0.11398485945213298,
+"alpha": 0.3410069116947573,
+"weights": [
+0.1345698874026244,
+0.5164497262866712,
+0.08740712438264417,
+0.2615732619280602
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.007687858395904927,
+"expected_served": 0.11348745728330925,
+"gap": -0.027611395938621917,
+"quota": [
+0,
+1,
+0,
+1
+],
+"split": false
+},
+{
+"stock": 42,
+"mu": 54.293278962682614,
+"alpha": 0.0,
+"weights": [
+0.24754612803885884,
+0.09763787850591743,
+0.15345631206580482,
+0.5013596813894189
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 4.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.9631493926967218,
+"expected_served": 41.883330037261615,
+"gap": 10.878323570257905,
+"quota": [
+10,
+5,
+7,
+20
+],
+"split": true
+},
+{
+"stock": 2,
+"mu": 0.24767070367186653,
+"alpha": 0.0,
+"weights": [
+0.612827333456297,
+0.38717266654370297
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": true,
+"p_sell_out": 0.026047094137299418,
+"expected_served": 0.24543013888109336,
+"gap": -0.01218501819997784,
+"quota": [
+1,
+1
+],
+"split": false
+},
+{
+"stock": 318,
+"mu": 39.53695735235905,
+"alpha": 0.5860388276265344,
+"weights": [
+0.348531308689135,
+0.5535439536362897,
+0.09792473767457521
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 1.0429094164610316e-05,
+"expected_served": 39.53670385753068,
+"gap": 9.212848401327847e-05,
+"quota": [
+111,
+175,
+32
+],
+"split": false
+},
+{
+"stock": 20,
+"mu": 18.38719897045646,
+"alpha": 0.0,
+"weights": [
+0.23846556919692974,
+0.28985687340329946,
+0.47167755739977074
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.383738664654701,
+"expected_served": 17.347431288746055,
+"gap": 10.565416564296958,
+"quota": [
+5,
+6,
+9
+],
+"split": true
+},
+{
+"stock": 0,
+"mu": 0.2638600579420256,
+"alpha": 0.0,
+"weights": [
+0.3339071328306271,
+0.24199914422233745,
+0.4240937229470355
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.5304202985193553,
+"quota": [
+0,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 17,
+"mu": 6.093032811991697,
+"alpha": 0.06814234434004636,
+"weights": [
+0.4491097841821316,
+0.5508902158178683
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 160.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.0022509784274325193,
+"expected_served": 6.090813299317448,
+"gap": -0.0005704899672976035,
+"quota": [
+8,
+9
+],
+"split": false
+},
+{
+"stock": 5,
+"mu": 8.701624990881509,
+"alpha": 0.0,
+"weights": [
+0.0826102700971611,
+0.6499110970682862,
+0.1771225040903449,
+0.09035612874420772
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.9340961359827548,
+"expected_served": 4.898232702817819,
+"gap": -0.9709295632469028,
+"quota": [
+1,
+2,
+1,
+1
+],
+"split": false
+},
+{
+"stock": 1,
+"mu": 0.1465289121871588,
+"alpha": 0.20057159660087842,
+"weights": [
+0.1267612912105509,
+0.8697941649475638,
+0.0034445438418852963
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.1344732371260323,
+"expected_served": 0.1344732371260323,
+"gap": -0.016180169232307175,
+"quota": [
+0,
+1,
+0
+],
+"split": false
+},
+{
+"stock": 1,
+"mu": 0.1791396134704914,
+"alpha": 0.0,
+"weights": [
+0.25223787802186093,
+0.4298452790517598,
+0.23458340726302188,
+0.0833334356633573
+],
+"delay_days": 0.0002314814814814815,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.16401082410100173,
+"expected_served": 0.16401082410100173,
+"gap": -0.08988222940387766,
+"quota": [
+0,
+1,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 1,
+"mu": 0.8380978893442128,
+"alpha": 0.0,
+"weights": [
+0.1808677253426879,
+0.819132274657312
+],
+"delay_days": 0.010416666666666666,
+"coefficient": 4.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.5674675339189695,
+"expected_served": 0.5674675339189695,
+"gap": -0.06655399390423028,
+"quota": [
+0,
+1
+],
+"split": false
+},
+{
+"stock": 1,
+"mu": 0.17080919943928763,
+"alpha": 0.15547534742513802,
+"weights": [
+0.5156593884731755,
+0.34676287481220575,
+0.1375777367146187
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 40.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.15513676216684652,
+"expected_served": 0.15513676216684652,
+"gap": -0.07096139436260555,
+"quota": [
+1,
+0,
+0
+],
+"split": false
+},
+{
+"stock": 11,
+"mu": 1.4617806909543642,
+"alpha": 0.5166820407884863,
+"weights": [
+0.3806590312437136,
+0.6193409687562863
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.0006126798215642171,
+"expected_served": 1.4612585560854292,
+"gap": -0.00020965906563670902,
+"quota": [
+4,
+7
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 3.0,
+"alpha": 0.4,
+"weights": [
+0.5,
+0.5
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.17931302244906838,
+"quota": [
+0,
+0
+],
+"split": false
+},
+{
+"stock": 0,
+"mu": 3.0,
+"alpha": 0.4,
+"weights": [
+0.5,
+0.5
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 1.0,
+"expected_served": 0.0,
+"gap": 0.17931302244906838,
+"quota": [
+0,
+0
+],
+"split": true
+},
+{
+"stock": 1,
+"mu": 3.0,
+"alpha": 0.0,
+"weights": [
+0.7,
+0.3
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.950212931632136,
+"expected_served": 0.950212931632136,
+"gap": 0.06747969225737716,
+"quota": [
+1,
+0
+],
+"split": true
+},
+{
+"stock": 1,
+"mu": 0.07,
+"alpha": 0.9,
+"weights": [
+0.5,
+0.5
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 20.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.06563062616331518,
+"expected_served": 0.06563062616331518,
+"gap": -0.031737616653460185,
+"quota": [
+1,
+0
+],
+"split": false
+},
+{
+"stock": 2,
+"mu": 5.0,
+"alpha": 0.3,
+"weights": [
+0.2,
+0.3,
+0.5
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.8585331904522088,
+"expected_served": 1.8113775872696116,
+"gap": 3.5462783323411684,
+"quota": [
+0,
+1,
+1
+],
+"split": true
+},
+{
+"stock": 500,
+"mu": 4.0,
+"alpha": 0.5,
+"weights": [
+0.6,
+0.4
+],
+"delay_days": 0.041666666666666664,
+"coefficient": 160.0,
+"transfer": false,
+"previous_split": false,
+"p_sell_out": 0.0,
+"expected_served": 4.0,
+"gap": 0.0,
+"quota": [
+300,
+200
+],
+"split": false
+},
+{
+"stock": 10,
+"mu": 4.0,
+"alpha": 0.0,
+"weights": [
+0.7,
+0.3
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.00813224279693386,
+"expected_served": 3.995868690017402,
+"gap": -0.003667900307577219,
+"quota": [
+7,
+3
+],
+"split": false
+},
+{
+"stock": 11,
+"mu": 4.0,
+"alpha": 0.0,
+"weights": [
+0.7,
+0.3
+],
+"delay_days": 0.003472222222222222,
+"coefficient": 40.0,
+"transfer": true,
+"previous_split": false,
+"p_sell_out": 0.0028397661205137414,
+"expected_served": 3.9987084561379156,
+"gap": -0.0011448440926700415,
+"quota": [
+7,
+4
+],
+"split": false
+},
+{
+"stock": 40,
+"mu": 400.0,
+"alpha": 2.5,
+"weights": [
+0.25,
+0.25,
+0.25,
+0.25
+],
+"delay_days": 0.00034722222222222224,
+"coefficient": 20.0,
+"transfer": false,
+"previous_split": true,
+"p_sell_out": 0.6934609822493917,
+"expected_served": 31.113316084064174,
+"gap": 2.7015698375951707,
+"quota": [
+10,
+10,
+10,
+10
+],
+"split": true
+}
+]
+}

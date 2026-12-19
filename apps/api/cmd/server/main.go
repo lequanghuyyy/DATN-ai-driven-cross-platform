@@ -533,12 +533,6 @@ func run(logger *slog.Logger) error {
 			return plan.ID, plan, nil
 		})
 	}
-	if deps.AI != nil && os.Getenv("AI_SKU_FORECAST_WORKER") != "off" {
-		skuCtx, cancelSKU := context.WithCancel(context.Background())
-		skuDone := make(chan struct{})
-		go func() { defer close(skuDone); deps.AI.RunSKUForecastWorker(skuCtx, 10*time.Minute) }()
-		defer func() { cancelSKU(); <-skuDone }()
-	}
 	var allocationOrchestrator *syncing.AllocationOrchestrator
 	if delivery != nil && stockReader != nil {
 		allocationOrchestrator = syncing.NewAllocationOrchestrator(pool, delivery, stockReader, allocation, logger).
@@ -553,6 +547,39 @@ func run(logger *slog.Logger) error {
 			}
 		}()
 		defer func() { cancelAllocation(); <-allocationDone }()
+	}
+	if previewer, ok := deps.SyncInventoryResync.(syncing.AllocationPreviewer); ok && deps.AI != nil && allocationOrchestrator != nil {
+		// AI-01 stock mode advice becomes an ordinary allocation plan: previewed with the same checks as a manual
+		// one, then started on the same orchestrator, which pushes and reads back every channel.
+		deps.AI.WithStockModeApplier(func(ctx context.Context, variantID string, listingIDs []string, mode string, weights map[string]int64, actor string) (string, error) {
+			plan, err := previewer.PreviewAllocation(ctx, syncing.AllocationPreviewRequest{VariantID: variantID, ListingIDs: listingIDs,
+				StockMode: mode, Weights: weights, ActorUserID: actor, Interactive: true})
+			switch {
+			case errors.Is(err, syncing.ErrAllocationPlanConflict), errors.Is(err, syncing.ErrValidation):
+				return "", aimod.ErrSKUStale
+			case err != nil:
+				return "", err
+			case !plan.CanExecute:
+				return "", aimod.ErrStockModeBlocked
+			}
+			_, err = allocationOrchestrator.StartAllocation(ctx, plan.ID)
+			switch {
+			case errors.Is(err, syncing.ErrAllocationPlanBlocked):
+				return "", aimod.ErrStockModeBlocked
+			case errors.Is(err, syncing.ErrAllocationPlanConflict):
+				return "", aimod.ErrSKUStale
+			case err != nil:
+				return "", err
+			}
+			return plan.ID, nil
+		})
+	}
+	// The SKU worker starts only after every hook it may call is in place.
+	if deps.AI != nil && os.Getenv("AI_SKU_FORECAST_WORKER") != "off" {
+		skuCtx, cancelSKU := context.WithCancel(context.Background())
+		skuDone := make(chan struct{})
+		go func() { defer close(skuDone); deps.AI.RunSKUForecastWorker(skuCtx, 10*time.Minute) }()
+		defer func() { cancelSKU(); <-skuDone }()
 	}
 	var inventoryWriteCapability syncing.InventoryWriteCapability
 	if capability, ok := delivery.(syncing.InventoryWriteCapability); ok {

@@ -22,6 +22,7 @@ const reasons: Record<string, string> = {
   forecast_unavailable: 'Dịch vụ dự báo đang tạm ngừng, thử lại sau ít phút.',
   scope_too_large: 'Sản phẩm đang bán trên hơn 4 kênh. Gợi ý này chỉ xử lý từ 2 đến 4 kênh.',
   quota_unknown: 'Chưa biết một kênh đang mở bán bao nhiêu hàng, nên chưa thể gợi ý.',
+  shared_stock_mode: 'Sản phẩm đang ở chế độ tồn chung: kênh nào cũng hiện toàn bộ hàng, nên không có phần riêng để chuyển giữa các kênh.',
 };
 const referenceReasons: Record<string, string> = {
   period_already_started: 'Hôm nay đã có đơn sau 8:00 sáng nên số liệu đầu ngày không còn nguyên. Gợi ý chỉ để tham khảo đến 8:00 sáng mai.',

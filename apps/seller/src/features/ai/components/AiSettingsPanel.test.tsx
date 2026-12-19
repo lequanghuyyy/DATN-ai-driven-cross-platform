@@ -191,4 +191,61 @@ describe('AiSettingsPanel', () => {
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(screen.queryByRole('radio')).toBeNull();
   });
+
+  it('asks the two numbers of the stock mode rule in the seller\'s terms, and saves the delay in seconds', async () => {
+    const stockMode = (overrides: Partial<AiFeatureSetting> = {}) => feature({
+      key: 'stock_mode', label: 'Chế độ tồn kho từng sản phẩm', default: 'suggest', selected: 'suggest',
+      options: [
+        { key: 'suggest', label: 'Chỉ gợi ý, tôi tự bấm áp dụng', description: 'So hai cách.', available: true },
+        { key: 'auto', label: 'Tự áp dụng mỗi sáng', description: 'Tự đổi.', available: true },
+        { key: 'off', label: 'Tắt', description: 'Không tính.', available: true },
+      ],
+      ...overrides,
+    });
+    getAiSettings.mockResolvedValue(settings([stockMode()]));
+    setAiSetting.mockResolvedValue(stockMode({ selected: 'auto', saved: true }));
+    await renderPanel(true);
+    // Nothing saved yet: the defaults the server uses are what the inputs show.
+    const coefficient = screen.getByLabelText(/Bán trùng một cái thì thiệt gấp mấy lần/) as HTMLInputElement;
+    const delay = screen.getByLabelText(/mất khoảng bao nhiêu phút/) as HTMLInputElement;
+    expect(coefficient.value).toBe('20');
+    expect(delay.value).toBe('5');
+    expect(screen.getByRole('button', { name: 'Lưu lựa chọn' })).toBeDisabled();
+
+    fireEvent.change(delay, { target: { value: '2000' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('Nhập số phút từ 0 đến 1440');
+    expect(screen.getByRole('button', { name: 'Lưu lựa chọn' })).toBeDisabled();
+    fireEvent.change(delay, { target: { value: '60' } });
+    fireEvent.change(coefficient, { target: { value: '' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('Nhập số từ 1 đến 1000');
+    fireEvent.change(coefficient, { target: { value: '40' } });
+
+    // Letting the AI act by itself is said plainly before it is saved.
+    expect(screen.queryByRole('note')).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: /Tự áp dụng mỗi sáng/ }));
+    expect(screen.getByRole('note')).toHaveTextContent('AI tự đổi chế độ');
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu lựa chọn' }));
+    await waitFor(() => expect(setAiSetting).toHaveBeenCalledWith('stock_mode', 'auto', { coefficient: 40, delay_seconds: 3600 }));
+  });
+
+  it('shows the saved stock mode numbers, hides them when the feature is off, and explains an option that cannot run', async () => {
+    getAiSettings.mockResolvedValue(settings([feature({
+      key: 'stock_mode', label: 'Chế độ tồn kho từng sản phẩm', default: 'suggest', selected: 'suggest', saved: true, params: { coefficient: 8, delay_seconds: 30 },
+      options: [
+        { key: 'suggest', label: 'Chỉ gợi ý, tôi tự bấm áp dụng', description: 'So hai cách.', available: true },
+        { key: 'auto', label: 'Tự áp dụng mỗi sáng', description: 'Tự đổi.', available: false, reason: 'no_allocation_engine' },
+        { key: 'off', label: 'Tắt', description: 'Không tính.', available: true },
+      ],
+    })]));
+    await renderPanel(true);
+    expect((screen.getByLabelText(/Bán trùng một cái thì thiệt gấp mấy lần/) as HTMLInputElement).value).toBe('8');
+    expect((screen.getByLabelText(/mất khoảng bao nhiêu phút/) as HTMLInputElement).value).toBe('0.5');
+    expect(screen.getByRole('radio', { name: /Tự áp dụng mỗi sáng/ })).toBeDisabled();
+    expect(screen.getByText('Chưa dùng được: Máy chủ này chưa nối bộ phân bổ với gợi ý')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: /Tắt/ }));
+    expect(screen.queryByLabelText(/Bán trùng một cái thì thiệt gấp mấy lần/)).toBeNull();
+    setAiSetting.mockResolvedValue(feature({ key: 'stock_mode', selected: 'off', saved: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu lựa chọn' }));
+    await waitFor(() => expect(setAiSetting).toHaveBeenCalledWith('stock_mode', 'off', undefined));
+  });
 });

@@ -34,6 +34,15 @@ func calculateCoreSyncTargets(onlineBudget int64, current []coreAllocationTarget
 		byChannel[item.channelID] = index
 		targets[item.listingID] = item.current
 	}
+	if policy.Shared() {
+		// Every listing shows the same stock, so a sale anywhere lowers all of them to what is left.
+		changed := false
+		for _, item := range current {
+			targets[item.listingID] = onlineBudget
+			changed = changed || !item.currentValid || item.current != onlineBudget
+		}
+		return targets, changed, nil
+	}
 	sort.Slice(allocListings, func(i, j int) bool {
 		if allocListings[i].ChannelCode != allocListings[j].ChannelCode {
 			return allocListings[i].ChannelCode < allocListings[j].ChannelCode
@@ -518,7 +527,7 @@ func (o *AllocationOrchestrator) prepareCoreSyncPreviewUnderLease(ctx context.Co
 		allocationRevision = preview.AllocationRevision
 		planKind = "core_reallocation"
 	} else {
-		policy, err := NewQuotaPolicy(preview.Policy.Weights)
+		policy, err := policyFromSnapshot(preview.Policy)
 		if err != nil {
 			return err
 		}

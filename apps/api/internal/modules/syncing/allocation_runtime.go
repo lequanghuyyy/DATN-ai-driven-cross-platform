@@ -23,8 +23,8 @@ func allocationPolicyForVariant(ctx context.Context, pool *pgxpool.Pool, variant
 }
 
 // PolicyForVariant resolves the same quota policy the allocation runtime uses: the latest
-// completed plan weights for the variant when a revision exists, otherwise the configured
-// fallback. A publication preview must show the weight that execution would actually use.
+// completed plan's stock mode and weights for the variant when a revision exists, otherwise the
+// configured fallback. A publication preview must show the target that execution would actually use.
 func PolicyForVariant(ctx context.Context, pool *pgxpool.Pool, variantID string, fallback *QuotaPolicy) (*QuotaPolicy, error) {
 	return allocationPolicyForVariant(ctx, pool, variantID, fallback)
 }
@@ -46,9 +46,10 @@ func allocationPolicyForVariantQuery(ctx context.Context, query allocationPolicy
 		return nil, err
 	}
 	var raw []byte
-	err = query.QueryRow(ctx, `SELECT policy_weights FROM allocation_plans
+	var policyType string
+	err = query.QueryRow(ctx, `SELECT policy_type,policy_weights FROM allocation_plans
 		WHERE variant_id=$1::uuid AND allocation_revision=$2 AND status='completed'
-		ORDER BY core_version DESC,created_at DESC LIMIT 1`, variantID, revision).Scan(&raw)
+		ORDER BY core_version DESC,created_at DESC LIMIT 1`, variantID, revision).Scan(&policyType, &raw)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrInconsistent
 	}
@@ -59,7 +60,7 @@ func allocationPolicyForVariantQuery(ctx context.Context, query allocationPolicy
 	if err := json.Unmarshal(raw, &weights); err != nil {
 		return nil, ErrInconsistent
 	}
-	policy, err := NewQuotaPolicy(weights)
+	policy, err := policyFromSnapshot(AllocationPolicySnapshot{Type: policyType, Weights: weights})
 	if err != nil {
 		return nil, ErrInconsistent
 	}

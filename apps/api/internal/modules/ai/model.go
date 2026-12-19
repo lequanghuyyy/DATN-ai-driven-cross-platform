@@ -177,6 +177,7 @@ type Service struct {
 	monitor         *SyncMonitor
 	now             func() time.Time
 	transferPreview TransferPreviewer
+	modeApplier     StockModeApplier
 }
 
 func NewService(db dbgen.DBTX, provider Provider, timeout time.Duration) *Service {

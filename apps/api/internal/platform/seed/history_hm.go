@@ -33,6 +33,10 @@ type HistoryOptions struct {
 	End time.Time
 	// Replace deletes the orders this import wrote earlier (channel hm-history) before importing again.
 	Replace bool
+	// FillGap repeats the file's last days so the history reaches End. The shift is a whole number of weeks, so up to
+	// six days before End are otherwise left without a single sale, and every forecast reads that as demand that
+	// stopped. The repeated days are a copy of the same weekdays one week earlier; the report counts them.
+	FillGap bool
 }
 
 // HistoryReport is what an import did.
@@ -44,6 +48,8 @@ type HistoryReport struct {
 	ShiftDays    int
 	SKUs         int
 	ReplacedRows int64
+	// GapDays is how many days at the end were filled by repeating the week before (FillGap).
+	GapDays int
 }
 
 // ReadHistoryCSV parses sales_daily.csv (date,sku,qty,orders,unit_price,returned_qty). Only date, sku,
@@ -108,6 +114,25 @@ func ShiftDays(last, end time.Time) int {
 	return days / 7 * 7
 }
 
+// RepeatLastDays returns the sales that fill the `gap` days after `last` (the file's last day): each is a copy of the
+// sale on the same weekday one week earlier, so the weekly pattern continues unbroken. It is only meaningful for a gap
+// of 1 to 6 days, which is what a whole-week shift can leave; any other gap returns nothing.
+func RepeatLastDays(sales []HistorySale, last time.Time, gap int) []HistorySale {
+	if gap < 1 || gap > 6 {
+		return nil
+	}
+	from, to := last.AddDate(0, 0, -7), last.AddDate(0, 0, gap-7)
+	var extra []HistorySale
+	for _, sale := range sales {
+		if sale.Date.After(from) && !sale.Date.After(to) {
+			copied := sale
+			copied.Date = sale.Date.AddDate(0, 0, 7)
+			extra = append(extra, copied)
+		}
+	}
+	return extra
+}
+
 // ApplyHMHistory writes the sales history of the H&M-dataset catalogue as delivered, paid orders
 // (one per day and SKU) on the hm-history channel. It writes sales history only: it never touches
 // inventory_balances, reservations or the stock ledger, so importing history cannot change what the
@@ -135,6 +160,15 @@ func ApplyHMHistory(ctx context.Context, pool *pgxpool.Pool, environment string,
 	report.ShiftDays = ShiftDays(last, end)
 	report.FirstDay, report.LastDay = first.AddDate(0, 0, report.ShiftDays), last.AddDate(0, 0, report.ShiftDays)
 	report.SKUs = len(skus)
+	if options.FillGap {
+		gap := int(end.Sub(report.LastDay).Hours() / 24)
+		if extra := RepeatLastDays(sales, last, gap); len(extra) > 0 {
+			// a new slice: the caller's history is not changed
+			sales = append(append(make([]HistorySale, 0, len(sales)+len(extra)), sales...), extra...)
+			report.GapDays = gap
+			report.LastDay = report.LastDay.AddDate(0, 0, gap)
+		}
+	}
 
 	tx, err := pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {

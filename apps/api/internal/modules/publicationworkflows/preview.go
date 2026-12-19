@@ -551,11 +551,7 @@ func (s *Service) previewVariantAllocation(ctx context.Context, variant previewV
 		return allocation, nil
 	}
 	allocation.Weights = policy.Weights()
-	if len(allocation.Weights) > 0 {
-		allocation.PolicyType = "weighted"
-	} else {
-		allocation.PolicyType = "equal"
-	}
+	allocation.PolicyType = policy.Type()
 	targets, err := policy.Allocate(allocation.AvailableToSell, participants)
 	if err != nil {
 		if errors.Is(err, syncing.ErrValidation) {

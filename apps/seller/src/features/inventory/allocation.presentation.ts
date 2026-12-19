@@ -179,16 +179,29 @@ export interface AllocationPreviewSummary {
   blockedItems: AllocationPlanItem[];
 }
 
+/** A plan in shared stock mode shows the whole online budget on every listing. */
+export function isSharedPlan(preview: Pick<AllocationPlanPreview, 'stock_mode' | 'policy'>): boolean {
+  return preview.stock_mode === 'shared' || preview.policy.type === 'shared';
+}
+
+/**
+ * How much of the online budget a set of listing quantities takes. Listings that each hold their own part add up.
+ * Listings in shared mode all show the same units, so the largest one is the whole commitment: adding them would report
+ * 20 units promised when 10 exist.
+ */
+export function onlineCommitted(quantities: number[], shared: boolean): number {
+  return shared ? Math.max(0, ...quantities) : quantities.reduce((total, quantity) => total + quantity, 0);
+}
+
 export function summarizeAllocationPreview(preview: AllocationPlanPreview): AllocationPreviewSummary {
   const decreases: AllocationChange[] = [];
   const increases: AllocationChange[] = [];
   const unchanged: AllocationPlanItem[] = [];
   const unquantified: AllocationPlanItem[] = [];
   const blockedItems: AllocationPlanItem[] = [];
-  let projectedTotal = 0;
+  const projectedTotal = onlineCommitted(preview.items.filter((item) => item.will_participate).map((item) => item.proposed_quantity), isSharedPlan(preview));
 
   for (const item of preview.items) {
-    if (item.will_participate) projectedTotal += item.proposed_quantity;
     if (item.delta === null) {
       unquantified.push(item);
     } else if (item.delta < 0) {

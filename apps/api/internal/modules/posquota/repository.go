@@ -422,9 +422,12 @@ func (r *Repository) lockCoreATS(ctx context.Context, variantID string) (ats, ve
 	return onHand - reserved - buffer, version, nil
 }
 
+// onlineQuantities is how much stock the online listings are entitled to (approved) and show (observed). Listings
+// that each hold their own part add up. Listings in shared stock mode all show the same units, so there the largest
+// one is the whole online commitment.
 func (r *Repository) onlineQuantities(ctx context.Context, variantID string, coreVersion int64) (approved, observed, missing int64, err error) {
-	err = r.db.QueryRow(ctx, `SELECT COALESCE(sum(l.target_quantity),0)::bigint,
-		COALESCE(sum(l.reported_quantity),0)::bigint,
+	err = r.db.QueryRow(ctx, `SELECT COALESCE(CASE WHEN bool_or(s.stock_mode='shared') THEN max(l.target_quantity) ELSE sum(l.target_quantity) END,0)::bigint,
+		COALESCE(CASE WHEN bool_or(s.stock_mode='shared') THEN max(l.reported_quantity) ELSE sum(l.reported_quantity) END,0)::bigint,
 		count(*) FILTER (WHERE l.target_quantity IS NULL OR l.reported_quantity IS NULL OR
 			($2<>0 AND l.target_version IS DISTINCT FROM $2) OR
 			l.target_allocation_revision<>COALESCE(s.current_revision,0))::bigint
@@ -435,8 +438,8 @@ func (r *Repository) onlineQuantities(ctx context.Context, variantID string, cor
 }
 
 func (r *Repository) onlinePlanQuantities(ctx context.Context, variantID string, coreVersion int64, planID string) (approved, observed, missing int64, err error) {
-	err = r.db.QueryRow(ctx, `SELECT COALESCE(sum(l.target_quantity),0)::bigint,
-		COALESCE(sum(l.reported_quantity),0)::bigint,
+	err = r.db.QueryRow(ctx, `SELECT COALESCE(CASE WHEN bool_or(s.stock_mode='shared') THEN max(l.target_quantity) ELSE sum(l.target_quantity) END,0)::bigint,
+		COALESCE(CASE WHEN bool_or(s.stock_mode='shared') THEN max(l.reported_quantity) ELSE sum(l.reported_quantity) END,0)::bigint,
 		count(*) FILTER (WHERE l.target_quantity IS NULL OR l.reported_quantity IS NULL OR
 			($2<>0 AND l.target_version IS DISTINCT FROM $2) OR
 			l.target_allocation_revision<>COALESCE(s.current_revision,0))::bigint

@@ -60,7 +60,7 @@ func TestSettingsRoutesEndToEnd(t *testing.T) {
 
 	rec := call(t, router, http.MethodGet, "/api/v1/ai/settings", "")
 	var settings Settings
-	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &settings) != nil || len(settings.Features) != 5 {
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &settings) != nil || len(settings.Features) != 6 {
 		t.Fatalf("GET settings = %d %s", rec.Code, rec.Body.String())
 	}
 

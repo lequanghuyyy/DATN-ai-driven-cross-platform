@@ -22,11 +22,23 @@ type fakeForecast struct {
 	expected atomic.Value // float64
 	calls    atomic.Int32
 	method   atomic.Value // string: the method the API asked for last
+	// shadow, when set, is returned with every ok result: the figures a service with the study's models sends.
+	shadow atomic.Value // SKUForecastShadow
+	// health, when set, is the body of GET /health (which models the service says it loaded).
+	health atomic.Value // string
 }
 
 func (f *fakeForecast) server(t *testing.T) *LocalProvider {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/health" {
+			body, _ := f.health.Load().(string)
+			if body == "" {
+				body = `{"status":"ok"}`
+			}
+			_, _ = w.Write([]byte(body))
+			return
+		}
 		f.calls.Add(1)
 		var req struct {
 			Method string            `json:"method"`
@@ -47,6 +59,9 @@ func (f *fakeForecast) server(t *testing.T) *LocalProvider {
 				res.Status = "insufficient_history"
 			} else {
 				res.SKUForecastDist = SKUForecastDist{Expected: e, P10: e / 2, P50: e, P90: e * 2}
+				if shadow, ok := f.shadow.Load().(SKUForecastShadow); ok {
+					res.Shadow = shadow
+				}
 			}
 			results = append(results, res)
 		}

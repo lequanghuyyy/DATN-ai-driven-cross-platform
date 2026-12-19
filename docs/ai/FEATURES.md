@@ -6,6 +6,8 @@ Cập nhật 2026-11-18, sau khi hoàn thành phần AI. Tài liệu này thay c
 
 Khi một sản phẩm bán trên nhiều kênh, AI **gợi ý mỗi kênh nên được giữ bao nhiêu hàng**, dựa trên số bán gần đây của từng kênh và tình trạng đồng bộ của kênh đó. Người bán xem đề xuất, xem trước bằng luồng phân bổ có sẵn, rồi duyệt và thực thi ở trang tồn kho. **AI không bao giờ ghi vào tồn kho**; có test kiểm điều này. Người dùng chọn cách làm của từng tính năng ngay trên giao diện (yêu cầu của thầy ở báo cáo 26/09).
 
+**Ngoại lệ duy nhất, thêm 2026-12-19:** tính năng "Chế độ tồn kho từng sản phẩm" có lựa chọn **Tự áp dụng mỗi sáng**. Chỉ khi quản trị viên chọn nó thì hệ thống mới tự tạo và chạy kế hoạch phân bổ theo gợi ý (qua đúng luồng phân bổ có sẵn, không ghi thẳng vào tồn kho). Mặc định vẫn là chỉ gợi ý. Chi tiết: `docs/ai/stock-mode/README.md`.
+
 ## 2. Các tính năng và lựa chọn
 
 | Tính năng | Câu hỏi | Lựa chọn (mặc định in đậm) | Mã |
@@ -14,6 +16,7 @@ Khi một sản phẩm bán trên nhiều kênh, AI **gợi ý mỗi kênh nên 
 | **Chia hàng theo kênh** | Mỗi kênh nên giữ bao nhiêu hàng? | **Theo cấu hình hiện tại** · Theo tỉ trọng bán 28 ngày · Theo bán gần đây, ưu tiên ngày mới | `modules/ai/allocation.go`, `allocservice.go` |
 | **Giám sát đồng bộ** | Việc cập nhật tồn giữa các kênh có ổn không? | **Isolation Forest + luật** · Độ trễ và tỉ lệ lỗi từng kênh | `apps/ai/sync_health`, `modules/ai/channelprofile.go` |
 | **Hàng đệm an toàn** | Có nên chừa thêm hàng khi đồng bộ chậm không? | **Tắt** · Động theo độ trễ đo thật | `modules/ai/buffer.go`, `bufferselect.go` |
+| **Chế độ tồn kho từng sản phẩm** (AI-01, thêm 2026-12-19) | Sáng nay mỗi sản phẩm nên để tồn chung cho mọi kênh, hay chia riêng? | **Chỉ gợi ý** · Tự áp dụng mỗi sáng · Tắt | `modules/ai/stock_mode.go`, `stock_mode_service.go`; xem `docs/ai/stock-mode/README.md` |
 
 - Lựa chọn lưu trên máy chủ (bảng `ai_feature_settings`), chỉ quản trị viên đổi được, mỗi lần đổi ghi vào lịch sử (`ai_feature_setting_events`). Mỗi lần chạy dự báo ghi cả lựa chọn được yêu cầu (`requested_option`) lẫn mô hình thực trả lời.
 - Một lựa chọn mà môi trường này không chạy được (ví dụ chưa kết nối dịch vụ Python) vẫn hiện nhưng bị khoá kèm lý do và không lưu được. Nếu lựa chọn đã lưu không chạy được thì tính năng báo "chưa sẵn sàng", không đưa số thay thế.

@@ -143,4 +143,27 @@ describe('SkuForecast24h', () => {
     expect(await screen.findByRole('list', { name: 'Dự báo từng sản phẩm' })).toBeInTheDocument();
     expect(getAiSkuForecasts).toHaveBeenCalledTimes(2);
   });
+
+  it('names LightGBM when it is the method in use and compares it with the 7-day mean on the same rows', async () => {
+    const lgbm = (sku: string, expected: number, mean7: number, sold: number) => row(sku, expected, {
+      method: 'lgbm_nb', actual_units: sold,
+      shadow: {
+        mean7: { expected: mean7, p10: 0, p50: 0, p90: 0 }, poisson: { expected: 9, p10: 0, p50: 0, p90: 0 },
+        mean7_nb: { expected: mean7, p10: 0, p50: 0, p90: 0, distribution: 'nb2', dispersion: 0.4 },
+        lgbm_nb: { expected, p10: 0, p50: 0, p90: 0, distribution: 'nb2', dispersion: 0.4 },
+      },
+    });
+    getAiSkuForecasts.mockResolvedValue(period({ current: false, next_date: '2026-12-15', items: [lgbm('A', 4, 6, 5), lgbm('B', 2, 1, 2)] }));
+    render(<SkuForecast24h />);
+    const tiles = await screen.findByRole('group', { name: 'Tóm tắt ngày bán' });
+    expect(tiles).toHaveTextContent('Mô hình học máy (LightGBM)');
+    // LightGBM misses by (1 + 0) / 2 = 0.5; the 7-day mean by (1 + 1) / 2 = 1. Poisson's figure (9) is not the one compared.
+    expect(tiles).toHaveTextContent('0,5 cái');
+    expect(tiles).toHaveTextContent('cách kia lệch 1');
+    expect(screen.getByLabelText('Độ chính xác kỳ này')).toHaveTextContent('trung bình 7 ngày 1 cái, mô hình học máy 0,5 cái');
+    showTable();
+    const table = screen.getByRole('table', { name: 'Dự báo 24 giờ tới theo sản phẩm' });
+    expect(within(table).getAllByText('Mô hình học máy (LightGBM)')).toHaveLength(2);
+    expect(within(table).getByText('Trung bình 7 ngày 6')).toBeInTheDocument();
+  });
 });

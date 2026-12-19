@@ -32,6 +32,9 @@ const (
 	// FeatureDailySKUForecast picks the number the 24-hour SKU forecast publishes (AI-01) and AI-02 then splits.
 	// The key has no digits because stored feature keys must match ^[a-z_]{1,32}$.
 	FeatureDailySKUForecast = "daily_sku_forecast"
+	// FeatureStockMode decides, per SKU and per morning, between shared stock and split stock (AI-01), and whether
+	// that recommendation is only shown or also applied.
+	FeatureStockMode = "stock_mode"
 	// FeatureDemandForecast is declared in registry.go.
 )
 
@@ -58,6 +61,11 @@ const (
 
 	SKUForecastPoisson = "poisson"
 	SKUForecastMean7   = "mean7"
+	SKUForecastLGBM    = "lgbm_nb"
+
+	StockModeSuggest = "suggest"
+	StockModeAuto    = "auto"
+	StockModeOff     = "off"
 )
 
 var (
@@ -103,6 +111,16 @@ var settingsCatalog = []featureDef{
 		options: []optionDef{
 			{SKUForecastPoisson, "Mô hình học máy (Poisson)", "Học từ lịch sử bán: trung bình 7 và 28 ngày, số bán hôm trước, cùng thứ tuần trước và thứ trong tuần. Trên 56 ngày thử với dữ liệu H&M, sai số ngang cách trung bình 7 ngày (0,373 so với 0,369 cái/ngày), nên chưa chứng minh được là tốt hơn. Nếu dịch vụ dự báo chưa nạp được mô hình, ngày đó tự dùng trung bình 7 ngày và ghi rõ."},
 			{SKUForecastMean7, "Trung bình 7 ngày", "Lấy trung bình số bán của 7 ngày bán gần nhất (cộng thêm 0,5 để không bao giờ ra đúng 0). Đơn giản, dùng để so sánh."},
+			{SKUForecastLGBM, "LightGBM (mô hình của nghiên cứu)", "Mô hình cây tăng cường học từ 22 đặc trưng của lịch sử 28 ngày, kèm độ dao động theo phân phối nhị thức âm. Trên 28 ngày thử với dữ liệu H&M, sai số 59,1% so với 60,8% (Poisson) và 62,7% (trung bình 7 ngày): tốt hơn nhưng không nhiều. Cần cài tệp mô hình cho dịch vụ dự báo; chưa cài thì ngày đó tự dùng trung bình 7 ngày và ghi rõ."},
+		},
+	},
+	{
+		key: FeatureStockMode, label: "Chế độ tồn kho từng sản phẩm", question: "Sáng nay mỗi sản phẩm nên để tồn chung cho mọi kênh, hay chia riêng cho từng kênh?",
+		defaultOpt: StockModeSuggest,
+		options: []optionDef{
+			{StockModeSuggest, "Chỉ gợi ý, tôi tự bấm áp dụng", "Mỗi sáng hệ thống so hai cách cho từng sản phẩm: để chung thì bán được hết hàng nhưng có thể bán trùng chiếc cuối; chia riêng thì không bán trùng nhưng hàng có thể nằm sai kênh. Kết quả hiện ở tab Tồn chung / chia riêng, không tự đổi gì."},
+			{StockModeAuto, "Tự áp dụng mỗi sáng", "Như trên, nhưng hệ thống tự đổi chế độ theo lời khuyên ngay sau 8 giờ sáng, qua đúng quy trình phân bổ có kiểm tra lại trên kênh. Mọi lần đổi đều được ghi lại."},
+			{StockModeOff, "Tắt", "Không tính lời khuyên. Sản phẩm giữ nguyên chế độ đang có."},
 		},
 	},
 	{
@@ -199,6 +217,17 @@ type SettingEvent struct {
 // than a lost sale. EX03 found the buffer only pays off from about 25.
 const BufferParamPenaltyRatio = "penalty_ratio"
 
+// The two tunables of the stock-mode rule.
+const (
+	// StockModeParamCoefficient is how many lost sales one oversold unit weighs in the rule. The default was chosen
+	// on validation data of the study (H&M and three M5 states agree on it for an oversell three times as bad as a
+	// lost sale, without automatic transfers).
+	StockModeParamCoefficient = "coefficient"
+	// StockModeParamDelay is how long, in seconds, an order placed on one channel takes to reach this system. The
+	// measured time to push the new stock to the other channels is added on top of it.
+	StockModeParamDelay = "delay_seconds"
+)
+
 // methodLister is implemented by a forecast provider that can say which `method` values its service accepts.
 type methodLister interface {
 	Methods(ctx context.Context) ([]string, error)
@@ -215,7 +244,12 @@ type capabilities struct {
 func (s *Service) probe(ctx context.Context) capabilities {
 	lister, ok := s.provider.(methodLister)
 	if !ok {
-		return capabilities{}
+		// The 24-hour SKU forecast may be served by the fallback provider; its model list is asked there.
+		local := s.skuLocal()
+		if local == nil {
+			return capabilities{}
+		}
+		lister = local
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
@@ -255,9 +289,29 @@ func (s *Service) optionAvailability(feature, option string, caps capabilities) 
 			}
 		}
 	case FeatureDailySKUForecast:
-		// Both options are computed by the local forecast service (/forecast/skus); without it nothing is published.
+		// Every option is computed by the local forecast service (/forecast/skus); without it nothing is published.
 		if s.skuLocal() == nil {
 			return false, "needs_local_forecast_service"
+		}
+		if option == SKUForecastLGBM {
+			// The booster file is installed per machine and is not in the repository; only the service knows it loaded.
+			switch {
+			case !caps.asked || caps.err != nil:
+				return false, "forecast_service_unreachable"
+			case !caps.methods[sku24hMethodPrefix+SKUForecastLGBM]:
+				return false, "lgbm_model_not_installed"
+			}
+		}
+	case FeatureStockMode:
+		if option == StockModeOff {
+			return true, ""
+		}
+		// The rule reads the 24-hour forecast, so it needs what that forecast needs.
+		if s.skuLocal() == nil {
+			return false, "needs_local_forecast_service"
+		}
+		if option == StockModeAuto && s.modeApplier == nil {
+			return false, "no_allocation_engine"
 		}
 	case FeatureSyncMonitor:
 		if option == MonitorIsolationForest && s.monitor == nil {
@@ -349,6 +403,18 @@ func validateParams(feature, option string, params map[string]any) (map[string]a
 			number, ok := value.(float64)
 			if !ok || math.IsNaN(number) || math.IsInf(number, 0) || number < 1 || number > 1000 {
 				return nil, fmt.Errorf("%w: %s must be a number from 1 to 1000", ErrBadParams, key)
+			}
+			clean[key] = number
+			continue
+		}
+		if feature == FeatureStockMode && option != StockModeOff && (key == StockModeParamCoefficient || key == StockModeParamDelay) {
+			number, ok := value.(float64)
+			low, high := 1.0, 1000.0
+			if key == StockModeParamDelay {
+				low, high = 0, 86400
+			}
+			if !ok || math.IsNaN(number) || math.IsInf(number, 0) || number < low || number > high {
+				return nil, fmt.Errorf("%w: %s must be a number from %g to %g", ErrBadParams, key, low, high)
 			}
 			clean[key] = number
 			continue

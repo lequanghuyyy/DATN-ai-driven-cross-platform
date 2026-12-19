@@ -121,4 +121,10 @@ describe('SkuTransferAdvice', () => {
     await waitFor(() => expect(previewAiSkuTransfer).toHaveBeenCalled());
     expect(screen.queryByText(/Bản xem trước/)).toBeNull();
   });
+
+  it('explains that a product in shared stock mode has no parts to move', async () => {
+    await ask({ ...base, id: undefined, decision: { ...base.decision, action: 'blocked', units: 0, gain: 0, reason: 'shared_stock_mode' } });
+    expect(await screen.findByText(/đang ở chế độ tồn chung: kênh nào cũng hiện toàn bộ hàng/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Xem trước phân bổ' })).toBeNull();
+  });
 });

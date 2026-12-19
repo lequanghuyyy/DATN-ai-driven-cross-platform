@@ -18,10 +18,27 @@ type AllocationListing struct {
 	ChannelCode string
 }
 
+// Stock modes of one variant across its online listings.
+//
+//   - split: every listing holds its own part and the parts never add up to more than the online budget. A sale on
+//     one channel cannot take stock another channel still shows.
+//   - shared: every listing shows the whole online budget. Nothing is stranded on a slow channel, but two channels can
+//     sell the same last unit while the change is still travelling; that order is caught by the Core as oversold.
+const (
+	StockModeSplit  = "split"
+	StockModeShared = "shared"
+
+	policyTypeShared = "shared"
+)
+
 // QuotaPolicy partitions the Core's global ATS. An empty weight map means equal shares across
 // all mapped listings; a non-empty map gives unconfigured channels a zero quota.
+//
+// A shared policy does not partition at all: every listing is given the full amount. It still carries the weights so
+// the variant returns to the same shares when it is split again.
 type QuotaPolicy struct {
 	weights map[string]int64
+	shared  bool
 }
 
 func NewQuotaPolicy(weights map[string]int64) (*QuotaPolicy, error) {
@@ -37,6 +54,51 @@ func NewQuotaPolicy(weights map[string]int64) (*QuotaPolicy, error) {
 	return policy, nil
 }
 
+// Shared reports whether every listing shows the full budget instead of its own part.
+func (p *QuotaPolicy) Shared() bool { return p != nil && p.shared }
+
+// WithShared returns a copy of the policy in the given stock mode. The weights are kept either way.
+func (p *QuotaPolicy) WithShared(shared bool) *QuotaPolicy {
+	return &QuotaPolicy{weights: p.Weights(), shared: shared}
+}
+
+// Type is the value stored in allocation_plans.policy_type.
+func (p *QuotaPolicy) Type() string {
+	switch {
+	case p.Shared():
+		return policyTypeShared
+	case p != nil && len(p.weights) > 0:
+		return "weighted"
+	}
+	return "equal"
+}
+
+// policyFromSnapshot rebuilds the policy an immutable plan was computed with.
+func policyFromSnapshot(snapshot AllocationPolicySnapshot) (*QuotaPolicy, error) {
+	policy, err := NewQuotaPolicy(snapshot.Weights)
+	if err != nil {
+		return nil, err
+	}
+	policy.shared = snapshot.Type == policyTypeShared
+	return policy, nil
+}
+
+// committedOnline is how much of the online budget a set of listing targets uses up: their sum when each listing
+// holds its own part, the largest one when they all show the same shared stock.
+func committedOnline(shared bool, targets map[string]int64) int64 {
+	var total, largest int64
+	for _, quantity := range targets {
+		total += quantity
+		if quantity > largest {
+			largest = quantity
+		}
+	}
+	if shared {
+		return largest
+	}
+	return total
+}
+
 // Weights returns a copy so a saved allocation plan cannot be changed through policy state.
 func (p *QuotaPolicy) Weights() map[string]int64 {
 	weights := make(map[string]int64)
@@ -50,7 +112,8 @@ func (p *QuotaPolicy) Weights() map[string]int64 {
 }
 
 // Allocate uses largest remainder apportionment. It is deterministic under input reordering,
-// never returns a negative target, and never allocates more than globalATS.
+// never returns a negative target, and never allocates more than globalATS. In shared mode every
+// listing receives globalATS itself.
 func (p *QuotaPolicy) Allocate(globalATS int64, listings []AllocationListing) (map[string]int64, error) {
 	if p == nil || globalATS < 0 {
 		return nil, ErrValidation
@@ -79,6 +142,13 @@ func (p *QuotaPolicy) Allocate(globalATS int64, listings []AllocationListing) (m
 		totalWeight += weight
 		shares = append(shares, share{AllocationListing: listing, weight: weight})
 		result[listing.ID] = 0
+	}
+	if p.shared {
+		// Shared stock is not apportioned: a channel with no configured weight still shows it.
+		for id := range result {
+			result[id] = globalATS
+		}
+		return result, nil
 	}
 	if globalATS == 0 || totalWeight == 0 || len(shares) == 0 {
 		return result, nil

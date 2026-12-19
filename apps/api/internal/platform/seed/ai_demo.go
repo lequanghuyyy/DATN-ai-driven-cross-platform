@@ -42,6 +42,8 @@ type AIDemoReport struct {
 	Listings int
 	Relabel  int64
 	Jobs     int64
+	// Reset is how many forecasts of the running period were removed so they are computed again (ResetToday).
+	Reset int64
 }
 
 // AIDemoOptions tune ApplyAIDemo.
@@ -58,6 +60,12 @@ type AIDemoOptions struct {
 	// RetireSimulated removes the three simulated channels (their listings and delivery records) so only the real
 	// channels remain. It is meant to be used together with Channels.
 	RetireSimulated bool
+	// ResetToday removes the running period's 24-hour forecasts of the demo variants and the stock-mode advice built on
+	// them that has not become an allocation plan, so the next pass computes both again from the history as it is now.
+	// A forecast is normally published once per period, before the period's sales are known, so it can be scored
+	// afterwards. A demo usually imports its history later in the day, and without this the new history would only
+	// show from 08:00 the next morning.
+	ResetToday bool
 }
 
 // ApplyAIDemo prepares a database that already holds the imported H&M history so the AI screens have something to show:
@@ -169,10 +177,35 @@ WHERE l.id = r.id AND l.target_quantity IS NULL`, variants); err != nil {
 			return AIDemoReport{}, err
 		}
 	}
+	if options.ResetToday {
+		if report.Reset, err = resetDemoPeriod(ctx, tx, variants); err != nil {
+			return AIDemoReport{}, err
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return AIDemoReport{}, err
 	}
 	return report, nil
+}
+
+// demoPeriodStart is the start of the running 24-hour forecast period: the latest 08:00 in Vietnam time. It has to match
+// skuCutoff in the ai module.
+const demoPeriodStart = `((date_trunc('day', (now() AT TIME ZONE 'Asia/Ho_Chi_Minh') - interval '8 hours') + interval '8 hours') AT TIME ZONE 'Asia/Ho_Chi_Minh')`
+
+// resetDemoPeriod removes the running period's forecasts of the given variants, and their stock-mode advice that is
+// still only advice. Advice that already became an allocation plan stays, like the plan. Transfer advice is a history
+// of what was proposed and is left alone; its link to a removed forecast is cleared by the foreign key. It returns the
+// number of forecasts removed.
+func resetDemoPeriod(ctx context.Context, tx pgx.Tx, variants []string) (int64, error) {
+	if _, err := tx.Exec(ctx, `DELETE FROM ai_sku_mode_decisions
+		WHERE variant_id = ANY($1::uuid[]) AND period_start = `+demoPeriodStart+` AND status = 'suggested'`, variants); err != nil {
+		return 0, fmt.Errorf("reset stock-mode advice: %w", err)
+	}
+	tag, err := tx.Exec(ctx, `DELETE FROM ai_sku_forecasts WHERE variant_id = ANY($1::uuid[]) AND period_start = `+demoPeriodStart, variants)
+	if err != nil {
+		return 0, fmt.Errorf("reset forecasts: %w", err)
+	}
+	return tag.RowsAffected(), nil
 }
 
 // seedDemoDeliveries writes a week of delivered updates per channel (one every 30 minutes, with every twentieth four times

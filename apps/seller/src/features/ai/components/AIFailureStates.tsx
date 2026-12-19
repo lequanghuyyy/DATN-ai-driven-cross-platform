@@ -63,8 +63,9 @@ export function AIFailureStates() {
       <div className="flex items-start gap-2 font-body text-caption text-graphite">
         <span className="material-symbols-outlined text-base" aria-hidden="true">verified_user</span>
         <p>
-          <strong className="text-on-surface">AI không tự thay đổi tồn kho.</strong>{' '}
-          Dù AI chạy tốt hay lỗi, tồn kho giữ nguyên; chỉ người có quyền mới đổi được, qua bản xem trước và nút thực thi.
+          <strong className="text-on-surface">AI không tự sửa số tồn trong kho.</strong>{' '}
+          Dù AI chạy tốt hay lỗi, số hàng trong kho giữ nguyên. Cách đưa hàng lên kênh chỉ đổi khi người có quyền bấm áp dụng;
+          riêng mục "Chế độ tồn kho" có lựa chọn tự áp dụng mỗi sáng, và chỉ chạy khi bạn bật.
         </p>
       </div>
     </section>

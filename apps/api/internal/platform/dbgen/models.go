@@ -122,6 +122,27 @@ type AiSKUForecast struct {
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 }
 
+type AiSKUModeDecision struct {
+	ID              pgtype.UUID        `json:"id"`
+	VariantID       pgtype.UUID        `json:"variant_id"`
+	PeriodStart     pgtype.Timestamptz `json:"period_start"`
+	ForecastID      pgtype.UUID        `json:"forecast_id"`
+	Strategy        string             `json:"strategy"`
+	ModeAtDecision  string             `json:"mode_at_decision"`
+	RecommendedMode string             `json:"recommended_mode"`
+	Reason          string             `json:"reason"`
+	Detail          []byte             `json:"detail"`
+	Status          string             `json:"status"`
+	AppliedBy       pgtype.Text        `json:"applied_by"`
+	AppliedUser     pgtype.UUID        `json:"applied_user"`
+	AppliedAt       pgtype.Timestamptz `json:"applied_at"`
+	PlanID          pgtype.UUID        `json:"plan_id"`
+	Attempts        int32              `json:"attempts"`
+	LastError       pgtype.Text        `json:"last_error"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+}
+
 type AiSKUTransferDecision struct {
 	ProposalID      pgtype.UUID        `json:"proposal_id"`
 	ForecastID      pgtype.UUID        `json:"forecast_id"`
@@ -2198,6 +2219,7 @@ type VariantAllocationState struct {
 	MembershipRevision        int64              `json:"membership_revision"`
 	MembershipAppliedRevision int64              `json:"membership_applied_revision"`
 	HeldOnline                int64              `json:"held_online"`
+	StockMode                 string             `json:"stock_mode"`
 }
 
 type VariantPosAllocation struct {

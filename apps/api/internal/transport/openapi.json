@@ -519,7 +519,9 @@
         "summary": "Create an immutable allocation preview for one Core variant",
         "description": "Persists a projected plan and its listing targets without writing channel inventory or creating sync jobs.",
         "parameters": [
-          { "$ref": "#/components/parameters/CSRFToken" }
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          }
         ],
         "requestBody": {
           "required": true,
@@ -527,21 +529,68 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["variant_id", "listing_ids"],
+                "required": [
+                  "variant_id",
+                  "listing_ids"
+                ],
                 "properties": {
-                  "variant_id": { "type": "string", "format": "uuid" },
-                  "listing_ids": { "type": "array", "maxItems": 500, "items": { "type": "string", "format": "uuid" } },
-                  "weights": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 1 } },
+                  "variant_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "listing_ids": {
+                    "type": "array",
+                    "maxItems": 500,
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "weights": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  },
                   "adjustment": {
                     "type": "object",
                     "description": "Adjust one SKU by transferring, adding from unallocated stock, or withdrawing to unallocated stock. Cannot be combined with weights or POS changes.",
-                    "required": ["type", "quantity"],
+                    "required": [
+                      "type",
+                      "quantity"
+                    ],
                     "properties": {
-                      "type": { "type": "string", "enum": ["transfer", "add", "withdraw"] },
-                      "source_listing_id": { "type": "string", "format": "uuid" },
-                      "destination_listing_id": { "type": "string", "format": "uuid" },
-                      "quantity": { "type": "integer", "format": "int64", "minimum": 1 }
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "transfer",
+                          "add",
+                          "withdraw"
+                        ]
+                      },
+                      "source_listing_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "destination_listing_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "quantity": {
+                        "type": "integer",
+                        "format": "int64",
+                        "minimum": 1
+                      }
                     }
+                  },
+                  "stock_mode": {
+                    "type": "string",
+                    "enum": [
+                      "split",
+                      "shared"
+                    ],
+                    "description": "split: each listing holds its own part of the online stock (the default, and what weights or an adjustment mean). shared: every listing shows the whole online stock; cannot be combined with weights or an adjustment. Omitted: the variant keeps its current mode, except that weights sent from this endpoint mean split. The plan answers with policy.type = shared and stock_mode = shared."
                   }
                 }
               }
@@ -549,12 +598,31 @@
           }
         },
         "responses": {
-          "200": { "description": "Persisted projected allocation plan" },
-          "400": { "$ref": "#/components/responses/WriteBadRequest" },
-          "401": { "$ref": "#/components/responses/Unauthenticated" },
-          "403": { "$ref": "#/components/responses/Forbidden" },
-          "409": { "description": "Inventory or allocation changed; refresh the preview", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "503": { "$ref": "#/components/responses/WriteUnavailable" }
+          "200": {
+            "description": "Persisted projected allocation plan"
+          },
+          "400": {
+            "$ref": "#/components/responses/WriteBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "Inventory or allocation changed; refresh the preview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/WriteUnavailable"
+          }
         }
       }
     },
@@ -6093,7 +6161,7 @@
     "/api/v1/ai/settings/{feature}": {
       "put": {
         "summary": "Choose the method one AI feature uses (administrators only)",
-        "description": "Saves the choice and appends a history row in one statement. The option must exist in the feature's catalogue and be available in this deployment (otherwise 409). The only parameter accepted today is penalty_ratio (1-1000) for buffer/dynamic. The choice only decides which advisory method is asked; no option writes stock.",
+        "description": "Saves the choice and appends a history row in one statement. The option must exist in the feature's catalogue and be available in this deployment (otherwise 409). Parameters accepted: penalty_ratio (1-1000) for buffer/dynamic; coefficient (1-1000) and delay_seconds (0-86400) for stock_mode/suggest and stock_mode/auto. A choice decides which advisory method is asked and writes no stock, with one exception an administrator must pick on purpose: stock_mode/auto lets the morning pass start the allocation plans its advice calls for.",
         "operationId": "setAiSetting",
         "tags": [
           "ai"
@@ -6113,7 +6181,8 @@
                 "daily_sku_forecast",
                 "allocation",
                 "sync_monitor",
-                "buffer"
+                "buffer",
+                "stock_mode"
               ]
             }
           }
@@ -6535,6 +6604,242 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/stock-mode": {
+      "get": {
+        "summary": "List the shared-or-split stock advice of one period, per SKU",
+        "description": "Read-only (AI-01). Once per 08:00 Asia/Ho_Chi_Minh period, for every SKU listed on two to four channels, the morning pass compares the expected cost of shared stock (units sold twice while a sale travels to the other channels) with the expected cost of split stock (units stranded on a slower channel) and stores the cheaper mode with the figures it used: online stock, the 24-hour forecast with its spread (LightGBM when installed, otherwise the 7-day mean), each channel's share of recent sales and the sync delay. current_mode and status are read live. Nothing is computed on request, and reading changes nothing.",
+        "operationId": "listAiStockModes",
+        "tags": [
+          "ai"
+        ],
+        "parameters": [
+          {
+            "name": "date",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Calendar day in Asia/Ho_Chi_Minh on which the period opens at 08:00. Omitted: the period running now. A future period is rejected."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 500
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The period, the saved setting, a summary and one row per SKU; SKUs whose advice differs from their current mode come first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AIStockModeReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or future date, or invalid paging.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/ai/stock-mode/refresh": {
+      "post": {
+        "summary": "Recompute the stock mode advice of the running period",
+        "description": "Recomputes the advice from the stock and sales as they are now, publishing any missing 24-hour forecast on the way. Advice that already became an allocation plan is kept. It writes advice only: no stock, no plan, no channel.",
+        "operationId": "refreshAiStockModes",
+        "tags": [
+          "ai"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The recomputed period.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AIStockModeReport"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Stock mode advice is switched off in the AI settings.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/ai/stock-mode/apply-all": {
+      "post": {
+        "summary": "Apply every stock mode recommendation that differs from the current mode (administrators only)",
+        "description": "For each such SKU, creates the allocation plan for the recommended mode and starts it, exactly as apply does for one. A SKU that cannot change does not stop the others; it is listed in failed.",
+        "operationId": "applyAllAiStockModes",
+        "tags": [
+          "ai"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How many changes were handed to the allocation engine, which could not be, and the period afterwards.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AIStockModeApplyAll"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This deployment has no allocation engine wired to the advice.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/ai/stock-mode/{variantId}/apply": {
+      "post": {
+        "summary": "Put one SKU in its recommended stock mode (administrators only)",
+        "description": "Creates an allocation plan through the same preview as a manual one (stock_mode shared, or split with the parts the rule compared as weights) and starts it on the allocation orchestrator, which lowers before it raises and reads every channel back. The advice turns to applying, then in_effect when the plan completes. Applying advice that is already in effect is a no-op.",
+        "operationId": "applyAiStockMode",
+        "tags": [
+          "ai"
+        ],
+        "parameters": [
+          {
+            "name": "variantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The SKU's advice with its new status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AIStockModeItem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "variantId is not a variant id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No advice for this variant in the running period.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "STOCK_MODE_BUSY (a change is running), STOCK_MODE_STALE (stock or listings changed; recompute) or STOCK_MODE_BLOCKED (the plan has issues; see the allocation screen).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This deployment has no allocation engine wired to the advice.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }
@@ -12721,6 +13026,7 @@
           "pos_transition_state": { "type": "string", "enum": ["stable", "pending"] },
           "online_budget": { "type": "integer", "format": "int64", "minimum": 0, "description": "Backend-computed online allocation budget after the active or pending POS quota." },
           "pos_sellable": { "type": "integer", "format": "int64", "minimum": 0, "description": "Backend-approved POS quantity; zero while quota transition is pending." },
+          "stock_mode": { "type": "string", "enum": ["split", "shared"], "description": "split: each online listing holds its own part of online_budget. shared: each listing shows the whole online_budget, so listing quantities must not be added up. Absent on answers that do not read it." },
           "version": {
             "type": "integer",
             "format": "int64",
@@ -19092,6 +19398,372 @@
           }
         }
       },
+      "AIStockModeChannel": {
+        "type": "object",
+        "required": [
+          "listing_id",
+          "channel",
+          "share",
+          "quota_now",
+          "quota_if_split"
+        ],
+        "properties": {
+          "listing_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "share": {
+            "type": "number",
+            "description": "This channel's share of the SKU's recent sales (recency-weighted, half-life 7 days). 0 when unknown."
+          },
+          "quota_now": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What the listing shows now."
+          },
+          "quota_if_split": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "The part this listing would hold if stock were split. Null when the rule did not run."
+          }
+        }
+      },
+      "AIStockModeItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "variant_id",
+          "sku",
+          "product_name",
+          "color",
+          "size",
+          "current_mode",
+          "recommended_mode",
+          "reason",
+          "status",
+          "updated_at",
+          "stock",
+          "expected",
+          "dispersion",
+          "forecast_source",
+          "delay_seconds",
+          "order_delay_seconds",
+          "push_delay_seconds",
+          "push_delay_measured",
+          "coefficient",
+          "gap",
+          "expected_oversold",
+          "expected_lost",
+          "sell_out_chance",
+          "previous_split",
+          "catch_up",
+          "channels"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "product_name": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string"
+          },
+          "size": {
+            "type": "string"
+          },
+          "current_mode": {
+            "type": "string",
+            "enum": [
+              "shared",
+              "split"
+            ],
+            "description": "The variant's mode now, not when the advice was computed."
+          },
+          "recommended_mode": {
+            "type": "string",
+            "enum": [
+              "shared",
+              "split"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "description": "cost_rule when the rule compared the two costs. Otherwise why it did not: insufficient_history or no_sales_evidence (shared, demand unknown), no_stock or forecast_scope_mismatch (keeps the current mode)."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "in_effect",
+              "suggested",
+              "applying",
+              "failed"
+            ],
+            "description": "in_effect: already in the recommended mode. suggested: differs and nothing is running. applying: an allocation plan is running. failed: the last attempt did not go through."
+          },
+          "applied_by": {
+            "type": "string",
+            "enum": [
+              "seller",
+              "auto"
+            ]
+          },
+          "applied_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "plan_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "plan_status": {
+            "type": "string"
+          },
+          "last_error": {
+            "type": "string",
+            "description": "allocation_changed, plan_blocked, change_running, timeout or apply_failed."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "stock": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Units the online channels may sell in total when the advice was computed."
+          },
+          "expected": {
+            "type": "number",
+            "nullable": true,
+            "description": "Forecast of the SKU's demand over the 24 hours. Null without a usable forecast."
+          },
+          "dispersion": {
+            "type": "number",
+            "nullable": true,
+            "description": "NB2 alpha of that forecast."
+          },
+          "forecast_source": {
+            "type": "string",
+            "description": "lgbm_nb, mean7_nb or mean7; empty without a usable forecast."
+          },
+          "delay_seconds": {
+            "type": "number",
+            "description": "order_delay_seconds + push_delay_seconds: how long one channel's sale takes to show on the others."
+          },
+          "order_delay_seconds": {
+            "type": "number",
+            "description": "The configured time for an order to reach this system."
+          },
+          "push_delay_seconds": {
+            "type": "number",
+            "description": "Measured p95 of the slowest of this SKU's channels over 7 days; 0 when not measured."
+          },
+          "push_delay_measured": {
+            "type": "boolean"
+          },
+          "coefficient": {
+            "type": "number",
+            "description": "How many lost sales one oversold unit weighs."
+          },
+          "gap": {
+            "type": "number",
+            "nullable": true,
+            "description": "coefficient * expected_oversold - expected_lost. Above zero means split. Null when the rule did not run."
+          },
+          "expected_oversold": {
+            "type": "number",
+            "nullable": true,
+            "description": "Units expected to be sold twice in the period if stock is shared."
+          },
+          "expected_lost": {
+            "type": "number",
+            "nullable": true,
+            "description": "Units expected to go unsold in the period if stock is split."
+          },
+          "sell_out_chance": {
+            "type": "number",
+            "nullable": true,
+            "description": "Probability that demand reaches the stock in the period."
+          },
+          "previous_split": {
+            "type": "boolean",
+            "description": "The rule's previous answer for this SKU was split; ties then stay split."
+          },
+          "catch_up": {
+            "type": "boolean",
+            "description": "Computed after the first hour of the period."
+          },
+          "channels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AIStockModeChannel"
+            }
+          }
+        }
+      },
+      "AIStockModeReport": {
+        "type": "object",
+        "required": [
+          "date",
+          "period_start",
+          "period_end",
+          "current",
+          "previous_date",
+          "setting",
+          "summary",
+          "items",
+          "advisory"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "current": {
+            "type": "boolean"
+          },
+          "previous_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "next_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "setting": {
+            "type": "object",
+            "required": [
+              "selected",
+              "coefficient",
+              "delay_seconds",
+              "can_apply"
+            ],
+            "properties": {
+              "selected": {
+                "type": "string",
+                "enum": [
+                  "suggest",
+                  "auto",
+                  "off"
+                ]
+              },
+              "coefficient": {
+                "type": "number"
+              },
+              "delay_seconds": {
+                "type": "number"
+              },
+              "can_apply": {
+                "type": "boolean",
+                "description": "False when this deployment has no allocation engine wired to the advice."
+              }
+            }
+          },
+          "summary": {
+            "type": "object",
+            "required": [
+              "total",
+              "shared_now",
+              "split_now",
+              "to_shared",
+              "to_split",
+              "in_effect",
+              "applying"
+            ],
+            "properties": {
+              "total": {
+                "type": "integer"
+              },
+              "shared_now": {
+                "type": "integer"
+              },
+              "split_now": {
+                "type": "integer"
+              },
+              "to_shared": {
+                "type": "integer"
+              },
+              "to_split": {
+                "type": "integer"
+              },
+              "in_effect": {
+                "type": "integer"
+              },
+              "applying": {
+                "type": "integer"
+              }
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AIStockModeItem"
+            }
+          },
+          "advisory": {
+            "type": "string"
+          }
+        }
+      },
+      "AIStockModeApplyAll": {
+        "type": "object",
+        "required": [
+          "requested",
+          "submitted",
+          "failed",
+          "report"
+        ],
+        "properties": {
+          "requested": {
+            "type": "integer"
+          },
+          "submitted": {
+            "type": "integer"
+          },
+          "failed": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "variant_id",
+                "error"
+              ],
+              "properties": {
+                "variant_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "error": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "report": {
+            "$ref": "#/components/schemas/AIStockModeReport"
+          }
+        }
+      },
       "AISkuForecastDistribution": {
         "type": "object",
         "required": [
@@ -19112,6 +19784,18 @@
           },
           "p90": {
             "type": "number"
+          },
+          "distribution": {
+            "type": "string",
+            "enum": [
+              "poisson",
+              "nb2"
+            ],
+            "description": "Family of the interval. Absent from a forecast service older than the stock-mode rule."
+          },
+          "dispersion": {
+            "type": "number",
+            "description": "NB2 alpha: variance = expected + dispersion * expected^2. 0 or absent for Poisson."
           }
         }
       },
@@ -19156,7 +19840,8 @@
             "type": "string",
             "enum": [
               "mean7",
-              "poisson"
+              "poisson",
+              "lgbm_nb"
             ]
           },
           "expected": {
@@ -19204,6 +19889,24 @@
                   }
                 ],
                 "nullable": true
+              },
+              "mean7_nb": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/AISkuForecastDistribution"
+                  }
+                ],
+                "nullable": true,
+                "description": "The 7-day mean with a negative-binomial spread. Read by the stock-mode rule when LightGBM is not installed."
+              },
+              "lgbm_nb": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/AISkuForecastDistribution"
+                  }
+                ],
+                "nullable": true,
+                "description": "LightGBM mean with a negative-binomial spread (the model of the AI-01 study). Null when the model file is not installed."
               }
             }
           },
@@ -19298,7 +20001,8 @@
             "type": "string",
             "enum": [
               "mean7",
-              "poisson"
+              "poisson",
+              "lgbm_nb"
             ]
           },
           "expected": {
@@ -19346,6 +20050,24 @@
                   }
                 ],
                 "nullable": true
+              },
+              "mean7_nb": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/AISkuForecastDistribution"
+                  }
+                ],
+                "nullable": true,
+                "description": "The 7-day mean with a negative-binomial spread. Read by the stock-mode rule when LightGBM is not installed."
+              },
+              "lgbm_nb": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/AISkuForecastDistribution"
+                  }
+                ],
+                "nullable": true,
+                "description": "LightGBM mean with a negative-binomial spread (the model of the AI-01 study). Null when the model file is not installed."
               }
             }
           },

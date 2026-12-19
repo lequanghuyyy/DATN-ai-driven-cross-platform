@@ -23,6 +23,19 @@ type SKUForecastDist struct {
 	P10      float64 `json:"p10"`
 	P50      float64 `json:"p50"`
 	P90      float64 `json:"p90"`
+	// Distribution is "poisson" or "nb2"; Dispersion is the NB2 alpha (variance = mean + alpha*mean^2), 0 for Poisson.
+	// Both are absent in answers from a forecast service older than the stock-mode rule.
+	Distribution string  `json:"distribution,omitempty"`
+	Dispersion   float64 `json:"dispersion,omitempty"`
+}
+
+// SKUForecastShadow holds every figure the service computed for the period, whichever one was published. mean7_nb and
+// lgbm_nb carry the spread the stock-mode rule needs; lgbm_nb is nil when the LightGBM model is not installed.
+type SKUForecastShadow struct {
+	Mean7   *SKUForecastDist `json:"mean7"`
+	Poisson *SKUForecastDist `json:"poisson"`
+	Mean7NB *SKUForecastDist `json:"mean7_nb,omitempty"`
+	LgbmNB  *SKUForecastDist `json:"lgbm_nb,omitempty"`
 }
 
 // SKUForecastResult is what /forecast/skus returned for one item. Status is ok, insufficient_history or error.
@@ -43,14 +56,11 @@ type SKUForecastResult struct {
 	LowConfidence     bool   `json:"low_confidence"`
 	SchemaVersion     string `json:"schema_version,omitempty"`
 	SKUForecastDist
-	Shadow struct {
-		Mean7   *SKUForecastDist `json:"mean7"`
-		Poisson *SKUForecastDist `json:"poisson"`
-	} `json:"shadow"`
+	Shadow SKUForecastShadow `json:"shadow"`
 }
 
 // ForecastSKUs asks the Python service for the 24-hour total of each item. Results are matched by key, never by
-// position. method is auto, mean7 or poisson.
+// position. method is auto, mean7, poisson or lgbm_nb.
 func (p *LocalProvider) ForecastSKUs(ctx context.Context, cutoff, method string, items []SKUForecastItem) (map[string]SKUForecastResult, error) {
 	if p == nil {
 		return nil, ErrProviderFailed

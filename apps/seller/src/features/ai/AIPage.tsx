@@ -12,6 +12,7 @@ import { AISectionTabs, type AISectionTab } from './components/AISectionTabs';
 import { AiSettingsPanel } from './components/AiSettingsPanel';
 import { AllocationProposalPanel } from './components/AllocationProposalPanel';
 import { SkuForecast24h } from './components/SkuForecast24h';
+import { StockModePanel } from './components/StockModePanel';
 import { ModelRegistry } from './components/ModelRegistry';
 import { SyncHealthPanel } from './components/SyncHealthPanel';
 import { RecommendationFiltersPanel } from './components/RecommendationFiltersPanel';
@@ -412,6 +413,7 @@ export function AIPage({ mode, canChange = false }: { mode: DemoMode; canChange?
           </>) : null}
         </div>
       ) : null}
+      {tab === 'stock-mode' ? <StockModePanel canApply={canChange} onOpenSettings={() => setTab('models')} /> : null}
       {tab === 'allocation' ? <AllocationProposalPanel variants={live?.observations ?? []} /> : null}
       {tab === 'models' ? (
         <div className="flex flex-col gap-8">

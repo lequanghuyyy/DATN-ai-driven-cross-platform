@@ -15,10 +15,15 @@ import (
 
 // AllocationPreviewRequest describes the complete listing set the caller wants to allocate.
 // A nil Weights map uses the configured policy; an empty map explicitly requests equal shares.
+//
+// StockMode is empty to keep the variant in the mode it is in, "shared" to show the whole online budget on every
+// listing, or "split" to go back to one part per listing. Sending Weights without a mode is a request for parts, so
+// it also means split.
 type AllocationPreviewRequest struct {
 	VariantID       string                `json:"variant_id"`
 	ListingIDs      []string              `json:"listing_ids"`
 	Weights         map[string]int64      `json:"weights,omitempty"`
+	StockMode       string                `json:"stock_mode,omitempty"`
 	Adjustment      *AllocationAdjustment `json:"adjustment,omitempty"`
 	POSRevision     *int64                `json:"pos_revision,omitempty"`
 	DesiredPOSMode  *posquota.Mode        `json:"desired_pos_mode,omitempty"`
@@ -99,6 +104,7 @@ type AllocationPlanPreview struct {
 	BaseAllocationRevision int64                    `json:"base_allocation_revision"`
 	AllocationRevision     int64                    `json:"allocation_revision"`
 	Policy                 AllocationPolicySnapshot `json:"policy"`
+	StockMode              string                   `json:"stock_mode"`
 	Status                 string                   `json:"status"`
 	CanExecute             bool                     `json:"can_execute"`
 	Issues                 []string                 `json:"issues"`
@@ -136,6 +142,16 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 	}
 	if request.WorkflowGeneration < 1 {
 		request.WorkflowGeneration = 1
+	}
+	switch request.StockMode {
+	case "", StockModeSplit:
+	case StockModeShared:
+		// Shared stock has no parts to weigh or move.
+		if request.Weights != nil || request.Adjustment != nil {
+			return AllocationPlanPreview{}, ErrValidation
+		}
+	default:
+		return AllocationPlanPreview{}, ErrValidation
 	}
 	request.VariantID = strings.ToLower(request.VariantID)
 	request.WorkflowID = strings.ToLower(request.WorkflowID)
@@ -179,8 +195,9 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 	defer func() { _ = tx.Rollback(context.Background()) }()
 
 	var baseRevision, membershipRevision, approvedCoreVersion, heldOnline int64
-	err = tx.QueryRow(ctx, `SELECT current_revision,membership_revision,core_version,held_online FROM variant_allocation_state WHERE variant_id=$1::uuid`, request.VariantID).
-		Scan(&baseRevision, &membershipRevision, &approvedCoreVersion, &heldOnline)
+	currentMode := StockModeSplit
+	err = tx.QueryRow(ctx, `SELECT current_revision,membership_revision,core_version,held_online,stock_mode FROM variant_allocation_state WHERE variant_id=$1::uuid`, request.VariantID).
+		Scan(&baseRevision, &membershipRevision, &approvedCoreVersion, &heldOnline, &currentMode)
 	if errors.Is(err, pgx.ErrNoRows) {
 		baseRevision, membershipRevision, err = 0, 0, nil
 	}
@@ -208,11 +225,19 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 			return AllocationPlanPreview{}, err
 		}
 	}
-	weights := policy.Weights()
-	policyType := "equal"
-	if len(weights) > 0 {
-		policyType = "weighted"
+	// The variant stays in the mode it is in unless the caller names one. The one exception is a person typing parts
+	// on the allocation screen: asking for parts is asking for split stock. A background caller that carries weights
+	// (a publication workflow adding a channel) must not flip the mode as a side effect.
+	shared := currentMode == StockModeShared
+	switch {
+	case request.StockMode != "":
+		shared = request.StockMode == StockModeShared
+	case request.Weights != nil && request.Interactive:
+		shared = false
 	}
+	policy = policy.WithShared(shared)
+	weights := policy.Weights()
+	policyType := policy.Type()
 
 	rows, err := tx.Query(ctx, `SELECT v.id::text,v.sku,v.is_active,(p.status='active'),
 		(b.variant_id IS NOT NULL),COALESCE(b.on_hand,0),COALESCE(b.reserved,0),COALESCE(b.safety_buffer,0),COALESCE(b.version,0),
@@ -393,7 +418,8 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 		}
 	}
 	if request.Adjustment != nil {
-		if request.automaticCore || request.Weights != nil || request.DesiredPOSMode != nil {
+		// Moving units between listings only means something while each listing holds its own part.
+		if request.automaticCore || request.Weights != nil || request.DesiredPOSMode != nil || policy.Shared() {
 			return AllocationPlanPreview{}, ErrValidation
 		}
 		a := request.Adjustment
@@ -443,10 +469,7 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 			plan.HeldOnline -= a.Quantity
 		}
 	}
-	var allocatedOnline int64
-	for _, target := range targets {
-		allocatedOnline += target
-	}
+	allocatedOnline := committedOnline(policy.Shared(), targets)
 	plan.Unallocated, err = plannedQuota.Unallocated(plan.AvailableToSell, allocatedOnline)
 	if err != nil {
 		return AllocationPlanPreview{}, err
@@ -607,6 +630,10 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 	plan.Issues = sortedUnique(plan.Issues)
 	plan.Items = items
 	plan.Policy = AllocationPolicySnapshot{Type: policyType, Weights: weights}
+	plan.StockMode = StockModeSplit
+	if policy.Shared() {
+		plan.StockMode = StockModeShared
+	}
 	plan.Status = "projected"
 	if request.checkOnly {
 		return plan, nil

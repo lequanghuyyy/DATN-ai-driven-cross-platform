@@ -3,8 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiRequestError } from '../../core/api-error';
 import { AIPage } from './AIPage';
 
-const { getAiRecommendations, getAiFeatures, getAiSettings, setAiSetting, getAiSettingHistory, proposeAiAllocation, getAiSkuForecasts } = vi.hoisted(() => ({
+const { getAiRecommendations, getAiFeatures, getAiSettings, setAiSetting, getAiSettingHistory, proposeAiAllocation, getAiSkuForecasts, getAiStockModes, refreshAiStockModes, applyAiStockMode, applyAllAiStockModes } = vi.hoisted(() => ({
   getAiSkuForecasts: vi.fn(),
+  getAiStockModes: vi.fn(),
+  refreshAiStockModes: vi.fn(),
+  applyAiStockMode: vi.fn(),
+  applyAllAiStockModes: vi.fn(),
   getAiRecommendations: vi.fn(),
   getAiFeatures: vi.fn(),
   getAiSettings: vi.fn(),
@@ -12,7 +16,7 @@ const { getAiRecommendations, getAiFeatures, getAiSettings, setAiSetting, getAiS
   getAiSettingHistory: vi.fn(),
   proposeAiAllocation: vi.fn(),
 }));
-vi.mock('../../api/ai', () => ({ getAiRecommendations, getAiFeatures, getAiSettings, setAiSetting, getAiSettingHistory, proposeAiAllocation, getAiSkuForecasts }));
+vi.mock('../../api/ai', () => ({ getAiRecommendations, getAiFeatures, getAiSettings, setAiSetting, getAiSettingHistory, proposeAiAllocation, getAiSkuForecasts, getAiStockModes, refreshAiStockModes, applyAiStockMode, applyAllAiStockModes }));
 
 // The Forecast tab opens on the 24-hour period (AI-01). Tests about the 7/14/30-day view switch to it first.
 function showLongTerm() {
@@ -54,7 +58,7 @@ describe('AIPage', () => {
     expect(screen.getByLabelText('Chỉ số AI')).toHaveTextContent('Chưa triển khai');
     expect(screen.getByText('Rà soát tồn đệm an toàn')).toBeInTheDocument();
     // The guardrail is stated once in the header instead of a formula block on every tab.
-    expect(screen.getByText('AI chỉ gợi ý, không tự đổi tồn kho')).toBeInTheDocument();
+    expect(screen.getByText('AI chỉ gợi ý, chỉ tự áp dụng khi bạn bật')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Thực thi|Áp dụng/ })).toBeNull();
   });
 
@@ -83,7 +87,7 @@ describe('AIPage', () => {
     // What happens when the AI fails now sits at the end of the same tab rather than on a tab of its own.
     expect(screen.queryByRole('tab', { name: 'Khi AI gặp sự cố' })).toBeNull();
     expect(screen.getByRole('heading', { name: 'Khi AI gặp sự cố, hệ thống làm gì?' })).toBeInTheDocument();
-    expect(screen.getByText('AI không tự thay đổi tồn kho.')).toBeInTheDocument();
+    expect(screen.getByText('AI không tự sửa số tồn trong kho.')).toBeInTheDocument();
   });
 
   it('opens the existing recommendation detail route', async () => {
@@ -402,5 +406,34 @@ describe('AIPage · per-feature model registry', () => {
     expect(screen.getByText('zeta-model')).toBeInTheDocument();
     // Stated rather than implied: the choice is server configuration, not a session setting.
     expect(screen.getByText(/muốn đổi mô hình, nhờ người quản trị máy chủ/)).toBeInTheDocument();
+  });
+
+  it('has a tab for shared or split stock, where only an administrator is offered the apply button', async () => {
+    const report = {
+      date: '2026-12-19', period_start: '2026-12-19T08:00:00+07:00', period_end: '2026-12-20T08:00:00+07:00', current: true, previous_date: '2026-12-18',
+      setting: { selected: 'suggest', coefficient: 20, delay_seconds: 300, can_apply: true },
+      summary: { total: 1, shared_now: 1, split_now: 0, to_shared: 0, to_split: 1, in_effect: 0, applying: 0 },
+      items: [{
+        id: 'd-1', variant_id: 'v-1', sku: 'QJ-01-32', product_name: 'Quần jean', color: '', size: '32', current_mode: 'shared', recommended_mode: 'split', reason: 'cost_rule',
+        status: 'suggested', updated_at: '2026-12-19T08:00:05+07:00', stock: 2, expected: 6, dispersion: 0.4, forecast_source: 'lgbm_nb', delay_seconds: 300, order_delay_seconds: 300,
+        push_delay_seconds: 0, push_delay_measured: false, coefficient: 20, gap: 1.8, expected_oversold: 0.11, expected_lost: 0.4, sell_out_chance: 0.93, previous_split: false, catch_up: false,
+        channels: [{ listing_id: 'l1', channel: 'shopify', share: 0.6, quota_now: 2, quota_if_split: 1 }, { listing_id: 'l2', channel: 'lazada', share: 0.4, quota_now: 2, quota_if_split: 1 }],
+      }],
+      advisory: 'Xem không làm đổi gì.',
+    };
+    getAiStockModes.mockResolvedValue(report);
+    const staff = render(<AIPage mode="default" />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Tồn chung / chia riêng' }));
+    const table = await screen.findByRole('table', { name: 'Gợi ý chế độ tồn kho theo sản phẩm' });
+    expect(within(table).getByText('Quần jean')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Đổi sang chia riêng/ })).toBeNull();
+    staff.unmount();
+
+    render(<AIPage mode="default" canChange />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Tồn chung / chia riêng' }));
+    expect(await screen.findByRole('button', { name: 'Đổi sang chia riêng cho QJ-01-32' })).toBeInTheDocument();
+    // "Đổi cài đặt" leads to the tab where the mode and its two numbers are chosen.
+    fireEvent.click(screen.getByRole('button', { name: 'Đổi cài đặt' }));
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Cài đặt AI' })).toHaveAttribute('aria-selected', 'true'));
   });
 });
