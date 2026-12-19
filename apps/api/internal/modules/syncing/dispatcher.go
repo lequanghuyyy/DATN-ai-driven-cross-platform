@@ -336,7 +336,7 @@ func (d *Dispatcher) deliver(ctx context.Context, event dbgen.ClaimSyncEventsRow
 			return err
 		}
 		if open {
-			return d.deferAllocationWait(ctx, event, "waiting for the current allocation plan", 5*time.Second)
+			return d.deferAllocationWait(ctx, event, "waiting for the current allocation plan", allocationWaitDelay(5*time.Second, event.Attempts))
 		}
 		return d.deliverUnderVariantLease(ctx, event, verifyVariant)
 	})
@@ -360,7 +360,8 @@ func (d *Dispatcher) deliverUnderVariantLease(ctx context.Context, event dbgen.C
 			return d.delivered(ctx, event)
 		}
 		if approvedCoreVersion < event.Version {
-			return d.deferAllocationWait(ctx, event, "waiting for the current allocation plan", 2*time.Second)
+			d.warnLongAllocationWait(event)
+			return d.deferAllocationWait(ctx, event, "waiting for the current allocation plan", allocationWaitDelay(2*time.Second, event.Attempts))
 		}
 		// Core outbox rows are delivered only after the approved Core version caught up with
 		// this event. They are never independent quota decisions or direct connector writes:
@@ -691,6 +692,45 @@ func (d *Dispatcher) deferEvent(ctx context.Context, event dbgen.ClaimSyncEvents
 // the transport retry budget. The event stays failed-but-claimable until final verification
 // advances the Core watermark; it is never marked delivered or dead here, and no sync_jobs
 // row is created because this path runs before per-channel job creation.
+// Waiting for an allocation plan is not a failure, so it never spends the retry budget and
+// never makes the event dead. But a variant whose approved Core version cannot catch up (for
+// example a plan that stays paused) used to be claimed again every two seconds forever, and
+// every claim opens a dedicated database session for the advisory locks. The delay therefore
+// doubles every few claims up to a ceiling: a healthy wait still resolves in seconds, a stuck
+// one costs a claim a minute instead of thirty.
+const (
+	allocationWaitMax        = time.Minute
+	allocationWaitDoubleEach = 3
+	allocationWaitWarnAfter  = 15 * time.Minute
+)
+
+func allocationWaitDelay(base time.Duration, attempts int32) time.Duration {
+	if attempts < 0 {
+		attempts = 0
+	}
+	doublings := int(attempts) / allocationWaitDoubleEach
+	if doublings > 6 {
+		doublings = 6
+	}
+	delay := base << uint(doublings)
+	if delay > allocationWaitMax {
+		return allocationWaitMax
+	}
+	return delay
+}
+
+// warnLongAllocationWait makes a stuck wait visible in the log instead of silent.
+func (d *Dispatcher) warnLongAllocationWait(event dbgen.ClaimSyncEventsRow) {
+	if !event.OccurredAt.Valid {
+		return
+	}
+	if age := time.Since(event.OccurredAt.Time); age > allocationWaitWarnAfter {
+		d.logger.Warn("sync event is still waiting for the allocation plan to catch up",
+			"event_id", uuidText(event.EventID.Bytes[:]), "sku", event.SKU,
+			"incoming_version", event.Version, "waiting_minutes", int(age.Minutes()), "claims", event.Attempts)
+	}
+}
+
 func (d *Dispatcher) deferAllocationWait(ctx context.Context, event dbgen.ClaimSyncEventsRow, reason string, delay time.Duration) error {
 	if delay < 250*time.Millisecond {
 		delay = 250 * time.Millisecond

@@ -42,6 +42,8 @@ type AIDemoReport struct {
 	Listings int
 	Relabel  int64
 	Jobs     int64
+	// Reset is how many forecasts of the running period were removed so they are computed again (ResetToday).
+	Reset int64
 }
 
 // AIDemoOptions tune ApplyAIDemo.
@@ -58,6 +60,12 @@ type AIDemoOptions struct {
 	// RetireSimulated removes the three simulated channels (their listings and delivery records) so only the real
 	// channels remain. It is meant to be used together with Channels.
 	RetireSimulated bool
+	// ResetToday removes the running period's 24-hour forecasts of the demo variants and the stock-mode advice built on
+	// them that has not become an allocation plan, so the next pass computes both again from the history as it is now.
+	// A forecast is normally published once per period, before the period's sales are known, so it can be scored
+	// afterwards. A demo usually imports its history later in the day, and without this the new history would only
+	// show from 08:00 the next morning.
+	ResetToday bool
 }
 
 // ApplyAIDemo prepares a database that already holds the imported H&M history so the AI screens have something to show:
@@ -127,15 +135,33 @@ func ApplyAIDemo(ctx context.Context, pool *pgxpool.Pool, environment string, op
 	report := AIDemoReport{Variants: len(variants)}
 	for _, variant := range variants {
 		for _, c := range demo {
-			// Synthetic channels have no remote alias evidence: use exact SKU; never relax alias guards.
+			// The seed cannot verify aliases. Use the exact SKU for new rows and keep existing mappings intact.
 			tag, err := tx.Exec(ctx, `INSERT INTO channel_listings (channel_id, variant_id, external_sku, listed, allocation_state)
-				SELECT $1::uuid, v.id, CASE WHEN $4::boolean THEN v.sku ELSE v.sku || '-' || $3::text END, true, 'participating' FROM product_variants v WHERE v.id = $2::uuid
-				ON CONFLICT (channel_id, variant_id) DO UPDATE SET listed = true, allocation_state = 'participating'`, c.id, variant, c.code, len(options.Channels) == 0)
+				SELECT $1::uuid, v.id, v.sku, true, 'participating' FROM product_variants v WHERE v.id = $2::uuid
+				ON CONFLICT (channel_id, variant_id) DO UPDATE SET listed = true, allocation_state = 'participating'`, c.id, variant)
 			if err != nil {
 				return AIDemoReport{}, fmt.Errorf("listing %s on %s: %w", variant, c.code, err)
 			}
 			report.Listings += int(tag.RowsAffected())
 		}
+	}
+	// A listing needs a quota before the 24-hour transfer advice can say anything about it. Where none is recorded the
+	// demo splits the online budget evenly (remainder to the lowest listing ids). Existing quotas are never overwritten.
+	if _, err := tx.Exec(ctx, `
+WITH ats AS (
+    SELECT variant_id, GREATEST(0, sum(on_hand) - sum(reserved) - sum(safety_buffer))::bigint AS a
+    FROM inventory_balances GROUP BY variant_id),
+ranked AS (
+    SELECT l.id, l.variant_id,
+           row_number() OVER (PARTITION BY l.variant_id ORDER BY l.id) AS rn,
+           count(*) OVER (PARTITION BY l.variant_id) AS n
+    FROM channel_listings l
+    WHERE l.variant_id = ANY($1::uuid[]) AND l.allocation_state = 'participating')
+UPDATE channel_listings l
+SET target_quantity = (a.a / r.n) + CASE WHEN r.rn <= a.a % r.n THEN 1 ELSE 0 END, target_at = clock_timestamp()
+FROM ranked r JOIN ats a ON a.variant_id = r.variant_id
+WHERE l.id = r.id AND l.target_quantity IS NULL`, variants); err != nil {
+		return AIDemoReport{}, fmt.Errorf("demo quotas: %w", err)
 	}
 	relabelled, err := relabelOrders(ctx, tx, demo, variants, len(options.Channels) > 0)
 	if err != nil {
@@ -152,10 +178,35 @@ func ApplyAIDemo(ctx context.Context, pool *pgxpool.Pool, environment string, op
 			return AIDemoReport{}, err
 		}
 	}
+	if options.ResetToday {
+		if report.Reset, err = resetDemoPeriod(ctx, tx, variants); err != nil {
+			return AIDemoReport{}, err
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return AIDemoReport{}, err
 	}
 	return report, nil
+}
+
+// demoPeriodStart is the start of the running 24-hour forecast period: the latest 08:00 in Vietnam time. It has to match
+// skuCutoff in the ai module.
+const demoPeriodStart = `((date_trunc('day', (now() AT TIME ZONE 'Asia/Ho_Chi_Minh') - interval '8 hours') + interval '8 hours') AT TIME ZONE 'Asia/Ho_Chi_Minh')`
+
+// resetDemoPeriod removes the running period's forecasts of the given variants, and their stock-mode advice that is
+// still only advice. Advice that already became an allocation plan stays, like the plan. Transfer advice is a history
+// of what was proposed and is left alone; its link to a removed forecast is cleared by the foreign key. It returns the
+// number of forecasts removed.
+func resetDemoPeriod(ctx context.Context, tx pgx.Tx, variants []string) (int64, error) {
+	if _, err := tx.Exec(ctx, `DELETE FROM ai_sku_mode_decisions
+		WHERE variant_id = ANY($1::uuid[]) AND period_start = `+demoPeriodStart+` AND status = 'suggested'`, variants); err != nil {
+		return 0, fmt.Errorf("reset stock-mode advice: %w", err)
+	}
+	tag, err := tx.Exec(ctx, `DELETE FROM ai_sku_forecasts WHERE variant_id = ANY($1::uuid[]) AND period_start = `+demoPeriodStart, variants)
+	if err != nil {
+		return 0, fmt.Errorf("reset forecasts: %w", err)
+	}
+	return tag.RowsAffected(), nil
 }
 
 // seedDemoDeliveries writes a week of delivered updates per channel (one every 30 minutes, with every twentieth four times

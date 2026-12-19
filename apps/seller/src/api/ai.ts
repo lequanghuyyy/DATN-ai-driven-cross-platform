@@ -1,3 +1,5 @@
+import type { AllocationPlanPreview } from './allocations';
+import type { components } from './generated/openapi';
 import { apiFetch, createApiClient } from './client';
 import { ApiRequestError, parseApiError } from '../core/api-error';
 
@@ -221,7 +223,7 @@ export type AiChannelProfile = {
   latency_p95_ms: number | null;
 };
 
-export type AiSettingKey = 'demand_forecast' | 'allocation' | 'sync_monitor' | 'buffer';
+export type AiSettingKey = 'demand_forecast' | 'daily_sku_forecast' | 'allocation' | 'sync_monitor' | 'buffer' | 'stock_mode';
 
 /** One choice of a feature. `available` is false when this deployment cannot run it; `reason` is a code. */
 export type AiOption = { key: string; label: string; description: string; available: boolean; reason?: string };
@@ -283,7 +285,10 @@ export async function getAiSettings(signal?: AbortSignal): Promise<AiSettings> {
   return aiJson<AiSettings>('/api/v1/ai/settings', { signal }, 'Không đọc được lựa chọn mô hình AI. Hãy thử lại sau.');
 }
 
-/** Administrators only. Saving a choice only decides which advisory method is asked; it never writes stock. */
+/**
+ * Administrators only. Saving a choice decides which advisory method is asked and writes no stock, with one exception
+ * that has to be picked on purpose: stock_mode/auto lets the morning pass start the allocation plans its advice calls for.
+ */
 export async function setAiSetting(feature: AiSettingKey, option: string, params?: Record<string, unknown>): Promise<AiFeatureSetting> {
   return aiJson<AiFeatureSetting>(`/api/v1/ai/settings/${encodeURIComponent(feature)}`, {
     method: 'PUT',
@@ -342,4 +347,183 @@ export async function proposeAiAllocation(variantId: string, strategy?: AiAlloca
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(strategy ? { variant_id: variantId, strategy } : { variant_id: variantId }),
   }, 'Không tạo được đề xuất chia hàng. Hãy thử lại sau.');
+}
+
+/** `distribution`/`dispersion` say how the spread was drawn (Poisson, or negative binomial with that alpha); older rows lack them. */
+export type AiSkuForecastDistribution = { expected: number; p10: number; p50: number; p90: number; distribution?: 'poisson' | 'nb2'; dispersion?: number };
+
+export type AiSkuForecastMethod = 'mean7' | 'poisson' | 'lgbm_nb';
+
+/** One stored 24-hour forecast, exactly as published before its period, with the units sold once known. */
+export type AiSkuForecastRow = {
+  id?: string;
+  variant_id: string;
+  sku: string;
+  status: 'ok' | 'insufficient_history';
+  method?: AiSkuForecastMethod;
+  expected: number;
+  p10: number;
+  p50: number;
+  p90: number;
+  periods_usable: number;
+  needed?: number;
+  low_confidence: boolean;
+  catch_up?: boolean;
+  /** Every method's figure for the same period. `mean7_nb` and `lgbm_nb` carry the spread the stock-mode rule reads. */
+  shadow: {
+    mean7?: AiSkuForecastDistribution | null; poisson?: AiSkuForecastDistribution | null;
+    mean7_nb?: AiSkuForecastDistribution | null; lgbm_nb?: AiSkuForecastDistribution | null;
+  };
+  actual_provisional?: number;
+  actual_units?: number;
+  labeled_at?: string;
+};
+
+/** Every stored forecast of one 08:00 → 08:00 period (Asia/Ho_Chi_Minh). */
+export type AiSkuForecastPeriod = {
+  date: string;
+  period_start: string;
+  period_end: string;
+  current: boolean;
+  previous_date: string;
+  next_date?: string;
+  items: AiSkuForecastRow[];
+};
+
+/** Reads stored forecasts only; omitting `date` asks for the period running now. */
+export async function getAiSkuForecasts(date?: string, signal?: AbortSignal): Promise<AiSkuForecastPeriod> {
+  const query = date ? `?date=${encodeURIComponent(date)}` : '';
+  return aiJson<AiSkuForecastPeriod>(`/api/v1/ai/sku-forecasts${query}`, { method: 'GET', signal }, 'Không tải được dự báo 24 giờ. Hãy thử lại sau.');
+}
+
+/** One 08:00 → 08:00 period of a SKU: units sold on its participating listings and the forecast stored for it, if any. */
+export type AiSkuHistoryPoint = {
+  date: string;
+  sold: number;
+  /** The period still running: sold is the count so far. */
+  partial?: boolean;
+  /** The requested period, always the last point. */
+  target?: boolean;
+  forecast?: Omit<AiSkuForecastRow, 'variant_id' | 'sku'>;
+};
+
+/** The history one 24-hour forecast was computed from, then the period itself. Oldest first. */
+export type AiSkuForecastHistory = {
+  variant_id: string;
+  sku: string;
+  date: string;
+  period_start: string;
+  period_end: string;
+  current: boolean;
+  points: AiSkuHistoryPoint[];
+};
+
+export async function getAiSkuForecastHistory(variantId: string, date?: string, signal?: AbortSignal): Promise<AiSkuForecastHistory> {
+  const query = new URLSearchParams({ variant_id: variantId });
+  if (date) query.set('date', date);
+  return aiJson<AiSkuForecastHistory>(`/api/v1/ai/sku-forecasts/history?${query.toString()}`, { method: 'GET', signal }, 'Không tải được lịch sử bán. Hãy thử lại sau.');
+}
+
+/** Advice for the next 24 hours of one SKU: at most one pair of listings exchanging quota. Changes nothing. */
+export type AiSkuTransfer = {
+  id?: string;
+  variant_id: string;
+  sku: string;
+  period_start: string;
+  period_end: string;
+  approval_until: string;
+  reference_only: boolean;
+  reference_reason?: string;
+  available_to_sell: number;
+  pos_dedicated_quota: number;
+  online_budget: number;
+  quota_total: number;
+  forecast?: {
+    status: string;
+    method?: string;
+    expected?: number;
+    p10?: number;
+    p50?: number;
+    p90?: number;
+    periods_usable: number;
+    low_confidence: boolean;
+    needed?: number;
+    shadow?: { mean7?: { expected: number } | null; poisson?: { expected: number } | null };
+  };
+  decision: {
+    action: 'transfer' | 'keep_current' | 'blocked';
+    reason?: string;
+    mu: number;
+    source?: string;
+    dest?: string;
+    units: number;
+    gain: number;
+    best_gain: number;
+    threshold: number;
+    risk_after?: Record<string, number>;
+    periods_used: number;
+  };
+  channels: { listing_id: string; channel: string; quota: number; quota_after: number; share: number; expected_units: number; short_risk: number; healthy: boolean }[];
+  advisory: string;
+  /** Present once the proposal is stored; tells where it is in its life. */
+  forecast_id?: string;
+  status?: 'proposed' | 'previewed' | 'rejected' | 'executing' | 'completed' | 'plan_failed' | 'plan_blocked';
+  plan_id?: string;
+  plan_status?: string;
+  rejected_at?: string;
+  reject_reason?: string;
+};
+
+export async function proposeAiSkuTransfer(variantId: string): Promise<AiSkuTransfer> {
+  return aiJson<AiSkuTransfer>('/api/v1/ai/sku-transfer/proposals', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ variant_id: variantId }),
+  }, 'Không tạo được gợi ý 24 giờ. Hãy thử lại sau.');
+}
+
+/** Projects the stored pair as an allocation plan. The server supplies the pair and quantity; nothing is executed. */
+export async function previewAiSkuTransfer(proposalId: string): Promise<AllocationPlanPreview> {
+  return aiJson<AllocationPlanPreview>(`/api/v1/ai/sku-transfer/proposals/${encodeURIComponent(proposalId)}/preview`, {
+    method: 'POST',
+  }, 'Không xem trước được phân bổ. Hãy tạo gợi ý mới rồi thử lại.');
+}
+
+export async function rejectAiSkuTransfer(proposalId: string, reason: string): Promise<AiSkuTransfer> {
+  return aiJson<AiSkuTransfer>(`/api/v1/ai/sku-transfer/proposals/${encodeURIComponent(proposalId)}/reject`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reason }),
+  }, 'Không từ chối được gợi ý này. Hãy làm mới rồi thử lại.');
+}
+
+/* ── AI-01: shared or split stock, per SKU ───────────────────────────────────────────────────────────────────── */
+
+// Derived from the generated contract, so a change to these answers in openapi.json fails typecheck here.
+export type AiStockMode = 'shared' | 'split';
+export type AiStockModeChannel = components['schemas']['AIStockModeChannel'];
+/** One SKU's advice for a period: the mode it is in now, the mode the rule recommends and every figure the rule used. */
+export type AiStockModeItem = components['schemas']['AIStockModeItem'];
+export type AiStockModeReport = components['schemas']['AIStockModeReport'];
+export type AiStockModeApplyAll = components['schemas']['AIStockModeApplyAll'];
+
+/** Reads stored advice only; omitting `date` asks for the period running now. */
+export async function getAiStockModes(date?: string, signal?: AbortSignal): Promise<AiStockModeReport> {
+  const query = date ? `?date=${encodeURIComponent(date)}` : '';
+  return aiJson<AiStockModeReport>(`/api/v1/ai/stock-mode${query}`, { method: 'GET', signal }, 'Không tải được gợi ý chế độ tồn kho. Hãy thử lại sau.');
+}
+
+/** Recomputes the running period's advice from the stock as it is now. Writes advice only, never stock. */
+export async function refreshAiStockModes(): Promise<AiStockModeReport> {
+  return aiJson<AiStockModeReport>('/api/v1/ai/stock-mode/refresh', { method: 'POST' }, 'Không tính lại được gợi ý. Hãy thử lại sau.');
+}
+
+/** Administrators only. Starts the allocation plan that puts one SKU in its recommended mode. */
+export async function applyAiStockMode(variantId: string): Promise<AiStockModeItem> {
+  return aiJson<AiStockModeItem>(`/api/v1/ai/stock-mode/${encodeURIComponent(variantId)}/apply`, { method: 'POST' }, 'Không áp dụng được. Hãy thử lại sau.');
+}
+
+/** Administrators only. Does the same for every SKU whose recommendation differs from its current mode. */
+export async function applyAllAiStockModes(): Promise<AiStockModeApplyAll> {
+  return aiJson<AiStockModeApplyAll>('/api/v1/ai/stock-mode/apply-all', { method: 'POST' }, 'Không áp dụng được. Hãy thử lại sau.');
 }

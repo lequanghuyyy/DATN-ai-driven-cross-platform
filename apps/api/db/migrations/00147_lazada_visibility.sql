@@ -5,7 +5,7 @@ ALTER TABLE lazada_product_publish_jobs DROP CONSTRAINT lazada_product_publish_j
 -- The outer authority function still checks the frozen account, SKU and explicit permissions.
 ALTER FUNCTION managed_publication_cycle(uuid) RENAME TO managed_publication_cycle_v146;
 -- +goose StatementBegin
-CREATE FUNCTION managed_publication_cycle(listing uuid) RETURNS boolean LANGUAGE sql STABLE AS $$
+CREATE OR REPLACE FUNCTION managed_publication_cycle(listing uuid) RETURNS boolean LANGUAGE sql STABLE AS $$
  SELECT managed_publication_cycle_v146(listing) OR EXISTS (
     SELECT 1 FROM channel_listings l
     JOIN product_variants v ON v.id=l.variant_id

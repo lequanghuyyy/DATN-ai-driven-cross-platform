@@ -519,7 +519,9 @@
         "summary": "Create an immutable allocation preview for one Core variant",
         "description": "Persists a projected plan and its listing targets without writing channel inventory or creating sync jobs.",
         "parameters": [
-          { "$ref": "#/components/parameters/CSRFToken" }
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          }
         ],
         "requestBody": {
           "required": true,
@@ -527,21 +529,68 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["variant_id", "listing_ids"],
+                "required": [
+                  "variant_id",
+                  "listing_ids"
+                ],
                 "properties": {
-                  "variant_id": { "type": "string", "format": "uuid" },
-                  "listing_ids": { "type": "array", "maxItems": 500, "items": { "type": "string", "format": "uuid" } },
-                  "weights": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 1 } },
+                  "variant_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "listing_ids": {
+                    "type": "array",
+                    "maxItems": 500,
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "weights": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  },
                   "adjustment": {
                     "type": "object",
                     "description": "Adjust one SKU by transferring, adding from unallocated stock, or withdrawing to unallocated stock. Cannot be combined with weights or POS changes.",
-                    "required": ["type", "quantity"],
+                    "required": [
+                      "type",
+                      "quantity"
+                    ],
                     "properties": {
-                      "type": { "type": "string", "enum": ["transfer", "add", "withdraw"] },
-                      "source_listing_id": { "type": "string", "format": "uuid" },
-                      "destination_listing_id": { "type": "string", "format": "uuid" },
-                      "quantity": { "type": "integer", "format": "int64", "minimum": 1 }
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "transfer",
+                          "add",
+                          "withdraw"
+                        ]
+                      },
+                      "source_listing_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "destination_listing_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "quantity": {
+                        "type": "integer",
+                        "format": "int64",
+                        "minimum": 1
+                      }
                     }
+                  },
+                  "stock_mode": {
+                    "type": "string",
+                    "enum": [
+                      "split",
+                      "shared"
+                    ],
+                    "description": "split: each listing holds its own part of the online stock (the default, and what weights or an adjustment mean). shared: every listing shows the whole online stock; cannot be combined with weights or an adjustment. Omitted: the variant keeps its current mode, except that weights sent from this endpoint mean split. The plan answers with policy.type = shared and stock_mode = shared."
                   }
                 }
               }
@@ -549,12 +598,31 @@
           }
         },
         "responses": {
-          "200": { "description": "Persisted projected allocation plan" },
-          "400": { "$ref": "#/components/responses/WriteBadRequest" },
-          "401": { "$ref": "#/components/responses/Unauthenticated" },
-          "403": { "$ref": "#/components/responses/Forbidden" },
-          "409": { "description": "Inventory or allocation changed; refresh the preview", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "503": { "$ref": "#/components/responses/WriteUnavailable" }
+          "200": {
+            "description": "Persisted projected allocation plan"
+          },
+          "400": {
+            "$ref": "#/components/responses/WriteBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "Inventory or allocation changed; refresh the preview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/WriteUnavailable"
+          }
         }
       }
     },
@@ -5967,7 +6035,7 @@
     "/api/v1/ai/settings": {
       "get": {
         "summary": "Which method each AI feature uses, and the other methods it could use",
-        "description": "One entry per AI feature (demand_forecast, allocation, sync_monitor, buffer) with its catalogue of options, the saved choice and whether the chosen option can run in this deployment. An option this deployment cannot run is listed with available=false and a reason code; it cannot be saved. A feature nobody has configured reports saved=false and uses its default. Selecting a method never writes stock.",
+        "description": "One entry per AI feature (demand_forecast, daily_sku_forecast, allocation, sync_monitor, buffer) with its catalogue of options, the saved choice and whether the chosen option can run in this deployment. An option this deployment cannot run is listed with available=false and a reason code; it cannot be saved. A feature nobody has configured reports saved=false and uses its default. Selecting a method never writes stock.",
         "operationId": "getAiSettings",
         "tags": [
           "ai"
@@ -6095,7 +6163,7 @@
     "/api/v1/ai/settings/{feature}": {
       "put": {
         "summary": "Choose the method one AI feature uses (administrators only)",
-        "description": "Saves the choice and appends a history row in one statement. The option must exist in the feature's catalogue and be available in this deployment (otherwise 409). The only parameter accepted today is penalty_ratio (1-1000) for buffer/dynamic. The choice only decides which advisory method is asked; no option writes stock.",
+        "description": "Saves the choice and appends a history row in one statement. The option must exist in the feature's catalogue and be available in this deployment (otherwise 409). Parameters accepted: penalty_ratio (1-1000) for buffer/dynamic; coefficient (1-1000) and delay_seconds (0-86400) for stock_mode/suggest and stock_mode/auto. A choice decides which advisory method is asked and writes no stock, with one exception an administrator must pick on purpose: stock_mode/auto lets the morning pass start the allocation plans its advice calls for.",
         "operationId": "setAiSetting",
         "tags": [
           "ai"
@@ -6112,9 +6180,11 @@
               "type": "string",
               "enum": [
                 "demand_forecast",
+                "daily_sku_forecast",
                 "allocation",
                 "sync_monitor",
-                "buffer"
+                "buffer",
+                "stock_mode"
               ]
             }
           }
@@ -6198,6 +6268,244 @@
               }
             }
           }
+        }
+      }
+    },
+    "/api/v1/ai/sku-forecasts": {
+      "get": {
+        "summary": "List the stored 24-hour SKU forecasts of one period",
+        "description": "Read-only. A period runs from 08:00 to 08:00 Asia/Ho_Chi_Minh; date names the day it opens, and an omitted date means the period running now. Each row is the forecast exactly as it was published before the period (expected and P10/P50/P90 from the method saved for daily_sku_forecast, Poisson by default), the other method's figure kept beside it in shadow for comparison, and the units sold: actual_provisional while the period is closing, actual_units once frozen at period end + 24 hours. Nothing is forecast on request, so a past day without stored forecasts stays empty.",
+        "operationId": "listAiSkuForecasts",
+        "tags": [
+          "ai"
+        ],
+        "parameters": [
+          {
+            "name": "date",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Calendar day in Asia/Ho_Chi_Minh on which the period opens at 08:00. A future period is rejected."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 500
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The period and its forecasts, by SKU.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AISkuForecastPeriod"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or future date, or invalid paging.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "description": "Storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/sku-forecasts/history": {
+      "get": {
+        "summary": "Read the sales history behind one SKU's 24-hour forecast",
+        "description": "Read-only. Returns the periods the 24-hour forecast of the requested period was computed from (up to 28, never before the variant's first order, because those days are unknown rather than zero), each with the units sold on the participating listings and any forecast stored for it, followed by the requested period itself. Nothing is forecast or stored on request.",
+        "operationId": "getAiSkuForecastHistory",
+        "tags": [
+          "ai"
+        ],
+        "parameters": [
+          {
+            "name": "variant_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Calendar day in Asia/Ho_Chi_Minh on which the period opens at 08:00; omitted means the period running now. A future period is rejected."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "History and stored forecasts, oldest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AISkuForecastHistory"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing or invalid variant_id, or invalid or future date.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No such variant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/sku-transfer/proposals": {
+      "get": {
+        "summary": "List recent SKU transfer advice",
+        "operationId": "listAiSkuTransfers",
+        "tags": ["ai"],
+        "parameters": [{"name": "variant_id", "in": "query", "schema": {"type": "string", "format": "uuid"}}, {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}, {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0, "default": 0}}],
+        "responses": {
+          "200": {"description": "Newest first.", "content": {"application/json": {"schema": {"type": "object", "required": ["items"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/AISkuTransferSummary"}}}}}}},
+          "400": {"description": "Invalid query.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      },
+      "post": {
+        "summary": "Advise whether one pair of listings should exchange quota for the next 24 hours",
+        "description": "Advice only. Forecasts the SKU's online total for the 24-hour period that starts at 08:00 Asia/Ho_Chi_Minh (the method saved for the daily_sku_forecast setting: Poisson by default, Mean7 on request), splits it by recency-weighted channel shares, and returns one outcome: transfer (exactly one source, one destination, at most 2 units), keep_current, or blocked with a reason code. A SKU with fewer than 7 usable periods is blocked as insufficient_history; with 7 to 27 it gets a forecast but never a transfer (new_sku_reference_only). reference_only is true once the period has sold anything or the approval window has closed. Writes one audit row (ai_allocation_proposals, strategy sku_rw_24h_v1) and nothing else; it changes no stock and no channel quantity.",
+        "operationId": "proposeAiSkuTransfer",
+        "tags": ["ai"],
+        "parameters": [{"$ref": "#/components/parameters/CSRFToken"}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object", "required": ["variant_id"], "properties": {"variant_id": {"type": "string", "format": "uuid"}}}}}
+        },
+        "responses": {
+          "200": {"description": "The advice.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AISkuTransferProposal"}}}},
+          "400": {"description": "Invalid variant id.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"description": "Variant not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "Storage is unavailable.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/ai/sku-transfer/proposals/{id}": {
+      "get": {
+        "summary": "Read one stored SKU transfer advice and where it is in its life",
+        "operationId": "getAiSkuTransfer",
+        "tags": ["ai"],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
+        "responses": {
+          "200": {"description": "The advice exactly as it was shown, with status.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AISkuTransferProposal"}}}},
+          "400": {"description": "Invalid id.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"description": "Proposal not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/ai/sku-transfer/proposals/{id}/reject": {
+      "post": {
+        "summary": "Reject a SKU transfer advice before it is executed",
+        "description": "Records who rejected it and why. Allowed only while the advice is proposed or previewed; once its plan is applying or completed it conflicts.",
+        "operationId": "rejectAiSkuTransfer",
+        "tags": ["ai"],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"$ref": "#/components/parameters/CSRFToken"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {"reason": {"type": "string", "maxLength": 500}}}}}},
+        "responses": {
+          "200": {"description": "The proposal, now rejected.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AISkuTransferProposal"}}}},
+          "400": {"description": "Invalid request.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"description": "Proposal not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {"description": "The proposal can no longer be rejected.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/ai/sku-transfer/proposals/{id}/preview": {
+      "post": {
+        "summary": "Project an approved SKU transfer as an inventory allocation plan",
+        "description": "The server supplies the listing pair and the quantity from the stored advice; the client sends nothing. Refused (409) when the advice is rejected, reference-only, past its approval window, stale (quotas, budget or sales changed), or another transfer for the same variant and period already holds a preview. The returned plan is executed through the existing administrator-only allocation execute endpoint.",
+        "operationId": "previewAiSkuTransfer",
+        "tags": ["ai"],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"$ref": "#/components/parameters/CSRFToken"}],
+        "responses": {
+          "200": {"description": "The projected allocation plan.", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": true}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"description": "Proposal not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {"description": "Stale, rejected, reference-only or already used.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
         }
       }
     },
@@ -6298,6 +6606,242 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/stock-mode": {
+      "get": {
+        "summary": "List the shared-or-split stock advice of one period, per SKU",
+        "description": "Read-only (AI-01). Once per 08:00 Asia/Ho_Chi_Minh period, for every SKU listed on two to four channels, the morning pass compares the expected cost of shared stock (units sold twice while a sale travels to the other channels) with the expected cost of split stock (units stranded on a slower channel) and stores the cheaper mode with the figures it used: online stock, the 24-hour forecast with its spread (LightGBM when installed, otherwise the 7-day mean), each channel's share of recent sales and the sync delay. current_mode and status are read live. Nothing is computed on request, and reading changes nothing.",
+        "operationId": "listAiStockModes",
+        "tags": [
+          "ai"
+        ],
+        "parameters": [
+          {
+            "name": "date",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Calendar day in Asia/Ho_Chi_Minh on which the period opens at 08:00. Omitted: the period running now. A future period is rejected."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 500
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The period, the saved setting, a summary and one row per SKU; SKUs whose advice differs from their current mode come first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AIStockModeReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or future date, or invalid paging.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/ai/stock-mode/refresh": {
+      "post": {
+        "summary": "Recompute the stock mode advice of the running period",
+        "description": "Recomputes the advice from the stock and sales as they are now, publishing any missing 24-hour forecast on the way. Advice that already became an allocation plan is kept. It writes advice only: no stock, no plan, no channel.",
+        "operationId": "refreshAiStockModes",
+        "tags": [
+          "ai"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The recomputed period.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AIStockModeReport"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Stock mode advice is switched off in the AI settings.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/ai/stock-mode/apply-all": {
+      "post": {
+        "summary": "Apply every stock mode recommendation that differs from the current mode (administrators only)",
+        "description": "For each such SKU, creates the allocation plan for the recommended mode and starts it, exactly as apply does for one. A SKU that cannot change does not stop the others; it is listed in failed.",
+        "operationId": "applyAllAiStockModes",
+        "tags": [
+          "ai"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How many changes were handed to the allocation engine, which could not be, and the period afterwards.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AIStockModeApplyAll"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This deployment has no allocation engine wired to the advice.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/ai/stock-mode/{variantId}/apply": {
+      "post": {
+        "summary": "Put one SKU in its recommended stock mode (administrators only)",
+        "description": "Creates an allocation plan through the same preview as a manual one (stock_mode shared, or split with the parts the rule compared as weights) and starts it on the allocation orchestrator, which lowers before it raises and reads every channel back. The advice turns to applying, then in_effect when the plan completes. Applying advice that is already in effect is a no-op.",
+        "operationId": "applyAiStockMode",
+        "tags": [
+          "ai"
+        ],
+        "parameters": [
+          {
+            "name": "variantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The SKU's advice with its new status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AIStockModeItem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "variantId is not a variant id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No advice for this variant in the running period.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "STOCK_MODE_BUSY (a change is running), STOCK_MODE_STALE (stock or listings changed; recompute) or STOCK_MODE_BLOCKED (the plan has issues; see the allocation screen).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This deployment has no allocation engine wired to the advice.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }
@@ -16687,6 +17231,7 @@
           "pos_transition_state": { "type": "string", "enum": ["stable", "pending"] },
           "online_budget": { "type": "integer", "format": "int64", "minimum": 0, "description": "Backend-computed online allocation budget after the active or pending POS quota." },
           "pos_sellable": { "type": "integer", "format": "int64", "minimum": 0, "description": "Backend-approved POS quantity; zero while quota transition is pending." },
+          "stock_mode": { "type": "string", "enum": ["split", "shared"], "description": "split: each online listing holds its own part of online_budget. shared: each listing shows the whole online_budget, so listing quantities must not be added up. Absent on answers that do not read it." },
           "version": {
             "type": "integer",
             "format": "int64",
@@ -23060,7 +23605,850 @@
           }
         }
       },
-      "AIAllocationProposal": {
+      "AIStockModeChannel": {
+        "type": "object",
+        "required": [
+          "listing_id",
+          "channel",
+          "share",
+          "quota_now",
+          "quota_if_split"
+        ],
+        "properties": {
+          "listing_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "share": {
+            "type": "number",
+            "description": "This channel's share of the SKU's recent sales (recency-weighted, half-life 7 days). 0 when unknown."
+          },
+          "quota_now": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What the listing shows now."
+          },
+          "quota_if_split": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "The part this listing would hold if stock were split. Null when the rule did not run."
+          }
+        }
+      },
+      "AIStockModeItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "variant_id",
+          "sku",
+          "product_name",
+          "color",
+          "size",
+          "current_mode",
+          "recommended_mode",
+          "reason",
+          "status",
+          "updated_at",
+          "stock",
+          "expected",
+          "dispersion",
+          "forecast_source",
+          "delay_seconds",
+          "order_delay_seconds",
+          "push_delay_seconds",
+          "push_delay_measured",
+          "coefficient",
+          "gap",
+          "expected_oversold",
+          "expected_lost",
+          "sell_out_chance",
+          "previous_split",
+          "catch_up",
+          "channels"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "product_name": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string"
+          },
+          "size": {
+            "type": "string"
+          },
+          "current_mode": {
+            "type": "string",
+            "enum": [
+              "shared",
+              "split"
+            ],
+            "description": "The variant's mode now, not when the advice was computed."
+          },
+          "recommended_mode": {
+            "type": "string",
+            "enum": [
+              "shared",
+              "split"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "description": "cost_rule when the rule compared the two costs. Otherwise why it did not: insufficient_history or no_sales_evidence (shared, demand unknown), no_stock or forecast_scope_mismatch (keeps the current mode)."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "in_effect",
+              "suggested",
+              "applying",
+              "failed"
+            ],
+            "description": "in_effect: already in the recommended mode. suggested: differs and nothing is running. applying: an allocation plan is running. failed: the last attempt did not go through."
+          },
+          "applied_by": {
+            "type": "string",
+            "enum": [
+              "seller",
+              "auto"
+            ]
+          },
+          "applied_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "plan_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "plan_status": {
+            "type": "string"
+          },
+          "last_error": {
+            "type": "string",
+            "description": "allocation_changed, plan_blocked, change_running, timeout or apply_failed."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "stock": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Units the online channels may sell in total when the advice was computed."
+          },
+          "expected": {
+            "type": "number",
+            "nullable": true,
+            "description": "Forecast of the SKU's demand over the 24 hours. Null without a usable forecast."
+          },
+          "dispersion": {
+            "type": "number",
+            "nullable": true,
+            "description": "NB2 alpha of that forecast."
+          },
+          "forecast_source": {
+            "type": "string",
+            "description": "lgbm_nb, mean7_nb or mean7; empty without a usable forecast."
+          },
+          "delay_seconds": {
+            "type": "number",
+            "description": "order_delay_seconds + push_delay_seconds: how long one channel's sale takes to show on the others."
+          },
+          "order_delay_seconds": {
+            "type": "number",
+            "description": "The configured time for an order to reach this system."
+          },
+          "push_delay_seconds": {
+            "type": "number",
+            "description": "Measured p95 of the slowest of this SKU's channels over 7 days; 0 when not measured."
+          },
+          "push_delay_measured": {
+            "type": "boolean"
+          },
+          "coefficient": {
+            "type": "number",
+            "description": "How many lost sales one oversold unit weighs."
+          },
+          "gap": {
+            "type": "number",
+            "nullable": true,
+            "description": "coefficient * expected_oversold - expected_lost. Above zero means split. Null when the rule did not run."
+          },
+          "expected_oversold": {
+            "type": "number",
+            "nullable": true,
+            "description": "Units expected to be sold twice in the period if stock is shared."
+          },
+          "expected_lost": {
+            "type": "number",
+            "nullable": true,
+            "description": "Units expected to go unsold in the period if stock is split."
+          },
+          "sell_out_chance": {
+            "type": "number",
+            "nullable": true,
+            "description": "Probability that demand reaches the stock in the period."
+          },
+          "previous_split": {
+            "type": "boolean",
+            "description": "The rule's previous answer for this SKU was split; ties then stay split."
+          },
+          "catch_up": {
+            "type": "boolean",
+            "description": "Computed after the first hour of the period."
+          },
+          "channels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AIStockModeChannel"
+            }
+          }
+        }
+      },
+      "AIStockModeReport": {
+        "type": "object",
+        "required": [
+          "date",
+          "period_start",
+          "period_end",
+          "current",
+          "previous_date",
+          "setting",
+          "summary",
+          "items",
+          "advisory"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "current": {
+            "type": "boolean"
+          },
+          "previous_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "next_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "setting": {
+            "type": "object",
+            "required": [
+              "selected",
+              "coefficient",
+              "delay_seconds",
+              "can_apply"
+            ],
+            "properties": {
+              "selected": {
+                "type": "string",
+                "enum": [
+                  "suggest",
+                  "auto",
+                  "off"
+                ]
+              },
+              "coefficient": {
+                "type": "number"
+              },
+              "delay_seconds": {
+                "type": "number"
+              },
+              "can_apply": {
+                "type": "boolean",
+                "description": "False when this deployment has no allocation engine wired to the advice."
+              }
+            }
+          },
+          "summary": {
+            "type": "object",
+            "required": [
+              "total",
+              "shared_now",
+              "split_now",
+              "to_shared",
+              "to_split",
+              "in_effect",
+              "applying"
+            ],
+            "properties": {
+              "total": {
+                "type": "integer"
+              },
+              "shared_now": {
+                "type": "integer"
+              },
+              "split_now": {
+                "type": "integer"
+              },
+              "to_shared": {
+                "type": "integer"
+              },
+              "to_split": {
+                "type": "integer"
+              },
+              "in_effect": {
+                "type": "integer"
+              },
+              "applying": {
+                "type": "integer"
+              }
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AIStockModeItem"
+            }
+          },
+          "advisory": {
+            "type": "string"
+          }
+        }
+      },
+      "AIStockModeApplyAll": {
+        "type": "object",
+        "required": [
+          "requested",
+          "submitted",
+          "failed",
+          "report"
+        ],
+        "properties": {
+          "requested": {
+            "type": "integer"
+          },
+          "submitted": {
+            "type": "integer"
+          },
+          "failed": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "variant_id",
+                "error"
+              ],
+              "properties": {
+                "variant_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "error": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "report": {
+            "$ref": "#/components/schemas/AIStockModeReport"
+          }
+        }
+      },
+      "AISkuForecastDistribution": {
+        "type": "object",
+        "required": [
+          "expected",
+          "p10",
+          "p50",
+          "p90"
+        ],
+        "properties": {
+          "expected": {
+            "type": "number"
+          },
+          "p10": {
+            "type": "number"
+          },
+          "p50": {
+            "type": "number"
+          },
+          "p90": {
+            "type": "number"
+          },
+          "distribution": {
+            "type": "string",
+            "enum": [
+              "poisson",
+              "nb2"
+            ],
+            "description": "Family of the interval. Absent from a forecast service older than the stock-mode rule."
+          },
+          "dispersion": {
+            "type": "number",
+            "description": "NB2 alpha: variance = expected + dispersion * expected^2. 0 or absent for Poisson."
+          }
+        }
+      },
+      "AISkuForecastRow": {
+        "type": "object",
+        "required": [
+          "variant_id",
+          "sku",
+          "key",
+          "status",
+          "periods_usable",
+          "low_confidence",
+          "expected",
+          "p10",
+          "p50",
+          "p90",
+          "shadow"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "insufficient_history"
+            ]
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "mean7",
+              "poisson",
+              "lgbm_nb"
+            ]
+          },
+          "expected": {
+            "type": "number",
+            "description": "Meaningful only when status is ok."
+          },
+          "p10": {
+            "type": "number"
+          },
+          "p50": {
+            "type": "number"
+          },
+          "p90": {
+            "type": "number"
+          },
+          "periods_usable": {
+            "type": "integer"
+          },
+          "needed": {
+            "type": "integer",
+            "description": "Usable periods required before a forecast is published."
+          },
+          "low_confidence": {
+            "type": "boolean"
+          },
+          "catch_up": {
+            "type": "boolean",
+            "description": "Stored after the approval window had closed, so it was never usable for a decision."
+          },
+          "shadow": {
+            "type": "object",
+            "properties": {
+              "mean7": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/AISkuForecastDistribution"
+                  }
+                ],
+                "nullable": true
+              },
+              "poisson": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/AISkuForecastDistribution"
+                  }
+                ],
+                "nullable": true
+              },
+              "mean7_nb": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/AISkuForecastDistribution"
+                  }
+                ],
+                "nullable": true,
+                "description": "The 7-day mean with a negative-binomial spread. Read by the stock-mode rule when LightGBM is not installed."
+              },
+              "lgbm_nb": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/AISkuForecastDistribution"
+                  }
+                ],
+                "nullable": true,
+                "description": "LightGBM mean with a negative-binomial spread (the model of the AI-01 study). Null when the model file is not installed."
+              }
+            }
+          },
+          "actual_provisional": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Units sold so far; may still change."
+          },
+          "actual_units": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Units sold, frozen once at period end + 24 hours."
+          },
+          "labeled_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AISkuForecastPeriod": {
+        "type": "object",
+        "required": [
+          "date",
+          "period_start",
+          "period_end",
+          "current",
+          "previous_date",
+          "items"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "current": {
+            "type": "boolean"
+          },
+          "previous_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "next_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Absent for the period running now."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AISkuForecastRow"
+            }
+          }
+        }
+      },
+      "AISkuStoredForecast": {
+        "type": "object",
+        "required": [
+          "key",
+          "status",
+          "periods_usable",
+          "low_confidence",
+          "expected",
+          "p10",
+          "p50",
+          "p90",
+          "shadow"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "key": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "insufficient_history"
+            ]
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "mean7",
+              "poisson",
+              "lgbm_nb"
+            ]
+          },
+          "expected": {
+            "type": "number",
+            "description": "Meaningful only when status is ok."
+          },
+          "p10": {
+            "type": "number"
+          },
+          "p50": {
+            "type": "number"
+          },
+          "p90": {
+            "type": "number"
+          },
+          "periods_usable": {
+            "type": "integer"
+          },
+          "needed": {
+            "type": "integer",
+            "description": "Usable periods required before a forecast is published."
+          },
+          "low_confidence": {
+            "type": "boolean"
+          },
+          "catch_up": {
+            "type": "boolean",
+            "description": "Stored after the approval window had closed, so it was never usable for a decision."
+          },
+          "shadow": {
+            "type": "object",
+            "properties": {
+              "mean7": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/AISkuForecastDistribution"
+                  }
+                ],
+                "nullable": true
+              },
+              "poisson": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/AISkuForecastDistribution"
+                  }
+                ],
+                "nullable": true
+              },
+              "mean7_nb": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/AISkuForecastDistribution"
+                  }
+                ],
+                "nullable": true,
+                "description": "The 7-day mean with a negative-binomial spread. Read by the stock-mode rule when LightGBM is not installed."
+              },
+              "lgbm_nb": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/AISkuForecastDistribution"
+                  }
+                ],
+                "nullable": true,
+                "description": "LightGBM mean with a negative-binomial spread (the model of the AI-01 study). Null when the model file is not installed."
+              }
+            }
+          },
+          "actual_provisional": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Units sold so far; may still change."
+          },
+          "actual_units": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Units sold, frozen once at period end + 24 hours."
+          },
+          "labeled_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AISkuHistoryPoint": {
+        "type": "object",
+        "required": [
+          "date",
+          "sold"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "description": "Day (Asia/Ho_Chi_Minh) on which the period opens at 08:00."
+          },
+          "sold": {
+            "type": "number",
+            "description": "Units of non-cancelled orders on the participating listings. For the running period, the count so far."
+          },
+          "partial": {
+            "type": "boolean",
+            "description": "True for the period still running."
+          },
+          "target": {
+            "type": "boolean",
+            "description": "True for the requested period, always the last point."
+          },
+          "forecast": {
+            "$ref": "#/components/schemas/AISkuStoredForecast"
+          }
+        }
+      },
+      "AISkuForecastHistory": {
+        "type": "object",
+        "required": [
+          "variant_id",
+          "sku",
+          "date",
+          "period_start",
+          "period_end",
+          "current",
+          "points"
+        ],
+        "properties": {
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "current": {
+            "type": "boolean"
+          },
+          "points": {
+            "type": "array",
+            "description": "Oldest first: up to 28 periods since the variant's first order, then the requested period.",
+            "items": {
+              "$ref": "#/components/schemas/AISkuHistoryPoint"
+            }
+          }
+        }
+      },
+      "AISkuTransferProposal": {
+      "type": "object",
+      "required": ["variant_id", "sku", "period_start", "period_end", "approval_until", "reference_only", "available_to_sell", "pos_dedicated_quota", "online_budget", "quota_total", "decision", "channels", "advisory"],
+      "properties": {
+        "id": {"type": "string", "format": "uuid"},
+        "created_at": {"type": "string", "format": "date-time"},
+        "variant_id": {"type": "string", "format": "uuid"},
+        "sku": {"type": "string"},
+        "period_start": {"type": "string", "format": "date-time"},
+        "period_end": {"type": "string", "format": "date-time"},
+        "approval_until": {"type": "string", "format": "date-time"},
+        "reference_only": {"type": "boolean"},
+        "reference_reason": {"type": "string"},
+        "available_to_sell": {"type": "integer", "format": "int64"},
+        "pos_dedicated_quota": {"type": "integer", "format": "int64"},
+        "online_budget": {"type": "integer", "format": "int64"},
+        "quota_total": {"type": "integer", "format": "int64"},
+        "forecast": {"type": "object", "additionalProperties": true, "description": "Forecast of the SKU's online total: status, method, expected, p10, p50, p90, periods_usable, low_confidence and the Mean7 and Poisson shadows."},
+        "decision": {
+          "type": "object",
+          "required": ["action", "strategy", "mu", "units", "gain", "best_gain", "threshold", "periods_used"],
+          "properties": {
+            "action": {"type": "string", "enum": ["transfer", "keep_current", "blocked"]},
+            "reason": {"type": "string"},
+            "strategy": {"type": "string"},
+            "mu": {"type": "number"},
+            "weights": {"type": "object", "additionalProperties": {"type": "number"}},
+            "lambda": {"type": "object", "additionalProperties": {"type": "number"}},
+            "source": {"type": "string"},
+            "dest": {"type": "string"},
+            "units": {"type": "integer", "format": "int64"},
+            "gain": {"type": "number"},
+            "best_gain": {"type": "number"},
+            "threshold": {"type": "number"},
+            "risk_before": {"type": "object", "additionalProperties": {"type": "number"}},
+            "risk_after": {"type": "object", "additionalProperties": {"type": "number"}},
+            "periods_used": {"type": "integer"}
+          }
+        },
+        "channels": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["listing_id", "channel", "quota", "quota_after", "share", "expected_units", "short_risk", "healthy"],
+            "properties": {
+              "listing_id": {"type": "string", "format": "uuid"},
+              "channel": {"type": "string"},
+              "quota": {"type": "integer", "format": "int64"},
+              "quota_after": {"type": "integer", "format": "int64"},
+              "share": {"type": "number"},
+              "expected_units": {"type": "number"},
+              "short_risk": {"type": "number"},
+              "healthy": {"type": "boolean"}
+            }
+          }
+        },
+        "advisory": {"type": "string"},
+        "forecast_id": {"type": "string", "format": "uuid"},
+        "status": {"type": "string", "enum": ["proposed", "previewed", "rejected", "executing", "completed", "plan_failed", "plan_blocked"], "description": "Where a stored proposal is in its life. Present when the proposal was read back."},
+        "plan_id": {"type": "string", "format": "uuid"},
+        "plan_status": {"type": "string"},
+        "rejected_at": {"type": "string", "format": "date-time"},
+        "reject_reason": {"type": "string"}
+      }
+    },
+    "AISkuTransferSummary": {
+      "type": "object",
+      "required": ["id", "variant_id", "sku", "period_start", "action", "units", "reference_only", "status", "created_at"],
+      "properties": {
+        "id": {"type": "string", "format": "uuid"},
+        "variant_id": {"type": "string", "format": "uuid"},
+        "sku": {"type": "string"},
+        "period_start": {"type": "string", "format": "date-time"},
+        "action": {"type": "string", "enum": ["transfer", "keep_current", "blocked"]},
+        "reason": {"type": "string"},
+        "units": {"type": "integer", "format": "int64"},
+        "reference_only": {"type": "boolean"},
+        "status": {"type": "string"},
+        "plan_id": {"type": "string", "format": "uuid"},
+        "created_at": {"type": "string", "format": "date-time"}
+      }
+    },
+    "AIAllocationProposal": {
         "type": "object",
         "required": [
           "variant_id",

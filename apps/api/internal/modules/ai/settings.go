@@ -29,6 +29,12 @@ const (
 	FeatureAllocation  = "allocation"
 	FeatureSyncMonitor = "sync_monitor"
 	FeatureBuffer      = "buffer"
+	// FeatureDailySKUForecast picks the number the 24-hour SKU forecast publishes (AI-01) and AI-02 then splits.
+	// The key has no digits because stored feature keys must match ^[a-z_]{1,32}$.
+	FeatureDailySKUForecast = "daily_sku_forecast"
+	// FeatureStockMode decides, per SKU and per morning, between shared stock and split stock (AI-01), and whether
+	// that recommendation is only shown or also applied.
+	FeatureStockMode = "stock_mode"
 	// FeatureDemandForecast is declared in registry.go.
 )
 
@@ -52,6 +58,14 @@ const (
 
 	BufferOff     = "off"
 	BufferDynamic = "dynamic"
+
+	SKUForecastPoisson = "poisson"
+	SKUForecastMean7   = "mean7"
+	SKUForecastLGBM    = "lgbm_nb"
+
+	StockModeSuggest = "suggest"
+	StockModeAuto    = "auto"
+	StockModeOff     = "off"
 )
 
 var (
@@ -82,38 +96,56 @@ type featureDef struct {
 // settingsCatalog is ordered so every deployment renders the same screen.
 var settingsCatalog = []featureDef{
 	{
-		key: FeatureDemandForecast, label: "Dự báo bán hàng", question: "Tuần tới mỗi sản phẩm bán được khoảng bao nhiêu?",
+		key: FeatureDemandForecast, label: "Dự báo bán hàng (7–30 ngày)", question: "Trong 7 đến 30 ngày tới, mỗi sản phẩm bán được khoảng bao nhiêu?",
 		defaultOpt: ForecastAuto,
 		options: []optionDef{
-			{ForecastAuto, "Tự chọn theo cổng của shop", "Dùng mô hình mà cổng kiểm định của shop đã chọn (mặc định là SES đã chỉnh; mô hình học chỉ thay khi thắng SES trên dữ liệu của chính shop)."},
-			{ForecastSES, "SES đã chỉnh", "Làm mượt theo hàm mũ; mức bán tuần tới gần với mức bán gần đây nhất."},
-			{ForecastNaive, "Lặp lại tuần trước", "Tuần tới bán đúng bằng tổng 7 ngày vừa qua. Đơn giản nhất, dùng làm mốc so sánh."},
-			{ForecastLSTM, "LSTM nhỏ (mạng nơ-ron)", "Mạng nơ-ron nhỏ huấn luyện trước trên dữ liệu bán lẻ công khai. Trên shop H&M thật (12 tuần gần nhất) sai số 0,505 so với 0,544 của SES, nhưng dự báo thấp hơn thực tế khoảng 10% và chỉ kiểm trên một shop, nên không phải mặc định. Cần dịch vụ dự báo nạp trọng số (SHOP_LSTM_PATH, kiểm sha256). Khoảng dự báo lấy từ phần dư của SES."},
+			{ForecastAuto, "Tự chọn cách tốt nhất cho shop", "Thường dùng cách làm mượt theo số bán gần đây (SES). Chỉ đổi sang mô hình học máy khi mô hình đó đoán đúng hơn trên chính dữ liệu bán của shop."},
+			{ForecastSES, "Làm mượt theo số bán gần đây (SES)", "Dự báo bám theo mức bán của những ngày gần nhất. Ngày càng gần càng được tính nặng hơn."},
+			{ForecastNaive, "Lặp lại tuần trước", "Coi như tuần tới bán đúng bằng 7 ngày vừa qua. Cách đơn giản nhất, dùng để so sánh."},
+			{ForecastLSTM, "Mạng nơ-ron (LSTM)", "Mô hình học máy đã học trước trên dữ liệu bán lẻ công khai. Trên shop H&M (12 tuần gần nhất) sai số thấp hơn SES một chút (0,505 so với 0,544) nhưng thường đoán thấp hơn thực tế khoảng 10% và mới thử trên một shop, nên chưa đặt làm mặc định. Cần dịch vụ dự báo nạp sẵn mô hình."},
 		},
 	},
 	{
-		key: FeatureAllocation, label: "Đề xuất chia hàng theo kênh", question: "Mỗi kênh bán nên được giữ bao nhiêu hàng?",
+		key: FeatureDailySKUForecast, label: "Dự báo bán trong ngày (24 giờ)", question: "Từ 8 giờ sáng nay đến 8 giờ sáng mai, mỗi sản phẩm bán được bao nhiêu?",
+		defaultOpt: SKUForecastPoisson,
+		options: []optionDef{
+			{SKUForecastPoisson, "Mô hình học máy (Poisson)", "Học từ lịch sử bán: trung bình 7 và 28 ngày, số bán hôm trước, cùng thứ tuần trước và thứ trong tuần. Trên 56 ngày thử với dữ liệu H&M, sai số ngang cách trung bình 7 ngày (0,373 so với 0,369 cái/ngày), nên chưa chứng minh được là tốt hơn. Nếu dịch vụ dự báo chưa nạp được mô hình, ngày đó tự dùng trung bình 7 ngày và ghi rõ."},
+			{SKUForecastMean7, "Trung bình 7 ngày", "Lấy trung bình số bán của 7 ngày bán gần nhất (cộng thêm 0,5 để không bao giờ ra đúng 0). Đơn giản, dùng để so sánh."},
+			{SKUForecastLGBM, "LightGBM (mô hình của nghiên cứu)", "Mô hình cây tăng cường học từ 22 đặc trưng của lịch sử 28 ngày, kèm độ dao động theo phân phối nhị thức âm. Trên 28 ngày thử với dữ liệu H&M, sai số 59,1% so với 60,8% (Poisson) và 62,7% (trung bình 7 ngày): tốt hơn nhưng không nhiều. Cần cài tệp mô hình cho dịch vụ dự báo; chưa cài thì ngày đó tự dùng trung bình 7 ngày và ghi rõ."},
+		},
+	},
+	{
+		key: FeatureStockMode, label: "Chế độ tồn kho từng sản phẩm", question: "Sáng nay mỗi sản phẩm nên để tồn chung cho mọi kênh, hay chia riêng cho từng kênh?",
+		defaultOpt: StockModeSuggest,
+		options: []optionDef{
+			{StockModeSuggest, "Chỉ gợi ý, tôi tự bấm áp dụng", "Mỗi sáng hệ thống so hai cách cho từng sản phẩm: để chung thì bán được hết hàng nhưng có thể bán trùng chiếc cuối; chia riêng thì không bán trùng nhưng hàng có thể nằm sai kênh. Kết quả hiện ở tab Tồn chung / chia riêng, không tự đổi gì."},
+			{StockModeAuto, "Tự áp dụng mỗi sáng", "Như trên, nhưng hệ thống tự đổi chế độ theo lời khuyên ngay sau 8 giờ sáng, qua đúng quy trình phân bổ có kiểm tra lại trên kênh. Mọi lần đổi đều được ghi lại."},
+			{StockModeOff, "Tắt", "Không tính lời khuyên. Sản phẩm giữ nguyên chế độ đang có."},
+		},
+	},
+	{
+		key: FeatureAllocation, label: "Chia hàng giữa các kênh", question: "Mỗi kênh bán nên giữ bao nhiêu hàng?",
 		defaultOpt: AllocationFixed,
 		options: []optionDef{
-			{AllocationFixed, "Theo cấu hình hiện tại", "Giữ nguyên cách chia đang cấu hình (chia đều nếu chưa cấu hình tỉ lệ). Không có gợi ý mới."},
-			{AllocationRecentShare, "Theo tỉ trọng bán gần đây", "Kênh bán nhiều trong 28 ngày qua được giữ nhiều hơn; kênh đang báo lỗi bị loại."},
-			{AllocationRecencyWeights, "Theo bán gần đây, ưu tiên ngày mới", "Như trên nhưng ngày bán càng gần càng có trọng số lớn (giảm một nửa sau mỗi 7 ngày), giảm phần kênh đang chập chờn và loại kênh đang lỗi. Phản ứng nhanh hơn khi nhu cầu đổi kênh."},
+			{AllocationFixed, "Giữ cách chia hiện tại", "Không gợi ý gì mới. Giữ tỉ lệ đang cài đặt, chia đều nếu chưa cài."},
+			{AllocationRecentShare, "Theo số bán 28 ngày qua", "Kênh bán nhiều hơn được giữ nhiều hàng hơn. Kênh đang lỗi không được chia hàng."},
+			{AllocationRecencyWeights, "Theo số bán gần đây, ưu tiên ngày mới", "Như cách trên, nhưng ngày bán càng gần càng được tính nặng (cứ 7 ngày giảm một nửa). Kênh chập chờn bị giảm phần, kênh đang lỗi không được chia; phản ứng nhanh hơn khi khách chuyển sang kênh khác."},
 		},
 	},
 	{
-		key: FeatureSyncMonitor, label: "Giám sát đồng bộ", question: "Việc cập nhật tồn giữa các kênh có đang ổn không?",
+		key: FeatureSyncMonitor, label: "Theo dõi đồng bộ", question: "Việc gửi số tồn kho lên các kênh có đang trơn tru không?",
 		defaultOpt: MonitorIsolationForest,
 		options: []optionDef{
-			{MonitorIsolationForest, "Isolation Forest + luật", "Mô hình phát hiện bất thường trên nhật ký đồng bộ, kết hợp luật tay. Cần dịch vụ Python."},
-			{MonitorChannelProfile, "Độ trễ và tỉ lệ lỗi từng kênh", "So độ trễ p95 và tỉ lệ lỗi gần đây với mức nền 7 ngày của chính kênh đó. Không cần dịch vụ Python."},
+			{MonitorIsolationForest, "Phát hiện bất thường (Isolation Forest)", "Mô hình học máy tự tìm những lần gửi tồn khác thường, kết hợp vài quy tắc cố định. Cần dịch vụ AI chạy kèm."},
+			{MonitorChannelProfile, "So với mức thường ngày của từng kênh", "So tỉ lệ lỗi và thời gian cập nhật (chậm nhất thường gặp) gần đây với 7 ngày trước của chính kênh đó. Không cần dịch vụ AI chạy kèm."},
 		},
 	},
 	{
-		key: FeatureBuffer, label: "Hàng đệm an toàn", question: "Có nên chừa thêm hàng khi đồng bộ chậm không?",
+		key: FeatureBuffer, label: "Hàng dự phòng", question: "Có nên giữ lại một ít hàng khi cập nhật lên kênh bị chậm không?",
 		defaultOpt: BufferOff,
 		options: []optionDef{
-			{BufferOff, "Tắt", "Không gợi ý hàng đệm. Mặc định vì EX03 cho thấy đồng bộ nhanh thì hàng đệm chỉ làm mất đơn."},
-			{BufferDynamic, "Động theo độ trễ đo thật", "Gợi ý hàng đệm theo độ trễ p95 đo thật của kênh chậm nhất. Chỉ có tác dụng khi đồng bộ từ 60 phút trở lên và bán quá tồn bị phạt nặng."},
+			{BufferOff, "Tắt", "Không giữ hàng dự phòng. Đây là mặc định vì thử nghiệm EX03 cho thấy khi cập nhật nhanh, giữ hàng dự phòng chỉ làm mất đơn."},
+			{BufferDynamic, "Tự tính theo độ chậm của kênh", "Gợi ý số hàng dự phòng theo thời gian cập nhật đo được của kênh chậm nhất. Chỉ có ích khi cập nhật chậm từ 60 phút trở lên và bán quá số hàng có bị phạt nặng."},
 		},
 	},
 }
@@ -185,6 +217,17 @@ type SettingEvent struct {
 // than a lost sale. EX03 found the buffer only pays off from about 25.
 const BufferParamPenaltyRatio = "penalty_ratio"
 
+// The two tunables of the stock-mode rule.
+const (
+	// StockModeParamCoefficient is how many lost sales one oversold unit weighs in the rule. The default was chosen
+	// on validation data of the study (H&M and three M5 states agree on it for an oversell three times as bad as a
+	// lost sale, without automatic transfers).
+	StockModeParamCoefficient = "coefficient"
+	// StockModeParamDelay is how long, in seconds, an order placed on one channel takes to reach this system. The
+	// measured time to push the new stock to the other channels is added on top of it.
+	StockModeParamDelay = "delay_seconds"
+)
+
 // methodLister is implemented by a forecast provider that can say which `method` values its service accepts.
 type methodLister interface {
 	Methods(ctx context.Context) ([]string, error)
@@ -201,7 +244,12 @@ type capabilities struct {
 func (s *Service) probe(ctx context.Context) capabilities {
 	lister, ok := s.provider.(methodLister)
 	if !ok {
-		return capabilities{}
+		// The 24-hour SKU forecast may be served by the fallback provider; its model list is asked there.
+		local := s.skuLocal()
+		if local == nil {
+			return capabilities{}
+		}
+		lister = local
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
@@ -239,6 +287,31 @@ func (s *Service) optionAvailability(feature, option string, caps capabilities) 
 			case !caps.methods[ForecastLSTM]:
 				return false, "lstm_weights_not_loaded"
 			}
+		}
+	case FeatureDailySKUForecast:
+		// Every option is computed by the local forecast service (/forecast/skus); without it nothing is published.
+		if s.skuLocal() == nil {
+			return false, "needs_local_forecast_service"
+		}
+		if option == SKUForecastLGBM {
+			// The booster file is installed per machine and is not in the repository; only the service knows it loaded.
+			switch {
+			case !caps.asked || caps.err != nil:
+				return false, "forecast_service_unreachable"
+			case !caps.methods[sku24hMethodPrefix+SKUForecastLGBM]:
+				return false, "lgbm_model_not_installed"
+			}
+		}
+	case FeatureStockMode:
+		if option == StockModeOff {
+			return true, ""
+		}
+		// The rule reads the 24-hour forecast, so it needs what that forecast needs.
+		if s.skuLocal() == nil {
+			return false, "needs_local_forecast_service"
+		}
+		if option == StockModeAuto && s.modeApplier == nil {
+			return false, "no_allocation_engine"
 		}
 	case FeatureSyncMonitor:
 		if option == MonitorIsolationForest && s.monitor == nil {
@@ -330,6 +403,18 @@ func validateParams(feature, option string, params map[string]any) (map[string]a
 			number, ok := value.(float64)
 			if !ok || math.IsNaN(number) || math.IsInf(number, 0) || number < 1 || number > 1000 {
 				return nil, fmt.Errorf("%w: %s must be a number from 1 to 1000", ErrBadParams, key)
+			}
+			clean[key] = number
+			continue
+		}
+		if feature == FeatureStockMode && option != StockModeOff && (key == StockModeParamCoefficient || key == StockModeParamDelay) {
+			number, ok := value.(float64)
+			low, high := 1.0, 1000.0
+			if key == StockModeParamDelay {
+				low, high = 0, 86400
+			}
+			if !ok || math.IsNaN(number) || math.IsInf(number, 0) || number < low || number > high {
+				return nil, fmt.Errorf("%w: %s must be a number from %g to %g", ErrBadParams, key, low, high)
 			}
 			clean[key] = number
 			continue

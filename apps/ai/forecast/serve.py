@@ -19,6 +19,8 @@ from typing import Literal
 import numpy as np
 import pandas as pd
 from fastapi import FastAPI, HTTPException
+
+from .sku24h.serve24 import methods as sku24h_methods, router as sku24h_router
 from pydantic import BaseModel, Field, model_validator
 
 from .baselines import ses_levels
@@ -95,6 +97,7 @@ class ForecastRequest(BaseModel):
 
 
 app = FastAPI(title="Octoflow shop demand forecast", version="5.0.0")
+app.include_router(sku24h_router)  # dự báo tổng SKU cho kỳ 24 giờ (AI-01); /forecast tuần giữ nguyên
 state: dict = {}
 
 
@@ -124,7 +127,9 @@ def health() -> dict:
             "fallback_only": m.get("fallback_only"), "simulated_training_data": m.get("simulated_data"), "horizon_days": H,
             "interval_level": m.get("interval_level", 0.8), "trained_on": m.get("history_range"),
             # Các giá trị `method` mà /forecast nhận được ở dịch vụ này; Go dùng để biết lựa chọn nào có thể chạy.
-            "methods": ["auto", "ses", "naive"] + (["lstm"] if state.get("lstm") is not None else []), "lstm_error": state.get("lstm_error")}
+            "methods": ["auto", "ses", "naive"] + (["lstm"] if state.get("lstm") is not None else []), "lstm_error": state.get("lstm_error"),
+            # Các `method` mà /forecast/skus (kỳ 24 giờ) chạy được: mean7 luôn có, poisson và lgbm_nb khi artifact nạp được.
+            "sku24h_methods": sku24h_methods()}
 
 
 def panel_from_request(req: ForecastRequest) -> Panel:

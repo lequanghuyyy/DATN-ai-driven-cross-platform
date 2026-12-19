@@ -91,12 +91,22 @@ func (p *LocalProvider) Methods(ctx context.Context) ([]string, error) {
 	}
 	var health struct {
 		Methods []string `json:"methods"`
+		// SKU24h lists what /forecast/skus can run. It is reported apart from Methods because the two endpoints load
+		// different models; here each name gets the sku24hMethodPrefix so one list can answer both questions.
+		SKU24h []string `json:"sku24h_methods"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&health); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidResponse, err)
 	}
-	return health.Methods, nil
+	methods := health.Methods
+	for _, name := range health.SKU24h {
+		methods = append(methods, sku24hMethodPrefix+name)
+	}
+	return methods, nil
 }
+
+// sku24hMethodPrefix marks a method of the 24-hour SKU forecast in the list Methods returns.
+const sku24hMethodPrefix = "sku24h:"
 
 func (p *LocalProvider) HistoryDays() int {
 	if p == nil || p.HistoryWindow <= 0 {

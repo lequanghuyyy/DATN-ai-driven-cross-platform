@@ -39,7 +39,9 @@ func (r *Reconciler) Run(ctx context.Context) error {
 	ticker := time.NewTicker(r.Interval)
 	defer ticker.Stop()
 	for {
-		stepCtx, cancel := context.WithTimeout(ctx, r.Timeout)
+		// Timeout bounds ONE listing's read and repair (see Step). The pass as a whole gets a
+		// larger bound, otherwise a batch of slow listings starved the ones after them.
+		stepCtx, cancel := context.WithTimeout(ctx, r.passTimeout())
 		if _, err := r.Step(stepCtx); err != nil && !errors.Is(err, context.Canceled) {
 			r.logger.Error("inventory reconciliation cycle failed", "error", err)
 		}
@@ -50,6 +52,13 @@ func (r *Reconciler) Run(ctx context.Context) error {
 		case <-ticker.C:
 		}
 	}
+}
+
+func (r *Reconciler) passTimeout() time.Duration {
+	if r.Interval > r.Timeout {
+		return 5 * r.Interval
+	}
+	return 5 * r.Timeout
 }
 
 func (r *Reconciler) valid() bool {
@@ -75,7 +84,9 @@ func (r *Reconciler) Step(ctx context.Context) (int, error) {
 	status := "succeeded"
 	repaired := 0
 	defer func() {
-		_, _ = r.pool.Exec(context.Background(), `UPDATE reconciliation_runs SET status=$2,scanned_count=(SELECT count(*) FROM reconciliation_attempts WHERE run_id=$1::uuid),repaired_count=$3,finished_at=clock_timestamp() WHERE id=$1::uuid`, runID, status, repaired)
+		if _, err := r.pool.Exec(context.Background(), `UPDATE reconciliation_runs SET status=$2,scanned_count=(SELECT count(*) FROM reconciliation_attempts WHERE run_id=$1::uuid),repaired_count=$3,finished_at=clock_timestamp() WHERE id=$1::uuid`, runID, status, repaired); err != nil {
+			r.logger.Error("could not finalise the reconciliation run", "run_id", runID, "error", err)
+		}
 	}()
 	rows, err := r.listCandidates(ctx)
 	if err != nil {
@@ -97,7 +108,7 @@ func (r *Reconciler) Step(ctx context.Context) (int, error) {
 			if !candidate.target.Valid {
 				status = "partial"
 				if err := r.saveAttempt(ctx, runID, candidate, 0, "allocation_target_missing", "skip", nil, nil, 0, "no approved target exists for the current allocation revision"); err != nil {
-					status = "partial"
+					r.logger.Warn("could not record a reconciliation attempt", "listing_id", candidate.listingID, "error", err)
 				}
 				continue
 			}
@@ -107,11 +118,18 @@ func (r *Reconciler) Step(ctx context.Context) (int, error) {
 					state = "connection_unavailable"
 				}
 				if err := r.saveAttempt(ctx, runID, candidate, candidate.target.Int64, state, "skip", nil, nil, 0, "adapter unavailable for "+candidate.environment); err != nil {
-					status = "partial"
+					r.logger.Warn("could not record a reconciliation attempt", "listing_id", candidate.listingID, "error", err)
 				}
 				continue
 			}
-			fixed, repairErr := r.reconcileOne(ctx, runID, candidate, candidate.target.Int64, false)
+			if ctx.Err() != nil {
+				status = "partial"
+				r.logger.Warn("inventory reconciliation pass ran out of time; remaining listings wait for the next cycle", "error", ctx.Err())
+				return repaired, nil
+			}
+			listingCtx, cancelListing := context.WithTimeout(ctx, r.Timeout)
+			fixed, repairErr := r.reconcileOne(listingCtx, runID, candidate, candidate.target.Int64, false)
+			cancelListing()
 			if fixed {
 				repaired++
 			}
@@ -133,12 +151,16 @@ func snapshotATSFromValues(onHand, reserved, buffer, version int64) (int64, erro
 
 func (r *Reconciler) listCandidates(ctx context.Context) ([]reconciliationCandidate, error) {
 	rows, err := r.pool.Query(ctx, `WITH selected AS (
-		SELECT DISTINCT l.variant_id,v.sku FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id
+		SELECT l.variant_id,v.sku FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id
 		WHERE l.listed AND l.allocation_state='participating' AND v.is_active
 		AND EXISTS(SELECT 1 FROM inventory_balances b JOIN variant_allocation_state s ON s.variant_id=b.variant_id
 			WHERE b.variant_id=l.variant_id AND b.version=COALESCE(s.core_version,0))
 		AND NOT EXISTS (SELECT 1 FROM allocation_plans p WHERE p.variant_id=l.variant_id AND p.status IN ('applying','paused','blocked'))
-		ORDER BY v.sku,l.variant_id LIMIT $1
+		GROUP BY l.variant_id,v.sku
+		-- Least recently checked first. Ordering by SKU alone re-checked the same first
+		-- BatchSize variants every cycle and never reached the rest.
+		ORDER BY COALESCE((SELECT max(a.started_at) FROM reconciliation_attempts a WHERE a.variant_id=l.variant_id),'-infinity'::timestamptz),
+			v.sku,l.variant_id LIMIT $1
 	)
 	SELECT l.id::text,c.id::text,c.code,c.environment,l.variant_id::text,v.sku,l.external_sku,COALESCE(l.external_variant_id,''),l.quantity_basis,
 		b.on_hand,b.reserved,b.safety_buffer,b.version,l.pushed_version,l.target_version,
@@ -233,7 +255,9 @@ func (r *Reconciler) reconcileOne(ctx context.Context, runID string, old reconci
 						state = "mapping_conflict"
 					}
 				}
-				_ = r.saveAttempt(ctx, runID, current, target, state, "read", nil, nil, 0, readErr.Error())
+				if saveErr := r.saveAttempt(ctx, runID, current, target, state, "read", nil, nil, 0, readErr.Error()); saveErr != nil {
+					r.logger.Warn("could not record a reconciliation attempt", "listing_id", current.listingID, "error", saveErr)
+				}
 				return readErr
 			}
 			if observed.ListingID != current.listingID || observed.Quantity < 0 {

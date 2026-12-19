@@ -476,8 +476,10 @@ func (s *Service) loadChannelStates(ctx context.Context, workflowID string) ([]C
 
 func (s *Service) loadVariantStates(ctx context.Context, workflowID string) ([]VariantState, error) {
 	rows, err := s.pool.Query(ctx, `SELECT variant_id::text,sku,on_hand,reserved,safety_buffer,available_to_sell,core_version,
-		allocation_revision,policy_weights,COALESCE(allocation_plan_id::text,''),allocation_state,COALESCE(last_error_code,''),COALESCE(last_error_message,'')
-		FROM channel_publication_workflow_variants WHERE workflow_id=$1::uuid ORDER BY sku,variant_id`, workflowID)
+		allocation_revision,policy_weights,COALESCE(allocation_plan_id::text,''),allocation_state,COALESCE(last_error_code,''),COALESCE(last_error_message,''),
+		COALESCE((SELECT p.policy_type FROM allocation_plans p WHERE p.id=w.allocation_plan_id),
+			(SELECT s.stock_mode FROM variant_allocation_state s WHERE s.variant_id=w.variant_id),'')
+		FROM channel_publication_workflow_variants w WHERE workflow_id=$1::uuid ORDER BY sku,variant_id`, workflowID)
 	if err != nil {
 		return nil, err
 	}
@@ -486,9 +488,11 @@ func (s *Service) loadVariantStates(ctx context.Context, workflowID string) ([]V
 	for rows.Next() {
 		var item VariantState
 		var weights []byte
+		// planOrMode is the policy of the workflow's allocation plan, or the variant's stock mode while no plan exists.
+		var planOrMode string
 		if err := rows.Scan(&item.VariantID, &item.SKU, &item.OnHand, &item.Reserved, &item.SafetyBuffer,
 			&item.AvailableToSell, &item.CoreVersion, &item.AllocationRevision, &weights, &item.AllocationPlanID,
-			&item.AllocationState, &item.LastErrorCode, &item.LastError); err != nil {
+			&item.AllocationState, &item.LastErrorCode, &item.LastError, &planOrMode); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(weights, &item.Weights); err != nil {
@@ -497,6 +501,10 @@ func (s *Service) loadVariantStates(ctx context.Context, workflowID string) ([]V
 		item.PolicyType = "equal"
 		if len(item.Weights) > 0 {
 			item.PolicyType = "weighted"
+		}
+		// Shared stock keeps its weights for the day it is split again, so the weights alone cannot name the policy.
+		if planOrMode == "shared" {
+			item.PolicyType = "shared"
 		}
 		result = append(result, item)
 	}

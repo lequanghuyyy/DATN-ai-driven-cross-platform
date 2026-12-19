@@ -8,7 +8,9 @@ import { apiFetch } from './client';
  * administrator confirms execution, and every channel quantity is chosen by the server's
  * Allocation Orchestrator. The client never sends a per-listing quantity.
  */
-export type AllocationPolicyType = 'equal' | 'weighted' | string;
+export type AllocationPolicyType = 'equal' | 'weighted' | 'shared' | string;
+/** split: each listing holds its own part of the online budget. shared: every listing shows the whole online budget. */
+export type AllocationStockMode = 'split' | 'shared';
 export type AllocationPlanStatus = 'projected' | 'applying' | 'paused' | 'blocked' | 'completed' | 'superseded' | string;
 export type AllocationExecutionPhase =
   | 'checking_conditions'
@@ -79,6 +81,8 @@ export interface AllocationPlanPreview {
   base_allocation_revision: number;
   allocation_revision: number;
   policy: AllocationPolicySnapshot;
+  /** Absent on plans made before shared stock existed; those are split. */
+  stock_mode?: AllocationStockMode;
   status: AllocationPlanStatus;
   can_execute: boolean;
   issues: string[];
@@ -129,6 +133,8 @@ export interface AllocationPreviewInput {
   desired_pos_quota?: number;
   /** Omit to use the saved policy. `{}` explicitly asks for equal shares. */
   weights?: Record<string, number>;
+  /** Omit to keep the variant's mode (weights sent from this screen mean split). `shared` cannot be combined with weights or an adjustment. */
+  stock_mode?: AllocationStockMode;
   adjustment?: { type: 'transfer' | 'add' | 'withdraw'; source_listing_id?: string; destination_listing_id?: string; quantity: number };
 }
 

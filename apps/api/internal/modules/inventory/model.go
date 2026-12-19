@@ -60,4 +60,7 @@ type Snapshot struct {
 	POSTransition   string `json:"pos_transition_state"`
 	OnlineBudget    int64  `json:"online_budget"`
 	POSSellable     int64  `json:"pos_sellable"`
+	// StockMode is how the online listings show this SKU's stock: "split" (each holds its own part, the default) or
+	// "shared" (each shows the whole online budget). Empty on answers that do not read it.
+	StockMode string `json:"stock_mode,omitempty"`
 }

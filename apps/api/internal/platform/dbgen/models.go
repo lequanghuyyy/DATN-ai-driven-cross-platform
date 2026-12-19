@@ -98,6 +98,70 @@ type AiLlmSetting struct {
 	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
 }
 
+type AiSKUForecast struct {
+	ID                pgtype.UUID        `json:"id"`
+	VariantID         pgtype.UUID        `json:"variant_id"`
+	PeriodStart       pgtype.Timestamptz `json:"period_start"`
+	PeriodEnd         pgtype.Timestamptz `json:"period_end"`
+	Strategy          string             `json:"strategy"`
+	Status            string             `json:"status"`
+	Method            pgtype.Text        `json:"method"`
+	Expected          pgtype.Float8      `json:"expected"`
+	P10               pgtype.Float8      `json:"p10"`
+	P50               pgtype.Float8      `json:"p50"`
+	P90               pgtype.Float8      `json:"p90"`
+	PeriodsUsable     int32              `json:"periods_usable"`
+	LowConfidence     bool               `json:"low_confidence"`
+	ListingIds        []string           `json:"listing_ids"`
+	ChannelCodes      []string           `json:"channel_codes"`
+	Shadow            []byte             `json:"shadow"`
+	CatchUp           bool               `json:"catch_up"`
+	ActualProvisional pgtype.Int8        `json:"actual_provisional"`
+	ActualUnits       pgtype.Int8        `json:"actual_units"`
+	LabeledAt         pgtype.Timestamptz `json:"labeled_at"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+}
+
+type AiSKUModeDecision struct {
+	ID              pgtype.UUID        `json:"id"`
+	VariantID       pgtype.UUID        `json:"variant_id"`
+	PeriodStart     pgtype.Timestamptz `json:"period_start"`
+	ForecastID      pgtype.UUID        `json:"forecast_id"`
+	Strategy        string             `json:"strategy"`
+	ModeAtDecision  string             `json:"mode_at_decision"`
+	RecommendedMode string             `json:"recommended_mode"`
+	Reason          string             `json:"reason"`
+	Detail          []byte             `json:"detail"`
+	Status          string             `json:"status"`
+	AppliedBy       pgtype.Text        `json:"applied_by"`
+	AppliedUser     pgtype.UUID        `json:"applied_user"`
+	AppliedAt       pgtype.Timestamptz `json:"applied_at"`
+	PlanID          pgtype.UUID        `json:"plan_id"`
+	Attempts        int32              `json:"attempts"`
+	LastError       pgtype.Text        `json:"last_error"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+}
+
+type AiSKUTransferDecision struct {
+	ProposalID      pgtype.UUID        `json:"proposal_id"`
+	ForecastID      pgtype.UUID        `json:"forecast_id"`
+	VariantID       pgtype.UUID        `json:"variant_id"`
+	PeriodStart     pgtype.Timestamptz `json:"period_start"`
+	Action          string             `json:"action"`
+	Reason          pgtype.Text        `json:"reason"`
+	SourceListingID pgtype.UUID        `json:"source_listing_id"`
+	DestListingID   pgtype.UUID        `json:"dest_listing_id"`
+	Units           int64              `json:"units"`
+	ReferenceOnly   bool               `json:"reference_only"`
+	Status          string             `json:"status"`
+	PlanID          pgtype.UUID        `json:"plan_id"`
+	RejectedBy      pgtype.UUID        `json:"rejected_by"`
+	RejectedAt      pgtype.Timestamptz `json:"rejected_at"`
+	RejectReason    pgtype.Text        `json:"reject_reason"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
 type AllocationExecutionStep struct {
 	ID                     pgtype.UUID        `json:"id"`
 	PlanID                 pgtype.UUID        `json:"plan_id"`
@@ -1269,6 +1333,19 @@ type OnboardingCutoverWriteFence struct {
 	ChannelID   pgtype.UUID `json:"channel_id"`
 	VariantID   pgtype.UUID `json:"variant_id"`
 	ExecutionID pgtype.UUID `json:"execution_id"`
+}
+
+type OnboardingGroupingRun struct {
+	SessionID  pgtype.UUID        `json:"session_id"`
+	ActorID    pgtype.UUID        `json:"actor_id"`
+	Revision   int64              `json:"revision"`
+	State      string             `json:"state"`
+	Token      pgtype.UUID        `json:"token"`
+	LeaseUntil pgtype.Timestamptz `json:"lease_until"`
+	Progress   int32              `json:"progress"`
+	Total      int32              `json:"total"`
+	Checkpoint []byte             `json:"checkpoint"`
+	Result     []byte             `json:"result"`
 }
 
 type OnboardingHistoryJob struct {
@@ -2888,6 +2965,7 @@ type VariantAllocationState struct {
 	MembershipRevision        int64              `json:"membership_revision"`
 	MembershipAppliedRevision int64              `json:"membership_applied_revision"`
 	HeldOnline                int64              `json:"held_online"`
+	StockMode                 string             `json:"stock_mode"`
 }
 
 type VariantPosAllocation struct {

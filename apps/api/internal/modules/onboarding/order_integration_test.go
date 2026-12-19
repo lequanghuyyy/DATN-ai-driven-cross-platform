@@ -645,13 +645,14 @@ func TestOrderNativeWebhookReceiptBlocksBoundaryAndRefundIsReadOnly(t *testing.T
 func TestOrderPreparedInboxSurvivesBusinessFailureAndTransactionalRollback(t *testing.T) {
 	f := newSessionFixture(t)
 	ctx := context.Background()
-	variant := addOldListing(t, f, f.woo)
-	mustSessionSQL(t, f.db.Pool, `UPDATE inventory_balances SET on_hand=0 WHERE variant_id=$1::uuid`, variant)
+	addOldListing(t, f, f.woo)
 	intake := NewOrderIntake(f.db.Pool)
 	service := orders.NewInboundService(f.db.Pool).WithOrderIntake(intake)
-	event := authoredCanonical(f, f.woo, "not-enough-stock")
-	if _, e := receiveAuthored(t, service, event); e == nil {
-		t.Fatal("positive business failure control did not fail")
+	// A shortage now commits a quarantined receipt. Force a real write failure to exercise rollback.
+	mustSessionSQL(t, f.db.Pool, `ALTER TABLE orders ADD CONSTRAINT reject_fixture_order CHECK (external_id <> 'force-rollback')`)
+	event := authoredCanonical(f, f.woo, "force-rollback")
+	if _, e := receiveAuthored(t, service, event); e == nil || !strings.Contains(e.Error(), "reject_fixture_order") {
+		t.Fatalf("expected fixture order write to fail, got %v", e)
 	}
 	if orderCount(t, f, "external_order_deliveries") != 1 || orderCount(t, f, "external_order_registry") != 1 || orderCount(t, f, "orders") != 0 {
 		t.Fatal("business rollback lost prepared durable evidence")
@@ -670,5 +671,36 @@ func TestOrderPreparedInboxSurvivesBusinessFailureAndTransactionalRollback(t *te
 	_ = tx.Rollback(ctx)
 	if orderCount(t, f, "external_order_deliveries") != 1 {
 		t.Fatal("uncommitted transactional receipt survived")
+	}
+}
+
+func TestOrderShortageKeepsReceiptAndReplaysOnceAfterRestock(t *testing.T) {
+	f := newSessionFixture(t)
+	ctx := context.Background()
+	variant := addOldListing(t, f, f.woo)
+	mustSessionSQL(t, f.db.Pool, `UPDATE inventory_balances SET on_hand=0 WHERE variant_id=$1::uuid`, variant)
+	service := orders.NewInboundService(f.db.Pool).WithOrderIntake(NewOrderIntake(f.db.Pool))
+	event := authoredCanonical(f, f.woo, "not-enough-stock")
+	receipt, err := receiveAuthored(t, service, event)
+	if err != nil || receipt.Status != orders.InboundQuarantined || receipt.OrderID != "" {
+		t.Fatalf("shortage should leave a pending receipt: %v %#v", err, receipt)
+	}
+	var reason string
+	if err = f.db.Pool.QueryRow(ctx, `SELECT reason_code FROM inbound_order_events WHERE id=$1::uuid`, receipt.EventRecordID).Scan(&reason); err != nil || reason != "insufficient_stock" {
+		t.Fatalf("shortage reason = %q, err = %v", reason, err)
+	}
+	if orderCount(t, f, "orders") != 0 || orderCount(t, f, "reservations") != 0 || orderCount(t, f, "external_order_deliveries") != 1 {
+		t.Fatal("shortage left a partial sale or lost the delivery")
+	}
+	mustSessionSQL(t, f.db.Pool, `UPDATE inventory_balances SET on_hand=3 WHERE variant_id=$1::uuid`, variant)
+	for i := 0; i < 2; i++ {
+		retry, err := receiveAuthored(t, service, event)
+		if err != nil || retry.Status != orders.InboundProcessed || retry.EventRecordID != receipt.EventRecordID || retry.OrderID == "" {
+			t.Fatalf("retry %d: %v %#v", i, err, retry)
+		}
+	}
+	var remaining int
+	if err = f.db.Pool.QueryRow(ctx, `SELECT on_hand FROM inventory_balances WHERE variant_id=$1::uuid`, variant).Scan(&remaining); err != nil || remaining != 1 || orderCount(t, f, "orders") != 1 || orderCount(t, f, "external_order_deliveries") != 1 {
+		t.Fatalf("replaying a sale of two units should leave one unit and one order: remaining=%d err=%v", remaining, err)
 	}
 }

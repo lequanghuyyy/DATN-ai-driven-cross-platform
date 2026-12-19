@@ -1563,6 +1563,9 @@ func (w *WooProductSyncWorker) finishError(ctx context.Context, job wooProductJo
 	if state == "retrying" || state == "superseded" {
 		_, err = tx.Exec(ctx, `UPDATE channel_variant_prices SET sync_state='pending',last_error_code=NULLIF($3,''),updated_at=clock_timestamp()
 			WHERE channel_id=$1::uuid AND product_id=$2::uuid AND sync_state='syncing'`, job.ChannelID, job.ProductID, code)
+		if err == nil && state == "superseded" && job.Operation == string(WooProductSync) {
+			err = enqueueWooFollowUpSync(ctx, tx, job.ID)
+		}
 	} else {
 		priceState := map[string]string{"failed": "failed", "conflict": "drifted", "blocked": "blocked"}[state]
 		if priceState != "" {
@@ -1577,6 +1580,27 @@ func (w *WooProductSyncWorker) finishError(ctx context.Context, job wooProductJo
 		return errors.Join(cause, err)
 	}
 	return cause
+}
+
+// enqueueWooFollowUpSync keeps prices from being stranded at 'pending'. A job is superseded when
+// the product moved to a newer version while it ran, which assumes a newer job exists. Not every
+// version bump creates one (a Shopify price override bumps the shared version without queueing
+// a WooCommerce job), so the 'pending' price rows this job just reset would wait forever. The
+// follow-up repeats the same idempotent catalogue sync at the current version, and only when
+// prices are waiting and no live job already covers that version.
+func enqueueWooFollowUpSync(ctx context.Context, tx pgx.Tx, supersededJobID string) error {
+	_, err := tx.Exec(ctx, `INSERT INTO woocommerce_product_sync_jobs(channel_id,product_id,product_version,operation,idempotency_key,request_sha256,actor_user_id)
+		SELECT j.channel_id,j.product_id,p.shopify_sync_version,'sync',
+			'followup-'||j.id::text||'-'||p.shopify_sync_version::text,
+			encode(sha256(convert_to('followup:'||j.id::text||':'||p.shopify_sync_version::text,'UTF8')),'hex'),
+			j.actor_user_id
+		FROM woocommerce_product_sync_jobs j JOIN products p ON p.id=j.product_id
+		WHERE j.id=$1::uuid AND j.operation='sync' AND p.shopify_sync_version>j.product_version
+		  AND EXISTS (SELECT 1 FROM channel_variant_prices c WHERE c.channel_id=j.channel_id AND c.product_id=j.product_id AND c.sync_state='pending')
+		  AND NOT EXISTS (SELECT 1 FROM woocommerce_product_sync_jobs n WHERE n.channel_id=j.channel_id AND n.product_id=j.product_id
+		      AND n.product_version>=p.shopify_sync_version AND n.state IN ('pending','processing','retrying'))
+		ON CONFLICT(channel_id,idempotency_key) DO NOTHING`, supersededJobID)
+	return err
 }
 
 func permanentWooProductError(code string) bool {

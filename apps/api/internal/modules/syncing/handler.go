@@ -144,7 +144,7 @@ func (h Handler) PreviewAllocation(w http.ResponseWriter, r *http.Request) {
 	}
 	var request AllocationPreviewRequest
 	if !httpjson.Object(w, r, &request, map[string]bool{
-		"variant_id": true, "listing_ids": true, "weights": true, "pos_revision": true,
+		"variant_id": true, "listing_ids": true, "weights": true, "stock_mode": true, "pos_revision": true,
 		"desired_pos_mode": true, "desired_pos_quota": true, "adjustment": true,
 	}, fail) {
 		return
@@ -346,8 +346,12 @@ func (h Handler) List(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	list, err := h.Reader.List(ctx, page)
 	switch {
-	case errors.Is(err, ErrValidation), errors.Is(err, ErrInconsistent), errors.Is(err, cursor.ErrInvalid):
+	case errors.Is(err, ErrValidation), errors.Is(err, cursor.ErrInvalid):
 		fail(400, "VALIDATION_ERROR", "Invalid state, channel, limit or cursor")
+	case errors.Is(err, ErrInconsistent):
+		// A damaged history row is the server's problem, not a bad request, and it must read
+		// the same here as on the single-event route.
+		fail(503, "SYNC_INCONSISTENT", "Sync history needs reconciliation")
 	case err != nil:
 		// Never return the DB driver error, SQL, or connection string to the client.
 		fail(503, "SYNC_UNAVAILABLE", "Sync storage is unavailable")
@@ -459,6 +463,13 @@ func (h Handler) Stream(w http.ResponseWriter, r *http.Request) {
 		fail(503, "SYNC_STREAM_UNAVAILABLE", "This connection cannot hold a stream open")
 		return
 	}
+	sub, admitted := h.Hub.TrySubscribe()
+	if !admitted {
+		w.Header().Set("Retry-After", "30")
+		fail(503, "SYNC_STREAM_FULL", "Too many open event streams; retry shortly")
+		return
+	}
+	defer h.Hub.Unsubscribe(sub)
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Connection", "keep-alive")
@@ -467,9 +478,6 @@ func (h Handler) Stream(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(200)
 	flusher.Flush()
-
-	sub := h.Hub.Subscribe()
-	defer h.Hub.Unsubscribe(sub)
 
 	// Clearing the connection-wide deadline is necessary but not sufficient: one stalled
 	// client must not pin this goroutine forever on a single Write. Every frame gets its own
@@ -611,10 +619,30 @@ type Hub struct {
 	// re-read. Deep enough for a burst of a day's events, shallow enough that the goroutine
 	// feeding it cannot grow without bound.
 	Buffer int
+	// MaxSubscribers caps open streams. Each one holds a goroutine and a Buffer-frame channel,
+	// so an unbounded number of connections was an unbounded amount of memory.
+	MaxSubscribers int
 }
 
+const defaultMaxSubscribers = 200
+
 func NewHub() *Hub {
-	return &Hub{subs: map[uint64]chan Frame{}, dropped: map[uint64]int{}, Buffer: 256}
+	return &Hub{subs: map[uint64]chan Frame{}, dropped: map[uint64]int{}, Buffer: 256, MaxSubscribers: defaultMaxSubscribers}
+}
+
+// TrySubscribe is Subscribe that refuses once MaxSubscribers streams are open.
+func (h *Hub) TrySubscribe() (<-chan Frame, bool) {
+	h.mu.Lock()
+	limit := h.MaxSubscribers
+	if limit <= 0 {
+		limit = defaultMaxSubscribers
+	}
+	full := len(h.subs) >= limit
+	h.mu.Unlock()
+	if full {
+		return nil, false
+	}
+	return h.Subscribe(), true
 }
 
 func (h *Hub) Subscribe() <-chan Frame {

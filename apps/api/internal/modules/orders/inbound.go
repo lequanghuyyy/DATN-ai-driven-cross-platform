@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"strings"
@@ -39,6 +40,7 @@ const (
 	reasonCancellationReplay         = "cancellation_replay"
 	reasonOrderUpdateBeforeCreation  = "order_update_before_creation"
 	reasonOrderProgressConflict      = "order_progress_conflict"
+	reasonInsufficientStock          = "insufficient_stock"
 )
 
 // eBay Fulfillment order IDs can contain "!" (for example legacy listing/order segments).
@@ -541,8 +543,30 @@ func (s *InboundService) applyInboundTx(ctx context.Context, tx pgx.Tx, q *dbgen
 		for _, line := range mapped {
 			lines = append(lines, Line{SKU: line.sku, Quantity: line.quantity})
 		}
-		order, err = s.createInboundOrder(ctx, tx, q, event, channel.Code, lines)
+		// The channel has already sold these units, so "not enough stock" cannot be answered
+		// by refusing the order: that rolled everything back, left no record, and the caller
+		// retried forever. Run the sale in a savepoint so a short line leaves no partial holds,
+		// then keep the receipt as a visible quarantined event. A later delivery or poll of the
+		// same order re-runs this path and completes it once the stock exists.
+		sale, err := tx.Begin(ctx)
 		if err != nil {
+			return InboundResult{}, err
+		}
+		order, err = s.createInboundOrder(ctx, sale, q.WithTx(sale), event, channel.Code, lines)
+		if errors.Is(err, ErrInsufficientStock) {
+			if rollbackErr := sale.Rollback(ctx); rollbackErr != nil {
+				return InboundResult{}, rollbackErr
+			}
+			slog.Default().Warn("marketplace order exceeds Core stock; kept as a quarantined receipt",
+				"channel", channel.Code, "external_order_id", event.ExternalOrderID)
+			return s.updateInbound(ctx, q, eventRowID, InboundQuarantined, reasonInsufficientStock,
+				"the marketplace sold more units than Core stock can cover; add stock or cancel the order on the marketplace", nil, nil)
+		}
+		if err != nil {
+			_ = sale.Rollback(ctx)
+			return InboundResult{}, err
+		}
+		if err := sale.Commit(ctx); err != nil {
 			return InboundResult{}, err
 		}
 	} else {

@@ -129,7 +129,7 @@ func (o *AllocationOrchestrator) StartAllocation(ctx context.Context, planID str
 			return err
 		}
 		defer func() { _ = tx.Rollback(context.Background()) }()
-		var status, planKind string
+		var status, planKind, planPolicyType string
 		var baseRevision, allocationRevision, currentRevision, planCoreVersion, liveCoreVersion int64
 		var planPOSRevision, planPOSExpectedRevision, planPOSRemaining, planOnlineBudget, planPOSTargetQuota int64
 		var planPOSTargetMode string
@@ -146,11 +146,12 @@ func (o *AllocationOrchestrator) StartAllocation(ctx context.Context, planID str
 			return err
 		}
 		if err := tx.QueryRow(ctx, `SELECT status,base_allocation_revision,allocation_revision,can_execute,plan_kind,core_version,
-			pos_revision,pos_expected_revision,pos_remaining,online_budget,pos_target_mode,pos_target_quota,pos_target_explicit,pos_actor_user_id::text
+			pos_revision,pos_expected_revision,pos_remaining,online_budget,pos_target_mode,pos_target_quota,pos_target_explicit,pos_actor_user_id::text,
+			policy_type
 			FROM allocation_plans WHERE id=$1::uuid AND variant_id=$2::uuid FOR UPDATE`, planID, variantID).
 			Scan(&status, &baseRevision, &allocationRevision, &canExecute, &planKind, &planCoreVersion,
 				&planPOSRevision, &planPOSExpectedRevision, &planPOSRemaining, &planOnlineBudget,
-				&planPOSTargetMode, &planPOSTargetQuota, &planPOSTargetExplicit, &planPOSActor); err != nil {
+				&planPOSTargetMode, &planPOSTargetQuota, &planPOSTargetExplicit, &planPOSActor, &planPolicyType); err != nil {
 			return err
 		}
 		if status == "applying" {
@@ -201,9 +202,10 @@ func (o *AllocationOrchestrator) StartAllocation(ctx context.Context, planID str
 			startErr = ErrAllocationPlanConflict
 			return nil
 		}
+		// Parts add up; shared stock is the same units shown everywhere, so only the largest listing counts.
 		var targetCount, targetTotal int64
-		if err := tx.QueryRow(ctx, `SELECT count(*),COALESCE(sum(proposed_quantity),0)::bigint
-			FROM allocation_plan_items WHERE plan_id=$1::uuid`, planID).Scan(&targetCount, &targetTotal); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT count(*),COALESCE(CASE WHEN $2 THEN max(proposed_quantity) ELSE sum(proposed_quantity) END,0)::bigint
+			FROM allocation_plan_items WHERE plan_id=$1::uuid`, planID, planPolicyType == policyTypeShared).Scan(&targetCount, &targetTotal); err != nil {
 			return err
 		}
 		if targetCount == 0 || targetTotal > planOnlineBudget {
@@ -489,7 +491,7 @@ func withAllocationVariantLease(ctx context.Context, pool *pgxpool.Pool, variant
 }
 
 type allocationPlanRun struct {
-	id, variantID, status, phase, kind                                                                                      string
+	id, variantID, status, phase, kind, policyType                                                                          string
 	coreVersion, membershipRevision, baseRevision, allocationRevision, ats, onHand, posRevision, posRemaining, onlineBudget int64
 }
 
@@ -581,11 +583,11 @@ func (o *AllocationOrchestrator) loadAllocationRun(ctx context.Context, planID s
 	var plan allocationPlanRun
 	err := o.pool.QueryRow(ctx, `SELECT p.id::text,p.variant_id::text,p.status,p.execution_phase,p.plan_kind,p.core_version,p.membership_revision,
 		p.base_allocation_revision,p.allocation_revision,p.available_to_sell,b.on_hand,
-		p.pos_revision,p.pos_remaining,p.online_budget
+		p.pos_revision,p.pos_remaining,p.online_budget,p.policy_type
 		FROM allocation_plans p JOIN inventory_balances b ON b.variant_id=p.variant_id WHERE p.id=$1::uuid`, planID).
 		Scan(&plan.id, &plan.variantID, &plan.status, &plan.phase, &plan.kind, &plan.coreVersion,
 			&plan.membershipRevision, &plan.baseRevision, &plan.allocationRevision, &plan.ats, &plan.onHand,
-			&plan.posRevision, &plan.posRemaining, &plan.onlineBudget)
+			&plan.posRevision, &plan.posRemaining, &plan.onlineBudget, &plan.policyType)
 	return plan, err
 }
 
@@ -863,6 +865,7 @@ func (o *AllocationOrchestrator) validateAllocationPlan(ctx context.Context, pla
 	}
 	defer rows.Close()
 	items := []allocationRunItem{}
+	shared := plan.policyType == policyTypeShared
 	var targetTotal int64
 	for rows.Next() {
 		var item allocationRunItem
@@ -902,7 +905,11 @@ func (o *AllocationOrchestrator) validateAllocationPlan(ctx context.Context, pla
 			return nil, o.pauseAllocationPlan(ctx, plan.id, "INBOUND_ORDERS_PENDING", "A planned listing has a matching unresolved order line; resolve it and preview again")
 		}
 		items = append(items, item)
-		targetTotal += item.proposed
+		if !shared {
+			targetTotal += item.proposed
+		} else if item.proposed > targetTotal {
+			targetTotal = item.proposed
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -918,7 +925,11 @@ func (o *AllocationOrchestrator) validateAllocationPlan(ctx context.Context, pla
 		return nil, o.blockAllocationPlan(ctx, plan.id, "LISTINGS_MISSING", "The plan no longer has any mapped listings")
 	}
 	if targetTotal > plan.onlineBudget {
-		return nil, o.blockAllocationPlan(ctx, plan.id, "POS_BUDGET_EXCEEDED", "The sum of listing targets exceeds the POS-adjusted online budget")
+		message := "The sum of listing targets exceeds the POS-adjusted online budget"
+		if shared {
+			message = "A listing target exceeds the POS-adjusted online budget"
+		}
+		return nil, o.blockAllocationPlan(ctx, plan.id, "POS_BUDGET_EXCEEDED", message)
 	}
 	return items, nil
 }
@@ -1342,6 +1353,7 @@ func (o *AllocationOrchestrator) finalVerifyPlan(ctx context.Context, verifyVari
 	updated, err := tx.Exec(ctx, `UPDATE variant_allocation_state SET current_revision=$2,
 		core_version=$4,membership_applied_revision=GREATEST(membership_applied_revision,$5),
 		held_online=(SELECT held_online FROM allocation_plans WHERE id=$6::uuid),
+		stock_mode=(SELECT CASE WHEN policy_type='shared' THEN 'shared' ELSE 'split' END FROM allocation_plans WHERE id=$6::uuid),
 		next_revision=GREATEST(next_revision,$2::bigint+1),updated_at=clock_timestamp()
 		WHERE variant_id=$1::uuid AND current_revision=$3`, plan.variantID, plan.allocationRevision, plan.baseRevision,
 		plan.coreVersion, plan.membershipRevision, plan.id)

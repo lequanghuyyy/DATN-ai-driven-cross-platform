@@ -49,6 +49,11 @@ func TestTheSettingsMigrationRollsBackAndAppliesAgain(t *testing.T) {
 		t.Fatal("requested_option should exist after the migrations ran")
 	}
 
+	// Later migrations hang tables off ai_allocation_proposals; this test rolls back only the settings migration, so
+	// those dependants are removed first, exactly as rolling the later migrations back would do.
+	if _, err := d.Pool.Exec(ctx, `DROP TABLE IF EXISTS ai_sku_mode_decisions, ai_sku_transfer_decisions, ai_sku_forecasts`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := d.Pool.Exec(ctx, downPart); err != nil {
 		t.Fatalf("Down failed: %v", err)
 	}

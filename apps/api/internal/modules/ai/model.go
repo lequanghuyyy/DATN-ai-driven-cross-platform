@@ -169,13 +169,15 @@ type Recommendation struct {
 }
 
 type Service struct {
-	repo     *Repository
-	provider Provider
-	fallback Provider
-	timeout  time.Duration
-	buffer   BufferConfig
-	monitor  *SyncMonitor
-	now      func() time.Time
+	repo            *Repository
+	provider        Provider
+	fallback        Provider
+	timeout         time.Duration
+	buffer          BufferConfig
+	monitor         *SyncMonitor
+	now             func() time.Time
+	transferPreview TransferPreviewer
+	modeApplier     StockModeApplier
 }
 
 func NewService(db dbgen.DBTX, provider Provider, timeout time.Duration) *Service {

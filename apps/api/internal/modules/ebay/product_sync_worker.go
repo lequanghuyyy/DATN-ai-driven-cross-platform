@@ -1053,6 +1053,26 @@ func (w *EbayProductSyncWorker) finishSuccess(ctx context.Context, job ebayProdu
 	return tx.Commit(ctx)
 }
 
+// enqueueFollowUp keeps prices from being stranded at 'pending'. A job is superseded when the
+// product moved to a newer version while it ran, which assumes a newer job exists. A version
+// bump from another channel's price override queues none, so the price rows reset to 'pending'
+// above would wait forever. The follow-up repeats the same idempotent sync (same payload) at the
+// current version, only when prices are waiting and no live job already covers that version.
+func (w *EbayProductSyncWorker) enqueueFollowUp(ctx context.Context, supersededJobID string) error {
+	_, err := w.Pool.Exec(ctx, `INSERT INTO ebay_product_sync_jobs(channel_id,product_id,product_version,operation,payload,idempotency_key,request_sha256,actor_user_id)
+		SELECT j.channel_id,j.product_id,p.shopify_sync_version,j.operation,j.payload,
+			'followup-'||j.id::text||'-'||p.shopify_sync_version::text,
+			encode(sha256(convert_to('followup:'||j.id::text||':'||p.shopify_sync_version::text,'UTF8')),'hex'),
+			j.actor_user_id
+		FROM ebay_product_sync_jobs j JOIN products p ON p.id=j.product_id
+		WHERE j.id=$1::uuid AND j.operation IN ('sync','price_sync') AND p.shopify_sync_version>j.product_version
+		  AND EXISTS (SELECT 1 FROM channel_variant_prices c WHERE c.channel_id=j.channel_id AND c.product_id=j.product_id AND c.sync_state='pending')
+		  AND NOT EXISTS (SELECT 1 FROM ebay_product_sync_jobs n WHERE n.channel_id=j.channel_id AND n.product_id=j.product_id
+		      AND n.product_version>=p.shopify_sync_version AND n.state IN ('pending','processing','retrying'))
+		ON CONFLICT(channel_id,idempotency_key) DO NOTHING`, supersededJobID)
+	return err
+}
+
 func (w *EbayProductSyncWorker) finishError(ctx context.Context, job ebayProductJob, cause error) error {
 	failure, ok := cause.(*ebayLifecycleFailure)
 	if !ok {
@@ -1069,9 +1089,12 @@ func (w *EbayProductSyncWorker) finishError(ctx context.Context, job ebayProduct
 		state = "failed"
 	}
 	delay := time.Duration(1<<min(job.Attempt, 8)) * time.Second
-	_, err := w.Pool.Exec(ctx, `UPDATE ebay_product_sync_jobs SET state=$2,lease_until=NULL,
-		next_attempt_at=CASE WHEN $2='retrying' THEN clock_timestamp()+($3*interval '1 second') ELSE next_attempt_at END,
-		finished_at=CASE WHEN $2 IN ('retrying','pending','processing') THEN NULL ELSE clock_timestamp() END,
+	// $2 is cast to text everywhere it appears: used bare as both a varchar column value and a
+	// text comparison, PostgreSQL refuses the statement ("inconsistent types deduced for
+	// parameter $2"), so no failed eBay job could ever be recorded as failed or superseded.
+	_, err := w.Pool.Exec(ctx, `UPDATE ebay_product_sync_jobs SET state=$2::text,lease_until=NULL,
+		next_attempt_at=CASE WHEN $2::text='retrying' THEN clock_timestamp()+($3*interval '1 second') ELSE next_attempt_at END,
+		finished_at=CASE WHEN $2::text IN ('retrying','pending','processing') THEN NULL ELSE clock_timestamp() END,
 		safe_error_code=$4,updated_at=clock_timestamp() WHERE id=$1::uuid`, job.ID, state, int64(delay.Seconds()), failure.Code)
 	if err != nil {
 		return err
@@ -1089,6 +1112,11 @@ func (w *EbayProductSyncWorker) finishError(ctx context.Context, job ebayProduct
 	if _, err := w.Pool.Exec(ctx, `UPDATE channel_variant_prices SET sync_state=$3,last_error_code=NULLIF($4,''),updated_at=clock_timestamp()
 		WHERE channel_id=$1::uuid AND product_id=$2::uuid AND sync_state IN ('pending','syncing')`, job.ChannelID, job.ProductID, priceState, failure.Code); err != nil {
 		return err
+	}
+	if state == "superseded" && (job.Operation == string(EbayProductSync) || job.Operation == "price_sync") {
+		if err := w.enqueueFollowUp(ctx, job.ID); err != nil {
+			return err
+		}
 	}
 	publicationState := map[string]string{"conflict": "conflict", "blocked": "blocked", "failed": "sync_failed", "retrying": "sync_pending", "superseded": "sync_failed"}[state]
 	if publicationState != "" {

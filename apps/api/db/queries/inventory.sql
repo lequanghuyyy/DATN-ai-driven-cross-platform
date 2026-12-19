@@ -38,7 +38,9 @@ SELECT v.id::text AS variant_id, v.product_id::text AS product_id,
                 - COALESCE(b.safety_buffer, 0)::bigint))
             ELSE (COALESCE(b.on_hand, 0)::bigint - COALESCE(b.reserved, 0)::bigint
                   - COALESCE(b.safety_buffer, 0)::bigint)::bigint
-       END::bigint AS pos_sellable
+       END::bigint AS pos_sellable,
+       -- 'shared': every listing shows the whole online budget, so their quantities must not be added up.
+       COALESCE((SELECT vas.stock_mode FROM variant_allocation_state vas WHERE vas.variant_id = v.id), 'split')::text AS stock_mode
 FROM product_variants v
 JOIN products p ON p.id=v.product_id
 LEFT JOIN inventory_balances b ON b.variant_id = v.id

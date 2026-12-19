@@ -2124,7 +2124,7 @@ export interface paths {
         };
         /**
          * Which method each AI feature uses, and the other methods it could use
-         * @description One entry per AI feature (demand_forecast, allocation, sync_monitor, buffer) with its catalogue of options, the saved choice and whether the chosen option can run in this deployment. An option this deployment cannot run is listed with available=false and a reason code; it cannot be saved. A feature nobody has configured reports saved=false and uses its default. Selecting a method never writes stock.
+         * @description One entry per AI feature (demand_forecast, daily_sku_forecast, allocation, sync_monitor, buffer) with its catalogue of options, the saved choice and whether the chosen option can run in this deployment. An option this deployment cannot run is listed with available=false and a reason code; it cannot be saved. A feature nobody has configured reports saved=false and uses its default. Selecting a method never writes stock.
          */
         get: operations["getAiSettings"];
         put?: never;
@@ -2165,10 +2165,128 @@ export interface paths {
         get?: never;
         /**
          * Choose the method one AI feature uses (administrators only)
-         * @description Saves the choice and appends a history row in one statement. The option must exist in the feature's catalogue and be available in this deployment (otherwise 409). The only parameter accepted today is penalty_ratio (1-1000) for buffer/dynamic. The choice only decides which advisory method is asked; no option writes stock.
+         * @description Saves the choice and appends a history row in one statement. The option must exist in the feature's catalogue and be available in this deployment (otherwise 409). Parameters accepted: penalty_ratio (1-1000) for buffer/dynamic; coefficient (1-1000) and delay_seconds (0-86400) for stock_mode/suggest and stock_mode/auto. A choice decides which advisory method is asked and writes no stock, with one exception an administrator must pick on purpose: stock_mode/auto lets the morning pass start the allocation plans its advice calls for.
          */
         put: operations["setAiSetting"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/sku-forecasts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the stored 24-hour SKU forecasts of one period
+         * @description Read-only. A period runs from 08:00 to 08:00 Asia/Ho_Chi_Minh; date names the day it opens, and an omitted date means the period running now. Each row is the forecast exactly as it was published before the period (expected and P10/P50/P90 from the method saved for daily_sku_forecast, Poisson by default), the other method's figure kept beside it in shadow for comparison, and the units sold: actual_provisional while the period is closing, actual_units once frozen at period end + 24 hours. Nothing is forecast on request, so a past day without stored forecasts stays empty.
+         */
+        get: operations["listAiSkuForecasts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/sku-forecasts/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the sales history behind one SKU's 24-hour forecast
+         * @description Read-only. Returns the periods the 24-hour forecast of the requested period was computed from (up to 28, never before the variant's first order, because those days are unknown rather than zero), each with the units sold on the participating listings and any forecast stored for it, followed by the requested period itself. Nothing is forecast or stored on request.
+         */
+        get: operations["getAiSkuForecastHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/sku-transfer/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List recent SKU transfer advice */
+        get: operations["listAiSkuTransfers"];
+        put?: never;
+        /**
+         * Advise whether one pair of listings should exchange quota for the next 24 hours
+         * @description Advice only. Forecasts the SKU's online total for the 24-hour period that starts at 08:00 Asia/Ho_Chi_Minh (the method saved for the daily_sku_forecast setting: Poisson by default, Mean7 on request), splits it by recency-weighted channel shares, and returns one outcome: transfer (exactly one source, one destination, at most 2 units), keep_current, or blocked with a reason code. A SKU with fewer than 7 usable periods is blocked as insufficient_history; with 7 to 27 it gets a forecast but never a transfer (new_sku_reference_only). reference_only is true once the period has sold anything or the approval window has closed. Writes one audit row (ai_allocation_proposals, strategy sku_rw_24h_v1) and nothing else; it changes no stock and no channel quantity.
+         */
+        post: operations["proposeAiSkuTransfer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/sku-transfer/proposals/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one stored SKU transfer advice and where it is in its life */
+        get: operations["getAiSkuTransfer"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/sku-transfer/proposals/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reject a SKU transfer advice before it is executed
+         * @description Records who rejected it and why. Allowed only while the advice is proposed or previewed; once its plan is applying or completed it conflicts.
+         */
+        post: operations["rejectAiSkuTransfer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/sku-transfer/proposals/{id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Project an approved SKU transfer as an inventory allocation plan
+         * @description The server supplies the listing pair and the quantity from the stored advice; the client sends nothing. Refused (409) when the advice is rejected, reference-only, past its approval window, stale (quotas, budget or sales changed), or another transfer for the same variant and period already holds a preview. The returned plan is executed through the existing administrator-only allocation execute endpoint.
+         */
+        post: operations["previewAiSkuTransfer"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2189,6 +2307,86 @@ export interface paths {
          * @description Advice only. Computes per-channel weights from recent sales by channel and the health of each channel, then runs the proposal through a guard: quotas never exceed the core's sellable stock minus the dedicated POS quota, POS is never touched, and a channel that is alarmed, errored or disconnected receives nothing. A proposal that fails its guard is a 422 and is not stored. The answer carries preview_request, the body to send to POST /api/v1/inventory/allocations/preview to look at it as a real plan; the proposal itself changes no stock and no channel quantity. strategy fixed means 'keep the configured policy' and returns no weights. The POST writes one audit row (ai_allocation_proposals) and nothing else.
          */
         post: operations["proposeAiAllocation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/stock-mode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the shared-or-split stock advice of one period, per SKU
+         * @description Read-only (AI-01). Once per 08:00 Asia/Ho_Chi_Minh period, for every SKU listed on two to four channels, the morning pass compares the expected cost of shared stock (units sold twice while a sale travels to the other channels) with the expected cost of split stock (units stranded on a slower channel) and stores the cheaper mode with the figures it used: online stock, the 24-hour forecast with its spread (LightGBM when installed, otherwise the 7-day mean), each channel's share of recent sales and the sync delay. current_mode and status are read live. Nothing is computed on request, and reading changes nothing.
+         */
+        get: operations["listAiStockModes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/stock-mode/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Recompute the stock mode advice of the running period
+         * @description Recomputes the advice from the stock and sales as they are now, publishing any missing 24-hour forecast on the way. Advice that already became an allocation plan is kept. It writes advice only: no stock, no plan, no channel.
+         */
+        post: operations["refreshAiStockModes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/stock-mode/apply-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply every stock mode recommendation that differs from the current mode (administrators only)
+         * @description For each such SKU, creates the allocation plan for the recommended mode and starts it, exactly as apply does for one. A SKU that cannot change does not stop the others; it is listed in failed.
+         */
+        post: operations["applyAllAiStockModes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/stock-mode/{variantId}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put one SKU in its recommended stock mode (administrators only)
+         * @description Creates an allocation plan through the same preview as a manual one (stock_mode shared, or split with the parts the rule compared as weights) and starts it on the allocation orchestrator, which lowers before it raises and reads every channel back. The advice turns to applying, then in_effect when the plan completes. Applying advice that is already in effect is a no-op.
+         */
+        post: operations["applyAiStockMode"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5315,6 +5513,11 @@ export interface components {
              * @description Backend-approved POS quantity; zero while quota transition is pending.
              */
             pos_sellable?: number;
+            /**
+             * @description split: each online listing holds its own part of online_budget. shared: each listing shows the whole online_budget, so listing quantities must not be added up. Absent on answers that do not read it.
+             * @enum {string}
+             */
+            stock_mode?: "split" | "shared";
             /** Format: int64 */
             version: number;
             /**
@@ -8206,6 +8409,377 @@ export interface components {
             reason: string;
             delay_p95_seconds?: number;
         };
+        AIStockModeChannel: {
+            /** Format: uuid */
+            listing_id: string;
+            channel: string;
+            /** @description This channel's share of the SKU's recent sales (recency-weighted, half-life 7 days). 0 when unknown. */
+            share: number;
+            /**
+             * Format: int64
+             * @description What the listing shows now.
+             */
+            quota_now: number;
+            /**
+             * Format: int64
+             * @description The part this listing would hold if stock were split. Null when the rule did not run.
+             */
+            quota_if_split: number | null;
+        };
+        AIStockModeItem: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            variant_id: string;
+            sku: string;
+            product_name: string;
+            color: string;
+            size: string;
+            /**
+             * @description The variant's mode now, not when the advice was computed.
+             * @enum {string}
+             */
+            current_mode: "shared" | "split";
+            /** @enum {string} */
+            recommended_mode: "shared" | "split";
+            /** @description cost_rule when the rule compared the two costs. Otherwise why it did not: insufficient_history or no_sales_evidence (shared, demand unknown), no_stock or forecast_scope_mismatch (keeps the current mode). */
+            reason: string;
+            /**
+             * @description in_effect: already in the recommended mode. suggested: differs and nothing is running. applying: an allocation plan is running. failed: the last attempt did not go through.
+             * @enum {string}
+             */
+            status: "in_effect" | "suggested" | "applying" | "failed";
+            /** @enum {string} */
+            applied_by?: "seller" | "auto";
+            /** Format: date-time */
+            applied_at?: string;
+            /** Format: uuid */
+            plan_id?: string;
+            plan_status?: string;
+            /** @description allocation_changed, plan_blocked, change_running, timeout or apply_failed. */
+            last_error?: string;
+            /** Format: date-time */
+            updated_at: string;
+            /**
+             * Format: int64
+             * @description Units the online channels may sell in total when the advice was computed.
+             */
+            stock: number;
+            /** @description Forecast of the SKU's demand over the 24 hours. Null without a usable forecast. */
+            expected: number | null;
+            /** @description NB2 alpha of that forecast. */
+            dispersion: number | null;
+            /** @description lgbm_nb, mean7_nb or mean7; empty without a usable forecast. */
+            forecast_source: string;
+            /** @description order_delay_seconds + push_delay_seconds: how long one channel's sale takes to show on the others. */
+            delay_seconds: number;
+            /** @description The configured time for an order to reach this system. */
+            order_delay_seconds: number;
+            /** @description Measured p95 of the slowest of this SKU's channels over 7 days; 0 when not measured. */
+            push_delay_seconds: number;
+            push_delay_measured: boolean;
+            /** @description How many lost sales one oversold unit weighs. */
+            coefficient: number;
+            /** @description coefficient * expected_oversold - expected_lost. Above zero means split. Null when the rule did not run. */
+            gap: number | null;
+            /** @description Units expected to be sold twice in the period if stock is shared. */
+            expected_oversold: number | null;
+            /** @description Units expected to go unsold in the period if stock is split. */
+            expected_lost: number | null;
+            /** @description Probability that demand reaches the stock in the period. */
+            sell_out_chance: number | null;
+            /** @description The rule's previous answer for this SKU was split; ties then stay split. */
+            previous_split: boolean;
+            /** @description Computed after the first hour of the period. */
+            catch_up: boolean;
+            channels: components["schemas"]["AIStockModeChannel"][];
+        };
+        AIStockModeReport: {
+            /** Format: date */
+            date: string;
+            /** Format: date-time */
+            period_start: string;
+            /** Format: date-time */
+            period_end: string;
+            current: boolean;
+            /** Format: date */
+            previous_date: string;
+            /** Format: date */
+            next_date?: string;
+            setting: {
+                /** @enum {string} */
+                selected: "suggest" | "auto" | "off";
+                coefficient: number;
+                delay_seconds: number;
+                /** @description False when this deployment has no allocation engine wired to the advice. */
+                can_apply: boolean;
+            };
+            summary: {
+                total: number;
+                shared_now: number;
+                split_now: number;
+                to_shared: number;
+                to_split: number;
+                in_effect: number;
+                applying: number;
+            };
+            items: components["schemas"]["AIStockModeItem"][];
+            advisory: string;
+        };
+        AIStockModeApplyAll: {
+            requested: number;
+            submitted: number;
+            failed: {
+                /** Format: uuid */
+                variant_id: string;
+                error: string;
+            }[];
+            report: components["schemas"]["AIStockModeReport"];
+        };
+        AISkuForecastDistribution: {
+            expected: number;
+            p10: number;
+            p50: number;
+            p90: number;
+            /**
+             * @description Family of the interval. Absent from a forecast service older than the stock-mode rule.
+             * @enum {string}
+             */
+            distribution?: "poisson" | "nb2";
+            /** @description NB2 alpha: variance = expected + dispersion * expected^2. 0 or absent for Poisson. */
+            dispersion?: number;
+        };
+        AISkuForecastRow: {
+            /** Format: uuid */
+            id?: string;
+            /** Format: uuid */
+            variant_id: string;
+            sku: string;
+            key: string;
+            /** @enum {string} */
+            status: "ok" | "insufficient_history";
+            /** @enum {string} */
+            method?: "mean7" | "poisson" | "lgbm_nb";
+            /** @description Meaningful only when status is ok. */
+            expected: number;
+            p10: number;
+            p50: number;
+            p90: number;
+            periods_usable: number;
+            /** @description Usable periods required before a forecast is published. */
+            needed?: number;
+            low_confidence: boolean;
+            /** @description Stored after the approval window had closed, so it was never usable for a decision. */
+            catch_up?: boolean;
+            shadow: {
+                mean7?: components["schemas"]["AISkuForecastDistribution"] | null;
+                poisson?: components["schemas"]["AISkuForecastDistribution"] | null;
+                /** @description The 7-day mean with a negative-binomial spread. Read by the stock-mode rule when LightGBM is not installed. */
+                mean7_nb?: components["schemas"]["AISkuForecastDistribution"] | null;
+                /** @description LightGBM mean with a negative-binomial spread (the model of the AI-01 study). Null when the model file is not installed. */
+                lgbm_nb?: components["schemas"]["AISkuForecastDistribution"] | null;
+            };
+            /**
+             * Format: int64
+             * @description Units sold so far; may still change.
+             */
+            actual_provisional?: number;
+            /**
+             * Format: int64
+             * @description Units sold, frozen once at period end + 24 hours.
+             */
+            actual_units?: number;
+            /** Format: date-time */
+            labeled_at?: string;
+        };
+        AISkuForecastPeriod: {
+            /** Format: date */
+            date: string;
+            /** Format: date-time */
+            period_start: string;
+            /** Format: date-time */
+            period_end: string;
+            current: boolean;
+            /** Format: date */
+            previous_date: string;
+            /**
+             * Format: date
+             * @description Absent for the period running now.
+             */
+            next_date?: string;
+            items: components["schemas"]["AISkuForecastRow"][];
+        };
+        AISkuStoredForecast: {
+            /** Format: uuid */
+            id?: string;
+            key: string;
+            /** @enum {string} */
+            status: "ok" | "insufficient_history";
+            /** @enum {string} */
+            method?: "mean7" | "poisson" | "lgbm_nb";
+            /** @description Meaningful only when status is ok. */
+            expected: number;
+            p10: number;
+            p50: number;
+            p90: number;
+            periods_usable: number;
+            /** @description Usable periods required before a forecast is published. */
+            needed?: number;
+            low_confidence: boolean;
+            /** @description Stored after the approval window had closed, so it was never usable for a decision. */
+            catch_up?: boolean;
+            shadow: {
+                mean7?: components["schemas"]["AISkuForecastDistribution"] | null;
+                poisson?: components["schemas"]["AISkuForecastDistribution"] | null;
+                /** @description The 7-day mean with a negative-binomial spread. Read by the stock-mode rule when LightGBM is not installed. */
+                mean7_nb?: components["schemas"]["AISkuForecastDistribution"] | null;
+                /** @description LightGBM mean with a negative-binomial spread (the model of the AI-01 study). Null when the model file is not installed. */
+                lgbm_nb?: components["schemas"]["AISkuForecastDistribution"] | null;
+            };
+            /**
+             * Format: int64
+             * @description Units sold so far; may still change.
+             */
+            actual_provisional?: number;
+            /**
+             * Format: int64
+             * @description Units sold, frozen once at period end + 24 hours.
+             */
+            actual_units?: number;
+            /** Format: date-time */
+            labeled_at?: string;
+        };
+        AISkuHistoryPoint: {
+            /**
+             * Format: date
+             * @description Day (Asia/Ho_Chi_Minh) on which the period opens at 08:00.
+             */
+            date: string;
+            /** @description Units of non-cancelled orders on the participating listings. For the running period, the count so far. */
+            sold: number;
+            /** @description True for the period still running. */
+            partial?: boolean;
+            /** @description True for the requested period, always the last point. */
+            target?: boolean;
+            forecast?: components["schemas"]["AISkuStoredForecast"];
+        };
+        AISkuForecastHistory: {
+            /** Format: uuid */
+            variant_id: string;
+            sku: string;
+            /** Format: date */
+            date: string;
+            /** Format: date-time */
+            period_start: string;
+            /** Format: date-time */
+            period_end: string;
+            current: boolean;
+            /** @description Oldest first: up to 28 periods since the variant's first order, then the requested period. */
+            points: components["schemas"]["AISkuHistoryPoint"][];
+        };
+        AISkuTransferProposal: {
+            /** Format: uuid */
+            id?: string;
+            /** Format: date-time */
+            created_at?: string;
+            /** Format: uuid */
+            variant_id: string;
+            sku: string;
+            /** Format: date-time */
+            period_start: string;
+            /** Format: date-time */
+            period_end: string;
+            /** Format: date-time */
+            approval_until: string;
+            reference_only: boolean;
+            reference_reason?: string;
+            /** Format: int64 */
+            available_to_sell: number;
+            /** Format: int64 */
+            pos_dedicated_quota: number;
+            /** Format: int64 */
+            online_budget: number;
+            /** Format: int64 */
+            quota_total: number;
+            /** @description Forecast of the SKU's online total: status, method, expected, p10, p50, p90, periods_usable, low_confidence and the Mean7 and Poisson shadows. */
+            forecast?: {
+                [key: string]: unknown;
+            };
+            decision: {
+                /** @enum {string} */
+                action: "transfer" | "keep_current" | "blocked";
+                reason?: string;
+                strategy: string;
+                mu: number;
+                weights?: {
+                    [key: string]: number;
+                };
+                lambda?: {
+                    [key: string]: number;
+                };
+                source?: string;
+                dest?: string;
+                /** Format: int64 */
+                units: number;
+                gain: number;
+                best_gain: number;
+                threshold: number;
+                risk_before?: {
+                    [key: string]: number;
+                };
+                risk_after?: {
+                    [key: string]: number;
+                };
+                periods_used: number;
+            };
+            channels: {
+                /** Format: uuid */
+                listing_id: string;
+                channel: string;
+                /** Format: int64 */
+                quota: number;
+                /** Format: int64 */
+                quota_after: number;
+                share: number;
+                expected_units: number;
+                short_risk: number;
+                healthy: boolean;
+            }[];
+            advisory: string;
+            /** Format: uuid */
+            forecast_id?: string;
+            /**
+             * @description Where a stored proposal is in its life. Present when the proposal was read back.
+             * @enum {string}
+             */
+            status?: "proposed" | "previewed" | "rejected" | "executing" | "completed" | "plan_failed" | "plan_blocked";
+            /** Format: uuid */
+            plan_id?: string;
+            plan_status?: string;
+            /** Format: date-time */
+            rejected_at?: string;
+            reject_reason?: string;
+        };
+        AISkuTransferSummary: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            variant_id: string;
+            sku: string;
+            /** Format: date-time */
+            period_start: string;
+            /** @enum {string} */
+            action: "transfer" | "keep_current" | "blocked";
+            reason?: string;
+            /** Format: int64 */
+            units: number;
+            reference_only: boolean;
+            status: string;
+            /** Format: uuid */
+            plan_id?: string;
+            /** Format: date-time */
+            created_at: string;
+        };
         AIAllocationProposal: {
             id?: string;
             /** Format: date-time */
@@ -11077,6 +11651,11 @@ export interface operations {
                         /** Format: int64 */
                         quantity: number;
                     };
+                    /**
+                     * @description split: each listing holds its own part of the online stock (the default, and what weights or an adjustment mean). shared: every listing shows the whole online stock; cannot be combined with weights or an adjustment. Omitted: the variant keeps its current mode, except that weights sent from this endpoint mean split. The plan answers with policy.type = shared and stock_mode = shared.
+                     * @enum {string}
+                     */
+                    stock_mode?: "split" | "shared";
                 };
             };
         };
@@ -16251,7 +16830,7 @@ export interface operations {
                 "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
             };
             path: {
-                feature: "demand_forecast" | "allocation" | "sync_monitor" | "buffer";
+                feature: "demand_forecast" | "daily_sku_forecast" | "allocation" | "sync_monitor" | "buffer" | "stock_mode";
             };
             cookie?: never;
         };
@@ -16306,6 +16885,349 @@ export interface operations {
             };
             /** @description Storage is unavailable. */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listAiSkuForecasts: {
+        parameters: {
+            query?: {
+                /** @description Calendar day in Asia/Ho_Chi_Minh on which the period opens at 08:00. A future period is rejected. */
+                date?: string;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The period and its forecasts, by SKU. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AISkuForecastPeriod"];
+                };
+            };
+            /** @description Invalid or future date, or invalid paging. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Storage is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getAiSkuForecastHistory: {
+        parameters: {
+            query: {
+                variant_id: string;
+                /** @description Calendar day in Asia/Ho_Chi_Minh on which the period opens at 08:00; omitted means the period running now. A future period is rejected. */
+                date?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description History and stored forecasts, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AISkuForecastHistory"];
+                };
+            };
+            /** @description Missing or invalid variant_id, or invalid or future date. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such variant. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Storage is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listAiSkuTransfers: {
+        parameters: {
+            query?: {
+                variant_id?: string;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["AISkuTransferSummary"][];
+                    };
+                };
+            };
+            /** @description Invalid query. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    proposeAiSkuTransfer: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    variant_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The advice. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AISkuTransferProposal"];
+                };
+            };
+            /** @description Invalid variant id. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Variant not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Storage is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getAiSkuTransfer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The advice exactly as it was shown, with status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AISkuTransferProposal"];
+                };
+            };
+            /** @description Invalid id. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Proposal not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    rejectAiSkuTransfer: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The proposal, now rejected. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AISkuTransferProposal"];
+                };
+            };
+            /** @description Invalid request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Proposal not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The proposal can no longer be rejected. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    previewAiSkuTransfer: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The projected allocation plan. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Proposal not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Stale, rejected, reference-only or already used. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -16378,6 +17300,173 @@ export interface operations {
                 };
             };
             /** @description Storage is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listAiStockModes: {
+        parameters: {
+            query?: {
+                /** @description Calendar day in Asia/Ho_Chi_Minh on which the period opens at 08:00. Omitted: the period running now. A future period is rejected. */
+                date?: string;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The period, the saved setting, a summary and one row per SKU; SKUs whose advice differs from their current mode come first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIStockModeReport"];
+                };
+            };
+            /** @description Invalid or future date, or invalid paging. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    refreshAiStockModes: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The recomputed period. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIStockModeReport"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Stock mode advice is switched off in the AI settings. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    applyAllAiStockModes: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How many changes were handed to the allocation engine, which could not be, and the period afterwards. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIStockModeApplyAll"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description This deployment has no allocation engine wired to the advice. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    applyAiStockMode: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                variantId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The SKU's advice with its new status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIStockModeItem"];
+                };
+            };
+            /** @description variantId is not a variant id. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No advice for this variant in the running period. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description STOCK_MODE_BUSY (a change is running), STOCK_MODE_STALE (stock or listings changed; recompute) or STOCK_MODE_BLOCKED (the plan has issues; see the allocation screen). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description This deployment has no allocation engine wired to the advice. */
             503: {
                 headers: {
                     [name: string]: unknown;

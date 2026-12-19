@@ -34,6 +34,15 @@ func calculateCoreSyncTargets(onlineBudget int64, current []coreAllocationTarget
 		byChannel[item.channelID] = index
 		targets[item.listingID] = item.current
 	}
+	if policy.Shared() {
+		// Every listing shows the same stock, so a sale anywhere lowers all of them to what is left.
+		changed := false
+		for _, item := range current {
+			targets[item.listingID] = onlineBudget
+			changed = changed || !item.currentValid || item.current != onlineBudget
+		}
+		return targets, changed, nil
+	}
 	sort.Slice(allocListings, func(i, j int) bool {
 		if allocListings[i].ChannelCode != allocListings[j].ChannelCode {
 			return allocListings[i].ChannelCode < allocListings[j].ChannelCode
@@ -132,17 +141,31 @@ func (o *AllocationOrchestrator) scheduleCoreSyncEvent(ctx context.Context) (int
 	return o.scheduleEventCandidate(ctx)
 }
 
-// Plans without execution steps have not written stock and may be replanned after a fresh read.
-func (o *AllocationOrchestrator) recoverCorePlanBeforeWrite(ctx context.Context) (int, error) {
-	var planID, variantID string
-	err := o.pool.QueryRow(ctx, `SELECT p.id::text,p.variant_id::text FROM allocation_plans p
-		WHERE p.plan_kind IN ('core_sync','core_reallocation') AND
+// recoverableCorePlan is the set of automatic plans that may be replaced by a fresh one.
+//
+//   - A plan without execution steps has not written stock, so it may always be replanned
+//     after a fresh read.
+//   - A plan paused as PLAN_STALE may be replanned even when some steps already ran. Core
+//     changed underneath it, so its targets are obsolete, and on a SKU that sells often it was
+//     otherwise stranded forever: every new sale paused it again, the variant stayed excluded
+//     from automatic planning, and the channels drifted above Core stock with no time limit.
+//     Replacing it is still guarded: the same read-back of every channel's real quantity
+//     (coreRecoveryBaselinesReady) must succeed before it is superseded.
+//
+// The predicate uses the alias p for allocation_plans.
+const recoverableCorePlan = `p.plan_kind IN ('core_sync','core_reallocation') AND (
+		(NOT EXISTS (SELECT 1 FROM allocation_execution_steps s WHERE s.plan_id=p.id) AND
 		  ((p.status='blocked' AND p.last_error='CORE_SYNC_NOT_EXECUTABLE' AND p.started_at IS NULL)
 		   OR (p.status='paused' AND (p.last_error LIKE 'REMOTE_READ_UNVERIFIED:%'
 		     OR p.last_error LIKE 'REMOTE_CHANGED_AFTER_PREVIEW:%' OR p.last_error LIKE 'PLAN_STALE:%'
-		     OR p.last_error LIKE 'POS_ALLOCATION_STALE:%')))
+		     OR p.last_error LIKE 'POS_ALLOCATION_STALE:%'))))
+		OR (p.status='paused' AND p.last_error LIKE 'PLAN_STALE:%'))`
+
+func (o *AllocationOrchestrator) recoverCorePlanBeforeWrite(ctx context.Context) (int, error) {
+	var planID, variantID string
+	err := o.pool.QueryRow(ctx, `SELECT p.id::text,p.variant_id::text FROM allocation_plans p
+		WHERE `+recoverableCorePlan+`
 		  AND p.updated_at < clock_timestamp()-interval '1 minute'
-		  AND NOT EXISTS (SELECT 1 FROM allocation_execution_steps s WHERE s.plan_id=p.id)
 		ORDER BY p.updated_at,p.id LIMIT 1`).Scan(&planID, &variantID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, nil
@@ -157,12 +180,7 @@ func (o *AllocationOrchestrator) recoverCorePlanBeforeWrite(ctx context.Context)
 		}
 		var stillBlocked bool
 		if err := o.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM allocation_plans p
-			WHERE p.id=$1::uuid AND p.plan_kind IN ('core_sync','core_reallocation') AND
-			((p.status='blocked' AND p.last_error='CORE_SYNC_NOT_EXECUTABLE' AND p.started_at IS NULL)
-			 OR (p.status='paused' AND (p.last_error LIKE 'REMOTE_READ_UNVERIFIED:%'
-			   OR p.last_error LIKE 'REMOTE_CHANGED_AFTER_PREVIEW:%' OR p.last_error LIKE 'PLAN_STALE:%'
-			   OR p.last_error LIKE 'POS_ALLOCATION_STALE:%')))
-			AND NOT EXISTS (SELECT 1 FROM allocation_execution_steps s WHERE s.plan_id=p.id))`, planID).Scan(&stillBlocked); err != nil {
+			WHERE p.id=$1::uuid AND `+recoverableCorePlan+`)`, planID).Scan(&stillBlocked); err != nil {
 			return err
 		}
 		if !stillBlocked {
@@ -213,12 +231,29 @@ func (o *AllocationOrchestrator) recoverCorePlanBeforeWrite(ctx context.Context)
 		if err := verify(ctx); err != nil {
 			return err
 		}
-		tag, err := o.pool.Exec(ctx, `UPDATE allocation_plans SET status='superseded',
+		// Steps and plan are retired together so no half-superseded plan can be picked up.
+		tx, err := o.pool.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback(context.Background()) }()
+		if _, err := tx.Exec(ctx, `UPDATE allocation_execution_steps SET status='superseded',lease_token=NULL,lease_until=NULL,
+			last_error='The plan was replaced after Core changed during execution',updated_at=clock_timestamp()
+			WHERE plan_id=$1::uuid AND status NOT IN ('verified','superseded')
+			AND EXISTS (SELECT 1 FROM allocation_plans p WHERE p.id=$1::uuid AND p.status='paused' AND p.last_error LIKE 'PLAN_STALE:%')`, planID); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `UPDATE allocation_plans p SET status='superseded',execution_phase='blocked',
 			last_error='Automatic allocation conditions recovered',finished_at=clock_timestamp(),updated_at=clock_timestamp()
-			WHERE id=$1::uuid AND status IN ('blocked','paused')
-			AND NOT EXISTS (SELECT 1 FROM allocation_execution_steps s WHERE s.plan_id=allocation_plans.id)`, planID)
-		recovered = err == nil && tag.RowsAffected() == 1
-		return err
+			WHERE p.id=$1::uuid AND p.status IN ('blocked','paused') AND `+recoverableCorePlan, planID)
+		if err != nil {
+			return err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return err
+		}
+		recovered = tag.RowsAffected() == 1
+		return nil
 	})
 	if recovered {
 		return 1, err
@@ -226,8 +261,20 @@ func (o *AllocationOrchestrator) recoverCorePlanBeforeWrite(ctx context.Context)
 	return 0, err
 }
 
+// recoveryDropNeedsSaleProof says whether a channel quantity that fell below its recorded baseline may still be
+// explained by that channel's own sales (which the caller then has to prove from the recorded orders).
+//
+// With split stock a sale lowers the channel's own part by the same amount, so the channel must already show its new
+// target; anything else is a change nobody recorded. With shared stock the target is the whole online budget, which
+// the other channels' sales lower too: after A sells 2 and B sells 1 out of 10, A shows 8 and B shows 9 while both
+// targets are 7. Demanding "already at the target" there would leave the stale plan paused for good.
+func recoveryDropNeedsSaleProof(shared bool, remote, baseline, target int64) bool {
+	return remote < baseline && (shared || remote == target)
+}
+
 func (o *AllocationOrchestrator) coreRecoveryBaselinesReady(ctx context.Context, preview AllocationPlanPreview) (bool, error) {
 	plan := allocationPlanRun{variantID: preview.VariantID, coreVersion: preview.CoreVersion, kind: "core_reallocation"}
+	shared := preview.StockMode == StockModeShared
 	for _, item := range preview.Items {
 		var snapshot ChannelStockSnapshot
 		err := withListingLease(ctx, o.pool, item.ListingID, func(verify func(context.Context) error) error {
@@ -254,7 +301,7 @@ func (o *AllocationOrchestrator) coreRecoveryBaselinesReady(ctx context.Context,
 			continue
 		}
 		runItem := allocationRunItem{listingID: item.ListingID, channelID: item.ChannelID, proposed: item.ProposedQuantity, reportedAt: item.reportedAt}
-		if snapshot.Quantity < *item.ReportedQuantity && snapshot.Quantity == item.ProposedQuantity {
+		if recoveryDropNeedsSaleProof(shared, snapshot.Quantity, *item.ReportedQuantity, item.ProposedQuantity) {
 			matched, err := o.coreSaleDecreaseMatches(ctx, plan, runItem, *item.ReportedQuantity-snapshot.Quantity)
 			if err != nil || !matched {
 				return false, err
@@ -500,7 +547,7 @@ func (o *AllocationOrchestrator) prepareCoreSyncPreviewUnderLease(ctx context.Co
 		allocationRevision = preview.AllocationRevision
 		planKind = "core_reallocation"
 	} else {
-		policy, err := NewQuotaPolicy(preview.Policy.Weights)
+		policy, err := policyFromSnapshot(preview.Policy)
 		if err != nil {
 			return err
 		}

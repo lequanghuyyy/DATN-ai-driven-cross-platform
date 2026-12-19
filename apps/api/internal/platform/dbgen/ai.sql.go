@@ -75,6 +75,208 @@ func (q *Queries) ChannelSyncProfile(ctx context.Context, arg ChannelSyncProfile
 	return items, nil
 }
 
+const freezeSKUForecastLabel = `-- name: FreezeSKUForecastLabel :exec
+UPDATE ai_sku_forecasts SET actual_units = $1::bigint, actual_provisional = $1::bigint, labeled_at = clock_timestamp()
+WHERE id = $2::uuid AND labeled_at IS NULL
+`
+
+type FreezeSKUForecastLabelParams struct {
+	Units int64       `json:"units"`
+	ID    pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) FreezeSKUForecastLabel(ctx context.Context, arg FreezeSKUForecastLabelParams) error {
+	_, err := q.db.Exec(ctx, freezeSKUForecastLabel, arg.Units, arg.ID)
+	return err
+}
+
+const getSKUForecast = `-- name: GetSKUForecast :one
+SELECT id::text AS id, variant_id::text AS variant_id, period_start, period_end, strategy, status, COALESCE(method, '')::text AS method,
+       expected, p10, p50, p90, periods_usable, low_confidence, listing_ids, channel_codes, shadow, catch_up,
+       actual_provisional, actual_units, labeled_at, created_at
+FROM ai_sku_forecasts
+WHERE id = $1::uuid
+`
+
+type GetSKUForecastRow struct {
+	ID                string             `json:"id"`
+	VariantID         string             `json:"variant_id"`
+	PeriodStart       pgtype.Timestamptz `json:"period_start"`
+	PeriodEnd         pgtype.Timestamptz `json:"period_end"`
+	Strategy          string             `json:"strategy"`
+	Status            string             `json:"status"`
+	Method            string             `json:"method"`
+	Expected          pgtype.Float8      `json:"expected"`
+	P10               pgtype.Float8      `json:"p10"`
+	P50               pgtype.Float8      `json:"p50"`
+	P90               pgtype.Float8      `json:"p90"`
+	PeriodsUsable     int32              `json:"periods_usable"`
+	LowConfidence     bool               `json:"low_confidence"`
+	ListingIds        []string           `json:"listing_ids"`
+	ChannelCodes      []string           `json:"channel_codes"`
+	Shadow            []byte             `json:"shadow"`
+	CatchUp           bool               `json:"catch_up"`
+	ActualProvisional pgtype.Int8        `json:"actual_provisional"`
+	ActualUnits       pgtype.Int8        `json:"actual_units"`
+	LabeledAt         pgtype.Timestamptz `json:"labeled_at"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) GetSKUForecast(ctx context.Context, id pgtype.UUID) (GetSKUForecastRow, error) {
+	row := q.db.QueryRow(ctx, getSKUForecast, id)
+	var i GetSKUForecastRow
+	err := row.Scan(
+		&i.ID,
+		&i.VariantID,
+		&i.PeriodStart,
+		&i.PeriodEnd,
+		&i.Strategy,
+		&i.Status,
+		&i.Method,
+		&i.Expected,
+		&i.P10,
+		&i.P50,
+		&i.P90,
+		&i.PeriodsUsable,
+		&i.LowConfidence,
+		&i.ListingIds,
+		&i.ChannelCodes,
+		&i.Shadow,
+		&i.CatchUp,
+		&i.ActualProvisional,
+		&i.ActualUnits,
+		&i.LabeledAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getSKUForecastByPeriod = `-- name: GetSKUForecastByPeriod :one
+SELECT id::text AS id, variant_id::text AS variant_id, period_start, period_end, strategy, status, COALESCE(method, '')::text AS method,
+       expected, p10, p50, p90, periods_usable, low_confidence, listing_ids, channel_codes, shadow, catch_up,
+       actual_provisional, actual_units, labeled_at, created_at
+FROM ai_sku_forecasts
+WHERE variant_id = $1::uuid AND period_start = $2::timestamptz
+`
+
+type GetSKUForecastByPeriodParams struct {
+	VariantID   pgtype.UUID        `json:"variant_id"`
+	PeriodStart pgtype.Timestamptz `json:"period_start"`
+}
+
+type GetSKUForecastByPeriodRow struct {
+	ID                string             `json:"id"`
+	VariantID         string             `json:"variant_id"`
+	PeriodStart       pgtype.Timestamptz `json:"period_start"`
+	PeriodEnd         pgtype.Timestamptz `json:"period_end"`
+	Strategy          string             `json:"strategy"`
+	Status            string             `json:"status"`
+	Method            string             `json:"method"`
+	Expected          pgtype.Float8      `json:"expected"`
+	P10               pgtype.Float8      `json:"p10"`
+	P50               pgtype.Float8      `json:"p50"`
+	P90               pgtype.Float8      `json:"p90"`
+	PeriodsUsable     int32              `json:"periods_usable"`
+	LowConfidence     bool               `json:"low_confidence"`
+	ListingIds        []string           `json:"listing_ids"`
+	ChannelCodes      []string           `json:"channel_codes"`
+	Shadow            []byte             `json:"shadow"`
+	CatchUp           bool               `json:"catch_up"`
+	ActualProvisional pgtype.Int8        `json:"actual_provisional"`
+	ActualUnits       pgtype.Int8        `json:"actual_units"`
+	LabeledAt         pgtype.Timestamptz `json:"labeled_at"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) GetSKUForecastByPeriod(ctx context.Context, arg GetSKUForecastByPeriodParams) (GetSKUForecastByPeriodRow, error) {
+	row := q.db.QueryRow(ctx, getSKUForecastByPeriod, arg.VariantID, arg.PeriodStart)
+	var i GetSKUForecastByPeriodRow
+	err := row.Scan(
+		&i.ID,
+		&i.VariantID,
+		&i.PeriodStart,
+		&i.PeriodEnd,
+		&i.Strategy,
+		&i.Status,
+		&i.Method,
+		&i.Expected,
+		&i.P10,
+		&i.P50,
+		&i.P90,
+		&i.PeriodsUsable,
+		&i.LowConfidence,
+		&i.ListingIds,
+		&i.ChannelCodes,
+		&i.Shadow,
+		&i.CatchUp,
+		&i.ActualProvisional,
+		&i.ActualUnits,
+		&i.LabeledAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getSKUTransferDecision = `-- name: GetSKUTransferDecision :one
+SELECT d.proposal_id::text AS proposal_id, COALESCE(d.forecast_id::text, '')::text AS forecast_id, d.variant_id::text AS variant_id, d.period_start,
+       d.action, COALESCE(d.reason, '')::text AS reason, COALESCE(d.source_listing_id::text, '')::text AS source_listing_id,
+       COALESCE(d.dest_listing_id::text, '')::text AS dest_listing_id, d.units, d.reference_only, d.status,
+       COALESCE(d.plan_id::text, '')::text AS plan_id, COALESCE(p.status, '')::text AS plan_status,
+       d.rejected_at, COALESCE(d.rejected_by::text, '')::text AS rejected_by, COALESCE(d.reject_reason, '')::text AS reject_reason,
+       d.created_at, pr.detail AS detail
+FROM ai_sku_transfer_decisions d
+JOIN ai_allocation_proposals pr ON pr.id = d.proposal_id
+LEFT JOIN allocation_plans p ON p.id = d.plan_id
+WHERE d.proposal_id = $1::uuid
+`
+
+type GetSKUTransferDecisionRow struct {
+	ProposalID      string             `json:"proposal_id"`
+	ForecastID      string             `json:"forecast_id"`
+	VariantID       string             `json:"variant_id"`
+	PeriodStart     pgtype.Timestamptz `json:"period_start"`
+	Action          string             `json:"action"`
+	Reason          string             `json:"reason"`
+	SourceListingID string             `json:"source_listing_id"`
+	DestListingID   string             `json:"dest_listing_id"`
+	Units           int64              `json:"units"`
+	ReferenceOnly   bool               `json:"reference_only"`
+	Status          string             `json:"status"`
+	PlanID          string             `json:"plan_id"`
+	PlanStatus      string             `json:"plan_status"`
+	RejectedAt      pgtype.Timestamptz `json:"rejected_at"`
+	RejectedBy      string             `json:"rejected_by"`
+	RejectReason    string             `json:"reject_reason"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	Detail          []byte             `json:"detail"`
+}
+
+func (q *Queries) GetSKUTransferDecision(ctx context.Context, proposalID pgtype.UUID) (GetSKUTransferDecisionRow, error) {
+	row := q.db.QueryRow(ctx, getSKUTransferDecision, proposalID)
+	var i GetSKUTransferDecisionRow
+	err := row.Scan(
+		&i.ProposalID,
+		&i.ForecastID,
+		&i.VariantID,
+		&i.PeriodStart,
+		&i.Action,
+		&i.Reason,
+		&i.SourceListingID,
+		&i.DestListingID,
+		&i.Units,
+		&i.ReferenceOnly,
+		&i.Status,
+		&i.PlanID,
+		&i.PlanStatus,
+		&i.RejectedAt,
+		&i.RejectedBy,
+		&i.RejectReason,
+		&i.CreatedAt,
+		&i.Detail,
+	)
+	return i, err
+}
+
 const insertAIAllocationProposal = `-- name: InsertAIAllocationProposal :one
 INSERT INTO ai_allocation_proposals (variant_id, strategy, requested_strategy, available_to_sell, weights, detail, created_by)
 VALUES ($1::uuid, $2, $3, $4,
@@ -183,6 +385,145 @@ func (q *Queries) InsertAIForecastRun(ctx context.Context, arg InsertAIForecastR
 	var id string
 	err := row.Scan(&id)
 	return id, err
+}
+
+const insertSKUForecast = `-- name: InsertSKUForecast :one
+INSERT INTO ai_sku_forecasts (variant_id, period_start, period_end, strategy, status, method, expected, p10, p50, p90,
+                              periods_usable, low_confidence, listing_ids, channel_codes, shadow, catch_up)
+VALUES ($1::uuid, $2::timestamptz, $2::timestamptz + interval '24 hours',
+        $3, $4, $5::text, $6::double precision,
+        $7::double precision, $8::double precision, $9::double precision,
+        $10::int, $11, $12::text[], $13::text[],
+        $14::jsonb, $15)
+ON CONFLICT (variant_id, period_start) DO NOTHING
+RETURNING id::text AS id
+`
+
+type InsertSKUForecastParams struct {
+	VariantID     pgtype.UUID        `json:"variant_id"`
+	PeriodStart   pgtype.Timestamptz `json:"period_start"`
+	Strategy      string             `json:"strategy"`
+	Status        string             `json:"status"`
+	Method        pgtype.Text        `json:"method"`
+	Expected      pgtype.Float8      `json:"expected"`
+	P10           pgtype.Float8      `json:"p10"`
+	P50           pgtype.Float8      `json:"p50"`
+	P90           pgtype.Float8      `json:"p90"`
+	PeriodsUsable int32              `json:"periods_usable"`
+	LowConfidence bool               `json:"low_confidence"`
+	ListingIds    []string           `json:"listing_ids"`
+	ChannelCodes  []string           `json:"channel_codes"`
+	Shadow        []byte             `json:"shadow"`
+	CatchUp       bool               `json:"catch_up"`
+}
+
+// One published forecast per variant and period. A second insert for the same key changes nothing and returns no row;
+// the caller then reads the existing one, so a re-run never replaces a forecast somebody already acted on.
+func (q *Queries) InsertSKUForecast(ctx context.Context, arg InsertSKUForecastParams) (string, error) {
+	row := q.db.QueryRow(ctx, insertSKUForecast,
+		arg.VariantID,
+		arg.PeriodStart,
+		arg.Strategy,
+		arg.Status,
+		arg.Method,
+		arg.Expected,
+		arg.P10,
+		arg.P50,
+		arg.P90,
+		arg.PeriodsUsable,
+		arg.LowConfidence,
+		arg.ListingIds,
+		arg.ChannelCodes,
+		arg.Shadow,
+		arg.CatchUp,
+	)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const insertSKUModeDecision = `-- name: InsertSKUModeDecision :one
+INSERT INTO ai_sku_mode_decisions (variant_id, period_start, forecast_id, strategy, mode_at_decision, recommended_mode, reason, detail)
+VALUES ($1::uuid, $2::timestamptz, $3::uuid, $4,
+        $5, $6, $7, $8::jsonb)
+ON CONFLICT (variant_id, period_start) DO NOTHING
+RETURNING id::text AS id
+`
+
+type InsertSKUModeDecisionParams struct {
+	VariantID       pgtype.UUID        `json:"variant_id"`
+	PeriodStart     pgtype.Timestamptz `json:"period_start"`
+	ForecastID      pgtype.UUID        `json:"forecast_id"`
+	Strategy        string             `json:"strategy"`
+	ModeAtDecision  string             `json:"mode_at_decision"`
+	RecommendedMode string             `json:"recommended_mode"`
+	Reason          string             `json:"reason"`
+	Detail          []byte             `json:"detail"`
+}
+
+// One stock-mode recommendation per variant and period (AI-01). A second insert for the same key changes nothing and
+// returns no row, so a re-run never replaces advice somebody already read.
+func (q *Queries) InsertSKUModeDecision(ctx context.Context, arg InsertSKUModeDecisionParams) (string, error) {
+	row := q.db.QueryRow(ctx, insertSKUModeDecision,
+		arg.VariantID,
+		arg.PeriodStart,
+		arg.ForecastID,
+		arg.Strategy,
+		arg.ModeAtDecision,
+		arg.RecommendedMode,
+		arg.Reason,
+		arg.Detail,
+	)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const insertSKUTransferDecision = `-- name: InsertSKUTransferDecision :exec
+INSERT INTO ai_sku_transfer_decisions (proposal_id, forecast_id, variant_id, period_start, action, reason, source_listing_id, dest_listing_id, units, reference_only)
+VALUES ($1::uuid, $2::uuid, $3::uuid, $4::timestamptz, $5,
+        $6::text, $7::uuid, $8::uuid, $9::bigint, $10)
+`
+
+type InsertSKUTransferDecisionParams struct {
+	ProposalID      pgtype.UUID        `json:"proposal_id"`
+	ForecastID      pgtype.UUID        `json:"forecast_id"`
+	VariantID       pgtype.UUID        `json:"variant_id"`
+	PeriodStart     pgtype.Timestamptz `json:"period_start"`
+	Action          string             `json:"action"`
+	Reason          pgtype.Text        `json:"reason"`
+	SourceListingID pgtype.UUID        `json:"source_listing_id"`
+	DestListingID   pgtype.UUID        `json:"dest_listing_id"`
+	Units           int64              `json:"units"`
+	ReferenceOnly   bool               `json:"reference_only"`
+}
+
+func (q *Queries) InsertSKUTransferDecision(ctx context.Context, arg InsertSKUTransferDecisionParams) error {
+	_, err := q.db.Exec(ctx, insertSKUTransferDecision,
+		arg.ProposalID,
+		arg.ForecastID,
+		arg.VariantID,
+		arg.PeriodStart,
+		arg.Action,
+		arg.Reason,
+		arg.SourceListingID,
+		arg.DestListingID,
+		arg.Units,
+		arg.ReferenceOnly,
+	)
+	return err
+}
+
+const latestSKUModePeriod = `-- name: LatestSKUModePeriod :one
+SELECT max(period_start)::timestamptz AS period_start FROM ai_sku_mode_decisions
+`
+
+// The newest period that has any stock-mode recommendation; NULL when none was ever computed.
+func (q *Queries) LatestSKUModePeriod(ctx context.Context) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, latestSKUModePeriod)
+	var period_start pgtype.Timestamptz
+	err := row.Scan(&period_start)
+	return period_start, err
 }
 
 const latestVariantForecast = `-- name: LatestVariantForecast :one
@@ -320,6 +661,479 @@ func (q *Queries) ListAIFeatureSettings(ctx context.Context) ([]ListAIFeatureSet
 	return items, nil
 }
 
+const listSKUForecasts = `-- name: ListSKUForecasts :many
+SELECT f.id::text AS id, f.variant_id::text AS variant_id, v.sku, f.period_start, f.period_end, f.status, COALESCE(f.method, '')::text AS method,
+       f.expected, f.p10, f.p50, f.p90, f.periods_usable, f.low_confidence, f.catch_up, f.actual_provisional, f.actual_units, f.labeled_at,
+       f.shadow
+FROM ai_sku_forecasts f
+JOIN product_variants v ON v.id = f.variant_id
+WHERE ($1::uuid IS NULL OR f.variant_id = $1::uuid)
+  AND ($2::timestamptz IS NULL OR f.period_start = $2::timestamptz)
+ORDER BY f.period_start DESC, v.sku
+LIMIT $4::int OFFSET $3::int
+`
+
+type ListSKUForecastsParams struct {
+	VariantID   pgtype.UUID        `json:"variant_id"`
+	PeriodStart pgtype.Timestamptz `json:"period_start"`
+	RowOffset   int32              `json:"row_offset"`
+	RowLimit    int32              `json:"row_limit"`
+}
+
+type ListSKUForecastsRow struct {
+	ID                string             `json:"id"`
+	VariantID         string             `json:"variant_id"`
+	SKU               string             `json:"sku"`
+	PeriodStart       pgtype.Timestamptz `json:"period_start"`
+	PeriodEnd         pgtype.Timestamptz `json:"period_end"`
+	Status            string             `json:"status"`
+	Method            string             `json:"method"`
+	Expected          pgtype.Float8      `json:"expected"`
+	P10               pgtype.Float8      `json:"p10"`
+	P50               pgtype.Float8      `json:"p50"`
+	P90               pgtype.Float8      `json:"p90"`
+	PeriodsUsable     int32              `json:"periods_usable"`
+	LowConfidence     bool               `json:"low_confidence"`
+	CatchUp           bool               `json:"catch_up"`
+	ActualProvisional pgtype.Int8        `json:"actual_provisional"`
+	ActualUnits       pgtype.Int8        `json:"actual_units"`
+	LabeledAt         pgtype.Timestamptz `json:"labeled_at"`
+	Shadow            []byte             `json:"shadow"`
+}
+
+func (q *Queries) ListSKUForecasts(ctx context.Context, arg ListSKUForecastsParams) ([]ListSKUForecastsRow, error) {
+	rows, err := q.db.Query(ctx, listSKUForecasts,
+		arg.VariantID,
+		arg.PeriodStart,
+		arg.RowOffset,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSKUForecastsRow{}
+	for rows.Next() {
+		var i ListSKUForecastsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.VariantID,
+			&i.SKU,
+			&i.PeriodStart,
+			&i.PeriodEnd,
+			&i.Status,
+			&i.Method,
+			&i.Expected,
+			&i.P10,
+			&i.P50,
+			&i.P90,
+			&i.PeriodsUsable,
+			&i.LowConfidence,
+			&i.CatchUp,
+			&i.ActualProvisional,
+			&i.ActualUnits,
+			&i.LabeledAt,
+			&i.Shadow,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSKUForecastsForVariant = `-- name: ListSKUForecastsForVariant :many
+SELECT f.id::text AS id, f.variant_id::text AS variant_id, f.period_start, f.period_end, f.status, COALESCE(f.method, '')::text AS method,
+       f.expected, f.p10, f.p50, f.p90, f.periods_usable, f.low_confidence, f.catch_up, f.actual_provisional, f.actual_units, f.labeled_at,
+       f.shadow
+FROM ai_sku_forecasts f
+WHERE f.variant_id = $1::uuid
+  AND f.period_start >= $2::timestamptz
+  AND f.period_start <= $3::timestamptz
+ORDER BY f.period_start
+`
+
+type ListSKUForecastsForVariantParams struct {
+	VariantID pgtype.UUID        `json:"variant_id"`
+	Since     pgtype.Timestamptz `json:"since"`
+	Until     pgtype.Timestamptz `json:"until"`
+}
+
+type ListSKUForecastsForVariantRow struct {
+	ID                string             `json:"id"`
+	VariantID         string             `json:"variant_id"`
+	PeriodStart       pgtype.Timestamptz `json:"period_start"`
+	PeriodEnd         pgtype.Timestamptz `json:"period_end"`
+	Status            string             `json:"status"`
+	Method            string             `json:"method"`
+	Expected          pgtype.Float8      `json:"expected"`
+	P10               pgtype.Float8      `json:"p10"`
+	P50               pgtype.Float8      `json:"p50"`
+	P90               pgtype.Float8      `json:"p90"`
+	PeriodsUsable     int32              `json:"periods_usable"`
+	LowConfidence     bool               `json:"low_confidence"`
+	CatchUp           bool               `json:"catch_up"`
+	ActualProvisional pgtype.Int8        `json:"actual_provisional"`
+	ActualUnits       pgtype.Int8        `json:"actual_units"`
+	LabeledAt         pgtype.Timestamptz `json:"labeled_at"`
+	Shadow            []byte             `json:"shadow"`
+}
+
+// Every stored 24-hour forecast of one variant whose period opens in [since, until], oldest first.
+func (q *Queries) ListSKUForecastsForVariant(ctx context.Context, arg ListSKUForecastsForVariantParams) ([]ListSKUForecastsForVariantRow, error) {
+	rows, err := q.db.Query(ctx, listSKUForecastsForVariant, arg.VariantID, arg.Since, arg.Until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSKUForecastsForVariantRow{}
+	for rows.Next() {
+		var i ListSKUForecastsForVariantRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.VariantID,
+			&i.PeriodStart,
+			&i.PeriodEnd,
+			&i.Status,
+			&i.Method,
+			&i.Expected,
+			&i.P10,
+			&i.P50,
+			&i.P90,
+			&i.PeriodsUsable,
+			&i.LowConfidence,
+			&i.CatchUp,
+			&i.ActualProvisional,
+			&i.ActualUnits,
+			&i.LabeledAt,
+			&i.Shadow,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSKUModeDecisions = `-- name: ListSKUModeDecisions :many
+SELECT d.id::text AS id, d.variant_id::text AS variant_id, v.sku, p.name AS product_name, v.color, v.size,
+       d.period_start, d.strategy, d.mode_at_decision, d.recommended_mode, d.reason, d.detail, d.status,
+       COALESCE(d.applied_by, '')::text AS applied_by, d.applied_at, COALESCE(d.plan_id::text, '')::text AS plan_id,
+       COALESCE(pl.status, '')::text AS plan_status, d.attempts, COALESCE(d.last_error, '')::text AS last_error,
+       COALESCE(vas.stock_mode, 'split')::text AS current_mode, d.created_at, d.updated_at
+FROM ai_sku_mode_decisions d
+JOIN product_variants v ON v.id = d.variant_id
+JOIN products p ON p.id = v.product_id
+LEFT JOIN variant_allocation_state vas ON vas.variant_id = d.variant_id
+LEFT JOIN allocation_plans pl ON pl.id = d.plan_id
+WHERE d.period_start = $1::timestamptz
+  AND ($2::uuid IS NULL OR d.variant_id = $2::uuid)
+ORDER BY (d.recommended_mode <> COALESCE(vas.stock_mode, 'split')) DESC, v.sku
+LIMIT $4::int OFFSET $3::int
+`
+
+type ListSKUModeDecisionsParams struct {
+	PeriodStart pgtype.Timestamptz `json:"period_start"`
+	VariantID   pgtype.UUID        `json:"variant_id"`
+	RowOffset   int32              `json:"row_offset"`
+	RowLimit    int32              `json:"row_limit"`
+}
+
+type ListSKUModeDecisionsRow struct {
+	ID              string             `json:"id"`
+	VariantID       string             `json:"variant_id"`
+	SKU             string             `json:"sku"`
+	ProductName     string             `json:"product_name"`
+	Color           string             `json:"color"`
+	Size            string             `json:"size"`
+	PeriodStart     pgtype.Timestamptz `json:"period_start"`
+	Strategy        string             `json:"strategy"`
+	ModeAtDecision  string             `json:"mode_at_decision"`
+	RecommendedMode string             `json:"recommended_mode"`
+	Reason          string             `json:"reason"`
+	Detail          []byte             `json:"detail"`
+	Status          string             `json:"status"`
+	AppliedBy       string             `json:"applied_by"`
+	AppliedAt       pgtype.Timestamptz `json:"applied_at"`
+	PlanID          string             `json:"plan_id"`
+	PlanStatus      string             `json:"plan_status"`
+	Attempts        int32              `json:"attempts"`
+	LastError       string             `json:"last_error"`
+	CurrentMode     string             `json:"current_mode"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+}
+
+// The recommendations of one period with the variant's mode as it is NOW and, when a plan was created, how far the
+// plan got. Variants whose recommendation differs from the current mode come first.
+func (q *Queries) ListSKUModeDecisions(ctx context.Context, arg ListSKUModeDecisionsParams) ([]ListSKUModeDecisionsRow, error) {
+	rows, err := q.db.Query(ctx, listSKUModeDecisions,
+		arg.PeriodStart,
+		arg.VariantID,
+		arg.RowOffset,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSKUModeDecisionsRow{}
+	for rows.Next() {
+		var i ListSKUModeDecisionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.VariantID,
+			&i.SKU,
+			&i.ProductName,
+			&i.Color,
+			&i.Size,
+			&i.PeriodStart,
+			&i.Strategy,
+			&i.ModeAtDecision,
+			&i.RecommendedMode,
+			&i.Reason,
+			&i.Detail,
+			&i.Status,
+			&i.AppliedBy,
+			&i.AppliedAt,
+			&i.PlanID,
+			&i.PlanStatus,
+			&i.Attempts,
+			&i.LastError,
+			&i.CurrentMode,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSKUTransferDecisions = `-- name: ListSKUTransferDecisions :many
+SELECT d.proposal_id::text AS proposal_id, d.variant_id::text AS variant_id, v.sku, d.period_start, d.action, COALESCE(d.reason, '')::text AS reason,
+       d.units, d.reference_only, d.status, COALESCE(d.plan_id::text, '')::text AS plan_id, COALESCE(p.status, '')::text AS plan_status, d.created_at
+FROM ai_sku_transfer_decisions d
+JOIN product_variants v ON v.id = d.variant_id
+LEFT JOIN allocation_plans p ON p.id = d.plan_id
+WHERE ($1::uuid IS NULL OR d.variant_id = $1::uuid)
+ORDER BY d.created_at DESC
+LIMIT $3::int OFFSET $2::int
+`
+
+type ListSKUTransferDecisionsParams struct {
+	VariantID pgtype.UUID `json:"variant_id"`
+	RowOffset int32       `json:"row_offset"`
+	RowLimit  int32       `json:"row_limit"`
+}
+
+type ListSKUTransferDecisionsRow struct {
+	ProposalID    string             `json:"proposal_id"`
+	VariantID     string             `json:"variant_id"`
+	SKU           string             `json:"sku"`
+	PeriodStart   pgtype.Timestamptz `json:"period_start"`
+	Action        string             `json:"action"`
+	Reason        string             `json:"reason"`
+	Units         int64              `json:"units"`
+	ReferenceOnly bool               `json:"reference_only"`
+	Status        string             `json:"status"`
+	PlanID        string             `json:"plan_id"`
+	PlanStatus    string             `json:"plan_status"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) ListSKUTransferDecisions(ctx context.Context, arg ListSKUTransferDecisionsParams) ([]ListSKUTransferDecisionsRow, error) {
+	rows, err := q.db.Query(ctx, listSKUTransferDecisions, arg.VariantID, arg.RowOffset, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSKUTransferDecisionsRow{}
+	for rows.Next() {
+		var i ListSKUTransferDecisionsRow
+		if err := rows.Scan(
+			&i.ProposalID,
+			&i.VariantID,
+			&i.SKU,
+			&i.PeriodStart,
+			&i.Action,
+			&i.Reason,
+			&i.Units,
+			&i.ReferenceOnly,
+			&i.Status,
+			&i.PlanID,
+			&i.PlanStatus,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const markSKUModeDecisionSubmitted = `-- name: MarkSKUModeDecisionSubmitted :one
+UPDATE ai_sku_mode_decisions d
+SET status = 'submitted', plan_id = $1::uuid, applied_by = $2, applied_user = $3::uuid,
+    applied_at = clock_timestamp(), attempts = d.attempts + 1, last_error = NULL, updated_at = clock_timestamp()
+WHERE d.variant_id = $4::uuid AND d.period_start = $5::timestamptz
+  AND NOT EXISTS (SELECT 1 FROM allocation_plans pl WHERE pl.id = d.plan_id AND pl.status = 'applying')
+RETURNING d.id::text AS id
+`
+
+type MarkSKUModeDecisionSubmittedParams struct {
+	PlanID      pgtype.UUID        `json:"plan_id"`
+	AppliedBy   pgtype.Text        `json:"applied_by"`
+	Actor       pgtype.UUID        `json:"actor"`
+	VariantID   pgtype.UUID        `json:"variant_id"`
+	PeriodStart pgtype.Timestamptz `json:"period_start"`
+}
+
+// The recommendation became an allocation plan. Allowed again after a plan that did not complete, so a failed attempt
+// can be retried; never while a plan for it is still running.
+func (q *Queries) MarkSKUModeDecisionSubmitted(ctx context.Context, arg MarkSKUModeDecisionSubmittedParams) (string, error) {
+	row := q.db.QueryRow(ctx, markSKUModeDecisionSubmitted,
+		arg.PlanID,
+		arg.AppliedBy,
+		arg.Actor,
+		arg.VariantID,
+		arg.PeriodStart,
+	)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const markSKUTransferPreviewed = `-- name: MarkSKUTransferPreviewed :one
+UPDATE ai_sku_transfer_decisions d SET status = 'previewed', plan_id = $1::uuid
+WHERE d.proposal_id = $2::uuid AND d.action = 'transfer' AND d.status IN ('proposed', 'previewed')
+RETURNING d.proposal_id::text AS proposal_id
+`
+
+type MarkSKUTransferPreviewedParams struct {
+	PlanID     pgtype.UUID `json:"plan_id"`
+	ProposalID pgtype.UUID `json:"proposal_id"`
+}
+
+func (q *Queries) MarkSKUTransferPreviewed(ctx context.Context, arg MarkSKUTransferPreviewedParams) (string, error) {
+	row := q.db.QueryRow(ctx, markSKUTransferPreviewed, arg.PlanID, arg.ProposalID)
+	var proposal_id string
+	err := row.Scan(&proposal_id)
+	return proposal_id, err
+}
+
+const noteSKUModeDecisionFailure = `-- name: NoteSKUModeDecisionFailure :exec
+UPDATE ai_sku_mode_decisions
+SET attempts = attempts + 1, last_error = $1, updated_at = clock_timestamp()
+WHERE variant_id = $2::uuid AND period_start = $3::timestamptz
+`
+
+type NoteSKUModeDecisionFailureParams struct {
+	LastError   pgtype.Text        `json:"last_error"`
+	VariantID   pgtype.UUID        `json:"variant_id"`
+	PeriodStart pgtype.Timestamptz `json:"period_start"`
+}
+
+func (q *Queries) NoteSKUModeDecisionFailure(ctx context.Context, arg NoteSKUModeDecisionFailureParams) error {
+	_, err := q.db.Exec(ctx, noteSKUModeDecisionFailure, arg.LastError, arg.VariantID, arg.PeriodStart)
+	return err
+}
+
+const previousSKUModeRecommendation = `-- name: PreviousSKUModeRecommendation :one
+SELECT recommended_mode
+FROM ai_sku_mode_decisions
+WHERE variant_id = $1::uuid
+  AND period_start < $2::timestamptz
+  AND period_start >= $2::timestamptz - interval '7 days'
+  AND reason = 'cost_rule'
+ORDER BY period_start DESC
+LIMIT 1
+`
+
+type PreviousSKUModeRecommendationParams struct {
+	VariantID   pgtype.UUID        `json:"variant_id"`
+	PeriodStart pgtype.Timestamptz `json:"period_start"`
+}
+
+// What the rule said the last time it ran for this variant, within a week. The rule leans towards its own previous
+// answer when the two costs are equal, so a SKU does not flip back and forth.
+func (q *Queries) PreviousSKUModeRecommendation(ctx context.Context, arg PreviousSKUModeRecommendationParams) (string, error) {
+	row := q.db.QueryRow(ctx, previousSKUModeRecommendation, arg.VariantID, arg.PeriodStart)
+	var recommended_mode string
+	err := row.Scan(&recommended_mode)
+	return recommended_mode, err
+}
+
+const recomputeSKUModeDecision = `-- name: RecomputeSKUModeDecision :exec
+UPDATE ai_sku_mode_decisions
+SET forecast_id = $1::uuid, strategy = $2, mode_at_decision = $3,
+    recommended_mode = $4, reason = $5, detail = $6::jsonb,
+    attempts = 0, last_error = NULL, updated_at = clock_timestamp()
+WHERE variant_id = $7::uuid AND period_start = $8::timestamptz AND status = 'suggested'
+`
+
+type RecomputeSKUModeDecisionParams struct {
+	ForecastID      pgtype.UUID        `json:"forecast_id"`
+	Strategy        string             `json:"strategy"`
+	ModeAtDecision  string             `json:"mode_at_decision"`
+	RecommendedMode string             `json:"recommended_mode"`
+	Reason          string             `json:"reason"`
+	Detail          []byte             `json:"detail"`
+	VariantID       pgtype.UUID        `json:"variant_id"`
+	PeriodStart     pgtype.Timestamptz `json:"period_start"`
+}
+
+// "Tính lại" replaces advice that nobody has applied yet. Advice already turned into a plan is history and stays.
+func (q *Queries) RecomputeSKUModeDecision(ctx context.Context, arg RecomputeSKUModeDecisionParams) error {
+	_, err := q.db.Exec(ctx, recomputeSKUModeDecision,
+		arg.ForecastID,
+		arg.Strategy,
+		arg.ModeAtDecision,
+		arg.RecommendedMode,
+		arg.Reason,
+		arg.Detail,
+		arg.VariantID,
+		arg.PeriodStart,
+	)
+	return err
+}
+
+const rejectSKUTransferDecision = `-- name: RejectSKUTransferDecision :one
+UPDATE ai_sku_transfer_decisions d
+SET status = 'rejected', rejected_by = $1::uuid, rejected_at = clock_timestamp(), reject_reason = $2::text
+WHERE d.proposal_id = $3::uuid
+  AND d.action = 'transfer' AND d.status IN ('proposed', 'previewed')
+  AND NOT EXISTS (SELECT 1 FROM allocation_plans p WHERE p.id = d.plan_id AND p.status IN ('applying', 'completed'))
+RETURNING d.proposal_id::text AS proposal_id
+`
+
+type RejectSKUTransferDecisionParams struct {
+	Actor      pgtype.UUID `json:"actor"`
+	Reason     pgtype.Text `json:"reason"`
+	ProposalID pgtype.UUID `json:"proposal_id"`
+}
+
+// Allowed only before execution has started: a decision whose plan is applying or completed cannot be rejected.
+func (q *Queries) RejectSKUTransferDecision(ctx context.Context, arg RejectSKUTransferDecisionParams) (string, error) {
+	row := q.db.QueryRow(ctx, rejectSKUTransferDecision, arg.Actor, arg.Reason, arg.ProposalID)
+	var proposal_id string
+	err := row.Scan(&proposal_id)
+	return proposal_id, err
+}
+
 const reportDailyUnits = `-- name: ReportDailyUnits :many
 SELECT oi.variant_id::text AS variant_id,
        (o.placed_at AT TIME ZONE 'UTC')::date AS day,
@@ -451,6 +1265,192 @@ func (q *Queries) ReportDemandHistory(ctx context.Context, arg ReportDemandHisto
 		return nil, err
 	}
 	return items, nil
+}
+
+const sKUForecastCandidates = `-- name: SKUForecastCandidates :many
+SELECT l.variant_id::text AS variant_id
+FROM channel_listings l
+WHERE l.allocation_state IN ('participating', 'joining')
+GROUP BY l.variant_id
+HAVING count(*) >= 2
+ORDER BY l.variant_id
+`
+
+// Variants that share stock across at least two participating listings: the only ones a transfer can involve.
+func (q *Queries) SKUForecastCandidates(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, sKUForecastCandidates)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var variant_id string
+		if err := rows.Scan(&variant_id); err != nil {
+			return nil, err
+		}
+		items = append(items, variant_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const sKUForecastsToLabel = `-- name: SKUForecastsToLabel :many
+SELECT id::text AS id, variant_id::text AS variant_id, period_start, period_end, channel_codes, (period_end + interval '24 hours' <= $1::timestamptz)::boolean AS freeze
+FROM ai_sku_forecasts
+WHERE labeled_at IS NULL AND period_end <= $1::timestamptz
+ORDER BY period_start
+LIMIT $2::int
+`
+
+type SKUForecastsToLabelParams struct {
+	Now      pgtype.Timestamptz `json:"now"`
+	RowLimit int32              `json:"row_limit"`
+}
+
+type SKUForecastsToLabelRow struct {
+	ID           string             `json:"id"`
+	VariantID    string             `json:"variant_id"`
+	PeriodStart  pgtype.Timestamptz `json:"period_start"`
+	PeriodEnd    pgtype.Timestamptz `json:"period_end"`
+	ChannelCodes []string           `json:"channel_codes"`
+	Freeze       bool               `json:"freeze"`
+}
+
+// Forecasts whose period ended: provisional until 48 hours after the period start + 24h... frozen exactly once.
+func (q *Queries) SKUForecastsToLabel(ctx context.Context, arg SKUForecastsToLabelParams) ([]SKUForecastsToLabelRow, error) {
+	rows, err := q.db.Query(ctx, sKUForecastsToLabel, arg.Now, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SKUForecastsToLabelRow{}
+	for rows.Next() {
+		var i SKUForecastsToLabelRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.VariantID,
+			&i.PeriodStart,
+			&i.PeriodEnd,
+			&i.ChannelCodes,
+			&i.Freeze,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const sKUModeDecisionsToApply = `-- name: SKUModeDecisionsToApply :many
+SELECT d.variant_id::text AS variant_id
+FROM ai_sku_mode_decisions d
+LEFT JOIN variant_allocation_state vas ON vas.variant_id = d.variant_id
+LEFT JOIN allocation_plans pl ON pl.id = d.plan_id
+WHERE d.period_start = $1::timestamptz
+  AND d.recommended_mode <> COALESCE(vas.stock_mode, 'split')
+  AND COALESCE(pl.status, '') NOT IN ('applying', 'completed')
+  AND d.attempts < $2::int
+ORDER BY d.variant_id
+LIMIT $3::int
+`
+
+type SKUModeDecisionsToApplyParams struct {
+	PeriodStart pgtype.Timestamptz `json:"period_start"`
+	MaxAttempts int32              `json:"max_attempts"`
+	RowLimit    int32              `json:"row_limit"`
+}
+
+// Recommendations of one period that differ from the variant's current mode and have no plan running or finished.
+// max_attempts bounds the automatic retries; a person pressing "áp dụng" passes a large number.
+func (q *Queries) SKUModeDecisionsToApply(ctx context.Context, arg SKUModeDecisionsToApplyParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, sKUModeDecisionsToApply, arg.PeriodStart, arg.MaxAttempts, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var variant_id string
+		if err := rows.Scan(&variant_id); err != nil {
+			return nil, err
+		}
+		items = append(items, variant_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const sKUTransferUsedInPeriod = `-- name: SKUTransferUsedInPeriod :one
+SELECT EXISTS (
+  SELECT 1 FROM ai_sku_transfer_decisions d JOIN allocation_plans p ON p.id = d.plan_id
+  WHERE d.variant_id = $1::uuid AND d.period_start = $2::timestamptz
+    AND d.action = 'transfer' AND d.status <> 'rejected' AND p.status IN ('applying', 'completed')
+)::boolean AS used
+`
+
+type SKUTransferUsedInPeriodParams struct {
+	VariantID   pgtype.UUID        `json:"variant_id"`
+	PeriodStart pgtype.Timestamptz `json:"period_start"`
+}
+
+// True when a transfer for this variant and period has already started executing or finished.
+func (q *Queries) SKUTransferUsedInPeriod(ctx context.Context, arg SKUTransferUsedInPeriodParams) (bool, error) {
+	row := q.db.QueryRow(ctx, sKUTransferUsedInPeriod, arg.VariantID, arg.PeriodStart)
+	var used bool
+	err := row.Scan(&used)
+	return used, err
+}
+
+const sKUUnitsInPeriod = `-- name: SKUUnitsInPeriod :one
+SELECT COALESCE(sum(oi.quantity), 0)::bigint AS units
+FROM order_items oi
+JOIN orders o ON o.id = oi.order_id
+WHERE oi.variant_id = $1::uuid
+  AND o.channel_code = ANY($2::text[])
+  AND o.placed_at >= $3::timestamptz
+  AND o.placed_at < $4::timestamptz
+  AND o.status <> 'cancelled'
+`
+
+type SKUUnitsInPeriodParams struct {
+	VariantID    pgtype.UUID        `json:"variant_id"`
+	ChannelCodes []string           `json:"channel_codes"`
+	PeriodStart  pgtype.Timestamptz `json:"period_start"`
+	PeriodEnd    pgtype.Timestamptz `json:"period_end"`
+}
+
+func (q *Queries) SKUUnitsInPeriod(ctx context.Context, arg SKUUnitsInPeriodParams) (int64, error) {
+	row := q.db.QueryRow(ctx, sKUUnitsInPeriod,
+		arg.VariantID,
+		arg.ChannelCodes,
+		arg.PeriodStart,
+		arg.PeriodEnd,
+	)
+	var units int64
+	err := row.Scan(&units)
+	return units, err
+}
+
+const setSKUForecastProvisional = `-- name: SetSKUForecastProvisional :exec
+UPDATE ai_sku_forecasts SET actual_provisional = $1::bigint WHERE id = $2::uuid AND labeled_at IS NULL
+`
+
+type SetSKUForecastProvisionalParams struct {
+	Units int64       `json:"units"`
+	ID    pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) SetSKUForecastProvisional(ctx context.Context, arg SetSKUForecastProvisionalParams) error {
+	_, err := q.db.Exec(ctx, setSKUForecastProvisional, arg.Units, arg.ID)
+	return err
 }
 
 const syncHealthAttempts = `-- name: SyncHealthAttempts :many
@@ -690,12 +1690,14 @@ SELECT pv.id::text AS variant_id,
        COALESCE(sum(b.reserved), 0)::bigint AS reserved,
        COALESCE(sum(b.safety_buffer), 0)::bigint AS safety_buffer,
        COALESCE(pa.mode, 'shared')::text AS pos_mode,
-       COALESCE(pa.active_quota, 0)::bigint AS pos_quota
+       COALESCE(pa.active_quota, 0)::bigint AS pos_quota,
+       COALESCE(vas.stock_mode, 'split')::text AS stock_mode
 FROM product_variants pv
 LEFT JOIN inventory_balances b ON b.variant_id = pv.id
 LEFT JOIN variant_pos_allocations pa ON pa.variant_id = pv.id
+LEFT JOIN variant_allocation_state vas ON vas.variant_id = pv.id
 WHERE pv.id = $1::uuid
-GROUP BY pv.id, pv.sku, pa.mode, pa.active_quota
+GROUP BY pv.id, pv.sku, pa.mode, pa.active_quota, vas.stock_mode
 `
 
 type VariantAllocationInputsRow struct {
@@ -706,6 +1708,7 @@ type VariantAllocationInputsRow struct {
 	SafetyBuffer int64  `json:"safety_buffer"`
 	PosMode      string `json:"pos_mode"`
 	PosQuota     int64  `json:"pos_quota"`
+	StockMode    string `json:"stock_mode"`
 }
 
 // What the allocation proposal needs to know about one variant: stock and the POS share. Read-only.
@@ -720,6 +1723,7 @@ func (q *Queries) VariantAllocationInputs(ctx context.Context, variantID pgtype.
 		&i.SafetyBuffer,
 		&i.PosMode,
 		&i.PosQuota,
+		&i.StockMode,
 	)
 	return i, err
 }
@@ -771,6 +1775,71 @@ func (q *Queries) VariantChannelDailyUnits(ctx context.Context, arg VariantChann
 	return items, nil
 }
 
+const variantChannelPeriodUnits = `-- name: VariantChannelPeriodUnits :many
+SELECT o.channel_code,
+       (((o.placed_at AT TIME ZONE 'Asia/Ho_Chi_Minh') - interval '8 hours')::date) AS period,
+       sum(oi.quantity)::bigint AS units
+FROM order_items oi
+JOIN orders o ON o.id = oi.order_id
+WHERE oi.variant_id = $1::uuid
+  AND o.placed_at >= $2::timestamptz
+  AND o.placed_at < $3::timestamptz
+  AND o.status <> 'cancelled'
+GROUP BY o.channel_code, (((o.placed_at AT TIME ZONE 'Asia/Ho_Chi_Minh') - interval '8 hours')::date)
+ORDER BY o.channel_code, period
+`
+
+type VariantChannelPeriodUnitsParams struct {
+	VariantID pgtype.UUID        `json:"variant_id"`
+	Since     pgtype.Timestamptz `json:"since"`
+	Until     pgtype.Timestamptz `json:"until"`
+}
+
+type VariantChannelPeriodUnitsRow struct {
+	ChannelCode string      `json:"channel_code"`
+	Period      pgtype.Date `json:"period"`
+	Units       int64       `json:"units"`
+}
+
+// Units sold of one variant per channel per 24-hour period that starts at 08:00 Asia/Ho_Chi_Minh. The period is
+// labelled by the calendar day it starts on. Cancelled orders are not demand.
+func (q *Queries) VariantChannelPeriodUnits(ctx context.Context, arg VariantChannelPeriodUnitsParams) ([]VariantChannelPeriodUnitsRow, error) {
+	rows, err := q.db.Query(ctx, variantChannelPeriodUnits, arg.VariantID, arg.Since, arg.Until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []VariantChannelPeriodUnitsRow{}
+	for rows.Next() {
+		var i VariantChannelPeriodUnitsRow
+		if err := rows.Scan(&i.ChannelCode, &i.Period, &i.Units); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const variantFirstOrderAt = `-- name: VariantFirstOrderAt :one
+SELECT min(o.placed_at)::timestamptz AS first_order_at
+FROM order_items oi
+JOIN orders o ON o.id = oi.order_id
+WHERE oi.variant_id = $1::uuid
+  AND o.status <> 'cancelled'
+`
+
+// When this variant first sold. NULL for a product nobody has bought: there is no history, which is not the same
+// as a history of zeros.
+func (q *Queries) VariantFirstOrderAt(ctx context.Context, variantID pgtype.UUID) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, variantFirstOrderAt, variantID)
+	var first_order_at pgtype.Timestamptz
+	err := row.Scan(&first_order_at)
+	return first_order_at, err
+}
+
 const variantParticipatingListings = `-- name: VariantParticipatingListings :many
 SELECT l.id::text AS listing_id, c.code AS channel_code, c.status AS channel_status
 FROM channel_listings l
@@ -805,4 +1874,78 @@ func (q *Queries) VariantParticipatingListings(ctx context.Context, variantID pg
 		return nil, err
 	}
 	return items, nil
+}
+
+const variantSKUTransferListings = `-- name: VariantSKUTransferListings :many
+SELECT l.id::text AS listing_id, c.code AS channel_code, c.status AS channel_status,
+       COALESCE(l.target_quantity, -1)::bigint AS quota,
+       (l.target_quantity IS NOT NULL
+        AND COALESCE(l.target_version, 0) = COALESCE(b.version, 0)
+        AND COALESCE(l.target_allocation_revision, 0) = COALESCE(vas.current_revision, 0))::boolean AS in_sync
+FROM channel_listings l
+JOIN channels c ON c.id = l.channel_id
+LEFT JOIN inventory_balances b ON b.variant_id = l.variant_id
+LEFT JOIN variant_allocation_state vas ON vas.variant_id = l.variant_id
+WHERE l.variant_id = $1::uuid
+  AND l.allocation_state IN ('participating', 'joining')
+ORDER BY l.id
+`
+
+type VariantSKUTransferListingsRow struct {
+	ListingID     string `json:"listing_id"`
+	ChannelCode   string `json:"channel_code"`
+	ChannelStatus string `json:"channel_status"`
+	Quota         int64  `json:"quota"`
+	InSync        bool   `json:"in_sync"`
+}
+
+// The online listings that share one variant's stock, with each listing's current Core target quantity (its quota).
+// quota is -1 when neither is known; the caller must not guess it. in_sync is true when that target was computed
+// against the stock and the allocation revision as they are now: only then can the inventory preview adjust it.
+func (q *Queries) VariantSKUTransferListings(ctx context.Context, variantID pgtype.UUID) ([]VariantSKUTransferListingsRow, error) {
+	rows, err := q.db.Query(ctx, variantSKUTransferListings, variantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []VariantSKUTransferListingsRow{}
+	for rows.Next() {
+		var i VariantSKUTransferListingsRow
+		if err := rows.Scan(
+			&i.ListingID,
+			&i.ChannelCode,
+			&i.ChannelStatus,
+			&i.Quota,
+			&i.InSync,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const variantUnitsSince = `-- name: VariantUnitsSince :one
+SELECT COALESCE(sum(oi.quantity), 0)::bigint AS units
+FROM order_items oi
+JOIN orders o ON o.id = oi.order_id
+WHERE oi.variant_id = $1::uuid
+  AND o.placed_at >= $2::timestamptz
+  AND o.status <> 'cancelled'
+`
+
+type VariantUnitsSinceParams struct {
+	VariantID pgtype.UUID        `json:"variant_id"`
+	Since     pgtype.Timestamptz `json:"since"`
+}
+
+// Units of one variant sold since a moment (the period start). Used to refuse advice built on a stale start.
+func (q *Queries) VariantUnitsSince(ctx context.Context, arg VariantUnitsSinceParams) (int64, error) {
+	row := q.db.QueryRow(ctx, variantUnitsSince, arg.VariantID, arg.Since)
+	var units int64
+	err := row.Scan(&units)
+	return units, err
 }

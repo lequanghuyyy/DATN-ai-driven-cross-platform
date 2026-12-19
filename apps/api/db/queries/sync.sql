@@ -70,8 +70,11 @@ WHERE (sqlc.narg(channel_filter)::text::uuid IS NULL OR channel_id = sqlc.narg(c
 GROUP BY state;
 
 -- name: CountSyncJobsByStatus :many
+-- Scoped like the event counts beside it: with a channel filter the jobs are that channel's
+-- too, otherwise the two halves of one metrics response described different populations.
 SELECT status, count(*)::bigint AS total
 FROM sync_jobs
+WHERE (sqlc.narg(channel_filter)::text::uuid IS NULL OR channel_id=sqlc.narg(channel_filter)::text::uuid)
 GROUP BY status;
 
 -- name: ClaimSyncEvents :many
@@ -249,6 +252,20 @@ WHERE (sqlc.narg(variant_id)::text::uuid IS NULL OR l.variant_id=sqlc.narg(varia
   AND (l.pushed_version<b.version OR l.pushed_allocation_revision<s.current_revision)
   AND NOT EXISTS (SELECT 1 FROM allocation_plans p WHERE p.variant_id=l.variant_id
       AND p.status IN ('applying','paused','blocked'))
+  -- Back off a listing whose push for THIS snapshot keeps failing, is deferred, or is skipped.
+  -- Without it every failure came straight back on the next 5-second tick, forever, and each
+  -- non-simulated listing wrote a fresh "skipped" row on every tick. The wait doubles from 5s
+  -- per recorded attempt up to 5 minutes; a new snapshot version starts over.
+  AND NOT EXISTS (
+      SELECT 1 FROM (
+          SELECT count(*) AS tries, max(a.started_at) AS last_at
+          FROM inventory_poll_attempts a
+          WHERE a.listing_id=l.id AND a.snapshot_version=b.version
+            AND a.status IN ('failed','skipped','deferred')
+      ) f
+      WHERE f.tries>0
+        AND f.last_at > clock_timestamp()
+            - make_interval(secs => LEAST(300.0, 5.0 * power(2, LEAST(f.tries,6)-1))))
 ORDER BY l.variant_id, c.code, l.id;
 
 -- name: RecordListingTarget :one
