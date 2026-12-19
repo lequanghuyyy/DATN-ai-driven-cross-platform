@@ -1,0 +1,62 @@
+{
+ "schema_version": "sku24h.lgbm.v1",
+ "family": "lgbm_poisson_nb2",
+ "columns": [
+  "log_mean7",
+  "log_mean28",
+  "log_lag1",
+  "log_lag7",
+  "share_sold28",
+  "log_periods",
+  "log_lag2",
+  "log_lag3",
+  "log_lag4",
+  "log_lag5",
+  "log_lag6",
+  "log_mean14",
+  "log_same_wd",
+  "log_std7",
+  "log_std28",
+  "log_max7",
+  "log_max28",
+  "nz7",
+  "days_since_sale",
+  "trend",
+  "log_ewm",
+  "weekday"
+ ],
+ "sha256": "6ca9c64c7dc1ed963a2f1cd03baf7d05b8735a2e41f007855f368d8068de1179",
+ "dispersion": {
+  "lgbm": [
+   -0.25061805625310657,
+   -0.49552144829753886
+  ],
+  "mean7": [
+   -0.08208188849227852,
+   -0.388882233345005
+  ],
+  "poisson": [
+   -0.19057625010148244,
+   -0.47121174253525694
+  ]
+ },
+ "meta": {
+  "source": "hm",
+  "label": "ai01_protocol_2026-12-19",
+  "booster_file": "lgbm.txt",
+  "num_trees": 1024,
+  "feature_dtype": "float32",
+  "dispersion_file": "phan_tan.json",
+  "dispersion_sha256": "a768f2b7ada4cae58efb47c0b3e4d119d8dcc312cf27ad986492a171e8232a21",
+  "dispersion_form": {
+   "lgbm": "mu",
+   "mean7": "mu",
+   "poisson": "mu"
+  },
+  "research_names": {
+   "lgbm": "lgbm",
+   "mean7": "tb7",
+   "poisson": "pois"
+  }
+ }
+}

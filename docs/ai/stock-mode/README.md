@@ -101,15 +101,17 @@ Giao diện: trang **Trợ lý AI**, tab **Tồn chung / chia riêng** (`apps/se
 
 ## 5. Cài mô hình LightGBM
 
-Thư mục `apps/ai/models/` không nằm trong git (như mô hình Poisson 24 giờ). Trên mỗi máy chạy dịch vụ dự báo:
+Mô hình đã nằm sẵn trong git: `apps/ai/models/sku24h_lgbm_hm.txt` (khoảng 7 MB) và `sku24h_lgbm_hm.json` (cột, sha256, độ phân tán), cạnh mô hình Poisson 24 giờ `sku24h_hm.json`. Pull về rồi chạy dịch vụ dự báo là có; `GET /health` phải liệt kê `"lgbm_nb"` trong `sku24h_methods`. Các tệp khác trong `apps/ai/models/` không được commit.
+
+Chỉ cần lệnh cài khi thay bằng một mô hình huấn luyện lại (nguồn: `ml-forecasting/ai01/out/hm_models/lgbm.txt` và `phan_tan.json`):
 
 ```bash
 cd apps/ai
 python -m forecast.sku24h.install_lgbm --booster <đường dẫn>/lgbm.txt --dispersion <đường dẫn>/phan_tan.json
-# rồi khởi động lại dịch vụ dự báo; GET /health phải liệt kê "lgbm_nb" trong sku24h_methods
+# rồi khởi động lại dịch vụ dự báo
 ```
 
-Hai tệp nguồn là kết quả huấn luyện của nghiên cứu: `ml-forecasting/ai01/out/hm_models/lgbm.txt` (khoảng 7 MB) và `phan_tan.json`. Lệnh cài từ chối mô hình sai cột hoặc sai mục tiêu.
+Lệnh cài từ chối mô hình sai cột hoặc sai mục tiêu.
 
 **Không cài thì vẫn chạy được:** luật dùng trung bình 7 ngày với độ phân tán NB (`dispersion_hm.json`, có trong git), và lựa chọn LightGBM trong cài đặt bị khoá kèm lý do. Theo kết quả test (mục 7), hai cách cho kết quả gần như nhau.
 

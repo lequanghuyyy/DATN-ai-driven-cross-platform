@@ -28,10 +28,16 @@ evidence/mobile/
 # Locally installed agent skill bundles (tooling only, not app source)
 /.agents/
 apps/ai/artifacts/**/*.joblib
+# Ngoại lệ: mô hình giám sát đồng bộ mà dịch vụ nạp mặc định (được kiểm sha256 theo iforest.json trước khi mở pickle).
+!apps/ai/artifacts/sync_health/iforest.joblib
 **/__pycache__/
 .pytest_cache/
 apps/ai/data/
-apps/ai/models/
+# Mô hình 24 giờ: chỉ commit đúng các tệp dịch vụ dự báo nạp mặc định (forecast/sku24h/serve24.py); các bản thử khác giữ ở máy.
+apps/ai/models/*
+!apps/ai/models/sku24h_hm.json
+!apps/ai/models/sku24h_lgbm_hm.txt
+!apps/ai/models/sku24h_lgbm_hm.json
 apps/ai/results/
 # AI-03 generated test reports and archived run snapshots
 /docs/ai/listing-allocation/ai03/**/AI03-*-results*.json
