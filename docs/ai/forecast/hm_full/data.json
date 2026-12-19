@@ -1,0 +1,25 @@
+{
+  "duckdb": "2.0.1",
+  "rows": 31788324,
+  "articles": 105542,
+  "products": 47224,
+  "with_sales": 104547,
+  "units_by_channel": [
+    9408462,
+    22379862
+  ],
+  "start": "2018-09-20",
+  "end": "2020-09-22",
+  "days": 734,
+  "min_history": 7,
+  "max_units": 2733,
+  "article_days_with_sales": 7443545,
+  "eligible_ever": 103880,
+  "check_183": {
+    "articles": 183,
+    "calendar_cells": 134322,
+    "differences": 0,
+    "units": 199838
+  },
+  "matrix_sha256": "c255f84d25d7b2c18c90089321aa64a16ffb3ccf32e800c3cf3fac2ad7a43564"
+}
