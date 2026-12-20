@@ -28,6 +28,7 @@ Các phần đã làm trong đợt sửa:
 - Đổi chỗ mục 6.2 và 6.3.
 - Chia tài liệu tham khảo thành nhóm Tiếng Việt và Tiếng Anh.
 - Thêm ảnh giao diện vào Phụ lục F.
+- Chương 1: thêm trích dẫn về độ trễ đồng bộ (Nhanh.vn, Sapo) và giới thiệu hai bộ dữ liệu H&M, M5 trước Bảng 1.2.
 
 ## Việc còn lại
 
@@ -36,6 +37,7 @@ Các phần đã làm trong đợt sửa:
 - [ ] **Huy:** đối chiếu nội dung phần đồng bộ với code.
 - [ ] Hỏi thầy Vang có cần Mẫu 4-1 không, vì template CNTT của khoa chỉ có Mẫu 4-2. Nếu không cần thì xóa trang đó.
 - [ ] Kiểm tra đạo văn, kết quả phải dưới 20%.
+- [ ] Hỏi khoa có cần nộp kèm đĩa CD hoặc USB không. Template của khoa có Mẫu 10 là nhãn đĩa CD.
 - [ ] Ký tay vào bản in ở Lời cảm ơn và Lời cam đoan. Không dùng chữ ký đánh máy.
 - [ ] Nếu chụp lại ảnh giao diện thì sửa ngày ghi trong Phụ lục F. Ảnh hiện tại chụp trên dữ liệu demo ngày 20/12/2026.
 
