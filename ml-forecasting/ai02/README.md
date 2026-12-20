@@ -14,6 +14,7 @@ Dùng lại dữ liệu, mô hình và máy mô phỏng của `../ai01` (cần `
 | 5. Chạy thử báo cáo trên validation | `python b4_bao_cao.py thu` | `out/THU_BAO_CAO_VAL.md` |
 | 6. Khoá | `python khoa.py` | `out/KHOA_PROTOCOL.json` (từ chối nếu đã có tệp test) |
 | 7. Test, một lần | `bash chay_test.sh` (kiểm mã băm trước) | `out/KET_QUA_TEST.md`, `out/ket_qua_test.json`, `out/ti_le_test.json` |
+| Ca đối chiếu cho sản phẩm | `python xuat_golden_chia.py <tệp ra>` | 600 ca của `alloc_opt` (chia tối ưu theo dự báo) cho `apps/api/internal/modules/ai/testdata/stock_split_golden.json`; bản Go `ForecastSplit` phải ra đúng từng cái |
 
 ## Tệp
 

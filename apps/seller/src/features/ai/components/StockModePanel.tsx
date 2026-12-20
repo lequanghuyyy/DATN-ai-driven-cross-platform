@@ -51,10 +51,21 @@ const applyErrors: Record<string, string> = {
 };
 const applyError = (code?: string) => (code ? (applyErrors[code] ?? code) : '');
 
+/** A product that is split, stays split, and whose channels hold parts that differ from today's (AI-02). */
+export const isResplit = (item: AiStockModeItem) => Boolean(item.resplit) && item.current_mode === 'split' && item.recommended_mode === 'split';
+
+/** "Shopify 0 → 7, Lazada 8 → 1": each channel's part now and today's part, for a resplit. */
+export function partsChange(item: AiStockModeItem): string {
+  return item.channels
+    .map((channel) => `${channelCodeLabel(channel.channel)} ${fmt0(channel.quota_now)} → ${fmt0(channel.quota_if_split ?? channel.quota_now)}`)
+    .join(', ');
+}
+
 /** The few words that sit under the recommended mode in the table. */
 function shortReason(item: AiStockModeItem): string {
   switch (item.reason) {
     case 'cost_rule':
+      if (isResplit(item)) return 'giữ chia riêng, chia lại phần';
       if (item.recommended_mode === 'split') return 'sắp hết, dễ bán trùng';
       return (item.sell_out_chance ?? 0) < 0.05 ? 'hàng còn nhiều' : 'chia ra mất đơn nhiều hơn';
     case 'insufficient_history': return 'chưa đủ dữ liệu để đoán';
@@ -73,7 +84,11 @@ export function reasonSentence(item: AiStockModeItem): string {
     case 'cost_rule': {
       const sellOut = chance(item.sell_out_chance ?? 0);
       if (item.recommended_mode === 'split') {
-        return `Chỉ còn ${stock} mà AI đoán bán khoảng ${expected} trong 24 giờ: khả năng bán hết là ${sellOut}. Một đơn mất khoảng ${delayText(item.delay_seconds)} mới tới được các kênh khác, nên hai kênh dễ cùng bán cái cuối. Chia riêng để không bán trùng.`;
+        const split = `Chỉ còn ${stock} mà AI đoán bán khoảng ${expected} trong 24 giờ: khả năng bán hết là ${sellOut}. Một đơn mất khoảng ${delayText(item.delay_seconds)} mới tới được các kênh khác, nên hai kênh dễ cùng bán cái cuối. Chia riêng để không bán trùng.`;
+        if (!isResplit(item)) return split;
+        if (item.status === 'in_effect') return `${split} Phần của từng kênh đã được chia lại theo sức bán hôm nay. Lúc AI tính: ${partsChange(item)}; khi áp dụng, phần được chia theo tồn lúc đó.`;
+        if (item.status === 'applying') return `${split} Đang chia lại phần của từng kênh theo sức bán hôm nay (${partsChange(item)}).`;
+        return `${split} Sản phẩm đã chia riêng từ trước, nhưng phần của từng kênh đã lệch so với sức bán hôm nay (${partsChange(item)}). Chia lại để hàng không nằm yên ở kênh bán chậm trong khi kênh bán chạy đã hết phần.`;
       }
       if ((item.sell_out_chance ?? 0) < 0.05) {
         return `Còn ${stock}, AI đoán bán khoảng ${expected} trong 24 giờ: khả năng bán hết là ${sellOut}, nên gần như không thể bán trùng. Để chung thì kênh nào cũng bán được đến cái cuối.`;
@@ -106,7 +121,7 @@ function ModeChip({ mode, strong = false }: { mode: AiStockMode; strong?: boolea
 function ModeGuide() {
   const cards: { mode: AiStockMode; example: string; good: string; bad: string }[] = [
     { mode: 'shared', example: 'Còn 10 cái: Shopify hiện 10, Lazada cũng hiện 10.', good: 'Không kênh nào hết hàng sớm.', bad: 'Hai kênh có thể cùng bán cái cuối (bán trùng).' },
-    { mode: 'split', example: 'Còn 10 cái: Shopify giữ 7, Lazada giữ 3.', good: 'Không bán trùng.', bad: 'Kênh hết phần phải ngừng bán dù kênh kia còn hàng.' },
+    { mode: 'split', example: 'Còn 10 cái: Shopify giữ 7, Lazada giữ 3.', good: 'Không bán trùng. Mỗi sáng AI tính lại phần của từng kênh theo sức bán.', bad: 'Trong ngày, kênh hết phần phải ngừng bán dù kênh kia còn hàng.' },
   ];
   return (
     <div className="grid gap-3 sm:grid-cols-2" role="group" aria-label="Hai chế độ tồn kho">
@@ -214,6 +229,7 @@ export function StockModePanel({ canApply = false, onOpenSettings }: { canApply?
 
   const items = data?.items ?? [];
   const pending = items.filter(needsChange);
+  const resplits = pending.filter(isResplit).length;
   const counts: Record<Filter, number> = {
     all: items.length,
     change: pending.length,
@@ -307,7 +323,9 @@ export function StockModePanel({ canApply = false, onOpenSettings }: { canApply?
                 <StatTile icon="inventory_2" label="Sản phẩm được xét" value={fmt0(data.summary.total)} detail="đang bán trên 2 đến 4 kênh" />
                 <StatTile icon="layers" label="Đang tồn chung" value={fmt0(data.summary.shared_now)} detail={`${fmt0(data.summary.split_now)} sản phẩm đang chia riêng`} />
                 <StatTile icon="swap_horiz" label="AI gợi ý đổi" value={fmt0(pending.length)} tone={pending.length > 0 ? 'warn' : 'good'}
-                  detail={pending.length > 0 ? `${fmt0(data.summary.to_shared)} sang tồn chung · ${fmt0(data.summary.to_split)} sang chia riêng` : 'không có gì cần đổi'} />
+                  detail={pending.length > 0
+                    ? `${fmt0(data.summary.to_shared)} sang tồn chung · ${fmt0(data.summary.to_split)} sang chia riêng${data.summary.resplit > 0 ? ` · ${fmt0(data.summary.resplit)} chia lại phần` : ''}`
+                    : 'không có gì cần đổi'} />
                 <StatTile icon="task_alt" label="Đã đúng gợi ý" value={fmt0(data.summary.in_effect)}
                   detail={data.summary.applying > 0 ? `${fmt0(data.summary.applying)} sản phẩm đang được cập nhật` : 'chế độ đang dùng trùng với gợi ý'} />
               </StatRow>
@@ -334,7 +352,7 @@ export function StockModePanel({ canApply = false, onOpenSettings }: { canApply?
               {confirmAll ? (
                 <div role="alertdialog" aria-label="Xác nhận áp dụng tất cả" className="flex flex-wrap items-center gap-3 rounded-card border border-carbon bg-pure-white px-4 py-3">
                   <p className="min-w-0 flex-1 font-body text-body-sm text-on-surface">
-                    Đổi chế độ cho <strong>{fmt0(pending.length)} sản phẩm</strong>? Số lượng hiển thị trên các kênh bán của những sản phẩm này sẽ được cập nhật.
+                    {resplits > 0 ? 'Đổi chế độ hoặc chia lại phần cho ' : 'Đổi chế độ cho '}<strong>{fmt0(pending.length)} sản phẩm</strong>? Số lượng hiển thị trên các kênh bán của những sản phẩm này sẽ được cập nhật.
                   </p>
                   <Button size="sm" loading={busy === 'all'} loadingLabel="Đang gửi…" onClick={() => void applyAll()}>Xác nhận</Button>
                   <Button size="sm" variant="ghost" disabled={busy === 'all'} onClick={() => setConfirmAll(false)}>Huỷ</Button>
@@ -415,6 +433,11 @@ export function StockModePanel({ canApply = false, onOpenSettings }: { canApply?
               </p>
               <p>Vì vậy phần lớn sản phẩm còn nhiều hàng sẽ được gợi ý tồn chung; chỉ sản phẩm sắp hết mà bán chạy mới được gợi ý chia riêng. Độ trễ càng dài thì càng nhiều sản phẩm cần chia.</p>
               <p>
+                Sản phẩm đang chia riêng thì mỗi sáng AI tính lại phần theo dự báo: mỗi kênh giữ ít nhất 1 cái khi đủ hàng, rồi từng cái còn lại về kênh có khả năng bán được nó cao nhất.
+                Phần lệch thì sản phẩm hiện &quot;Nên chia lại&quot;: AI tự chia lại nếu đang bật tự áp dụng mỗi sáng, còn không thì chờ bạn bấm &quot;Chia lại phần&quot;. Sản phẩm có hàng đang giữ lại, không bày lên kênh, thì không được đề nghị chia lại (cả tự động lẫn bằng nút), để số hàng đó không bị bày lại lên kênh.
+                Không chia lại thì kênh đã bán hết phần sẽ đứng bán tới lần nhập hàng sau, trong khi hàng vẫn nằm ở kênh bán chậm. Trong mô phỏng của nghiên cứu AI-02, chỉ riêng việc chia lại mỗi sáng đã giảm thiệt hại từ 5,9 xuống 0,22 điểm (dữ liệu H&amp;M).
+              </p>
+              <p>
                 Cách tính này được chọn và thử trên dữ liệu bán lẻ công khai (H&amp;M và M5), với tồn kho, giờ đặt đơn và độ trễ là mô phỏng. Trong thử nghiệm đó nó giảm mạnh số cái bán trùng so với luôn để tồn chung.
                 Nó chưa được kiểm chứng trên đơn thật của shop, nên hãy xem đây là gợi ý có căn cứ, không phải cam kết.
               </p>
@@ -429,6 +452,7 @@ export function StockModePanel({ canApply = false, onOpenSettings }: { canApply?
 
 function RowStatus({ item, mayApply, busy, onApply }: { item: AiStockModeItem; mayApply: boolean; busy: string | null; onApply: () => void }) {
   const target = modeLabel[item.recommended_mode].toLowerCase();
+  const resplit = isResplit(item);
   const button = (label: string) => (
     <Button size="sm" variant="secondary" disabled={busy !== null} loading={busy === item.variant_id} loadingLabel="Đang gửi…"
       aria-label={`${label} cho ${item.sku}`} onClick={onApply}>{label}</Button>
@@ -437,7 +461,11 @@ function RowStatus({ item, mayApply, busy, onApply }: { item: AiStockModeItem; m
     return (
       <div className="grid justify-items-start gap-1">
         <StatusBadge tone="success">Đã đúng</StatusBadge>
-        {item.applied_at ? <p className="font-body text-caption text-graphite">{item.applied_by === 'auto' ? 'AI tự đổi' : 'Đã áp dụng'} lúc {clock(item.applied_at)}</p> : null}
+        {item.applied_at ? (
+          <p className="font-body text-caption text-graphite">
+            {resplit ? (item.applied_by === 'auto' ? 'AI tự chia lại' : 'Đã chia lại') : (item.applied_by === 'auto' ? 'AI tự đổi' : 'Đã áp dụng')} lúc {clock(item.applied_at)}
+          </p>
+        ) : null}
       </div>
     );
   }
@@ -445,14 +473,14 @@ function RowStatus({ item, mayApply, busy, onApply }: { item: AiStockModeItem; m
     return (
       <div className="grid justify-items-start gap-1">
         <StatusBadge live>Đang cập nhật kênh</StatusBadge>
-        <p className="font-body text-caption text-graphite">Đang đổi sang {target}</p>
+        <p className="font-body text-caption text-graphite">{resplit ? 'Đang chia lại phần' : `Đang đổi sang ${target}`}</p>
       </div>
     );
   }
   if (item.status === 'failed') {
     return (
       <div className="grid justify-items-start gap-1.5">
-        <StatusBadge tone="danger">Chưa đổi được</StatusBadge>
+        <StatusBadge tone="danger">{resplit ? 'Chưa chia lại được' : 'Chưa đổi được'}</StatusBadge>
         <p className="max-w-56 font-body text-caption text-badge-blocked-text">{applyError(item.last_error)}</p>
         {mayApply ? button('Thử lại') : null}
       </div>
@@ -460,8 +488,8 @@ function RowStatus({ item, mayApply, busy, onApply }: { item: AiStockModeItem; m
   }
   return (
     <div className="grid justify-items-start gap-1.5">
-      <StatusBadge tone="warning">Nên đổi</StatusBadge>
-      {mayApply ? button(`Đổi sang ${target}`) : null}
+      <StatusBadge tone="warning">{resplit ? 'Nên chia lại' : 'Nên đổi'}</StatusBadge>
+      {mayApply ? button(resplit ? 'Chia lại phần' : `Đổi sang ${target}`) : null}
     </div>
   );
 }
@@ -498,7 +526,7 @@ function Detail({ item }: { item: AiStockModeItem }) {
           <table className="w-full text-left font-body text-body-sm">
             <caption className="sr-only">Số lượng của {item.sku} trên từng kênh</caption>
             <thead>
-              <tr className="text-caption text-graphite"><th className="py-1 pr-3 font-semibold">Kênh</th><th className="py-1 pr-3 font-semibold">Tỉ lệ bán gần đây</th><th className="py-1 pr-3 font-semibold">Đang hiện</th><th className="py-1 font-semibold">Nếu chia riêng</th></tr>
+              <tr className="text-caption text-graphite"><th className="py-1 pr-3 font-semibold">Kênh</th><th className="py-1 pr-3 font-semibold">Tỉ lệ bán gần đây</th><th className="py-1 pr-3 font-semibold">Lúc AI tính</th><th className="py-1 font-semibold">{item.recommended_mode === 'split' ? 'Phần chia hôm nay' : 'Nếu chia riêng'}</th></tr>
             </thead>
             <tbody>
               {item.channels.map((channel) => (
@@ -511,7 +539,9 @@ function Detail({ item }: { item: AiStockModeItem }) {
               ))}
             </tbody>
           </table>
-          <p className="font-body text-caption text-graphite">Nếu tồn chung, kênh nào cũng hiện {fmt0(item.stock)} cái.</p>
+          <p className="font-body text-caption text-graphite">
+            &quot;Lúc AI tính&quot; là số kênh đang hiện lúc 8:00 (hoặc lúc bấm Tính lại). Nếu tồn chung, kênh nào cũng hiện {fmt0(item.stock)} cái. Phần chia tính theo dự báo: mỗi kênh 1 cái trước (khi đủ hàng), rồi từng cái còn lại về kênh dễ bán được nó nhất.
+          </p>
         </div>
       </div>
       <p className="font-body text-caption text-graphite">

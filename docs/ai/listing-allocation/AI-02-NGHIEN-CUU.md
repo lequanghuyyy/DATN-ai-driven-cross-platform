@@ -4,7 +4,7 @@ Làm ngày 20/12/2026. Quy tắc chọn được viết và khoá (mã băm) tr�
 
 ## 1. Tóm tắt
 
-1. **Cách sản phẩm đang giữ phần làm mất nhiều hàng.** Khi một SKU đang chia riêng, sản phẩm không bao giờ chia lại: kênh nào bán hết phần thì đứng ở 0 tới lần nhập hàng sau, dù kênh khác còn hàng. Trên test, cách này tốn **5,9 điểm** (H&M) và **7,1–9,8 điểm** (M5) trên 1.000 cái khách muốn mua. Luôn tồn chung, tức không làm gì, chỉ tốn 0,77 và 1,95–2,29 điểm.
+1. **Cách sản phẩm giữ phần (trước bản sửa 20/12/2026) làm mất nhiều hàng.** Khi một SKU đang chia riêng, sản phẩm không bao giờ chia lại: kênh nào bán hết phần thì đứng ở 0 tới lần nhập hàng sau, dù kênh khác còn hàng. Trên test, cách này tốn **5,9 điểm** (H&M) và **7,1–9,8 điểm** (M5) trên 1.000 cái khách muốn mua. Luôn tồn chung, tức không làm gì, chỉ tốn 0,77 và 1,95–2,29 điểm.
 2. **Đề xuất:** mỗi sáng chia lại phần cho các kênh theo dự báo, và trong ngày khi một kênh còn ≤ 2 chiếc thì tự chuyển hàng từ kênh còn nhiều sang. Chi phí còn **0,14** (H&M) và **0,49–0,58** (M5): thấp hơn sản phẩm hiện tại 14–43 lần, thấp hơn luôn tồn chung 3,6–5,6 lần. Số cái bán vượt ít hơn luôn tồn chung 8–13 lần. Số lần ghi lên kênh còn ít hơn luôn tồn chung.
 3. **AI-02 hiện có** (mỗi sáng gợi ý chuyển tối đa 2 chiếc, quản trị viên duyệt) chỉ gỡ được khoảng một nửa thiệt hại (2,9 điểm H&M; 3,7–5,6 điểm M5), dù trong mô phỏng đã coi mọi gợi ý được duyệt ngay.
 4. **Phần lớn lợi ích đến từ việc chia lại mỗi sáng.** Chỉ cần chia lại mỗi sáng, chưa chuyển trong ngày, chi phí đã còn 0,22 (H&M) và 0,71–0,78 (M5). Chuyển sớm trong ngày giảm thêm 25–38% nữa.
@@ -76,7 +76,7 @@ Với hệ số 1 và hệ số 10 (bán trùng tính nhẹ hơn hoặc nặng h
 
 ## 5. Ý nghĩa cho sản phẩm
 
-1. **Phải sửa trước tiên: chia lại mỗi sáng cho SKU đang chia riêng.** Hiện tại `applyPendingStockModes` chỉ áp dụng khi khuyến nghị **khác** chế độ đang chạy (`SKUModeDecisionsToApply`: `recommended_mode <> stock_mode`; `ApplyStockMode` trả về ngay khi `in_effect`). Vì vậy SKU ở chế độ chia riêng giữ mãi phần cũ. Chỉ cần mỗi sáng tính lại phần theo dự báo (cùng tỉ lệ AI-01 đang lưu) và áp dụng, chi phí giảm từ 5,9 xuống khoảng 0,22 (H&M). Đây cũng là điều AI-01 đã giả định khi báo cáo con số 0,231: **con số đó chỉ đúng khi sản phẩm có bước chia lại mỗi sáng.**
+1. **Phải sửa trước tiên: chia lại mỗi sáng cho SKU đang chia riêng.** *(Đã làm ngày 20/12/2026: sản phẩm chia lại theo dự báo, đúng cấu hình `Q|toiuu|khong|lgbm_nb@20`; xem `docs/ai/stock-mode/README.md` mục 2–3. Đoạn dưới đây tả lỗi trước khi sửa.)* Hiện tại `applyPendingStockModes` chỉ áp dụng khi khuyến nghị **khác** chế độ đang chạy (`SKUModeDecisionsToApply`: `recommended_mode <> stock_mode`; `ApplyStockMode` trả về ngay khi `in_effect`). Vì vậy SKU ở chế độ chia riêng giữ mãi phần cũ. Chỉ cần mỗi sáng tính lại phần theo dự báo (cùng tỉ lệ AI-01 đang lưu) và áp dụng, chi phí giảm từ 5,9 xuống khoảng 0,22 (H&M). Đây cũng là điều AI-01 đã giả định khi báo cáo con số 0,231: **con số đó chỉ đúng khi sản phẩm có bước chia lại mỗi sáng.**
 2. **Sau đó: tự chuyển trong ngày khi một kênh còn ≤ 2 chiếc.** Giảm thêm 25–38%. Cần cơ chế tự động (không chờ duyệt), đọc lại tồn của kênh trước khi cộng sang kênh nhận, như bộ thực thi chuyển phần của AI-02 đang làm cho từng lần duyệt.
 3. **Chuyển buổi sáng có duyệt (AI-02 hiện có)** nên để làm công cụ phụ cho quản trị viên. Riêng nó không đủ.
 4. Mô hình dự báo đơn giản (trung bình 7 ngày + nhị thức âm) đã đủ cho phần chia; LightGBM chỉ hơn rất ít.
@@ -84,7 +84,7 @@ Với hệ số 1 và hệ số 10 (bán trùng tính nhẹ hơn hoặc nặng h
 ## 6. Hạn chế
 
 1. Tồn, lịch nhập, giờ đặt, độ trễ và sự cố là giả lập. Chưa đo trên kênh thật.
-2. Chuyển trong ngày được mô phỏng là tự động và đúng luật. Sản phẩm chưa có cơ chế này.
+2. Chuyển trong ngày được mô phỏng là tự động và đúng luật. Sản phẩm chưa có cơ chế này (chia lại mỗi sáng thì đã có từ 20/12/2026).
 3. AI-02 hiện có được mô phỏng như được duyệt ngay lúc 8:00, nên con số của nó là cận trên.
 4. M5 là hàng tạp hoá và nơi bán là cửa hàng. H&M chỉ có 2 kênh. Tỉ lệ bán giữa các nơi là thật.
 5. Khách bị chặn không quay lại, không sang kênh khác.
