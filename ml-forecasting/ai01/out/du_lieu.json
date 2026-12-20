@@ -1,0 +1,78 @@
+{
+ "hm": {
+  "nguon": "daily_article_channel.parquet",
+  "sha256": "6cb41661aea8e75d7c5af632c907153501b605d1922e4edbda5b2a4fd8e76acf",
+  "ngay": [
+   "2018-09-20",
+   "2020-09-22"
+  ],
+  "so_ngay": 734,
+  "cua_so_chon": [
+   "2020-05-06",
+   "2020-06-30"
+  ],
+  "validation": [
+   "2020-07-01",
+   "2020-07-28"
+  ],
+  "test": [
+   "2020-07-29",
+   "2020-09-22"
+  ],
+  "ma_mo_phong": 8505,
+  "ma_train_them": 6000,
+  "cum_san_pham_mo_phong": 4637,
+  "ti_le_noi_1_trong_cua_so_chon": 0.30746074699404113,
+  "quy_tac_chon": "TB >= 0.2/ngay va moi noi ban >= 3 cai trong cua so chon; them 6000 ma ngau nhien (seed 20261219) chi de train"
+ },
+ "m5": {
+  "nguon": "m5.zip/sales_train_evaluation.csv",
+  "sha256": "cc704ba15d6802f8262e6ec7d4c6041e4ad6366a94365e8c84f721e450eed774",
+  "ngay_d": [
+   1100,
+   1941
+  ],
+  "so_ngay": 842,
+  "cua_so_chon_d": [
+   1802,
+   1857
+  ],
+  "validation_d": [
+   1858,
+   1885
+  ],
+  "test_d": [
+   1886,
+   1941
+  ],
+  "khong_doc": "d_1942..d_1969 (sales_test_evaluation.csv) de danh, chua mo",
+  "shop": {
+   "CA": {
+    "noi_ban": [
+     "CA_1",
+     "CA_2",
+     "CA_3",
+     "CA_4"
+    ],
+    "ma_mo_phong": 2473
+   },
+   "TX": {
+    "noi_ban": [
+     "TX_1",
+     "TX_2",
+     "TX_3"
+    ],
+    "ma_mo_phong": 2577
+   },
+   "WI": {
+    "noi_ban": [
+     "WI_1",
+     "WI_2",
+     "WI_3"
+    ],
+    "ma_mo_phong": 2566
+   }
+  },
+  "quy_tac_chon": "TB >= 0.2/ngay va moi cua hang >= 3 cai trong cua so chon"
+ }
+}

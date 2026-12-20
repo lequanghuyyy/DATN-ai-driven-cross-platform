@@ -1,0 +1,35 @@
+{
+ "khoa_luc": "2026-12-19 09:32:56",
+ "chua_co_tep_test": true,
+ "sha256": {
+  "PROTOCOL.md": "2ec395acf17af3f829e4e8bc20107b6d6231b7d8518d407f5dcd95119f7aafba",
+  "a1_du_lieu.py": "02207b3cab57cafe56b01aa046f95ef8b76e33f707383160387ad6107db3c4ae",
+  "a2_train.py": "2fafd48b1527a028fd9c69703edff3de2760df277c6db704654c92897ed73e77",
+  "a3_mo_phong.py": "46fece8d834ca2081c157923a393950f0d8ae4719731bcbfbd4bc3f88f6018d3",
+  "a4_bao_cao.py": "57838540d567a0e53ea0e6d5f91b26f0b999c0f228798c23966d9d6fafc68896",
+  "may_mo_phong.py": "15b20f496775db524b9098d402ff806a7772df3cbe42838c6cc60953a7691a14",
+  "kiem_may_mo_phong.py": "2ae217106382b8d199787e1c492ed6f43917766f53608a984715afb3fcc3f298",
+  "kiem_dac_trung.py": "e284da10fd062f6fc36214b5580983c1c4faf2864e8bc3a5324c2bffaba3f1cc",
+  "out/de_xuat.json": "50b043318c0d664d29accadf7d117814e8e282e96a13bc293e50c2f42cd48165",
+  "out/hm_chon.json": "38f67e9f705ba88177df892839fce5852def0819eb7a0bcc3976526116370b5d",
+  "out/m5ca_chon.json": "b7ea925e2bddbf458756071ed6c964f82f6884dcc1c1e713badaa43143cbfc49",
+  "out/m5tx_chon.json": "0ff9a42bd35c74ecabe0cb81ae998bd6e788dc91d9c7d95ca6385222998dbf3c",
+  "out/m5wi_chon.json": "0779612f4734166e8b80f66cce440919b7eacc89c1fc2a11840504a0535bb2da",
+  "out/hm_panel.npz": "fca480d109a8b005744d91cadebc18a62b6dabee30b1244e22e22e00a3f8f52e",
+  "out/m5_panel.npz": "c5411bf1a68fe40c4cdc955fe5c14de8bea7e8c444c947248fc7b28ac66345de",
+  "out/hm_pred_val.npz": "1c5102ccea13b112791b9c1dd8ce7e1582f173c1a5666a1677c4f352f68517b0",
+  "out/m5_pred_val.npz": "285c227785f047efae133a1be28b83dc1036510afa571da9616351c4384924ce",
+  "out/hm_models/pois.json": "1ec66f88b04c35762ae08bea95ddef6d4312f73c8691279dae1c160e088a0bec",
+  "out/hm_models/nb2.json": "af550c5eb4df58b410c40fbce7624c4569cbc1fcb131bb7cd0f59eb9145daa13",
+  "out/hm_models/lgbm.txt": "6ca9c64c7dc1ed963a2f1cd03baf7d05b8735a2e41f007855f368d8068de1179",
+  "out/hm_models/phan_tan.json": "a768f2b7ada4cae58efb47c0b3e4d119d8dcc312cf27ad986492a171e8232a21",
+  "out/m5_models/pois.json": "d234abf8bc3d47bbc9113e85dab7ba9342b4125409eda040f31e9bb2685dbd24",
+  "out/m5_models/nb2.json": "4f242cfe36921711887a8568b0690f1839c047a79d3552c1d8353fbe51791521",
+  "out/m5_models/lgbm.txt": "47c4f605a62aaff101bc6d1a9a40cd51c1a9c0dc6eea75624a1d1d015960d2b4",
+  "out/m5_models/phan_tan.json": "360d67047d96590bee509c9199cac213bc8cf2f6ff422c704e5790b15cc4fd0b"
+ },
+ "kiem_lai_sau_test": {
+  "luc": "2026-12-19 10:02:14",
+  "tep_doi": []
+ }
+}

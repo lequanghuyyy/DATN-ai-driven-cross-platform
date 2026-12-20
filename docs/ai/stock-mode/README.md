@@ -166,12 +166,14 @@ Kết quả trên **tập test** (đã khoá 2026-12-19, mỗi tập test chỉ 
 
 Theo độ trễ, trên H&M (luật + LightGBM so với luôn tồn chung): 30 giây 0,035 so với 0,036; 5 phút 0,239 so với 0,357; 60 phút 0,570 so với 2,554.
 
+> **Sửa ngày 20/12/2026 (nghiên cứu AI-02, `docs/ai/listing-allocation/AI-02-NGHIEN-CUU.md`):** các con số trên giả định rằng SKU đang chia riêng được **chia lại phần mỗi sáng**. Sản phẩm hiện chưa làm việc này: `applyPendingStockModes` chỉ áp dụng khi khuyến nghị khác chế độ đang chạy, nên SKU ở lại chế độ chia riêng giữ mãi phần cũ. Kênh nào bán hết phần thì đứng ở 0 tới lần nhập sau. Mô phỏng đúng cách sản phẩm đang chạy cho điểm thiệt hại 5,93 (H&M) và 7,1–9,8 (M5, 28 ngày test mới), **cao hơn cả luôn tồn chung**. Muốn đạt các con số ở bảng trên thì phải thêm bước chia lại mỗi sáng cho SKU đang chia riêng. Nếu thêm cả bước tự chuyển trong ngày khi một kênh còn ≤ 2 chiếc, điểm còn 0,14 (H&M) và 0,49–0,58 (M5).
+
 Những điều phải nói đúng khi báo cáo:
 
 1. **Tồn kho, giờ đặt đơn trong ngày và độ trễ là mô phỏng.** Dữ liệu thật chỉ là số bán theo ngày của H&M và M5. Chưa có kiểm chứng trên đơn thật của shop.
 2. **Phần lớn lợi ích đến từ luật, không phải từ mô hình học máy.** LightGBM chỉ hơn trung bình 7 ngày vài phần trăm trong cùng luật, và trên H&M khoảng tin cậy của chênh lệch chứa số 0.
 3. **Độ trễ ngắn thì gần như không cần chia.** Ở 30 giây, luôn tồn chung đã tốt gần bằng. Với mặc định 5 phút, luật chỉ gợi ý chia riêng cho sản phẩm bán chạy còn 1 đến 2 cái; đa số sản phẩm sẽ là tồn chung. Đó là hành vi đúng của luật, không phải lỗi.
-4. Quyết định một lần đầu mỗi kỳ. Trong ngày tồn giảm mạnh thì gợi ý không tự đổi, trừ khi bấm "Tính lại".
+4. Quyết định một lần đầu mỗi kỳ. Trong ngày tồn giảm mạnh thì gợi ý không tự đổi, trừ khi bấm "Tính lại". SKU đã ở chế độ chia riêng và vẫn được khuyên chia riêng thì không được chia lại phần (xem đoạn sửa ngày 20/12 ở trên): đây là thiếu sót lớn nhất hiện nay.
 5. Mô hình huấn luyện trên dữ liệu thời trang H&M. Shop có mặt hàng khác nhiều thì nên coi dự báo là tham khảo.
 6. **Sau một lần bán trùng, sản phẩm đó ngừng đồng bộ cho tới khi người bán xử lý đơn bị giữ lại** (xem mục 3). Mô phỏng nghiên cứu coi như kênh được sửa lại sau đúng độ trễ; sản phẩm thật có thể chậm hơn thế, nên thiệt hại thật của một lần bán trùng có thể lớn hơn con số mô phỏng.
 7. Với kênh mô phỏng (`shop-a/b/c`), bước xem trước phân bổ báo kênh chưa sẵn sàng (chưa có liên kết sản phẩm với sàn thật), nên bấm áp dụng sẽ ra "Chưa đổi được" kèm lý do. Trên dữ liệu demo cục bộ vì vậy chỉ xem được **gợi ý**; việc đổi chế độ thật được kiểm bằng test tích hợp với kênh giả (mục 8) và cần kênh đã kết nối để chạy tay.
