@@ -1,0 +1,6 @@
+{
+  "random_event_checks": 1000,
+  "max_threshold_error": 7.369105325949477e-14,
+  "scenarios": 11,
+  "requests_per_scenario": 31788324
+}

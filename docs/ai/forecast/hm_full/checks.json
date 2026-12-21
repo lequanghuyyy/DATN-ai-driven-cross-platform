@@ -1,0 +1,20 @@
+{
+  "previous_max_score_difference": {
+    "mean7": 2.220446049250313e-16,
+    "poisson": 7.143435809542353e-08,
+    "nb2": 2.1448101605869851e-07,
+    "plain7": 2.220446049250313e-16
+  },
+  "independent": {
+    "checked_rows": [
+      41711454,
+      2699791,
+      5625553
+    ],
+    "max_abs_gradient": [
+      3.4124090558559777e-07,
+      8.045883907898137e-08
+    ],
+    "metrics_tolerance": 1e-10
+  }
+}
