@@ -1,0 +1,7 @@
+{
+  "cases": 576,
+  "all_finite": true,
+  "scipy_score_max_error": 2.837623469531536e-10,
+  "go_vs_scipy_max_tail_error": 1.2606582444618653e-13,
+  "go_vs_scipy_max_expected_sold_error": 5.786660040030256e-11
+}

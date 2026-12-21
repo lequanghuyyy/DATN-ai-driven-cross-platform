@@ -1,0 +1,2335 @@
+{
+  "matrix_sha256": "c255f84d25d7b2c18c90089321aa64a16ffb3ccf32e800c3cf3fac2ad7a43564",
+  "channel1_sha256": "1d4e444d6c780181abef834987664a239839e94a6d400cba00222ca611e7f280",
+  "lightgbm": "4.7.0",
+  "params": {
+    "objective": "poisson",
+    "metric": "poisson",
+    "learning_rate": 0.1,
+    "num_leaves": 31,
+    "max_delta_step": 2.0,
+    "min_data_in_leaf": 100,
+    "max_bin": 255,
+    "bin_construct_sample_cnt": 5000000,
+    "feature_fraction": 1.0,
+    "bagging_fraction": 1.0,
+    "bagging_freq": 0,
+    "seed": 42,
+    "deterministic": true,
+    "force_col_wise": true,
+    "num_threads": 4,
+    "verbosity": -1
+  },
+  "vintages": [
+    {
+      "train": [
+        "2018-09-27",
+        "2018-10-23",
+        682973
+      ],
+      "validation": [
+        "2018-10-24",
+        "2018-11-20",
+        975658
+      ],
+      "test": [
+        "2018-11-21",
+        "2019-01-15",
+        2246738
+      ],
+      "reused": false,
+      "fit": {
+        "fold": 11,
+        "groups": {
+          "train": {
+            "rows": 682973,
+            "groups": 352908,
+            "units": 1195989
+          },
+          "validation": {
+            "rows": 975658,
+            "groups": 321395,
+            "units": 1076384
+          }
+        },
+        "best_iteration": 116,
+        "iterations_run": 141,
+        "validation": {
+          "alpha": 0.4147552220061452,
+          "poisson_nll": 0.9358404904418952,
+          "calibrated_nll": 0.866304807631083
+        },
+        "model_sha256": "a0989157ad5df0bc854b67f691d4239499f2d1b907bc81e7625c6ec4038348fb"
+      }
+    },
+    {
+      "train": [
+        "2018-09-27",
+        "2018-12-18",
+        2738469
+      ],
+      "validation": [
+        "2018-12-19",
+        "2019-01-15",
+        1166900
+      ],
+      "test": [
+        "2019-01-16",
+        "2019-03-12",
+        2602196
+      ],
+      "reused": false,
+      "fit": {
+        "fold": 10,
+        "groups": {
+          "train": {
+            "rows": 2738469,
+            "groups": 874087,
+            "units": 3395892
+          },
+          "validation": {
+            "rows": 1166900,
+            "groups": 307791,
+            "units": 1129911
+          }
+        },
+        "best_iteration": 143,
+        "iterations_run": 168,
+        "validation": {
+          "alpha": 0.5033662692286733,
+          "poisson_nll": 0.8360479031317646,
+          "calibrated_nll": 0.7611147605819044
+        },
+        "model_sha256": "72e6b270a3fe719c5afe817ef351e49da4ed2708adffd22fcb8aedd4a5d332c0"
+      }
+    },
+    {
+      "train": [
+        "2018-09-27",
+        "2019-02-12",
+        5155054
+      ],
+      "validation": [
+        "2019-02-13",
+        "2019-03-12",
+        1352511
+      ],
+      "test": [
+        "2019-03-13",
+        "2019-05-07",
+        3013850
+      ],
+      "reused": false,
+      "fit": {
+        "fold": 9,
+        "groups": {
+          "train": {
+            "rows": 5155054,
+            "groups": 1284818,
+            "units": 5580827
+          },
+          "validation": {
+            "rows": 1352511,
+            "groups": 296722,
+            "units": 1108912
+          }
+        },
+        "best_iteration": 237,
+        "iterations_run": 240,
+        "validation": {
+          "alpha": 0.3387921747136672,
+          "poisson_nll": 0.6536665297560408,
+          "calibrated_nll": 0.6153451155956773
+        },
+        "model_sha256": "8e9ec713f10f83ce48efa66eb60a5d01f183985eaf52ba7b5b819e408803d026"
+      }
+    },
+    {
+      "train": [
+        "2018-09-27",
+        "2019-04-09",
+        7959463
+      ],
+      "validation": [
+        "2019-04-10",
+        "2019-05-07",
+        1561952
+      ],
+      "test": [
+        "2019-05-08",
+        "2019-07-02",
+        3360418
+      ],
+      "reused": false,
+      "fit": {
+        "fold": 8,
+        "groups": {
+          "train": {
+            "rows": 7959463,
+            "groups": 1651374,
+            "units": 7887124
+          },
+          "validation": {
+            "rows": 1561952,
+            "groups": 306241,
+            "units": 1331477
+          }
+        },
+        "best_iteration": 169,
+        "iterations_run": 194,
+        "validation": {
+          "alpha": 0.3023452112735453,
+          "poisson_nll": 0.6065797012375187,
+          "calibrated_nll": 0.566227846730948
+        },
+        "model_sha256": "a59df0d6eb062c82c5d8054f096d51369c1436dc3ffc2b5452034c740361100d"
+      }
+    },
+    {
+      "train": [
+        "2018-09-27",
+        "2019-06-04",
+        11166810
+      ],
+      "validation": [
+        "2019-06-05",
+        "2019-07-02",
+        1715023
+      ],
+      "test": [
+        "2019-07-03",
+        "2019-08-27",
+        3631818
+      ],
+      "reused": false,
+      "fit": {
+        "fold": 7,
+        "groups": {
+          "train": {
+            "rows": 11166810,
+            "groups": 2024877,
+            "units": 10574069
+          },
+          "validation": {
+            "rows": 1715023,
+            "groups": 322231,
+            "units": 1736198
+          }
+        },
+        "best_iteration": 164,
+        "iterations_run": 189,
+        "validation": {
+          "alpha": 0.36225146483257853,
+          "poisson_nll": 0.640846299582432,
+          "calibrated_nll": 0.578161331292158
+        },
+        "model_sha256": "a54a6fee12cf6d881900e68b08e7611f9c1695af508d4d60ccb5c79256e32683"
+      }
+    },
+    {
+      "train": [
+        "2018-09-27",
+        "2019-07-30",
+        14662895
+      ],
+      "validation": [
+        "2019-07-31",
+        "2019-08-27",
+        1850756
+      ],
+      "test": [
+        "2019-08-28",
+        "2019-10-22",
+        3954652
+      ],
+      "reused": false,
+      "fit": {
+        "fold": 6,
+        "groups": {
+          "train": {
+            "rows": 14662895,
+            "groups": 2435755,
+            "units": 13888018
+          },
+          "validation": {
+            "rows": 1850756,
+            "groups": 314809,
+            "units": 1135172
+          }
+        },
+        "best_iteration": 240,
+        "iterations_run": 240,
+        "validation": {
+          "alpha": 0.2628828481719168,
+          "poisson_nll": 0.47880789380742034,
+          "calibrated_nll": 0.45827040310549694
+        },
+        "model_sha256": "c7c52a1e49767e06dfde40e7db0a4f5da44cefee7e1ee36b07b3d3ad901b6b3b"
+      }
+    },
+    {
+      "train": [
+        "2018-09-27",
+        "2019-09-24",
+        18449440
+      ],
+      "validation": [
+        "2019-09-25",
+        "2019-10-22",
+        2018863
+      ],
+      "test": [
+        "2019-10-23",
+        "2019-12-17",
+        4226898
+      ],
+      "reused": false,
+      "fit": {
+        "fold": 5,
+        "groups": {
+          "train": {
+            "rows": 18449440,
+            "groups": 2751658,
+            "units": 15955889
+          },
+          "validation": {
+            "rows": 2018863,
+            "groups": 266467,
+            "units": 1180076
+          }
+        },
+        "best_iteration": 173,
+        "iterations_run": 198,
+        "validation": {
+          "alpha": 0.6675220030583453,
+          "poisson_nll": 0.5175609134879569,
+          "calibrated_nll": 0.40695853896496026
+        },
+        "model_sha256": "affc225264e83bb0e30a40a5e55cb1ffd21d719aeddd0ca2aca422500c98a81c"
+      }
+    },
+    {
+      "train": [
+        "2018-09-27",
+        "2019-11-19",
+        22554542
+      ],
+      "validation": [
+        "2019-11-20",
+        "2019-12-17",
+        2140659
+      ],
+      "test": [
+        "2019-12-18",
+        "2020-02-11",
+        4481774
+      ],
+      "reused": false,
+      "fit": {
+        "fold": 4,
+        "groups": {
+          "train": {
+            "rows": 22554542,
+            "groups": 3017522,
+            "units": 18021320
+          },
+          "validation": {
+            "rows": 2140659,
+            "groups": 250812,
+            "units": 1087558
+          }
+        },
+        "best_iteration": 240,
+        "iterations_run": 240,
+        "validation": {
+          "alpha": 0.8072251000699805,
+          "poisson_nll": 0.4763952983754855,
+          "calibrated_nll": 0.36138553713215726
+        },
+        "model_sha256": "bd18426c5251549e7dfe3c23e82be8b9b16cabde9fef3e483980316c2fc647eb"
+      }
+    },
+    {
+      "train": [
+        "2018-09-27",
+        "2020-01-14",
+        26903529
+      ],
+      "validation": [
+        "2020-01-15",
+        "2020-02-11",
+        2273446
+      ],
+      "test": [
+        "2020-02-12",
+        "2020-04-07",
+        4783350
+      ],
+      "reused": true,
+      "fit": {
+        "fold": 3,
+        "groups": {
+          "train": {
+            "rows": 26903529,
+            "groups": 3298203,
+            "units": 20141531
+          },
+          "validation": {
+            "rows": 2273446,
+            "groups": 250447,
+            "units": 933688
+          }
+        },
+        "best_iteration": 240,
+        "iterations_run": 240,
+        "validation": {
+          "alpha": 0.28565670696010653,
+          "poisson_nll": 0.3435333872394348,
+          "calibrated_nll": 0.3296125322324784
+        },
+        "model_sha256": "6fbfbd8fd96f5c329a9db147466fc9b1e53b82c2a499ab02b5330edb0c48ad80"
+      }
+    },
+    {
+      "train": [
+        "2018-09-27",
+        "2020-03-10",
+        31529501
+      ],
+      "validation": [
+        "2020-03-11",
+        "2020-04-07",
+        2430824
+      ],
+      "test": [
+        "2020-04-08",
+        "2020-06-02",
+        5108582
+      ],
+      "reused": true,
+      "fit": {
+        "fold": 2,
+        "groups": {
+          "train": {
+            "rows": 31529501,
+            "groups": 3545118,
+            "units": 22062410
+          },
+          "validation": {
+            "rows": 2430824,
+            "groups": 244909,
+            "units": 923817
+          }
+        },
+        "best_iteration": 240,
+        "iterations_run": 240,
+        "validation": {
+          "alpha": 0.39048943051096224,
+          "poisson_nll": 0.2928108407476342,
+          "calibrated_nll": 0.2712762365831939
+        },
+        "model_sha256": "074b9a306d93dddb8177e22dd4356ce7e4240d7ca4ac689a3a08b9e1fb8556b1"
+      }
+    },
+    {
+      "train": [
+        "2018-09-27",
+        "2020-05-05",
+        36479355
+      ],
+      "validation": [
+        "2020-05-06",
+        "2020-06-02",
+        2589552
+      ],
+      "test": [
+        "2020-06-03",
+        "2020-07-28",
+        5342338
+      ],
+      "reused": true,
+      "fit": {
+        "fold": 1,
+        "groups": {
+          "train": {
+            "rows": 36479355,
+            "groups": 3801186,
+            "units": 24026225
+          },
+          "validation": {
+            "rows": 2589552,
+            "groups": 263266,
+            "units": 1237913
+          }
+        },
+        "best_iteration": 193,
+        "iterations_run": 218,
+        "validation": {
+          "alpha": 0.36328225278386755,
+          "poisson_nll": 0.35154967026718426,
+          "calibrated_nll": 0.327249184949052
+        },
+        "model_sha256": "eb92b20fbf01859110817a9b9edcee9a8fe7139bf0f9ee531b421db7cd3880ed"
+      }
+    },
+    {
+      "train": [
+        "2018-09-27",
+        "2020-06-30",
+        41711454
+      ],
+      "validation": [
+        "2020-07-01",
+        "2020-07-28",
+        2699791
+      ],
+      "test": [
+        "2020-07-29",
+        "2020-09-22",
+        5625553
+      ],
+      "reused": true,
+      "fit": {
+        "fold": 0,
+        "groups": {
+          "train": {
+            "rows": 41711454,
+            "groups": 4107163,
+            "units": 26872683
+          },
+          "validation": {
+            "rows": 2699791,
+            "groups": 306355,
+            "units": 1159603
+          }
+        },
+        "best_iteration": 240,
+        "iterations_run": 240,
+        "validation": {
+          "alpha": 0.253331493448681,
+          "poisson_nll": 0.32004086638413354,
+          "calibrated_nll": 0.30516649006906615
+        },
+        "model_sha256": "a2e889027e83edafa267975da2a3e11fc9cdb52a7229b74021f1f61e1bce1309"
+      }
+    }
+  ],
+  "scenarios": {
+    "move_last": {
+      "lag_seconds": 300,
+      "cover_days": 3,
+      "seed": 19830921,
+      "keep": 0,
+      "periods": {
+        "cold": {
+          "mean7": {
+            "requested": 4009329,
+            "fulfilled": 3229014,
+            "oversold": 696,
+            "blocked_with_stock": 0,
+            "rejected_empty": 779619,
+            "private_days": 0,
+            "in_stock_days": 2339176,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 0,
+            "article_days": 2388584,
+            "gap_to_pooled_fulfilled": 0
+          },
+          "poisson": {
+            "requested": 4009329,
+            "fulfilled": 3229014,
+            "oversold": 696,
+            "blocked_with_stock": 0,
+            "rejected_empty": 779619,
+            "private_days": 0,
+            "in_stock_days": 2339176,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 0,
+            "article_days": 2388584,
+            "gap_to_pooled_fulfilled": 0
+          },
+          "nb2": {
+            "requested": 4009329,
+            "fulfilled": 3229014,
+            "oversold": 696,
+            "blocked_with_stock": 0,
+            "rejected_empty": 779619,
+            "private_days": 0,
+            "in_stock_days": 2339176,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 0,
+            "article_days": 2388584,
+            "gap_to_pooled_fulfilled": 0
+          },
+          "shared": {
+            "requested": 4009329,
+            "fulfilled": 3229014,
+            "oversold": 696,
+            "blocked_with_stock": 0,
+            "rejected_empty": 779619,
+            "private_days": 0,
+            "in_stock_days": 2339176,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 0,
+            "article_days": 2388584,
+            "gap_to_pooled_fulfilled": 0
+          },
+          "private": {
+            "requested": 4009329,
+            "fulfilled": 3224603,
+            "oversold": 0,
+            "blocked_with_stock": 41539,
+            "rejected_empty": 743187,
+            "private_days": 2343759,
+            "in_stock_days": 2343759,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 406594,
+            "article_days": 2388584,
+            "gap_to_pooled_fulfilled": 4411
+          },
+          "lightgbm": {
+            "requested": 4009329,
+            "fulfilled": 3229014,
+            "oversold": 696,
+            "blocked_with_stock": 0,
+            "rejected_empty": 779619,
+            "private_days": 0,
+            "in_stock_days": 2339176,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 0,
+            "article_days": 2388584,
+            "gap_to_pooled_fulfilled": 0
+          },
+          "private_after_warmup": {
+            "requested": 4009329,
+            "fulfilled": 3229014,
+            "oversold": 696,
+            "blocked_with_stock": 0,
+            "rejected_empty": 779619,
+            "private_days": 0,
+            "in_stock_days": 2339176,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 0,
+            "article_days": 2388584,
+            "gap_to_pooled_fulfilled": 0
+          }
+        },
+        "early": {
+          "mean7": {
+            "requested": 18802846,
+            "fulfilled": 16147684,
+            "oversold": 1554,
+            "blocked_with_stock": 123681,
+            "rejected_empty": 2529927,
+            "private_days": 4077737,
+            "in_stock_days": 27299204,
+            "to_private": 541749,
+            "to_shared": 531744,
+            "transfers": 978528,
+            "article_days": 27518344,
+            "gap_to_pooled_fulfilled": 6821
+          },
+          "poisson": {
+            "requested": 18802846,
+            "fulfilled": 16148096,
+            "oversold": 1641,
+            "blocked_with_stock": 114777,
+            "rejected_empty": 2538332,
+            "private_days": 2947941,
+            "in_stock_days": 27296218,
+            "to_private": 651945,
+            "to_shared": 646135,
+            "transfers": 810187,
+            "article_days": 27518344,
+            "gap_to_pooled_fulfilled": 6409
+          },
+          "nb2": {
+            "requested": 18802846,
+            "fulfilled": 16147307,
+            "oversold": 777,
+            "blocked_with_stock": 158825,
+            "rejected_empty": 2495937,
+            "private_days": 4237377,
+            "in_stock_days": 27301271,
+            "to_private": 509203,
+            "to_shared": 500937,
+            "transfers": 1159030,
+            "article_days": 27518344,
+            "gap_to_pooled_fulfilled": 7198
+          },
+          "shared": {
+            "requested": 18802846,
+            "fulfilled": 16154505,
+            "oversold": 3864,
+            "blocked_with_stock": 0,
+            "rejected_empty": 2644477,
+            "private_days": 0,
+            "in_stock_days": 27275103,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 0,
+            "article_days": 27518344,
+            "gap_to_pooled_fulfilled": 0
+          },
+          "private": {
+            "requested": 18802846,
+            "fulfilled": 16148217,
+            "oversold": 0,
+            "blocked_with_stock": 213444,
+            "rejected_empty": 2441185,
+            "private_days": 27312455,
+            "in_stock_days": 27312455,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 2024774,
+            "article_days": 27518344,
+            "gap_to_pooled_fulfilled": 6288
+          },
+          "lightgbm": {
+            "requested": 18802846,
+            "fulfilled": 16147109,
+            "oversold": 869,
+            "blocked_with_stock": 154311,
+            "rejected_empty": 2500557,
+            "private_days": 4461780,
+            "in_stock_days": 27301957,
+            "to_private": 462587,
+            "to_shared": 450968,
+            "transfers": 1194430,
+            "article_days": 27518344,
+            "gap_to_pooled_fulfilled": 7396
+          },
+          "private_after_warmup": {
+            "requested": 18802846,
+            "fulfilled": 16144769,
+            "oversold": 0,
+            "blocked_with_stock": 214068,
+            "rejected_empty": 2444009,
+            "private_days": 27311270,
+            "in_stock_days": 27311270,
+            "to_private": 82586,
+            "to_shared": 0,
+            "transfers": 2030456,
+            "article_days": 27518344,
+            "gap_to_pooled_fulfilled": 9736
+          }
+        },
+        "feb_apr": {
+          "mean7": {
+            "requested": 1911008,
+            "fulfilled": 1644026,
+            "oversold": 59,
+            "blocked_with_stock": 8358,
+            "rejected_empty": 258565,
+            "private_days": 463610,
+            "in_stock_days": 4759403,
+            "to_private": 58297,
+            "to_shared": 60600,
+            "transfers": 106010,
+            "article_days": 4783350,
+            "gap_to_pooled_fulfilled": -43
+          },
+          "poisson": {
+            "requested": 1911008,
+            "fulfilled": 1644025,
+            "oversold": 68,
+            "blocked_with_stock": 7590,
+            "rejected_empty": 259325,
+            "private_days": 297052,
+            "in_stock_days": 4759074,
+            "to_private": 70051,
+            "to_shared": 71241,
+            "transfers": 81495,
+            "article_days": 4783350,
+            "gap_to_pooled_fulfilled": -42
+          },
+          "nb2": {
+            "requested": 1911008,
+            "fulfilled": 1644069,
+            "oversold": 28,
+            "blocked_with_stock": 10232,
+            "rejected_empty": 256679,
+            "private_days": 464996,
+            "in_stock_days": 4759514,
+            "to_private": 49679,
+            "to_shared": 50802,
+            "transfers": 117690,
+            "article_days": 4783350,
+            "gap_to_pooled_fulfilled": -86
+          },
+          "shared": {
+            "requested": 1911008,
+            "fulfilled": 1643983,
+            "oversold": 175,
+            "blocked_with_stock": 0,
+            "rejected_empty": 266850,
+            "private_days": 0,
+            "in_stock_days": 4757203,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 0,
+            "article_days": 4783350,
+            "gap_to_pooled_fulfilled": 0
+          },
+          "private": {
+            "requested": 1911008,
+            "fulfilled": 1644148,
+            "oversold": 0,
+            "blocked_with_stock": 13150,
+            "rejected_empty": 253710,
+            "private_days": 4760348,
+            "in_stock_days": 4760348,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 201018,
+            "article_days": 4783350,
+            "gap_to_pooled_fulfilled": -165
+          },
+          "lightgbm": {
+            "requested": 1911008,
+            "fulfilled": 1644198,
+            "oversold": 30,
+            "blocked_with_stock": 9770,
+            "rejected_empty": 257010,
+            "private_days": 474792,
+            "in_stock_days": 4759595,
+            "to_private": 49830,
+            "to_shared": 54410,
+            "transfers": 119167,
+            "article_days": 4783350,
+            "gap_to_pooled_fulfilled": -215
+          },
+          "private_after_warmup": {
+            "requested": 1911008,
+            "fulfilled": 1644081,
+            "oversold": 0,
+            "blocked_with_stock": 13157,
+            "rejected_empty": 253770,
+            "private_days": 4760319,
+            "in_stock_days": 4760319,
+            "to_private": 5626,
+            "to_shared": 0,
+            "transfers": 201091,
+            "article_days": 4783350,
+            "gap_to_pooled_fulfilled": -98
+          }
+        },
+        "apr_jun": {
+          "mean7": {
+            "requested": 2277911,
+            "fulfilled": 1918048,
+            "oversold": 95,
+            "blocked_with_stock": 11043,
+            "rejected_empty": 348725,
+            "private_days": 417909,
+            "in_stock_days": 5080967,
+            "to_private": 56122,
+            "to_shared": 52964,
+            "transfers": 109250,
+            "article_days": 5108582,
+            "gap_to_pooled_fulfilled": 725
+          },
+          "poisson": {
+            "requested": 2277911,
+            "fulfilled": 1918225,
+            "oversold": 99,
+            "blocked_with_stock": 9549,
+            "rejected_empty": 350038,
+            "private_days": 254952,
+            "in_stock_days": 5080547,
+            "to_private": 65878,
+            "to_shared": 64808,
+            "transfers": 78757,
+            "article_days": 5108582,
+            "gap_to_pooled_fulfilled": 548
+          },
+          "nb2": {
+            "requested": 2277911,
+            "fulfilled": 1917995,
+            "oversold": 42,
+            "blocked_with_stock": 14324,
+            "rejected_empty": 345550,
+            "private_days": 403140,
+            "in_stock_days": 5081072,
+            "to_private": 47031,
+            "to_shared": 45439,
+            "transfers": 120768,
+            "article_days": 5108582,
+            "gap_to_pooled_fulfilled": 778
+          },
+          "shared": {
+            "requested": 2277911,
+            "fulfilled": 1918773,
+            "oversold": 302,
+            "blocked_with_stock": 0,
+            "rejected_empty": 358836,
+            "private_days": 0,
+            "in_stock_days": 5079009,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 0,
+            "article_days": 5108582,
+            "gap_to_pooled_fulfilled": 0
+          },
+          "private": {
+            "requested": 2277911,
+            "fulfilled": 1917757,
+            "oversold": 0,
+            "blocked_with_stock": 17948,
+            "rejected_empty": 342206,
+            "private_days": 5081855,
+            "in_stock_days": 5081855,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 210202,
+            "article_days": 5108582,
+            "gap_to_pooled_fulfilled": 1016
+          },
+          "lightgbm": {
+            "requested": 2277911,
+            "fulfilled": 1918060,
+            "oversold": 48,
+            "blocked_with_stock": 13264,
+            "rejected_empty": 346539,
+            "private_days": 421587,
+            "in_stock_days": 5081126,
+            "to_private": 49037,
+            "to_shared": 46621,
+            "transfers": 121909,
+            "article_days": 5108582,
+            "gap_to_pooled_fulfilled": 713
+          },
+          "private_after_warmup": {
+            "requested": 2277911,
+            "fulfilled": 1917737,
+            "oversold": 0,
+            "blocked_with_stock": 17949,
+            "rejected_empty": 342225,
+            "private_days": 5081847,
+            "in_stock_days": 5081847,
+            "to_private": 5267,
+            "to_shared": 0,
+            "transfers": 210240,
+            "article_days": 5108582,
+            "gap_to_pooled_fulfilled": 1036
+          }
+        },
+        "jun_jul": {
+          "mean7": {
+            "requested": 2768148,
+            "fulfilled": 2392372,
+            "oversold": 171,
+            "blocked_with_stock": 14650,
+            "rejected_empty": 360955,
+            "private_days": 501355,
+            "in_stock_days": 5316948,
+            "to_private": 66441,
+            "to_shared": 68788,
+            "transfers": 122958,
+            "article_days": 5342338,
+            "gap_to_pooled_fulfilled": 720
+          },
+          "poisson": {
+            "requested": 2768148,
+            "fulfilled": 2392434,
+            "oversold": 195,
+            "blocked_with_stock": 13125,
+            "rejected_empty": 362394,
+            "private_days": 300733,
+            "in_stock_days": 5316426,
+            "to_private": 79955,
+            "to_shared": 81018,
+            "transfers": 90505,
+            "article_days": 5342338,
+            "gap_to_pooled_fulfilled": 658
+          },
+          "nb2": {
+            "requested": 2768148,
+            "fulfilled": 2392290,
+            "oversold": 93,
+            "blocked_with_stock": 18728,
+            "rejected_empty": 357037,
+            "private_days": 499318,
+            "in_stock_days": 5317010,
+            "to_private": 58550,
+            "to_shared": 59637,
+            "transfers": 140912,
+            "article_days": 5342338,
+            "gap_to_pooled_fulfilled": 802
+          },
+          "shared": {
+            "requested": 2768148,
+            "fulfilled": 2393092,
+            "oversold": 482,
+            "blocked_with_stock": 0,
+            "rejected_empty": 374574,
+            "private_days": 0,
+            "in_stock_days": 5314170,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 0,
+            "article_days": 5342338,
+            "gap_to_pooled_fulfilled": 0
+          },
+          "private": {
+            "requested": 2768148,
+            "fulfilled": 2391993,
+            "oversold": 0,
+            "blocked_with_stock": 25319,
+            "rejected_empty": 350836,
+            "private_days": 5318216,
+            "in_stock_days": 5318216,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 250013,
+            "article_days": 5342338,
+            "gap_to_pooled_fulfilled": 1099
+          },
+          "lightgbm": {
+            "requested": 2768148,
+            "fulfilled": 2392251,
+            "oversold": 94,
+            "blocked_with_stock": 17887,
+            "rejected_empty": 357916,
+            "private_days": 519782,
+            "in_stock_days": 5317123,
+            "to_private": 60220,
+            "to_shared": 61539,
+            "transfers": 144514,
+            "article_days": 5342338,
+            "gap_to_pooled_fulfilled": 841
+          },
+          "private_after_warmup": {
+            "requested": 2768148,
+            "fulfilled": 2391950,
+            "oversold": 0,
+            "blocked_with_stock": 25321,
+            "rejected_empty": 350877,
+            "private_days": 5318205,
+            "in_stock_days": 5318205,
+            "to_private": 4066,
+            "to_shared": 0,
+            "transfers": 250089,
+            "article_days": 5342338,
+            "gap_to_pooled_fulfilled": 1142
+          }
+        },
+        "jul_sep": {
+          "mean7": {
+            "requested": 2019082,
+            "fulfilled": 1786533,
+            "oversold": 134,
+            "blocked_with_stock": 10726,
+            "rejected_empty": 221689,
+            "private_days": 423474,
+            "in_stock_days": 5607445,
+            "to_private": 56477,
+            "to_shared": 58356,
+            "transfers": 93624,
+            "article_days": 5625553,
+            "gap_to_pooled_fulfilled": 618
+          },
+          "poisson": {
+            "requested": 2019082,
+            "fulfilled": 1786552,
+            "oversold": 144,
+            "blocked_with_stock": 9643,
+            "rejected_empty": 222743,
+            "private_days": 262024,
+            "in_stock_days": 5607058,
+            "to_private": 67061,
+            "to_shared": 67954,
+            "transfers": 71609,
+            "article_days": 5625553,
+            "gap_to_pooled_fulfilled": 599
+          },
+          "nb2": {
+            "requested": 2019082,
+            "fulfilled": 1786392,
+            "oversold": 55,
+            "blocked_with_stock": 13632,
+            "rejected_empty": 219003,
+            "private_days": 437985,
+            "in_stock_days": 5607615,
+            "to_private": 49146,
+            "to_shared": 50643,
+            "transfers": 110653,
+            "article_days": 5625553,
+            "gap_to_pooled_fulfilled": 759
+          },
+          "shared": {
+            "requested": 2019082,
+            "fulfilled": 1787151,
+            "oversold": 368,
+            "blocked_with_stock": 0,
+            "rejected_empty": 231563,
+            "private_days": 0,
+            "in_stock_days": 5605383,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 0,
+            "article_days": 5625553,
+            "gap_to_pooled_fulfilled": 0
+          },
+          "private": {
+            "requested": 2019082,
+            "fulfilled": 1786250,
+            "oversold": 0,
+            "blocked_with_stock": 17400,
+            "rejected_empty": 215432,
+            "private_days": 5608498,
+            "in_stock_days": 5608498,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 193290,
+            "article_days": 5625553,
+            "gap_to_pooled_fulfilled": 901
+          },
+          "lightgbm": {
+            "requested": 2019082,
+            "fulfilled": 1786503,
+            "oversold": 82,
+            "blocked_with_stock": 12450,
+            "rejected_empty": 220047,
+            "private_days": 426217,
+            "in_stock_days": 5607592,
+            "to_private": 53933,
+            "to_shared": 55825,
+            "transfers": 107007,
+            "article_days": 5625553,
+            "gap_to_pooled_fulfilled": 648
+          },
+          "private_after_warmup": {
+            "requested": 2019082,
+            "fulfilled": 1786154,
+            "oversold": 0,
+            "blocked_with_stock": 17401,
+            "rejected_empty": 215527,
+            "private_days": 5608462,
+            "in_stock_days": 5608462,
+            "to_private": 6329,
+            "to_shared": 0,
+            "transfers": 193352,
+            "article_days": 5625553,
+            "gap_to_pooled_fulfilled": 997
+          }
+        },
+        "all": {
+          "mean7": {
+            "requested": 31788324,
+            "fulfilled": 27117677,
+            "oversold": 2709,
+            "blocked_with_stock": 168458,
+            "rejected_empty": 4499480,
+            "private_days": 5884085,
+            "in_stock_days": 50403143,
+            "to_private": 779086,
+            "to_shared": 772452,
+            "transfers": 1410370,
+            "article_days": 50766751,
+            "gap_to_pooled_fulfilled": 8841
+          },
+          "poisson": {
+            "requested": 31788324,
+            "fulfilled": 27118346,
+            "oversold": 2843,
+            "blocked_with_stock": 154684,
+            "rejected_empty": 4512451,
+            "private_days": 4062702,
+            "in_stock_days": 50398499,
+            "to_private": 934890,
+            "to_shared": 931156,
+            "transfers": 1132553,
+            "article_days": 50766751,
+            "gap_to_pooled_fulfilled": 8172
+          },
+          "nb2": {
+            "requested": 31788324,
+            "fulfilled": 27117067,
+            "oversold": 1691,
+            "blocked_with_stock": 215741,
+            "rejected_empty": 4453825,
+            "private_days": 6042816,
+            "in_stock_days": 50405658,
+            "to_private": 713609,
+            "to_shared": 707458,
+            "transfers": 1649053,
+            "article_days": 50766751,
+            "gap_to_pooled_fulfilled": 9451
+          },
+          "shared": {
+            "requested": 31788324,
+            "fulfilled": 27126518,
+            "oversold": 5887,
+            "blocked_with_stock": 0,
+            "rejected_empty": 4655919,
+            "private_days": 0,
+            "in_stock_days": 50370044,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 0,
+            "article_days": 50766751,
+            "gap_to_pooled_fulfilled": 0
+          },
+          "private": {
+            "requested": 31788324,
+            "fulfilled": 27112968,
+            "oversold": 0,
+            "blocked_with_stock": 328800,
+            "rejected_empty": 4346556,
+            "private_days": 50425131,
+            "in_stock_days": 50425131,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 3285891,
+            "article_days": 50766751,
+            "gap_to_pooled_fulfilled": 13550
+          },
+          "lightgbm": {
+            "requested": 31788324,
+            "fulfilled": 27117135,
+            "oversold": 1819,
+            "blocked_with_stock": 207682,
+            "rejected_empty": 4461688,
+            "private_days": 6304158,
+            "in_stock_days": 50406569,
+            "to_private": 675607,
+            "to_shared": 669363,
+            "transfers": 1687027,
+            "article_days": 50766751,
+            "gap_to_pooled_fulfilled": 9383
+          },
+          "private_after_warmup": {
+            "requested": 31788324,
+            "fulfilled": 27113705,
+            "oversold": 696,
+            "blocked_with_stock": 287896,
+            "rejected_empty": 4386027,
+            "private_days": 48080103,
+            "in_stock_days": 50419279,
+            "to_private": 103874,
+            "to_shared": 0,
+            "transfers": 2885228,
+            "article_days": 50766751,
+            "gap_to_pooled_fulfilled": 12813
+          }
+        },
+        "eligible": {
+          "mean7": {
+            "requested": 27778995,
+            "fulfilled": 23888663,
+            "oversold": 2013,
+            "blocked_with_stock": 168458,
+            "rejected_empty": 3719861,
+            "private_days": 5884085,
+            "in_stock_days": 48063967,
+            "to_private": 779086,
+            "to_shared": 772452,
+            "transfers": 1410370,
+            "article_days": 48378167,
+            "gap_to_pooled_fulfilled": 8841
+          },
+          "poisson": {
+            "requested": 27778995,
+            "fulfilled": 23889332,
+            "oversold": 2147,
+            "blocked_with_stock": 154684,
+            "rejected_empty": 3732832,
+            "private_days": 4062702,
+            "in_stock_days": 48059323,
+            "to_private": 934890,
+            "to_shared": 931156,
+            "transfers": 1132553,
+            "article_days": 48378167,
+            "gap_to_pooled_fulfilled": 8172
+          },
+          "nb2": {
+            "requested": 27778995,
+            "fulfilled": 23888053,
+            "oversold": 995,
+            "blocked_with_stock": 215741,
+            "rejected_empty": 3674206,
+            "private_days": 6042816,
+            "in_stock_days": 48066482,
+            "to_private": 713609,
+            "to_shared": 707458,
+            "transfers": 1649053,
+            "article_days": 48378167,
+            "gap_to_pooled_fulfilled": 9451
+          },
+          "shared": {
+            "requested": 27778995,
+            "fulfilled": 23897504,
+            "oversold": 5191,
+            "blocked_with_stock": 0,
+            "rejected_empty": 3876300,
+            "private_days": 0,
+            "in_stock_days": 48030868,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 0,
+            "article_days": 48378167,
+            "gap_to_pooled_fulfilled": 0
+          },
+          "private": {
+            "requested": 27778995,
+            "fulfilled": 23888365,
+            "oversold": 0,
+            "blocked_with_stock": 287261,
+            "rejected_empty": 3603369,
+            "private_days": 48081372,
+            "in_stock_days": 48081372,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 2879297,
+            "article_days": 48378167,
+            "gap_to_pooled_fulfilled": 9139
+          },
+          "lightgbm": {
+            "requested": 27778995,
+            "fulfilled": 23888121,
+            "oversold": 1123,
+            "blocked_with_stock": 207682,
+            "rejected_empty": 3682069,
+            "private_days": 6304158,
+            "in_stock_days": 48067393,
+            "to_private": 675607,
+            "to_shared": 669363,
+            "transfers": 1687027,
+            "article_days": 48378167,
+            "gap_to_pooled_fulfilled": 9383
+          },
+          "private_after_warmup": {
+            "requested": 27778995,
+            "fulfilled": 23884691,
+            "oversold": 0,
+            "blocked_with_stock": 287896,
+            "rejected_empty": 3606408,
+            "private_days": 48080103,
+            "in_stock_days": 48080103,
+            "to_private": 103874,
+            "to_shared": 0,
+            "transfers": 2885228,
+            "article_days": 48378167,
+            "gap_to_pooled_fulfilled": 12813
+          }
+        },
+        "last224": {
+          "mean7": {
+            "requested": 8976149,
+            "fulfilled": 7740979,
+            "oversold": 459,
+            "blocked_with_stock": 44777,
+            "rejected_empty": 1189934,
+            "private_days": 1806348,
+            "in_stock_days": 20764763,
+            "to_private": 237337,
+            "to_shared": 240708,
+            "transfers": 431842,
+            "article_days": 20859823,
+            "gap_to_pooled_fulfilled": 2020
+          },
+          "poisson": {
+            "requested": 8976149,
+            "fulfilled": 7741236,
+            "oversold": 506,
+            "blocked_with_stock": 39907,
+            "rejected_empty": 1194500,
+            "private_days": 1114761,
+            "in_stock_days": 20763105,
+            "to_private": 282945,
+            "to_shared": 285021,
+            "transfers": 322366,
+            "article_days": 20859823,
+            "gap_to_pooled_fulfilled": 1763
+          },
+          "nb2": {
+            "requested": 8976149,
+            "fulfilled": 7740746,
+            "oversold": 218,
+            "blocked_with_stock": 56916,
+            "rejected_empty": 1178269,
+            "private_days": 1805439,
+            "in_stock_days": 20765211,
+            "to_private": 204406,
+            "to_shared": 206521,
+            "transfers": 490023,
+            "article_days": 20859823,
+            "gap_to_pooled_fulfilled": 2253
+          },
+          "shared": {
+            "requested": 8976149,
+            "fulfilled": 7742999,
+            "oversold": 1327,
+            "blocked_with_stock": 0,
+            "rejected_empty": 1231823,
+            "private_days": 0,
+            "in_stock_days": 20755765,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 0,
+            "article_days": 20859823,
+            "gap_to_pooled_fulfilled": 0
+          },
+          "private": {
+            "requested": 8976149,
+            "fulfilled": 7740148,
+            "oversold": 0,
+            "blocked_with_stock": 73817,
+            "rejected_empty": 1162184,
+            "private_days": 20768917,
+            "in_stock_days": 20768917,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 854523,
+            "article_days": 20859823,
+            "gap_to_pooled_fulfilled": 2851
+          },
+          "lightgbm": {
+            "requested": 8976149,
+            "fulfilled": 7741012,
+            "oversold": 254,
+            "blocked_with_stock": 53371,
+            "rejected_empty": 1181512,
+            "private_days": 1842378,
+            "in_stock_days": 20765436,
+            "to_private": 213020,
+            "to_shared": 218395,
+            "transfers": 492597,
+            "article_days": 20859823,
+            "gap_to_pooled_fulfilled": 1987
+          },
+          "private_after_warmup": {
+            "requested": 8976149,
+            "fulfilled": 7739922,
+            "oversold": 0,
+            "blocked_with_stock": 73828,
+            "rejected_empty": 1162399,
+            "private_days": 20768833,
+            "in_stock_days": 20768833,
+            "to_private": 21288,
+            "to_shared": 0,
+            "transfers": 854772,
+            "article_days": 20859823,
+            "gap_to_pooled_fulfilled": 3077
+          }
+        }
+      }
+    },
+    "base": {
+      "lag_seconds": 300,
+      "cover_days": 3,
+      "seed": 19830921,
+      "keep": 1,
+      "periods": {
+        "cold": {
+          "mean7": {
+            "requested": 4009329,
+            "fulfilled": 3229014,
+            "oversold": 696,
+            "blocked_with_stock": 0,
+            "rejected_empty": 779619,
+            "private_days": 0,
+            "in_stock_days": 2339176,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 0,
+            "article_days": 2388584,
+            "gap_to_pooled_fulfilled": 0
+          },
+          "poisson": {
+            "requested": 4009329,
+            "fulfilled": 3229014,
+            "oversold": 696,
+            "blocked_with_stock": 0,
+            "rejected_empty": 779619,
+            "private_days": 0,
+            "in_stock_days": 2339176,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 0,
+            "article_days": 2388584,
+            "gap_to_pooled_fulfilled": 0
+          },
+          "nb2": {
+            "requested": 4009329,
+            "fulfilled": 3229014,
+            "oversold": 696,
+            "blocked_with_stock": 0,
+            "rejected_empty": 779619,
+            "private_days": 0,
+            "in_stock_days": 2339176,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 0,
+            "article_days": 2388584,
+            "gap_to_pooled_fulfilled": 0
+          },
+          "shared": {
+            "requested": 4009329,
+            "fulfilled": 3229014,
+            "oversold": 696,
+            "blocked_with_stock": 0,
+            "rejected_empty": 779619,
+            "private_days": 0,
+            "in_stock_days": 2339176,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 0,
+            "article_days": 2388584,
+            "gap_to_pooled_fulfilled": 0
+          },
+          "private": {
+            "requested": 4009329,
+            "fulfilled": 3193272,
+            "oversold": 0,
+            "blocked_with_stock": 381154,
+            "rejected_empty": 434903,
+            "private_days": 2383142,
+            "in_stock_days": 2383142,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 146347,
+            "article_days": 2388584,
+            "gap_to_pooled_fulfilled": 35742
+          },
+          "lightgbm": {
+            "requested": 4009329,
+            "fulfilled": 3229014,
+            "oversold": 696,
+            "blocked_with_stock": 0,
+            "rejected_empty": 779619,
+            "private_days": 0,
+            "in_stock_days": 2339176,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 0,
+            "article_days": 2388584,
+            "gap_to_pooled_fulfilled": 0
+          },
+          "private_after_warmup": {
+            "requested": 4009329,
+            "fulfilled": 3229014,
+            "oversold": 696,
+            "blocked_with_stock": 0,
+            "rejected_empty": 779619,
+            "private_days": 0,
+            "in_stock_days": 2339176,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 0,
+            "article_days": 2388584,
+            "gap_to_pooled_fulfilled": 0
+          }
+        },
+        "early": {
+          "mean7": {
+            "requested": 18802846,
+            "fulfilled": 16125466,
+            "oversold": 1577,
+            "blocked_with_stock": 686481,
+            "rejected_empty": 1989322,
+            "private_days": 3048081,
+            "in_stock_days": 27402491,
+            "to_private": 535540,
+            "to_shared": 528584,
+            "transfers": 148369,
+            "article_days": 27518344,
+            "gap_to_pooled_fulfilled": 29039
+          },
+          "poisson": {
+            "requested": 18802846,
+            "fulfilled": 16129322,
+            "oversold": 1678,
+            "blocked_with_stock": 617630,
+            "rejected_empty": 2054216,
+            "private_days": 2141447,
+            "in_stock_days": 27379219,
+            "to_private": 629295,
+            "to_shared": 625367,
+            "transfers": 110510,
+            "article_days": 27518344,
+            "gap_to_pooled_fulfilled": 25183
+          },
+          "nb2": {
+            "requested": 18802846,
+            "fulfilled": 16125925,
+            "oversold": 817,
+            "blocked_with_stock": 823475,
+            "rejected_empty": 1852629,
+            "private_days": 3195201,
+            "in_stock_days": 27406523,
+            "to_private": 522868,
+            "to_shared": 517311,
+            "transfers": 292105,
+            "article_days": 27518344,
+            "gap_to_pooled_fulfilled": 28580
+          },
+          "shared": {
+            "requested": 18802846,
+            "fulfilled": 16154505,
+            "oversold": 3864,
+            "blocked_with_stock": 0,
+            "rejected_empty": 2644477,
+            "private_days": 0,
+            "in_stock_days": 27275103,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 0,
+            "article_days": 27518344,
+            "gap_to_pooled_fulfilled": 0
+          },
+          "private": {
+            "requested": 18802846,
+            "fulfilled": 16132437,
+            "oversold": 0,
+            "blocked_with_stock": 1224696,
+            "rejected_empty": 1445713,
+            "private_days": 27488818,
+            "in_stock_days": 27488818,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 659919,
+            "article_days": 27518344,
+            "gap_to_pooled_fulfilled": 22068
+          },
+          "lightgbm": {
+            "requested": 18802846,
+            "fulfilled": 16124359,
+            "oversold": 912,
+            "blocked_with_stock": 827159,
+            "rejected_empty": 1850416,
+            "private_days": 3327492,
+            "in_stock_days": 27412051,
+            "to_private": 495080,
+            "to_shared": 486373,
+            "transfers": 281648,
+            "article_days": 27518344,
+            "gap_to_pooled_fulfilled": 30146
+          },
+          "private_after_warmup": {
+            "requested": 18802846,
+            "fulfilled": 16107821,
+            "oversold": 0,
+            "blocked_with_stock": 1237082,
+            "rejected_empty": 1457943,
+            "private_days": 27484917,
+            "in_stock_days": 27484917,
+            "to_private": 82586,
+            "to_shared": 0,
+            "transfers": 651625,
+            "article_days": 27518344,
+            "gap_to_pooled_fulfilled": 46684
+          }
+        },
+        "feb_apr": {
+          "mean7": {
+            "requested": 1911008,
+            "fulfilled": 1641224,
+            "oversold": 62,
+            "blocked_with_stock": 105045,
+            "rejected_empty": 164677,
+            "private_days": 329827,
+            "in_stock_days": 4772534,
+            "to_private": 57796,
+            "to_shared": 59175,
+            "transfers": 10282,
+            "article_days": 4783350,
+            "gap_to_pooled_fulfilled": 2759
+          },
+          "poisson": {
+            "requested": 1911008,
+            "fulfilled": 1641750,
+            "oversold": 67,
+            "blocked_with_stock": 95099,
+            "rejected_empty": 174092,
+            "private_days": 210955,
+            "in_stock_days": 4768950,
+            "to_private": 66779,
+            "to_shared": 67556,
+            "transfers": 7363,
+            "article_days": 4783350,
+            "gap_to_pooled_fulfilled": 2233
+          },
+          "nb2": {
+            "requested": 1911008,
+            "fulfilled": 1641279,
+            "oversold": 29,
+            "blocked_with_stock": 119500,
+            "rejected_empty": 150200,
+            "private_days": 339056,
+            "in_stock_days": 4772713,
+            "to_private": 52433,
+            "to_shared": 53107,
+            "transfers": 20489,
+            "article_days": 4783350,
+            "gap_to_pooled_fulfilled": 2704
+          },
+          "shared": {
+            "requested": 1911008,
+            "fulfilled": 1643983,
+            "oversold": 175,
+            "blocked_with_stock": 0,
+            "rejected_empty": 266850,
+            "private_days": 0,
+            "in_stock_days": 4757203,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 0,
+            "article_days": 4783350,
+            "gap_to_pooled_fulfilled": 0
+          },
+          "private": {
+            "requested": 1911008,
+            "fulfilled": 1641241,
+            "oversold": 0,
+            "blocked_with_stock": 160349,
+            "rejected_empty": 109418,
+            "private_days": 4781988,
+            "in_stock_days": 4781988,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 48977,
+            "article_days": 4783350,
+            "gap_to_pooled_fulfilled": 2742
+          },
+          "lightgbm": {
+            "requested": 1911008,
+            "fulfilled": 1641800,
+            "oversold": 32,
+            "blocked_with_stock": 117646,
+            "rejected_empty": 151530,
+            "private_days": 327313,
+            "in_stock_days": 4773079,
+            "to_private": 54512,
+            "to_shared": 58582,
+            "transfers": 17305,
+            "article_days": 4783350,
+            "gap_to_pooled_fulfilled": 2183
+          },
+          "private_after_warmup": {
+            "requested": 1911008,
+            "fulfilled": 1639860,
+            "oversold": 0,
+            "blocked_with_stock": 161019,
+            "rejected_empty": 110129,
+            "private_days": 4781688,
+            "in_stock_days": 4781688,
+            "to_private": 5626,
+            "to_shared": 0,
+            "transfers": 48819,
+            "article_days": 4783350,
+            "gap_to_pooled_fulfilled": 4123
+          }
+        },
+        "apr_jun": {
+          "mean7": {
+            "requested": 2277911,
+            "fulfilled": 1916567,
+            "oversold": 93,
+            "blocked_with_stock": 132979,
+            "rejected_empty": 228272,
+            "private_days": 303697,
+            "in_stock_days": 5097011,
+            "to_private": 55457,
+            "to_shared": 53535,
+            "transfers": 12149,
+            "article_days": 5108582,
+            "gap_to_pooled_fulfilled": 2206
+          },
+          "poisson": {
+            "requested": 2277911,
+            "fulfilled": 1917274,
+            "oversold": 101,
+            "blocked_with_stock": 110693,
+            "rejected_empty": 249843,
+            "private_days": 183214,
+            "in_stock_days": 5091591,
+            "to_private": 62793,
+            "to_shared": 62141,
+            "transfers": 8125,
+            "article_days": 5108582,
+            "gap_to_pooled_fulfilled": 1499
+          },
+          "nb2": {
+            "requested": 2277911,
+            "fulfilled": 1916789,
+            "oversold": 41,
+            "blocked_with_stock": 165810,
+            "rejected_empty": 195271,
+            "private_days": 296690,
+            "in_stock_days": 5096320,
+            "to_private": 49376,
+            "to_shared": 48484,
+            "transfers": 27005,
+            "article_days": 5108582,
+            "gap_to_pooled_fulfilled": 1984
+          },
+          "shared": {
+            "requested": 2277911,
+            "fulfilled": 1918773,
+            "oversold": 302,
+            "blocked_with_stock": 0,
+            "rejected_empty": 358836,
+            "private_days": 0,
+            "in_stock_days": 5079009,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 0,
+            "article_days": 5108582,
+            "gap_to_pooled_fulfilled": 0
+          },
+          "private": {
+            "requested": 2277911,
+            "fulfilled": 1917083,
+            "oversold": 0,
+            "blocked_with_stock": 219615,
+            "rejected_empty": 141213,
+            "private_days": 5106653,
+            "in_stock_days": 5106653,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 58578,
+            "article_days": 5108582,
+            "gap_to_pooled_fulfilled": 1690
+          },
+          "lightgbm": {
+            "requested": 2277911,
+            "fulfilled": 1916689,
+            "oversold": 50,
+            "blocked_with_stock": 162947,
+            "rejected_empty": 198225,
+            "private_days": 310190,
+            "in_stock_days": 5097471,
+            "to_private": 51736,
+            "to_shared": 49937,
+            "transfers": 23366,
+            "article_days": 5108582,
+            "gap_to_pooled_fulfilled": 2084
+          },
+          "private_after_warmup": {
+            "requested": 2277911,
+            "fulfilled": 1915660,
+            "oversold": 0,
+            "blocked_with_stock": 220368,
+            "rejected_empty": 141883,
+            "private_days": 5106452,
+            "in_stock_days": 5106452,
+            "to_private": 5267,
+            "to_shared": 0,
+            "transfers": 58523,
+            "article_days": 5108582,
+            "gap_to_pooled_fulfilled": 3113
+          }
+        },
+        "jun_jul": {
+          "mean7": {
+            "requested": 2768148,
+            "fulfilled": 2391265,
+            "oversold": 166,
+            "blocked_with_stock": 97262,
+            "rejected_empty": 279455,
+            "private_days": 349227,
+            "in_stock_days": 5329688,
+            "to_private": 63763,
+            "to_shared": 65586,
+            "transfers": 17487,
+            "article_days": 5342338,
+            "gap_to_pooled_fulfilled": 1827
+          },
+          "poisson": {
+            "requested": 2768148,
+            "fulfilled": 2391383,
+            "oversold": 187,
+            "blocked_with_stock": 85403,
+            "rejected_empty": 291175,
+            "private_days": 212650,
+            "in_stock_days": 5325539,
+            "to_private": 73571,
+            "to_shared": 74267,
+            "transfers": 12382,
+            "article_days": 5342338,
+            "gap_to_pooled_fulfilled": 1709
+          },
+          "nb2": {
+            "requested": 2768148,
+            "fulfilled": 2391122,
+            "oversold": 95,
+            "blocked_with_stock": 113389,
+            "rejected_empty": 263542,
+            "private_days": 361271,
+            "in_stock_days": 5329236,
+            "to_private": 59425,
+            "to_shared": 60107,
+            "transfers": 36450,
+            "article_days": 5342338,
+            "gap_to_pooled_fulfilled": 1970
+          },
+          "shared": {
+            "requested": 2768148,
+            "fulfilled": 2393092,
+            "oversold": 482,
+            "blocked_with_stock": 0,
+            "rejected_empty": 374574,
+            "private_days": 0,
+            "in_stock_days": 5314170,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 0,
+            "article_days": 5342338,
+            "gap_to_pooled_fulfilled": 0
+          },
+          "private": {
+            "requested": 2768148,
+            "fulfilled": 2391626,
+            "oversold": 0,
+            "blocked_with_stock": 175726,
+            "rejected_empty": 200796,
+            "private_days": 5339419,
+            "in_stock_days": 5339419,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 83330,
+            "article_days": 5342338,
+            "gap_to_pooled_fulfilled": 1466
+          },
+          "lightgbm": {
+            "requested": 2768148,
+            "fulfilled": 2391012,
+            "oversold": 96,
+            "blocked_with_stock": 114459,
+            "rejected_empty": 262581,
+            "private_days": 371650,
+            "in_stock_days": 5330293,
+            "to_private": 62070,
+            "to_shared": 63200,
+            "transfers": 32880,
+            "article_days": 5342338,
+            "gap_to_pooled_fulfilled": 2080
+          },
+          "private_after_warmup": {
+            "requested": 2768148,
+            "fulfilled": 2390328,
+            "oversold": 0,
+            "blocked_with_stock": 176305,
+            "rejected_empty": 201515,
+            "private_days": 5339224,
+            "in_stock_days": 5339224,
+            "to_private": 4066,
+            "to_shared": 0,
+            "transfers": 83275,
+            "article_days": 5342338,
+            "gap_to_pooled_fulfilled": 2764
+          }
+        },
+        "jul_sep": {
+          "mean7": {
+            "requested": 2019082,
+            "fulfilled": 1784464,
+            "oversold": 141,
+            "blocked_with_stock": 72258,
+            "rejected_empty": 162219,
+            "private_days": 290526,
+            "in_stock_days": 5616757,
+            "to_private": 52660,
+            "to_shared": 54100,
+            "transfers": 12944,
+            "article_days": 5625553,
+            "gap_to_pooled_fulfilled": 2687
+          },
+          "poisson": {
+            "requested": 2019082,
+            "fulfilled": 1784752,
+            "oversold": 152,
+            "blocked_with_stock": 64584,
+            "rejected_empty": 169594,
+            "private_days": 181824,
+            "in_stock_days": 5614109,
+            "to_private": 60901,
+            "to_shared": 61584,
+            "transfers": 9405,
+            "article_days": 5625553,
+            "gap_to_pooled_fulfilled": 2399
+          },
+          "nb2": {
+            "requested": 2019082,
+            "fulfilled": 1784325,
+            "oversold": 63,
+            "blocked_with_stock": 82867,
+            "rejected_empty": 151827,
+            "private_days": 312942,
+            "in_stock_days": 5616946,
+            "to_private": 48435,
+            "to_shared": 49539,
+            "transfers": 28073,
+            "article_days": 5625553,
+            "gap_to_pooled_fulfilled": 2826
+          },
+          "shared": {
+            "requested": 2019082,
+            "fulfilled": 1787151,
+            "oversold": 368,
+            "blocked_with_stock": 0,
+            "rejected_empty": 231563,
+            "private_days": 0,
+            "in_stock_days": 5605383,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 0,
+            "article_days": 5625553,
+            "gap_to_pooled_fulfilled": 0
+          },
+          "private": {
+            "requested": 2019082,
+            "fulfilled": 1784674,
+            "oversold": 0,
+            "blocked_with_stock": 109942,
+            "rejected_empty": 124466,
+            "private_days": 5623415,
+            "in_stock_days": 5623415,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 59480,
+            "article_days": 5625553,
+            "gap_to_pooled_fulfilled": 2477
+          },
+          "lightgbm": {
+            "requested": 2019082,
+            "fulfilled": 1784506,
+            "oversold": 85,
+            "blocked_with_stock": 79846,
+            "rejected_empty": 154645,
+            "private_days": 287386,
+            "in_stock_days": 5617044,
+            "to_private": 54168,
+            "to_shared": 55713,
+            "transfers": 21116,
+            "article_days": 5625553,
+            "gap_to_pooled_fulfilled": 2645
+          },
+          "private_after_warmup": {
+            "requested": 2019082,
+            "fulfilled": 1783024,
+            "oversold": 0,
+            "blocked_with_stock": 110808,
+            "rejected_empty": 125250,
+            "private_days": 5623089,
+            "in_stock_days": 5623089,
+            "to_private": 6329,
+            "to_shared": 0,
+            "transfers": 59408,
+            "article_days": 5625553,
+            "gap_to_pooled_fulfilled": 4127
+          }
+        },
+        "all": {
+          "mean7": {
+            "requested": 31788324,
+            "fulfilled": 27088000,
+            "oversold": 2735,
+            "blocked_with_stock": 1094025,
+            "rejected_empty": 3603564,
+            "private_days": 4321358,
+            "in_stock_days": 50557657,
+            "to_private": 765216,
+            "to_shared": 760980,
+            "transfers": 201231,
+            "article_days": 50766751,
+            "gap_to_pooled_fulfilled": 38518
+          },
+          "poisson": {
+            "requested": 31788324,
+            "fulfilled": 27093495,
+            "oversold": 2881,
+            "blocked_with_stock": 973409,
+            "rejected_empty": 3718539,
+            "private_days": 2930090,
+            "in_stock_days": 50518584,
+            "to_private": 893339,
+            "to_shared": 890915,
+            "transfers": 147785,
+            "article_days": 50766751,
+            "gap_to_pooled_fulfilled": 33023
+          },
+          "nb2": {
+            "requested": 31788324,
+            "fulfilled": 27088454,
+            "oversold": 1741,
+            "blocked_with_stock": 1305041,
+            "rejected_empty": 3393088,
+            "private_days": 4505160,
+            "in_stock_days": 50560914,
+            "to_private": 732537,
+            "to_shared": 728548,
+            "transfers": 404122,
+            "article_days": 50766751,
+            "gap_to_pooled_fulfilled": 38064
+          },
+          "shared": {
+            "requested": 31788324,
+            "fulfilled": 27126518,
+            "oversold": 5887,
+            "blocked_with_stock": 0,
+            "rejected_empty": 4655919,
+            "private_days": 0,
+            "in_stock_days": 50370044,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 0,
+            "article_days": 50766751,
+            "gap_to_pooled_fulfilled": 0
+          },
+          "private": {
+            "requested": 31788324,
+            "fulfilled": 27060333,
+            "oversold": 0,
+            "blocked_with_stock": 2271482,
+            "rejected_empty": 2456509,
+            "private_days": 50723435,
+            "in_stock_days": 50723435,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 1056631,
+            "article_days": 50766751,
+            "gap_to_pooled_fulfilled": 66185
+          },
+          "lightgbm": {
+            "requested": 31788324,
+            "fulfilled": 27087380,
+            "oversold": 1871,
+            "blocked_with_stock": 1302057,
+            "rejected_empty": 3397016,
+            "private_days": 4624031,
+            "in_stock_days": 50569114,
+            "to_private": 717566,
+            "to_shared": 713805,
+            "transfers": 376315,
+            "article_days": 50766751,
+            "gap_to_pooled_fulfilled": 39138
+          },
+          "private_after_warmup": {
+            "requested": 31788324,
+            "fulfilled": 27065707,
+            "oversold": 696,
+            "blocked_with_stock": 1905582,
+            "rejected_empty": 2816339,
+            "private_days": 48335370,
+            "in_stock_days": 50674546,
+            "to_private": 103874,
+            "to_shared": 0,
+            "transfers": 901650,
+            "article_days": 50766751,
+            "gap_to_pooled_fulfilled": 60811
+          }
+        },
+        "eligible": {
+          "mean7": {
+            "requested": 27778995,
+            "fulfilled": 23858986,
+            "oversold": 2039,
+            "blocked_with_stock": 1094025,
+            "rejected_empty": 2823945,
+            "private_days": 4321358,
+            "in_stock_days": 48218481,
+            "to_private": 765216,
+            "to_shared": 760980,
+            "transfers": 201231,
+            "article_days": 48378167,
+            "gap_to_pooled_fulfilled": 38518
+          },
+          "poisson": {
+            "requested": 27778995,
+            "fulfilled": 23864481,
+            "oversold": 2185,
+            "blocked_with_stock": 973409,
+            "rejected_empty": 2938920,
+            "private_days": 2930090,
+            "in_stock_days": 48179408,
+            "to_private": 893339,
+            "to_shared": 890915,
+            "transfers": 147785,
+            "article_days": 48378167,
+            "gap_to_pooled_fulfilled": 33023
+          },
+          "nb2": {
+            "requested": 27778995,
+            "fulfilled": 23859440,
+            "oversold": 1045,
+            "blocked_with_stock": 1305041,
+            "rejected_empty": 2613469,
+            "private_days": 4505160,
+            "in_stock_days": 48221738,
+            "to_private": 732537,
+            "to_shared": 728548,
+            "transfers": 404122,
+            "article_days": 48378167,
+            "gap_to_pooled_fulfilled": 38064
+          },
+          "shared": {
+            "requested": 27778995,
+            "fulfilled": 23897504,
+            "oversold": 5191,
+            "blocked_with_stock": 0,
+            "rejected_empty": 3876300,
+            "private_days": 0,
+            "in_stock_days": 48030868,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 0,
+            "article_days": 48378167,
+            "gap_to_pooled_fulfilled": 0
+          },
+          "private": {
+            "requested": 27778995,
+            "fulfilled": 23867061,
+            "oversold": 0,
+            "blocked_with_stock": 1890328,
+            "rejected_empty": 2021606,
+            "private_days": 48340293,
+            "in_stock_days": 48340293,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 910284,
+            "article_days": 48378167,
+            "gap_to_pooled_fulfilled": 30443
+          },
+          "lightgbm": {
+            "requested": 27778995,
+            "fulfilled": 23858366,
+            "oversold": 1175,
+            "blocked_with_stock": 1302057,
+            "rejected_empty": 2617397,
+            "private_days": 4624031,
+            "in_stock_days": 48229938,
+            "to_private": 717566,
+            "to_shared": 713805,
+            "transfers": 376315,
+            "article_days": 48378167,
+            "gap_to_pooled_fulfilled": 39138
+          },
+          "private_after_warmup": {
+            "requested": 27778995,
+            "fulfilled": 23836693,
+            "oversold": 0,
+            "blocked_with_stock": 1905582,
+            "rejected_empty": 2036720,
+            "private_days": 48335370,
+            "in_stock_days": 48335370,
+            "to_private": 103874,
+            "to_shared": 0,
+            "transfers": 901650,
+            "article_days": 48378167,
+            "gap_to_pooled_fulfilled": 60811
+          }
+        },
+        "last224": {
+          "mean7": {
+            "requested": 8976149,
+            "fulfilled": 7733520,
+            "oversold": 462,
+            "blocked_with_stock": 407544,
+            "rejected_empty": 834623,
+            "private_days": 1273277,
+            "in_stock_days": 20815990,
+            "to_private": 229676,
+            "to_shared": 232396,
+            "transfers": 52862,
+            "article_days": 20859823,
+            "gap_to_pooled_fulfilled": 9479
+          },
+          "poisson": {
+            "requested": 8976149,
+            "fulfilled": 7735159,
+            "oversold": 507,
+            "blocked_with_stock": 355779,
+            "rejected_empty": 884704,
+            "private_days": 788643,
+            "in_stock_days": 20800189,
+            "to_private": 264044,
+            "to_shared": 265548,
+            "transfers": 37275,
+            "article_days": 20859823,
+            "gap_to_pooled_fulfilled": 7840
+          },
+          "nb2": {
+            "requested": 8976149,
+            "fulfilled": 7733515,
+            "oversold": 228,
+            "blocked_with_stock": 481566,
+            "rejected_empty": 760840,
+            "private_days": 1309959,
+            "in_stock_days": 20815215,
+            "to_private": 209669,
+            "to_shared": 211237,
+            "transfers": 112017,
+            "article_days": 20859823,
+            "gap_to_pooled_fulfilled": 9484
+          },
+          "shared": {
+            "requested": 8976149,
+            "fulfilled": 7742999,
+            "oversold": 1327,
+            "blocked_with_stock": 0,
+            "rejected_empty": 1231823,
+            "private_days": 0,
+            "in_stock_days": 20755765,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 0,
+            "article_days": 20859823,
+            "gap_to_pooled_fulfilled": 0
+          },
+          "private": {
+            "requested": 8976149,
+            "fulfilled": 7734624,
+            "oversold": 0,
+            "blocked_with_stock": 665632,
+            "rejected_empty": 575893,
+            "private_days": 20851475,
+            "in_stock_days": 20851475,
+            "to_private": 0,
+            "to_shared": 0,
+            "transfers": 250365,
+            "article_days": 20859823,
+            "gap_to_pooled_fulfilled": 8375
+          },
+          "lightgbm": {
+            "requested": 8976149,
+            "fulfilled": 7734007,
+            "oversold": 263,
+            "blocked_with_stock": 474898,
+            "rejected_empty": 766981,
+            "private_days": 1296539,
+            "in_stock_days": 20817887,
+            "to_private": 222486,
+            "to_shared": 227432,
+            "transfers": 94667,
+            "article_days": 20859823,
+            "gap_to_pooled_fulfilled": 8992
+          },
+          "private_after_warmup": {
+            "requested": 8976149,
+            "fulfilled": 7728872,
+            "oversold": 0,
+            "blocked_with_stock": 668500,
+            "rejected_empty": 578777,
+            "private_days": 20850453,
+            "in_stock_days": 20850453,
+            "to_private": 21288,
+            "to_shared": 0,
+            "transfers": 250025,
+            "article_days": 20859823,
+            "gap_to_pooled_fulfilled": 14127
+          }
+        }
+      }
+    }
+  }
+}

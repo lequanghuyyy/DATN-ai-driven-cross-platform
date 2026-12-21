@@ -1,0 +1,9 @@
+# Kế hoạch kiểm định trước khi tính p
+
+Chốt sau khi đã biết các điểm gộp cũ, trước khi thực hiện kiểm định. Đây là phân tích hồi cứu. Giữ nguyên 48 mô hình, hiệu chỉnh NB2, luật Go, dòng yêu cầu và lịch cung ứng. So sánh 6 cặp theo thứ tự tăng dần số cột. Hiệu ứng bằng bộ nhiều cột trừ bộ ít cột, âm là giảm mất mát.
+
+- Chính, một họ Holm 42 giả thuyết ở 5%. Dự báo 224 ngày đủ lịch sử, 6 cặp × 3 kiểm định gồm sai số tuyệt đối (chung MAE và WAPE), Brier và NLL. Mô phỏng 734 ngày gồm khởi động, 6 cặp × 4 chỉ tiêu tổng gồm bán vượt, chặn khi còn hàng, hụt ròng và đổi chế độ. Chênh lệch giao bằng đối dấu của chênh lệch hụt ròng.
+- Phụ, một họ Holm riêng gồm 42 giả thuyết ở 5% cho dự báo có bán trong tối đa 28 ngày trước và mô phỏng 224 ngày cuối đủ điều kiện. Không gộp kết luận với họ chính.
+- Lấy mẫu khối tròn ghép cặp theo ngày, 49.999 lần, NumPy PCG64 với SeedSequence([19830921, số ngày, chiều dài khối]). Một lượt dùng cùng chỉ số ngày cho mọi bộ và chỉ tiêu cùng cửa sổ. Chọn ngẫu nhiên đều điểm bắt đầu từng khối có hoàn lại, nối đủ số ngày rồi cắt phần thừa. Khối chính 14 ngày, độ nhạy 7 và 28 ngày. Áp dụng lại Holm riêng từng độ dài, không chọn theo p. Gọi là đứng vững nếu bác bỏ ở cả ba độ dài, cùng dấu.
+- H0 là kỳ vọng chênh lệch tử số theo ngày bằng 0 với các mẫu số dùng chung. Dùng tổng chênh lệch trên cửa sổ làm thống kê T, kiểm định hai phía p = (1 + số lần |T* − T| ≥ |T|)/50.000. Cùng p cho MAE và WAPE. Tính hiệu ứng tỷ số bằng tổng chênh lệch chia tổng mẫu số tương ứng trong chính lượt đó, WAPE theo điểm phần trăm. KTC 95% từng cặp theo phân vị 2,5% và 97,5% của hiệu ứng lấy mẫu lại, nội suy tuyến tính, không đồng thời. Bác bỏ khi p Holm ≤ 0,05.
+- Mỗi ngày gom toàn bộ mã. Mô phỏng chạy xuyên suốt, chỉ lấy mẫu lại chuỗi kết quả ngày sau khi chạy. Không đặt lại kho ở đầu khối. Kiểm tra tổng từng đợt và toàn kỳ so với kết quả đã lưu trước khi suy luận.

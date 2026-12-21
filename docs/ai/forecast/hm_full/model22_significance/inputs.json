@@ -1,0 +1,362 @@
+[
+  {
+    "fold": 11,
+    "sha256_lgb22": "2ad5d1c8275099c7768747807a57fe7b8eb8c7e4c6d70390698263a5f9ef95db",
+    "groups": {
+      "train": {
+        "rows": 682973,
+        "groups": 510822,
+        "units": 1195989
+      },
+      "validation": {
+        "rows": 975658,
+        "groups": 661887,
+        "units": 1076384
+      }
+    },
+    "train": {
+      "rows": 682973,
+      "zeros": 405427,
+      "units": 1195989,
+      "matrix": "a353f60dd1cc8a0d06ec78796622bd1892acc1245bb58dfe853ba5b2dce44a1f",
+      "metadata": "bf1aba802661b4aa1cd77785625dc65c5e03ab46427d187c8d0b1874ddf9c5f5"
+    },
+    "validation": {
+      "rows": 975658,
+      "zeros": 685516,
+      "units": 1076384,
+      "matrix": "756e44586e7b13cc6a85a41f0dd283cfafe03e2d4b090e9f62dd77cfe2e59ff5",
+      "metadata": "72e5fa3e0bb4d29dcb63d10b28ae935440d42fb051d87df1f2d4325c4d4566e8"
+    }
+  },
+  {
+    "fold": 10,
+    "sha256_lgb22": "81007e26dcac767d3201c6d33975a5db7b8da1a70379eea7b5b86e6eafa799de",
+    "groups": {
+      "train": {
+        "rows": 2738469,
+        "groups": 1759722,
+        "units": 3395892
+      },
+      "validation": {
+        "rows": 1166900,
+        "groups": 640507,
+        "units": 1129911
+      }
+    },
+    "train": {
+      "rows": 2738469,
+      "zeros": 1876239,
+      "units": 3395892,
+      "matrix": "b50e4a2340de5e9f881b03f27dce4c52f60d2c969ec4826c1c4566481dd64401",
+      "metadata": "7d2b9e9453bc1a39f9151e9d49521427066553509ab36981743936ea91bb084e"
+    },
+    "validation": {
+      "rows": 1166900,
+      "zeros": 870613,
+      "units": 1129911,
+      "matrix": "ff2d6981d8331036a4893d9da60306da1eae3a69739944379f3ef43aa4a92688",
+      "metadata": "56efda2a0366576ea9e2a7a3e86471ae32a9fc69545fe7d8adef95079588960b"
+    }
+  },
+  {
+    "fold": 9,
+    "sha256_lgb22": "55e0ce3fb5809e5163c10a7936196d039543a7bca80fb498f026d5070a7d7c35",
+    "groups": {
+      "train": {
+        "rows": 5155054,
+        "groups": 2925121,
+        "units": 5580827
+      },
+      "validation": {
+        "rows": 1352511,
+        "groups": 625876,
+        "units": 1108912
+      }
+    },
+    "train": {
+      "rows": 5155054,
+      "zeros": 3706409,
+      "units": 5580827,
+      "matrix": "8305d390a33836d0bff3283bda1514a7cf1d6fec51747eebe1697f4f3ed6ae18",
+      "metadata": "0cdb442bac6a2c5f4792b741f570e89609e29ce70e6b2b14559d09a510dcedae"
+    },
+    "validation": {
+      "rows": 1352511,
+      "zeros": 1070511,
+      "units": 1108912,
+      "matrix": "c639b392292a823fa13945a5a6614d8b7753775ef20a70ffad62536dddbfe2f4",
+      "metadata": "2ea6d18089c759411dd5d363cab1f1b1f625fd0438af6ba714f76c9a57d5f9e7"
+    }
+  },
+  {
+    "fold": 8,
+    "sha256_lgb22": "02eaf2bc97281efa93c60e1f4e131cb0c5836e177baf9524cde99478f041d8ac",
+    "groups": {
+      "train": {
+        "rows": 7959463,
+        "groups": 4019866,
+        "units": 7887124
+      },
+      "validation": {
+        "rows": 1561952,
+        "groups": 600374,
+        "units": 1331477
+      }
+    },
+    "train": {
+      "rows": 7959463,
+      "zeros": 5950590,
+      "units": 7887124,
+      "matrix": "464636ec4a2ba3a05572426a12697aed4f45b2a2c8f0eaba25d56b3e4552abdc",
+      "metadata": "50dcb2fcddcd586cb34637e21e2467758d8774d1ed004ecb3c12c57cd8e15efb"
+    },
+    "validation": {
+      "rows": 1561952,
+      "zeros": 1263790,
+      "units": 1331477,
+      "matrix": "e653e9416020b100c63b4605426e1140618fcce78e7eb56b0662ecb583b6cd1d",
+      "metadata": "47bb8ec7828911634ce11e23166ac9a25db0639a94f8a886d861e892591734c3"
+    }
+  },
+  {
+    "fold": 7,
+    "sha256_lgb22": "49d4b217a19410391d5926759f9c11b399d874aa48890571bdca37751103bf25",
+    "groups": {
+      "train": {
+        "rows": 11166810,
+        "groups": 5093350,
+        "units": 10574069
+      },
+      "validation": {
+        "rows": 1715023,
+        "groups": 620279,
+        "units": 1736198
+      }
+    },
+    "train": {
+      "rows": 11166810,
+      "zeros": 8552647,
+      "units": 10574069,
+      "matrix": "f09d5a10e651d7b6c60bc277be420f37c23a6b4df54055f2843666ed46184ed3",
+      "metadata": "d2b7d2367ddf0748b3dac302f74b520d71e870acf4087e6971cda29a38c905bd"
+    },
+    "validation": {
+      "rows": 1715023,
+      "zeros": 1388772,
+      "units": 1736198,
+      "matrix": "568865054e4d63a6b54bb0b78579eac9b85109789397fd72a598c1bf6bfb8760",
+      "metadata": "ccba90fe495df7478cd1575d1d53114334520ce50fdd7e8c4f70a17d19ab3360"
+    }
+  },
+  {
+    "fold": 6,
+    "sha256_lgb22": "1c4cecf17416c316f1a102d9f0346540e2e61f1bbd8e22d69f709f08533ee9c2",
+    "groups": {
+      "train": {
+        "rows": 14662895,
+        "groups": 6210962,
+        "units": 13888018
+      },
+      "validation": {
+        "rows": 1850756,
+        "groups": 610536,
+        "units": 1135172
+      }
+    },
+    "train": {
+      "rows": 14662895,
+      "zeros": 11394804,
+      "units": 13888018,
+      "matrix": "bb1e7e9d007b33475991248ef3ca84115e1b8dbab150f24c3037383914904fd1",
+      "metadata": "b139257f34a71bcb93aece5ed033578713f065c9b9ac7ddf05389f129c12935b"
+    },
+    "validation": {
+      "rows": 1850756,
+      "zeros": 1556949,
+      "units": 1135172,
+      "matrix": "3152c84c6ae1488a1c653aac1cf9806ae77262bd62a498d28564621f3467ec61",
+      "metadata": "1dca348481be6cbf733813250c1b6c55e22d724e5468fe5967cfa1bb45751ccd"
+    }
+  },
+  {
+    "fold": 5,
+    "sha256_lgb22": "157573273634eaeb6de16ca674067a0d2ca2a15ce52b4fc6adb6193fd2809c95",
+    "groups": {
+      "train": {
+        "rows": 18449440,
+        "groups": 7242327,
+        "units": 15955889
+      },
+      "validation": {
+        "rows": 2018863,
+        "groups": 549775,
+        "units": 1180076
+      }
+    },
+    "train": {
+      "rows": 18449440,
+      "zeros": 14645839,
+      "units": 15955889,
+      "matrix": "23e6cd6959dd5691058dc009bae04d0f0bb7ab85321218de15156878d6787bd7",
+      "metadata": "89085a18a14583570039bd58b49009716a53d80bc7d4b456e8a5ed070f443144"
+    },
+    "validation": {
+      "rows": 2018863,
+      "zeros": 1761219,
+      "units": 1180076,
+      "matrix": "a1fd00d7c5751078993cc7aabb32e5081aa4e8b99be69c369dfbd1b33f7a3cd0",
+      "metadata": "52f9d4515728bbaf475fb50b06a801747928f47e4f6c247d3e7af68beb5468dc"
+    }
+  },
+  {
+    "fold": 4,
+    "sha256_lgb22": "2e141934d44e3e7fed4e23a710272478e73be6cbcd369bf80d421dd07128dbbf",
+    "groups": {
+      "train": {
+        "rows": 22554542,
+        "groups": 8158842,
+        "units": 18021320
+      },
+      "validation": {
+        "rows": 2140659,
+        "groups": 510265,
+        "units": 1087558
+      }
+    },
+    "train": {
+      "rows": 22554542,
+      "zeros": 18261365,
+      "units": 18021320,
+      "matrix": "4c677578e4c0a8b2919dbe93c9252a76af0c81ddf3d2bd74fe8e82a0cdcf8eb2",
+      "metadata": "032d6f8b3cb8cd1667b2f20a5246438d423d24f8b933f4c4be5966a888db62e2"
+    },
+    "validation": {
+      "rows": 2140659,
+      "zeros": 1902763,
+      "units": 1087558,
+      "matrix": "42f72e69f356b0d0839fb9a571e8e3a4f0f1929415b93e69709b741b00152c4e",
+      "metadata": "921971839caf2bc540c7216f18bc8dfa033572b9f2ab113b0f7f8c1a6a955b0b"
+    }
+  },
+  {
+    "fold": 3,
+    "sha256_lgb22": "9240b1ca65d0b0b279ef096c5826038caad5f51f6473285e09c414b7802f3768",
+    "groups": {
+      "train": {
+        "rows": 26903529,
+        "groups": 9050951,
+        "units": 20141531
+      },
+      "validation": {
+        "rows": 2273446,
+        "groups": 523269,
+        "units": 933688
+      }
+    },
+    "train": {
+      "rows": 26903529,
+      "zeros": 22119183,
+      "units": 20141531,
+      "matrix": "020fb89e98e74a1cb4e57a051456a6ebc1eef99c5cd7463b72a78a8a133e8579",
+      "metadata": "5db4633ac60f2af20ed9d50b7a4f060bef82dd2e821571f9bdc091a0f9d03263"
+    },
+    "validation": {
+      "rows": 2273446,
+      "zeros": 2022895,
+      "units": 933688,
+      "matrix": "43f145184dda699783b9598ba2cfa6b5b5bb8b724ece6cd204d5d0ddfb4838d7",
+      "metadata": "e48794df4587a4655127712ef0a8412c602ae32d9809cced135c430552f6d3d0"
+    }
+  },
+  {
+    "fold": 2,
+    "sha256_lgb22": "f68d3379641f3fade22ffd236231719410d6a0c85c4add556aab271d482dda26",
+    "groups": {
+      "train": {
+        "rows": 31529501,
+        "groups": 9964374,
+        "units": 22062410
+      },
+      "validation": {
+        "rows": 2430824,
+        "groups": 520152,
+        "units": 923817
+      }
+    },
+    "train": {
+      "rows": 31529501,
+      "zeros": 26233560,
+      "units": 22062410,
+      "matrix": "bfa78e8227af749799a60ff39dafb7ee054229b924af5287be8656beb069e89e",
+      "metadata": "98e09b9c1c44b1047489d3ace161fa4285d530572830e4411fcb55ed8f246ff4"
+    },
+    "validation": {
+      "rows": 2430824,
+      "zeros": 2220226,
+      "units": 923817,
+      "matrix": "57173bfbb4a5bbd365153d1e3d4906df056bcbfc54065e37a8adedd515815c4f",
+      "metadata": "7393b788b840e5e0c6d1ac92ad968a3ce4a7b83e7d8c719b82eb952ede4075f7"
+    }
+  },
+  {
+    "fold": 1,
+    "sha256_lgb22": "593e41332d1845a2657c408ba9bc5c1f7ad5fabd7dfc94610fb2e3bf2d5bb018",
+    "groups": {
+      "train": {
+        "rows": 36479355,
+        "groups": 10784977,
+        "units": 24026225
+      },
+      "validation": {
+        "rows": 2589552,
+        "groups": 480616,
+        "units": 1237913
+      }
+    },
+    "train": {
+      "rows": 36479355,
+      "zeros": 30776905,
+      "units": 24026225,
+      "matrix": "ab232e396189204d8c4c0e9bbeb20c2b4bb92b19f6647a3b5070a7d809727648",
+      "metadata": "3bc7883179ce6b129ab3cbef33ed34b13f8c672d1cbd29c0314067a9e6200ef5"
+    },
+    "validation": {
+      "rows": 2589552,
+      "zeros": 2316217,
+      "units": 1237913,
+      "matrix": "7aa1b283a58dd686c1988a1b464d2510d16af4c6732ccd7c85c4efb7153b2eff",
+      "metadata": "1c0bfe7fa717686cca66545851c032dd15668a69c918888910b29bc15d669a60"
+    }
+  },
+  {
+    "fold": 0,
+    "sha256_lgb22": "61118756e6191205e6fde5fa82301036fa1c70ab07ed10f9bf11e625427c0c9e",
+    "groups": {
+      "train": {
+        "rows": 41711454,
+        "groups": 11693266,
+        "units": 26872683
+      },
+      "validation": {
+        "rows": 2699791,
+        "groups": 589630,
+        "units": 1159603
+      }
+    },
+    "train": {
+      "rows": 41711454,
+      "zeros": 35420344,
+      "units": 26872683,
+      "matrix": "c59bc2a881dbd48fd8590b319219e36bb314f5a59e65858c5ee39568a07a7f50",
+      "metadata": "164ce820fd7082515647b8d11168c0902f5a31db044c71d50800fdd013ceb8c0"
+    },
+    "validation": {
+      "rows": 2699791,
+      "zeros": 2413694,
+      "units": 1159603,
+      "matrix": "86ee6527990d09a628a7657c69c75fa84a8c0f34134eab8777da42a10c7c8ef8",
+      "metadata": "cb25e28881f42aff2357399e2f2c14eaf0bd01aa8b3463b081f444bfa589d324"
+    }
+  }
+]

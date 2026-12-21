@@ -1,0 +1,21 @@
+{
+  "stage": "verified",
+  "articles": 105542,
+  "catalog": 105542,
+  "requests_per_branch": 31788324,
+  "requests_total": 31788324,
+  "grid": [
+    1,
+    2,
+    3,
+    5,
+    10,
+    15,
+    20,
+    30,
+    50
+  ],
+  "elapsed_this_run_seconds": 864.6,
+  "checkpoint": "293691e1da242443",
+  "updated_utc": "2026-12-21T05:14:47.712509+00:00"
+}

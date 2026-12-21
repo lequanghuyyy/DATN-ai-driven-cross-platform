@@ -1,0 +1,9 @@
+# Kế hoạch kiểm định điểm trước khi tính p
+
+Đây là phân tích hồi cứu trên hai cấu hình cố định. Đã biết số đếm cũ và kết quả k = 20. Không huấn luyện, chọn lại mô hình, r, k hay độ dài khối theo p.
+
+- Dùng toàn kỳ 734 ngày gồm khởi động. Hai cách chấm riêng là A = r × bán vượt + hụt giao có dấu so với luôn chung và B = r × bán vượt + chặn khi còn hàng. Tỷ lệ đánh giá r thuộc {3, 20} trong phần suy luận. Mỗi r xét ở cả hai hệ số quyết định k thuộc {20, 3}.
+- Một họ Holm 64 giả thuyết hai phía ở mức 5%. Thứ tự Mean7, Poisson22, NB2-22, LGB22. Trong từng tổ hợp (r, k, cách chấm), xét sáu cặp theo chiều sau trừ trước, tổng 48. Với từng phương pháp, r và cách chấm, lấy k = 3 trừ k = 20, tổng 16. Số âm có lợi cho phương án đứng sau. Không kiểm định hai đối chứng, các giao điểm, các cửa sổ phụ, so sánh phiên bản cũ hay tỷ lệ khác.
+- H0 là kỳ vọng chênh lệch điểm ngày bằng 0. T là tổng chênh lệch. Lấy mẫu ghép cặp khối tròn theo ngày sau khi mô phỏng liên tục. Giữ chung chỉ số ngày cho mọi phương pháp, cấu hình và cách chấm. Chọn đều có hoàn lại điểm bắt đầu từng khối, ghép rồi cắt đúng 734 ngày. PCG64 SeedSequence([19830921,734,L]), 49.999 lần. L chính 14 ngày, độ nhạy 7 và 28. Mỗi L áp dụng Holm riêng cho cùng 64 kiểm định. Đứng vững khi p Holm ≤ 0,05 ở cả ba L.
+- p thô = (1 + số mẫu |T* − T| ≥ |T|) / 50.000. KTC riêng 95% cho tổng chênh lệch theo phân vị 2,5% và 97,5% nội suy tuyến tính, không đồng thời. Tính lại cả mẫu số số yêu cầu khi báo khoảng theo 1.000. Quyết định dựa vào p Holm của tổng điểm. Kiểm tra độc lập bằng cách đếm số lần chọn mỗi ngày, tái tính điểm từ các thành phần và xác minh điều chỉnh Holm.
+- Phần mô tả tính r từ 0 đến vô hạn bằng phân số, báo lưới 0, 1, 2, 3, 4, 5, 6, 10, 20, 30, 50, 100. So sánh đúng đồng hạng và cả trường hợp trùng đường. Tách toàn kỳ, chưa đủ lịch sử, đủ lịch sử, tám đợt đầu, bốn đợt cuối và từng đợt.

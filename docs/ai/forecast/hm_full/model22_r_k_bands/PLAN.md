@@ -1,0 +1,9 @@
+# Kế hoạch bổ sung cho miền r liên tục
+
+Đây là phân tích thăm dò bổ sung cho [phân tích theo lưới](../model22_r_k_sensitivity/README.md). Chốt phương pháp sau khi xem tổng số đếm và một số điểm giao, trước khi tính dải tin cậy. Không dùng để thay đổi họ kiểm định hoặc chọn tỷ lệ chi phí.
+
+- Mục tiêu là chênh lệch tổng điểm LightGBM 22 trừ Mean7 làm trơn, với điểm bằng r nhân bán vượt cộng hụt giao ròng có dấu. Dùng hai cách trong cùng một họ trên mọi r không âm. A giữ k=30 cho Mean7 và 5 cho LightGBM từ r=3. B tối thiểu hóa trên 8 đợt đầu riêng cho mỗi mô hình tại mỗi r, hòa chọn 3 rồi k nhỏ hơn. Không chọn lại k bằng kết quả 4 đợt cuối.
+- Dùng các cặp k thực sự được chọn, kể cả điểm hòa. Xác định chính xác miền áp dụng bằng số hữu tỉ. So sánh 224 ngày cuối có đủ lịch sử là chính. Xử lý riêng 734 ngày gồm cả khởi động để mô tả toàn kỳ. Cả hai cửa sổ đều đã xem trong nghiên cứu trước, toàn kỳ còn bao gồm giai đoạn chọn k.
+- Dùng bootstrap khối tròn theo ngày như thí nghiệm tìm k, 49.999 lượt, ghép cặp cả hai cách và mọi r, PCG64 khởi tạo bằng [19830921, số ngày, độ dài khối]. Khối 14 ngày là chính, thêm 7 và 28 để xét độ nhạy. Xử lý từng cửa sổ và độ dài khối riêng.
+- Với mỗi mẫu, lấy trị tuyệt đối lớn nhất của sai lệch điểm đã trừ tâm, chia cho sai số chuẩn bootstrap ở từng r, đồng thời trên hai cách và toàn bộ miền. Cố định mẫu số qua các lượt, dùng phương sai có điều kiện từ các khối khả dĩ. Dùng phân vị 95% của cực đại để tạo dải hai phía xấp xỉ. Tính cả giới hạn hai phía tại chỗ nhảy. Dải nằm hoàn toàn dưới 0 là bằng chứng ủng hộ LightGBM theo phương pháp bổ sung này. So sánh cả chiều ngược lại. Báo riêng ngưỡng đổi dấu quan sát, mốc p Holm trên lưới và khoảng suy ra từ dải liên tục.
+- Giữ nguyên những quỹ đạo đã phát lại. Không lượng hóa bất định của chọn k, huấn luyện lại, cung ứng khác hoặc cửa hàng khác. Không suy ra quan hệ nhân quả hoặc chi phí thực.
