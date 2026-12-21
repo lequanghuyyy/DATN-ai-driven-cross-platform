@@ -8,3 +8,5 @@ apps/ai/models/** binary
 apps/ai/artifacts/**/*.joblib binary
 # Kết quả nghiên cứu AI-01/AI-02: giữ nguyên từng byte để mã băm trong out/KHOA_PROTOCOL.json vẫn kiểm được sau khi tải về.
 ml-forecasting/ai0*/out/** -text whitespace=cr-at-eol
+# Keep verification result files byte-exact, including their original line endings.
+docs/ai/forecast/hm_full/**/checks.json -text whitespace=cr-at-eol

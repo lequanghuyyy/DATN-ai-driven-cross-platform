@@ -1,0 +1,40 @@
+{
+  "sample_event_streams": 2000,
+  "checked_quota_decisions": 7500,
+  "matched_previous_baseline": true,
+  "checked_csv_rows": 360,
+  "fulfilled_vs_weighted28": {
+    "mean7": {
+      "more": 642,
+      "unchanged": 102788,
+      "fewer": 1117,
+      "gains": 729,
+      "losses": 1212,
+      "net": -483
+    },
+    "poisson": {
+      "more": 887,
+      "unchanged": 102793,
+      "fewer": 867,
+      "gains": 1056,
+      "losses": 994,
+      "net": 62
+    },
+    "nb2": {
+      "more": 809,
+      "unchanged": 102979,
+      "fewer": 759,
+      "gains": 975,
+      "losses": 876,
+      "net": 99
+    },
+    "plain28": {
+      "more": 712,
+      "unchanged": 102662,
+      "fewer": 1173,
+      "gains": 716,
+      "losses": 1546,
+      "net": -830
+    }
+  }
+}
