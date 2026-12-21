@@ -1,5 +1,7 @@
 # AI-01 · So sánh dự báo 24 giờ trên toàn bộ giao dịch H&M
 
+> **Kết luận hiện tại** · [Nghiên cứu bốn mô hình và quyết định k = 5 cho LightGBM](final/README.md) · [Mô hình và hướng dẫn bàn giao](final/HANDOFF.md). Phần dưới ghi nhận thí nghiệm ban đầu với Mean7 và hai hồi quy.
+
 **NB2 đạt điểm xác suất tốt nhất trên toàn bộ mã đủ lịch sử. Poisson có sai số số lượng thấp hơn NB2.** Trên 224 ngày kiểm tra, NB2 giảm điểm Brier 7,16% so với Mean7 làm trơn và 0,48% so với Poisson. Nếu chỉ xét những ngày mà mã hàng có bán trong 28 ngày trước đó, lợi thế so với Poisson còn 0,061%. Hiệu quả kinh doanh của việc chuyển chế độ tồn kho vẫn cần được đo riêng.
 
 ## 1. Dữ liệu và phạm vi
