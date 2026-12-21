@@ -393,13 +393,74 @@ describe('StockModePanel', () => {
     await show(report([lastUnits, ...rows]));
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'NEW-' } });
     fireEvent.click(button('Chọn 20 SKU đang hiện'));
-    fireEvent.click(button(/Xem thêm SKU/));
+    fireEvent.click(button('Trang sau'));
+    expect(screen.queryByRole('checkbox', { name: 'Chọn NEW-0' })).toBeNull();
     expect(screen.getByRole('checkbox', { name: 'Chọn NEW-20' })).not.toBeChecked();
     fireEvent.click(button('Duyệt 20 SKU'));
     const dialog = screen.getByRole('dialog');
     expect(dialog).not.toHaveTextContent(lastUnits.sku);
     expect(dialog).not.toHaveTextContent('NEW-20');
     expect(within(dialog).getAllByRole('table')).toHaveLength(20);
+  });
+
+  it('paginates 183 SKUs, jumps directly and returns to the first page for a new filter or search', async () => {
+    const rows = Array.from({ length: 183 }, (_, i) => item({ variant_id: `v-${i}`, sku: `HM-${1000 + i}` }));
+    await show(report(rows), false);
+    const picker = screen.getByRole('combobox', { name: 'Chuyển đến trang SKU' });
+    const table = screen.getByRole('table');
+    expect(within(table).getAllByRole('row')).toHaveLength(21);
+    expect(button('Trang trước')).toBeDisabled();
+    expect(button('Trang 1')).toHaveAttribute('aria-current', 'page');
+    fireEvent.change(picker, { target: { value: '5' } });
+    expect(button('Trang 5')).toHaveAttribute('aria-current', 'page');
+    expect(rowOf('HM-1080')).toBeInTheDocument();
+    expect(rowOf('HM-1099')).toBeInTheDocument();
+    fireEvent.click(button('Trang 10'));
+    expect(picker).toHaveFocus();
+    expect(picker).toHaveValue('10');
+    expect(button('Trang sau')).toBeDisabled();
+    expect(within(table).getAllByRole('row')).toHaveLength(4);
+    expect(rowOf('HM-1182')).toBeInTheDocument();
+    fireEvent.click(button('Trang trước'));
+    expect(picker).toHaveValue('9');
+    fireEvent.click(button(/Gợi ý tồn chung 183/));
+    expect(picker).toHaveValue('1');
+    fireEvent.click(button('Trang sau'));
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'HM-11' } });
+    expect(picker).toHaveValue('1');
+    expect(rowOf('HM-1100')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'HM-1182' } });
+    expect(screen.queryByRole('navigation', { name: 'Phân trang SKU' })).toBeNull();
+    expect(rowOf('HM-1182')).toBeInTheDocument();
+    expect(getAiStockModes).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps explicit selection across pages and reviews exactly those SKUs', async () => {
+    const rows = Array.from({ length: 21 }, (_, i) => item({ variant_id: `v-many-${i}`, sku: `HM-${1000 + i}` }));
+    await show(report([...rows, settled]));
+    check('HM-1000');
+    fireEvent.click(button('Trang sau'));
+    fireEvent.click(button('Chọn thêm 1 SKU trang này'));
+    fireEvent.click(button('Trang trước'));
+    expect(screen.getByRole('checkbox', { name: 'Chọn HM-1000' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Chọn HM-1001' })).not.toBeChecked();
+    fireEvent.click(button('Duyệt 2 SKU'));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('HM-1000');
+    expect(dialog).toHaveTextContent('HM-1020');
+    expect(dialog).not.toHaveTextContent(settled.sku);
+  });
+
+  it('can clear or review an earlier selection on a page without actionable rows', async () => {
+    const rows = Array.from({ length: 20 }, (_, i) => item({ variant_id: `v-many-${i}`, sku: `HM-${1000 + i}` }));
+    await show(report([...rows, settled]));
+    check('HM-1000');
+    fireEvent.click(button('Trang sau'));
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(button('Duyệt 1 SKU')).toBeEnabled();
+    fireEvent.click(button('Bỏ chọn tất cả'));
+    fireEvent.click(button('Trang trước'));
+    expect(screen.getByRole('checkbox', { name: 'Chọn HM-1000' })).not.toBeChecked();
   });
 
   it('opens the settings tab from the setting bar', async () => {
