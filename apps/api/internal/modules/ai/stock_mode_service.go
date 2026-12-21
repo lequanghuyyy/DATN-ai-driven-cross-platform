@@ -22,9 +22,12 @@ import (
 // ordinary allocation plan through the sync module, with the same checks and channel read-backs as a plan a person
 // makes by hand.
 const (
-	// stockModeDefaultCoefficient: the value the study's validation data chose on all four datasets for the rule
-	// without automatic transfers, when an oversold unit costs three lost sales.
-	stockModeDefaultCoefficient = 20.0
+	// k=5 was validated only for the exported H&M walk-forward model and its fixed NB2 dispersion.
+	stockModeRelease            = "hm_x22_last_walk_f0"
+	stockModeReleaseSHA         = "730fc26c9c1357ed34653c1a870802236ccae3e551b0830ac37f9b4507c23e10"
+	stockModeReleaseAlpha       = 0.24253659839174654
+	stockModeDefaultCoefficient = 5.0
+	stockModeLegacyCoefficient  = 20.0
 	// stockModeDefaultDelaySecs: the study's middle scenario (five minutes) for an order to reach the system.
 	stockModeDefaultDelaySecs = 300.0
 	// stockModeAutoAttempts bounds how often the worker retries one SKU's change in a period.
@@ -35,13 +38,6 @@ const (
 
 	stockModeAppliedBySeller = "seller"
 	stockModeAppliedByAuto   = "auto"
-)
-
-// Dispersion of the 7-day mean on the study's training data (alpha = exp(a + b*ln mu), clipped). Used only when the
-// forecast service is too old to send a dispersion of its own.
-const (
-	stockModeFallbackA = -0.08208188849227852
-	stockModeFallbackB = -0.388882233345005
 )
 
 var (
@@ -77,10 +73,11 @@ type StockModeChannel struct {
 
 // StockModeDetail is every figure the advice was computed from, stored with it.
 type StockModeDetail struct {
+	SKUForecastTrace
 	Stock            int64              `json:"stock"`
 	Expected         *float64           `json:"expected"`        // forecast for the 24 hours; nil without a usable forecast
 	Dispersion       *float64           `json:"dispersion"`      // NB2 alpha of that forecast
-	ForecastSource   string             `json:"forecast_source"` // lgbm_nb, mean7_nb or mean7
+	ForecastSource   string             `json:"forecast_source"` // published method for this period
 	DelaySeconds     float64            `json:"delay_seconds"`   // order delay + push delay
 	OrderDelay       float64            `json:"order_delay_seconds"`
 	PushDelay        float64            `json:"push_delay_seconds"`
@@ -182,7 +179,7 @@ func paramNumber(params map[string]any, key string, fallback float64) float64 {
 
 func (s *Service) loadStockModeEnv(ctx context.Context, now time.Time) stockModeEnv {
 	selected, params := s.selection(ctx, FeatureStockMode)
-	env := stockModeEnv{selected: selected, coefficient: paramNumber(params, StockModeParamCoefficient, stockModeDefaultCoefficient),
+	env := stockModeEnv{selected: selected, coefficient: paramNumber(params, StockModeParamCoefficient, stockModeLegacyCoefficient),
 		orderDelay: paramNumber(params, StockModeParamDelay, stockModeDefaultDelaySecs)}
 	if selected == StockModeOff {
 		return env
@@ -194,36 +191,24 @@ func (s *Service) loadStockModeEnv(ctx context.Context, now time.Time) stockMode
 	return env
 }
 
-func stockModeFallbackAlpha(mu float64) float64 {
-	if !(mu > 0) {
-		return 0
-	}
-	return math.Exp(math.Max(-12, math.Min(4, stockModeFallbackA+stockModeFallbackB*math.Log(mu))))
+func isStockModeRelease(f *SKUForecastResult) bool {
+	return f.Method == SKUForecastLGBM && f.ModelVersion == stockModeRelease && f.ModelSHA256 == stockModeReleaseSHA &&
+		f.Distribution == "nb2" && math.Abs(f.Dispersion-stockModeReleaseAlpha) < 1e-12
 }
 
-func usableDist(d *SKUForecastDist) bool {
-	return d != nil && d.Expected > 0 && !math.IsInf(d.Expected, 0) && d.Dispersion >= 0 && !math.IsNaN(d.Dispersion) && !math.IsInf(d.Dispersion, 0)
-}
-
-// stockModeForecast picks the forecast the rule uses, in the order the study ranked them: LightGBM with its own
-// spread, then the 7-day mean with a fitted spread, then the 7-day mean with the fallback spread.
-func stockModeForecast(row dbgen.GetSKUForecastByPeriodRow) (mu, alpha float64, source string, ok bool) {
-	if row.Status != "ok" {
-		return 0, 0, "", false
+// Only the published forecast drives stock decisions. A shadow is an observation for comparison.
+func stockModeForecast(row dbgen.GetSKUForecastByPeriodRow) (*SKUForecastResult, bool) {
+	f := forecastView(row)
+	if f.Status != "ok" || !(f.Expected > 0) || math.IsInf(f.Expected, 0) {
+		return f, false
 	}
-	var shadow SKUForecastShadow
-	_ = json.Unmarshal(row.Shadow, &shadow)
-	switch {
-	case usableDist(shadow.LgbmNB):
-		return shadow.LgbmNB.Expected, shadow.LgbmNB.Dispersion, "lgbm_nb", true
-	case usableDist(shadow.Mean7NB):
-		return shadow.Mean7NB.Expected, shadow.Mean7NB.Dispersion, "mean7_nb", true
-	case shadow.Mean7 != nil && shadow.Mean7.Expected > 0 && !math.IsInf(shadow.Mean7.Expected, 0):
-		return shadow.Mean7.Expected, stockModeFallbackAlpha(shadow.Mean7.Expected), "mean7", true
-	case row.Expected.Valid && row.Expected.Float64 > 0 && !math.IsInf(row.Expected.Float64, 0):
-		return row.Expected.Float64, stockModeFallbackAlpha(row.Expected.Float64), "mean7", true
+	switch f.Method {
+	case SKUForecastLGBM:
+		return f, f.Distribution == "nb2" && f.Dispersion > 0 && !math.IsInf(f.Dispersion, 0)
+	case SKUForecastMean7, SKUForecastPoisson:
+		return f, f.Dispersion == 0
 	}
-	return 0, 0, "", false
+	return f, false
 }
 
 // buildStockModeAdvice is the decision for one SKU. It reads only its arguments.
@@ -233,7 +218,7 @@ func buildStockModeAdvice(in *skuInputs, row dbgen.GetSKUForecastByPeriodRow, en
 		current = StockModeSplit
 	}
 	detail = StockModeDetail{Stock: in.budget, Coefficient: env.coefficient, OrderDelay: env.orderDelay, PreviousSplit: previousSplit,
-		CatchUp: env.catchUp, Channels: make([]StockModeChannel, 0, len(in.listings))}
+		CatchUp: env.catchUp || row.CatchUp, Channels: make([]StockModeChannel, 0, len(in.listings))}
 	// The other channels learn about a sale only after the slowest of them has been updated.
 	for _, l := range in.listings {
 		if p, ok := env.profiles[l.ChannelCode]; ok && p.Measured() {
@@ -248,22 +233,31 @@ func buildStockModeAdvice(in *skuInputs, row dbgen.GetSKUForecastByPeriodRow, en
 		channels = append(channels, SKUChannel{ID: l.ListingID, Quota: l.Quota, Daily: in.perChannel[l.ChannelCode]})
 		detail.Channels = append(detail.Channels, StockModeChannel{ListingID: l.ListingID, Channel: l.ChannelCode, QuotaNow: l.Quota})
 	}
+	if len(in.channelCodes) != len(in.listings) {
+		return current, SKUBlockDuplicateChannel, detail
+	}
 	shares, _, why := skuSalesShares(channels)
 	for i := range detail.Channels {
 		detail.Channels[i].Share = shares[detail.Channels[i].ListingID]
 	}
-	mu, alpha, source, ok := stockModeForecast(row)
+	f, ok := stockModeForecast(row)
 	if ok {
-		detail.Expected, detail.Dispersion, detail.ForecastSource = &mu, &alpha, source
+		detail.SKUForecastTrace = f.SKUForecastTrace
+		detail.Expected, detail.Dispersion, detail.ForecastSource = &f.Expected, &f.Dispersion, f.Method
+		if isStockModeRelease(f) {
+			detail.Coefficient = stockModeDefaultCoefficient
+		}
 	}
 	switch {
-	case !sameStrings(row.ListingIds, in.listingIDs):
+	case !sameStrings(row.ListingIds, in.listingIDs) || !sameStrings(row.ChannelCodes, in.channelCodes):
 		// The listings changed after the forecast was published; the total describes another set of channels.
 		return current, SKUBlockScopeChange, detail
+	case row.Status == "insufficient_history":
+		return current, StockModeReasonNoHistory, detail
 	case !ok:
-		return StockModeShared, StockModeReasonNoHistory, detail
+		return current, StockModeReasonNoForecast, detail
 	case why != "":
-		return StockModeShared, why, detail
+		return current, why, detail
 	case in.budget <= 0:
 		return current, StockModeReasonNoStock, detail
 	}
@@ -271,8 +265,8 @@ func buildStockModeAdvice(in *skuInputs, row dbgen.GetSKUForecastByPeriodRow, en
 	for i, l := range in.listings {
 		weights[i] = shares[l.ListingID]
 	}
-	advice := AdviseStockMode(StockModeInput{Stock: in.budget, Mu: mu, Alpha: alpha, Weights: weights, DelaySecs: detail.DelaySeconds,
-		Coefficient: env.coefficient, PreviousSplit: previousSplit})
+	advice := AdviseStockMode(StockModeInput{Stock: in.budget, Mu: f.Expected, Alpha: f.Dispersion, Weights: weights, DelaySecs: detail.DelaySeconds,
+		Coefficient: detail.Coefficient, PreviousSplit: previousSplit})
 	detail.Gap, detail.ExpectedOversold, detail.ExpectedLost, detail.SellOutChance = &advice.Gap, &advice.ExpectedOversold, &advice.ExpectedLost, &advice.SellOutChance
 	for i := range detail.Channels {
 		q := advice.Quota[i]
@@ -363,13 +357,18 @@ func (s *Service) ListStockModes(ctx context.Context, date string, limit, offset
 	selected, params := s.selection(ctx, FeatureStockMode)
 	out := StockModeReport{Date: start.Format("2006-01-02"), PeriodStart: start.Format(time.RFC3339), PeriodEnd: start.Add(24 * time.Hour).Format(time.RFC3339),
 		Current: current, PreviousDate: start.AddDate(0, 0, -1).Format("2006-01-02"), Items: make([]StockModeItem, 0, len(rows)), Advisory: stockModeAdvisory,
-		Setting: StockModeSetting{Selected: selected, Coefficient: paramNumber(params, StockModeParamCoefficient, stockModeDefaultCoefficient),
-			DelaySeconds: paramNumber(params, StockModeParamDelay, stockModeDefaultDelaySecs), CanApply: s.modeApplier != nil}}
+		Setting: StockModeSetting{Selected: selected, Coefficient: stockModeDefaultCoefficient,
+			DelaySeconds: paramNumber(params, StockModeParamDelay, stockModeDefaultDelaySecs), CanApply: selected != StockModeOff && s.modeApplier != nil}}
 	if !current {
 		out.NextDate = start.AddDate(0, 0, 1).Format("2006-01-02")
 	}
 	for _, r := range rows {
 		item := stockModeItem(r)
+		// Pre-upgrade rows could say "switch to shared" without a rule result. Never present those
+		// as pending changes in the live list. Past periods and submitted plans keep their audit trail.
+		if current && item.PlanID == "" && item.Reason != StockModeReasonRule {
+			item.RecommendedMode, item.Status = item.CurrentMode, "in_effect"
+		}
 		out.Items = append(out.Items, item)
 		out.Summary.Total++
 		if item.CurrentMode == StockModeShared {
@@ -403,7 +402,7 @@ func (s *Service) RefreshStockModes(ctx context.Context) (StockModeReport, error
 	if env.selected == StockModeOff {
 		return StockModeReport{}, ErrStockModeOff
 	}
-	env.catchUp = now.After(cutoff.Add(skuApprovalWindow))
+	env.catchUp = !now.Before(cutoff.Add(skuApprovalWindow))
 	ids, err := s.repo.queries.SKUForecastCandidates(ctx)
 	if err != nil {
 		return StockModeReport{}, err
@@ -487,7 +486,12 @@ func (s *Service) ApplyStockMode(ctx context.Context, variantID, actor, by strin
 	}
 	var variant pgtype.UUID
 	_ = variant.Scan(variantID)
-	cutoff := skuCutoff(s.now().UTC())
+	now := s.now().UTC()
+	env := s.loadStockModeEnv(ctx, now)
+	if env.selected == StockModeOff || by == stockModeAppliedByAuto && env.selected != StockModeAuto {
+		return StockModeItem{}, ErrStockModeOff
+	}
+	cutoff := skuCutoff(now)
 	period := pgtype.Timestamptz{Time: cutoff, Valid: true}
 	read := func() (StockModeItem, error) {
 		rows, err := s.repo.queries.ListSKUModeDecisions(ctx, dbgen.ListSKUModeDecisionsParams{PeriodStart: period, VariantID: variant, RowLimit: 1})
@@ -524,17 +528,41 @@ func (s *Service) ApplyStockMode(ctx context.Context, variantID, actor, by strin
 		}
 		return failed, cause
 	}
-	advised := make([]string, 0, len(item.Channels))
-	for _, c := range item.Channels {
-		advised = append(advised, c.ListingID)
+	// Never turn an earlier recommendation into a different plan without a fresh review.
+	if item.Reason != StockModeReasonRule || in.quotaUnknown || in.notInSync || len(in.listings) < 2 || len(in.listings) > SKUMaxListings {
+		return fail(ErrSKUStale)
 	}
-	if !sameStrings(advised, in.listingIDs) {
-		// A listing joined or left after the advice was computed. The advice no longer describes this SKU.
+	row, err := s.repo.queries.GetSKUForecastByPeriod(ctx, dbgen.GetSKUForecastByPeriodParams{VariantID: variant, PeriodStart: period})
+	if err != nil {
+		return item, err
+	}
+	recommended, reason, fresh := buildStockModeAdvice(in, row, env, item.PreviousSplit)
+	if reason != StockModeReasonRule || recommended != item.RecommendedMode || fresh.Stock != item.Stock ||
+		fresh.Coefficient != item.Coefficient || fresh.ForecastSource != item.ForecastSource ||
+		len(fresh.Channels) != len(item.Channels) || in.stockMode != item.CurrentMode {
+		return fail(ErrSKUStale)
+	}
+	for i, c := range fresh.Channels {
+		previous := item.Channels[i]
+		if c.ListingID != previous.ListingID || c.Channel != previous.Channel || c.QuotaNow != previous.QuotaNow || c.Share != previous.Share {
+			return fail(ErrSKUStale)
+		}
+	}
+	if by == stockModeAppliedByAuto {
+		sold, err := s.repo.queries.VariantUnitsSince(ctx, dbgen.VariantUnitsSinceParams{VariantID: variant, Since: period})
+		if err != nil {
+			return item, err
+		}
+		if item.CatchUp || row.CatchUp || sold > 0 || !s.now().Before(cutoff.Add(skuApprovalWindow)) {
+			return fail(ErrSKUStale)
+		}
+	}
+	if !skuCutoff(s.now()).Equal(cutoff) {
 		return fail(ErrSKUStale)
 	}
 	var weights map[string]int64
-	if item.RecommendedMode == StockModeSplit {
-		weights = stockModeWeights(in, item.Channels)
+	if recommended == StockModeSplit {
+		weights = stockModeWeights(in, fresh.Channels)
 	}
 	planID, err := s.modeApplier(ctx, variantID, in.listingIDs, item.RecommendedMode, weights, actor)
 	if err != nil {
@@ -563,6 +591,9 @@ func (s *Service) applyPendingStockModes(ctx context.Context, cutoff time.Time, 
 		return out, err
 	}
 	for _, id := range ids {
+		if !skuCutoff(s.now()).Equal(cutoff) || by == stockModeAppliedByAuto && !s.now().Before(cutoff.Add(skuApprovalWindow)) {
+			break
+		}
 		if ctx.Err() != nil {
 			return out, ctx.Err()
 		}
@@ -580,6 +611,9 @@ func (s *Service) applyPendingStockModes(ctx context.Context, cutoff time.Time, 
 func (s *Service) ApplyAllStockModes(ctx context.Context, actor string) (StockModeApplyAll, error) {
 	if s == nil || s.repo == nil || dbgen.Missing(s.repo.db) {
 		return StockModeApplyAll{}, ErrInconsistent
+	}
+	if selected, _ := s.selection(ctx, FeatureStockMode); selected == StockModeOff {
+		return StockModeApplyAll{}, ErrStockModeOff
 	}
 	if s.modeApplier == nil {
 		return StockModeApplyAll{}, ErrStockModeUnavailable

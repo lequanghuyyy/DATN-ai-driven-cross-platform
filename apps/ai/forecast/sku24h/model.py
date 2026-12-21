@@ -1,6 +1,7 @@
 """Hồi quy Poisson (liên kết log, hệ số dùng chung giữa các SKU) cho tổng số chiếc của một kỳ 24 giờ."""
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,6 +25,7 @@ class PoissonModel:
     coef: list[float]
     intercept: float
     meta: dict
+    sha256: str = ""
 
     def _x(self, X: np.ndarray) -> np.ndarray:
         X = np.array(X, dtype=float, copy=True)
@@ -46,10 +48,11 @@ class PoissonModel:
 
     @staticmethod
     def load(path: Path) -> "PoissonModel":
-        d = json.loads(Path(path).read_text(encoding="utf-8"))
+        raw = Path(path).read_bytes()
+        d = json.loads(raw)
         if d.get("schema_version") != SCHEMA_VERSION or d.get("columns") != COLUMNS:
             raise ValueError("artifact sai schema")
-        return PoissonModel(d["alpha"], d["mean"], d["scale"], d["coef"], d["intercept"], d.get("meta", {}))
+        return PoissonModel(d["alpha"], d["mean"], d["scale"], d["coef"], d["intercept"], d.get("meta", {}), hashlib.sha256(raw).hexdigest())
 
 
 def neg_log_score(y: np.ndarray, mu: np.ndarray) -> np.ndarray:

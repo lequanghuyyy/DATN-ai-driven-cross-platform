@@ -39,9 +39,8 @@ func (s *Service) RunSKUForecastPass(ctx context.Context) (SKUWorkerReport, erro
 	report := SKUWorkerReport{Period: cutoff}
 	// A pass that starts well after 08:00 still publishes, but the row says so: its inputs are as of the cutoff,
 	// not as of the moment it ran, and nobody should read it as an on-time forecast.
-	catchUp := now.After(cutoff.Add(skuApprovalWindow))
+	catchUp := !now.Before(cutoff.Add(skuApprovalWindow))
 	modes := s.loadStockModeEnv(ctx, now)
-	modes.catchUp = catchUp
 	ids, err := s.repo.queries.SKUForecastCandidates(ctx)
 	if err != nil {
 		return report, err
@@ -60,7 +59,8 @@ func (s *Service) RunSKUForecastPass(ctx context.Context) (SKUWorkerReport, erro
 			report.Skipped++
 			continue
 		}
-		forecast, err := s.ensureSKUForecast(ctx, in, catchUp)
+		modes.catchUp = catchUp || !s.now().Before(cutoff.Add(skuApprovalWindow))
+		forecast, err := s.ensureSKUForecast(ctx, in, modes.catchUp)
 		if err != nil {
 			report.Failed++
 			if !errors.Is(err, errSKUForecastUnavailable) {
@@ -79,7 +79,7 @@ func (s *Service) RunSKUForecastPass(ctx context.Context) (SKUWorkerReport, erro
 			report.ModeAdvised++
 		}
 	}
-	if modes.selected == StockModeAuto && s.modeApplier != nil {
+	if modes.selected == StockModeAuto && s.modeApplier != nil && now.Before(cutoff.Add(skuApprovalWindow)) {
 		applied, err := s.applyPendingStockModes(ctx, cutoff, "", stockModeAppliedByAuto, stockModeAutoAttempts)
 		report.ModeApplied, report.ModeFailed = applied.Submitted, report.ModeFailed+len(applied.Failed)
 		if err != nil && ctx.Err() == nil {

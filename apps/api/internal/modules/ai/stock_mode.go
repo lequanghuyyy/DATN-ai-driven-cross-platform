@@ -34,7 +34,7 @@ const (
 // Reasons a recommendation was reached without running the rule.
 const (
 	StockModeReasonRule         = "cost_rule"
-	StockModeReasonNoHistory    = "insufficient_history" // demand unknown: stay shared, as in the study
+	StockModeReasonNoHistory    = "insufficient_history" // demand unknown: preserve the current mode
 	StockModeReasonNoStock      = "no_stock"             // nothing to protect or to strand: keep the current mode
 	StockModeReasonSingle       = "single_listing"
 	StockModeReasonTooMany      = "scope_too_large"

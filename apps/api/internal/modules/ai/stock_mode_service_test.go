@@ -32,46 +32,72 @@ func modeWorld(stock int64, mode string) *skuInputs {
 }
 
 func modeForecast(in *skuInputs, shadow SKUForecastShadow) dbgen.GetSKUForecastByPeriodRow {
-	raw, _ := json.Marshal(shadow)
-	return dbgen.GetSKUForecastByPeriodRow{ID: "f", Status: "ok", Method: "mean7", Expected: pgtype.Float8{Float64: 7, Valid: true},
+	raw, _ := json.Marshal(skuForecastSnapshot{
+		SKUForecastShadow: shadow, Distribution: "nb2", Dispersion: stockModeReleaseAlpha,
+		Trace: SKUForecastTrace{ModelVersion: stockModeRelease, ModelSHA256: stockModeReleaseSHA},
+	})
+	return dbgen.GetSKUForecastByPeriodRow{ID: "f", Status: "ok", Method: SKUForecastLGBM, Expected: pgtype.Float8{Float64: 6.4, Valid: true},
 		ListingIds: in.listingIDs, ChannelCodes: in.channelCodes, Shadow: raw}
 }
 
 var modeShadow = SKUForecastShadow{
 	Mean7:   &SKUForecastDist{Expected: 7, Distribution: "poisson"},
 	Mean7NB: &SKUForecastDist{Expected: 7, Distribution: "nb2", Dispersion: 0.43},
-	LgbmNB:  &SKUForecastDist{Expected: 6.4, Distribution: "nb2", Dispersion: 0.31},
+	LgbmNB:  &SKUForecastDist{Expected: 6.4, Distribution: "nb2", Dispersion: stockModeReleaseAlpha},
 }
 
-var modeDefaults = stockModeEnv{selected: StockModeSuggest, coefficient: stockModeDefaultCoefficient, orderDelay: stockModeDefaultDelaySecs}
+var modeDefaults = stockModeEnv{selected: StockModeSuggest, coefficient: stockModeLegacyCoefficient, orderDelay: stockModeDefaultDelaySecs}
 
-func TestStockModeForecastPrefersTheStudyModelThenFallsBack(t *testing.T) {
-	in := modeWorld(40, StockModeSplit)
-	mu, alpha, source, ok := stockModeForecast(modeForecast(in, modeShadow))
-	if !ok || source != "lgbm_nb" || mu != 6.4 || alpha != 0.31 {
-		t.Fatalf("with LightGBM installed: %v %v %q %v", mu, alpha, source, ok)
-	}
-	withoutLGBM := modeShadow
-	withoutLGBM.LgbmNB = nil
-	mu, alpha, source, ok = stockModeForecast(modeForecast(in, withoutLGBM))
-	if !ok || source != "mean7_nb" || mu != 7 || alpha != 0.43 {
-		t.Fatalf("without LightGBM: %v %v %q %v", mu, alpha, source, ok)
-	}
-	// A forecast service older than this feature sends no dispersion at all: the 7-day mean with the study's spread.
-	mu, alpha, source, ok = stockModeForecast(modeForecast(in, SKUForecastShadow{Mean7: &SKUForecastDist{Expected: 7}}))
-	if !ok || source != "mean7" || mu != 7 || !closeTo(alpha, stockModeFallbackAlpha(7)) || alpha <= 0 {
-		t.Fatalf("old service: %v %v %q %v", mu, alpha, source, ok)
-	}
-	// A broken LightGBM figure is ignored, not trusted.
-	broken := modeShadow
-	broken.LgbmNB = &SKUForecastDist{Expected: 0, Dispersion: 0.3}
-	if _, _, source, _ = stockModeForecast(modeForecast(in, broken)); source != "mean7_nb" {
-		t.Fatalf("a zero LightGBM forecast was used: %q", source)
-	}
+func TestStockModeUsesThePublishedMethodAndReleaseCoefficient(t *testing.T) {
+	in := modeWorld(2, StockModeSplit)
 	row := modeForecast(in, modeShadow)
-	row.Status = "insufficient_history"
-	if _, _, _, ok = stockModeForecast(row); ok {
-		t.Fatal("a forecast without enough history was used")
+	env := modeDefaults
+	env.coefficient = 40
+	_, _, detail := buildStockModeAdvice(in, row, env, false)
+	if detail.Coefficient != 5 || detail.ForecastSource != "lgbm_nb" || detail.ModelSHA256 != stockModeReleaseSHA || *detail.Dispersion != stockModeReleaseAlpha {
+		t.Fatalf("release: %+v", detail)
+	}
+	// A legacy snapshot has no trace. Its source must still match the published number.
+	row.Shadow, _ = json.Marshal(modeShadow)
+	for _, method := range []string{SKUForecastMean7, SKUForecastPoisson, SKUForecastLGBM} {
+		row.Method = method
+		_, _, detail = buildStockModeAdvice(in, row, env, false)
+		if detail.ForecastSource != method || *detail.Expected != row.Expected.Float64 || detail.Coefficient != 40 {
+			t.Fatalf("legacy %s snapshot used another source: %+v", method, detail)
+		}
+	}
+	row.Shadow = []byte("{}")
+	if _, ok := stockModeForecast(row); ok {
+		t.Fatal("LightGBM without a spread cannot drive a decision")
+	}
+}
+
+func TestMean7FallbackTraceAndQuantiles(t *testing.T) {
+	f := mean7Fallback(&skuInputs{n: 8, total: []float64{500, 1, 1, 1, 1, 1, 1, 1}}, "forecast_service_unavailable")
+	if f.Method != "mean7" || f.Expected != 7.5/7 || f.P10 != 0 || f.P50 != 1 || f.P90 != 2 || f.ModelSHA256 != "" || f.FallbackReason != "forecast_service_unavailable" {
+		t.Fatalf("fallback: %+v", f)
+	}
+	f.Method, f.ModelVersion, f.Distribution, f.Dispersion = SKUForecastLGBM, stockModeRelease, "nb2", stockModeReleaseAlpha
+	if validSKUAnswer(f, SKUForecastLGBM, 8) {
+		t.Fatal("release without matching hash accepted")
+	}
+	f.ModelSHA256 = stockModeReleaseSHA
+	if !validSKUAnswer(f, SKUForecastLGBM, 8) {
+		t.Fatal("valid release rejected")
+	}
+	f.Dispersion = .31
+	if validSKUAnswer(f, SKUForecastLGBM, 8) {
+		t.Fatal("wrong dispersion accepted")
+	}
+}
+
+func TestDuplicateChannelCannotDriveStockMode(t *testing.T) {
+	in := modeWorld(50, StockModeSplit)
+	in.listings[1].ChannelCode = in.listings[0].ChannelCode
+	in.channelCodes = in.channelCodes[:1]
+	mode, reason, detail := buildStockModeAdvice(in, modeForecast(in, modeShadow), modeDefaults, false)
+	if mode != StockModeSplit || reason != SKUBlockDuplicateChannel || detail.Gap != nil {
+		t.Fatalf("duplicate channel: %s %s", mode, reason)
 	}
 }
 
@@ -81,7 +107,7 @@ func TestStockModeAdviceWithPlentyOfStockIsShared(t *testing.T) {
 	if mode != StockModeShared || reason != StockModeReasonRule {
 		t.Fatalf("60 units against about 6 a day: %s (%s)", mode, reason)
 	}
-	if detail.Stock != 60 || detail.ForecastSource != "lgbm_nb" || *detail.Expected != 6.4 || detail.Coefficient != 20 || detail.DelaySeconds != 300 || detail.PushMeasured {
+	if detail.Stock != 60 || detail.ForecastSource != "lgbm_nb" || *detail.Expected != 6.4 || detail.Coefficient != 5 || detail.DelaySeconds != 300 || detail.PushMeasured {
 		t.Fatalf("stored figures: %+v", detail)
 	}
 	if detail.Gap == nil || *detail.Gap > 0 || *detail.SellOutChance > 0.01 {
@@ -146,11 +172,11 @@ func TestStockModeAdviceWithoutEvidenceDoesNotRunTheRule(t *testing.T) {
 			t.Fatalf("no stock in %s mode: %s (%s)", current, mode, reason)
 		}
 	}
-	// Demand unknown: shared, as in the study.
+	// Insufficient evidence cannot change the current mode.
 	in := modeWorld(3, StockModeSplit)
 	row := modeForecast(in, modeShadow)
 	row.Status, row.Shadow = "insufficient_history", []byte("{}")
-	if mode, reason, detail := buildStockModeAdvice(in, row, modeDefaults, false); mode != StockModeShared || reason != StockModeReasonNoHistory || detail.Expected != nil {
+	if mode, reason, detail := buildStockModeAdvice(in, row, modeDefaults, false); mode != StockModeSplit || reason != StockModeReasonNoHistory || detail.Expected != nil {
 		t.Fatalf("no forecast: %s (%s)", mode, reason)
 	}
 	// Nothing sold on any channel: the shares would be the smoothing term alone, which is not evidence.
@@ -158,7 +184,7 @@ func TestStockModeAdviceWithoutEvidenceDoesNotRunTheRule(t *testing.T) {
 	for code := range in.perChannel {
 		in.perChannel[code] = make([]float64, 28)
 	}
-	if mode, reason, _ := buildStockModeAdvice(in, modeForecast(in, modeShadow), modeDefaults, false); mode != StockModeShared || reason != SKUBlockNoSalesEvidence {
+	if mode, reason, _ := buildStockModeAdvice(in, modeForecast(in, modeShadow), modeDefaults, false); mode != StockModeSplit || reason != SKUBlockNoSalesEvidence {
 		t.Fatalf("no sales: %s (%s)", mode, reason)
 	}
 	// The listings changed after the forecast was published: keep the mode, say why.

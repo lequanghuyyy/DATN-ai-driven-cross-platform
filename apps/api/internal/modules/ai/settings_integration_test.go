@@ -39,7 +39,7 @@ func TestSettingsStartAtTheDefaultsAndSaysSo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{FeatureDemandForecast: ForecastAuto, FeatureDailySKUForecast: SKUForecastPoisson, FeatureAllocation: AllocationFixed, FeatureSyncMonitor: MonitorIsolationForest, FeatureBuffer: BufferOff,
+	want := map[string]string{FeatureDemandForecast: ForecastAuto, FeatureDailySKUForecast: SKUForecastLGBM, FeatureAllocation: AllocationFixed, FeatureSyncMonitor: MonitorIsolationForest, FeatureBuffer: BufferOff,
 		FeatureStockMode: StockModeSuggest}
 	if len(settings.Features) != len(want) {
 		t.Fatalf("features = %d, want %d", len(settings.Features), len(want))

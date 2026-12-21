@@ -29,13 +29,29 @@ type SKUForecastDist struct {
 	Dispersion   float64 `json:"dispersion,omitempty"`
 }
 
-// SKUForecastShadow holds every figure the service computed for the period, whichever one was published. mean7_nb and
-// lgbm_nb carry the spread the stock-mode rule needs; lgbm_nb is nil when the LightGBM model is not installed.
+// SKUForecastShadow keeps alternate distributions for evaluation. Only the published result drives stock decisions.
 type SKUForecastShadow struct {
 	Mean7   *SKUForecastDist `json:"mean7"`
 	Poisson *SKUForecastDist `json:"poisson"`
 	Mean7NB *SKUForecastDist `json:"mean7_nb,omitempty"`
 	LgbmNB  *SKUForecastDist `json:"lgbm_nb,omitempty"`
+}
+
+// SKUForecastTrace identifies the published value independently of the other methods computed alongside it.
+type SKUForecastTrace struct {
+	RequestedMethod string `json:"requested_method,omitempty"`
+	ModelVersion    string `json:"model_version,omitempty"`
+	ModelSHA256     string `json:"model_sha256,omitempty"`
+	FallbackReason  string `json:"fallback_reason,omitempty"`
+	SchemaVersion   string `json:"schema_version,omitempty"`
+}
+
+// Keep trace data in the existing JSONB snapshot. Old rows only contain the method keys.
+type skuForecastSnapshot struct {
+	SKUForecastShadow
+	Trace        SKUForecastTrace `json:"trace"`
+	Distribution string           `json:"distribution,omitempty"`
+	Dispersion   float64          `json:"dispersion,omitempty"`
 }
 
 // SKUForecastResult is what /forecast/skus returned for one item. Status is ok, insufficient_history or error.
@@ -51,10 +67,9 @@ type SKUForecastResult struct {
 	Status            string `json:"status"`
 	Error             string `json:"error,omitempty"`
 	Method            string `json:"method,omitempty"`
-	FallbackReason    string `json:"fallback_reason,omitempty"`
 	PeriodsUsable     int    `json:"periods_usable"`
 	LowConfidence     bool   `json:"low_confidence"`
-	SchemaVersion     string `json:"schema_version,omitempty"`
+	SKUForecastTrace
 	SKUForecastDist
 	Shadow SKUForecastShadow `json:"shadow"`
 }

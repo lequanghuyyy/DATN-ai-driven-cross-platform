@@ -164,7 +164,7 @@ def test_endpoint_new_sku_is_not_zero(client):
 def test_endpoint_low_confidence_under_28(client):
     rs = client.post("/forecast/skus", json={"cutoff": "x", "items": [_item("a", 10), _item("b", 28)]}).json()["results"]
     assert rs[0]["low_confidence"] is True and rs[1]["low_confidence"] is False
-    assert rs[0]["method"] == "mean7"  # auto = Mean7 cho đến khi có bằng chứng trên shop
+    assert rs[0]["method"] == ("lgbm_nb" if rs[0]["shadow"]["lgbm_nb"] else "mean7")
 
 
 def test_endpoint_order_and_isolation(client):

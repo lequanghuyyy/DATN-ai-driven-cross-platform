@@ -73,6 +73,7 @@ type AllocationInput struct {
 	ATS int64
 	// POSDedicated is the POS quota carved out of ATS when POS is in dedicated mode (0 when shared).
 	POSDedicated int64
+	HeldOnline   int64
 	// HorizonDays and ForecastUnits describe expected demand for the whole variant over the horizon.
 	HorizonDays   int
 	ForecastUnits float64
@@ -136,7 +137,7 @@ func buildProposal(strategy string, in AllocationInput) (AllocationProposal, err
 	if !knownStrategy(strategy) {
 		return AllocationProposal{}, ErrUnknownOption
 	}
-	if in.ATS < 0 || in.POSDedicated < 0 || in.HorizonDays < 1 || in.ForecastUnits < 0 || math.IsNaN(in.ForecastUnits) || math.IsInf(in.ForecastUnits, 0) {
+	if in.ATS < 0 || in.POSDedicated < 0 || in.HeldOnline < 0 || in.HorizonDays < 1 || in.ForecastUnits < 0 || math.IsNaN(in.ForecastUnits) || math.IsInf(in.ForecastUnits, 0) {
 		return AllocationProposal{}, ErrBadAllocation
 	}
 	channels := append([]AllocationChannel(nil), in.Channels...)
@@ -146,7 +147,7 @@ func buildProposal(strategy string, in AllocationInput) (AllocationProposal, err
 			return AllocationProposal{}, ErrBadAllocation
 		}
 	}
-	budget := in.ATS - in.POSDedicated
+	budget := in.ATS - in.POSDedicated - in.HeldOnline
 	if budget < 0 {
 		budget = 0
 	}
@@ -339,7 +340,7 @@ func GuardProposal(p AllocationProposal, in AllocationInput) []string {
 	if p.ReserveUnits < 0 || p.ReserveUnits > p.OnlineBudget {
 		violations = append(violations, "reserve_outside_budget")
 	}
-	if p.OnlineBudget > in.ATS-in.POSDedicated && in.ATS-in.POSDedicated >= 0 {
+	if p.OnlineBudget > max(0, in.ATS-in.POSDedicated-in.HeldOnline) {
 		violations = append(violations, "budget_exceeds_ats_minus_pos")
 	}
 	if p.Strategy == AllocationFixed {

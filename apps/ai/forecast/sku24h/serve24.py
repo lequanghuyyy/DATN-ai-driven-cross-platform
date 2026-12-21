@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import os
+from threading import Lock
 from pathlib import Path
 
 import numpy as np
@@ -28,6 +29,7 @@ MODEL_PATH = Path(os.environ.get("SKU24H_MODEL", Path(__file__).resolve().parent
 LGBM_PATH = Path(os.environ.get("SKU24H_LGBM", Path(__file__).resolve().parents[2] / "models" / "sku24h_lgbm_hm.txt"))
 LOW_CONFIDENCE_BELOW = 28
 MAX_ITEMS = 500
+_load_lock = Lock()
 _state: dict = {"model": None, "loaded": False, "lgbm": None, "lgbm_tried": False}
 
 
@@ -46,7 +48,9 @@ class Request(BaseModel):
 
 
 def _model() -> PoissonModel | None:
-    if not _state["loaded"]:
+    with _load_lock:
+        if _state["loaded"]:
+            return _state["model"]
         _state["loaded"] = True
         try:
             _state["model"] = PoissonModel.load(MODEL_PATH)
@@ -56,7 +60,9 @@ def _model() -> PoissonModel | None:
 
 
 def _lgbm() -> LgbmModel | None:
-    if not _state["lgbm_tried"]:
+    with _load_lock:
+        if _state["lgbm_tried"]:
+            return _state["lgbm"]
         _state["lgbm_tried"] = True
         try:
             _state["lgbm"] = LgbmModel.load(LGBM_PATH)
@@ -81,7 +87,7 @@ def _dist(mu: float, alpha: float = 0.0) -> dict:
 def forecast_item(it: Item, method: str) -> dict:
     h = [float(x) for x in it.history][-LONG:]
     base = {"key": it.key, "periods_usable": len(h), "periods_unknown": it.unknown_periods, "periods_censored": it.censored_periods}
-    if any(x < 0 or not np.isfinite(x) for x in h):
+    if any(x < 0 or not x.is_integer() for x in h):
         return {**base, "status": "error", "error": "history_invalid"}
     if len(h) < MIN_PERIODS:
         # Không trả 0: thiếu dữ liệu khác với bán 0.
@@ -105,7 +111,7 @@ def forecast_item(it: Item, method: str) -> dict:
             g = gbm_features(np.array(h), it.weekday)
             mu = float(lg.predict(np.array([[g[c] for c in GBM_COLUMNS]]))[0])
             gbm = _dist(mu, float(lg.dispersion("lgbm", mu)))
-            if not all(np.isfinite(gbm[k]) for k in ("expected", "p10", "p50", "p90", "dispersion")):
+            if mu <= 0 or not all(np.isfinite(gbm[k]) for k in ("expected", "p10", "p50", "p90", "dispersion")):
                 gbm = None
         except Exception:  # LightGBM hỏng không được biến SKU thành lỗi: chỉ mất lựa chọn lgbm_nb
             gbm = None
@@ -116,17 +122,23 @@ def forecast_item(it: Item, method: str) -> dict:
             fallback = "poisson_unavailable"
         else:
             chosen = "poisson"
-    elif method == "lgbm_nb":
+    elif method in ("auto", "lgbm_nb"):
         if gbm is None:
             fallback = "lgbm_unavailable"
         else:
             chosen = "lgbm_nb"
-    # auto = Mean7: Poisson chưa được chứng minh tốt hơn trên shop (xem results/sku24h/report.json), chỉ chạy so sánh.
-    out.update(method=chosen, **{"mean7": m7, "poisson": pois, "lgbm_nb": gbm}[chosen])
+    version, digest = "mean7_smoothed.v1", None
+    if chosen == "lgbm_nb":
+        version, digest = lg.meta.get("label") or "sku24h.lgbm.v1", lg.sha256
+    elif chosen == "poisson":
+        version, digest = m.meta.get("label") or "sku24h.poisson.v1", m.sha256
+    if digest:
+        out["model_sha256"] = digest
+    out.update(requested_method=method, model_version=version, method=chosen, **{"mean7": m7, "poisson": pois, "lgbm_nb": gbm}[chosen])
     if fallback:
         out["fallback_reason"] = fallback
     out["shadow"] = {"mean7": m7, "poisson": pois, "mean7_nb": m7_nb, "lgbm_nb": gbm}
-    out["model"] = {"id": "sku24h", "poisson_loaded": m is not None, "lgbm_loaded": lg is not None, "evidence": (m.meta.get("label") if m else None)}
+    out["model"] = {"id": "sku24h", "poisson_loaded": m is not None, "lgbm_loaded": lg is not None, "evidence": version}
     return out
 
 

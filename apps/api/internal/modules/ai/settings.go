@@ -107,19 +107,19 @@ var settingsCatalog = []featureDef{
 	},
 	{
 		key: FeatureDailySKUForecast, label: "Dự báo bán trong ngày (24 giờ)", question: "Từ 8 giờ sáng nay đến 8 giờ sáng mai, mỗi sản phẩm bán được bao nhiêu?",
-		defaultOpt: SKUForecastPoisson,
+		defaultOpt: SKUForecastLGBM,
 		options: []optionDef{
-			{SKUForecastPoisson, "Mô hình học máy (Poisson)", "Học từ lịch sử bán: trung bình 7 và 28 ngày, số bán hôm trước, cùng thứ tuần trước và thứ trong tuần. Trên 56 ngày thử với dữ liệu H&M, sai số ngang cách trung bình 7 ngày (0,373 so với 0,369 cái/ngày), nên chưa chứng minh được là tốt hơn. Nếu dịch vụ dự báo chưa nạp được mô hình, ngày đó tự dùng trung bình 7 ngày và ghi rõ."},
-			{SKUForecastMean7, "Trung bình 7 ngày", "Lấy trung bình số bán của 7 ngày bán gần nhất (cộng thêm 0,5 để không bao giờ ra đúng 0). Đơn giản, dùng để so sánh."},
-			{SKUForecastLGBM, "LightGBM (mô hình của nghiên cứu)", "Mô hình cây tăng cường học từ 22 đặc trưng của lịch sử 28 ngày, kèm độ dao động theo phân phối nhị thức âm. Trên 28 ngày thử với dữ liệu H&M, sai số 59,1% so với 60,8% (Poisson) và 62,7% (trung bình 7 ngày): tốt hơn nhưng không nhiều. Cần cài tệp mô hình cho dịch vụ dự báo; chưa cài thì ngày đó tự dùng trung bình 7 ngày và ghi rõ."},
+			{SKUForecastLGBM, "LightGBM + NB2", "Dùng 22 đặc trưng từ 7 đến 28 ngày bán để dự báo số lượng và khoảng dao động trong 24 giờ. Khi mô hình không khả dụng, hệ thống dùng trung bình 7 ngày và ghi rõ lý do."},
+			{SKUForecastMean7, "Trung bình 7 ngày", "Cộng số bán 7 ngày gần nhất với 0,5 rồi chia 7. Đây là phương pháp dự phòng."},
+			{SKUForecastPoisson, "Poisson", "Dự báo theo lịch sử bán và thứ trong tuần. Nếu mô hình không khả dụng, hệ thống dùng trung bình 7 ngày."},
 		},
 	},
 	{
 		key: FeatureStockMode, label: "Chế độ tồn kho từng sản phẩm", question: "Sáng nay mỗi sản phẩm nên để tồn chung cho mọi kênh, hay chia riêng cho từng kênh?",
 		defaultOpt: StockModeSuggest,
 		options: []optionDef{
-			{StockModeSuggest, "Chỉ gợi ý, tôi tự bấm áp dụng", "Mỗi sáng hệ thống so hai cách cho từng sản phẩm: để chung thì bán được hết hàng nhưng có thể bán trùng chiếc cuối; chia riêng thì không bán trùng nhưng hàng có thể nằm sai kênh. Kết quả hiện ở tab Tồn chung / chia riêng, không tự đổi gì."},
-			{StockModeAuto, "Tự áp dụng mỗi sáng", "Như trên, nhưng hệ thống tự đổi chế độ theo lời khuyên ngay sau 8 giờ sáng, qua đúng quy trình phân bổ có kiểm tra lại trên kênh. Mọi lần đổi đều được ghi lại."},
+			{StockModeSuggest, "Chỉ gợi ý, tôi tự bấm áp dụng", "Mỗi sáng hệ thống so sánh rủi ro bán vượt khi để chung với nguy cơ mất đơn khi chia riêng. Sản phẩm thiếu dữ liệu giữ nguyên chế độ. Xem lý do ở tab Tồn chung / chia riêng."},
+			{StockModeAuto, "Tự áp dụng mỗi sáng", "Từ 8 đến 9 giờ sáng, hệ thống kiểm tra lại gợi ý đủ dữ liệu trước khi lập kế hoạch phân bổ và xác minh trên kênh."},
 			{StockModeOff, "Tắt", "Không tính lời khuyên. Sản phẩm giữ nguyên chế độ đang có."},
 		},
 	},
@@ -217,11 +217,8 @@ type SettingEvent struct {
 // than a lost sale. EX03 found the buffer only pays off from about 25.
 const BufferParamPenaltyRatio = "penalty_ratio"
 
-// The two tunables of the stock-mode rule.
 const (
-	// StockModeParamCoefficient is how many lost sales one oversold unit weighs in the rule. The default was chosen
-	// on validation data of the study (H&M and three M5 states agree on it for an oversell three times as bad as a
-	// lost sale, without automatic transfers).
+	// Keep existing coefficients for legacy sources. The validated LightGBM release has its own fixed k.
 	StockModeParamCoefficient = "coefficient"
 	// StockModeParamDelay is how long, in seconds, an order placed on one channel takes to reach this system. The
 	// measured time to push the new stock to the other channels is added on top of it.
@@ -294,7 +291,7 @@ func (s *Service) optionAvailability(feature, option string, caps capabilities) 
 			return false, "needs_local_forecast_service"
 		}
 		if option == SKUForecastLGBM {
-			// The booster file is installed per machine and is not in the repository; only the service knows it loaded.
+			// Only the running service knows whether the booster was loaded.
 			switch {
 			case !caps.asked || caps.err != nil:
 				return false, "forecast_service_unreachable"
@@ -371,7 +368,10 @@ func (s *Service) selection(ctx context.Context, feature string) (string, map[st
 	}
 	rows, err := s.repo.queries.ListAIFeatureSettings(ctx)
 	if err != nil {
-		// A settings read failure must not take the feature down: the default is the documented safe choice.
+		// An unreadable opt-out must never allow stock changes.
+		if feature == FeatureStockMode {
+			return StockModeOff, map[string]any{}
+		}
 		return def.defaultOpt, map[string]any{}
 	}
 	for _, row := range rows {

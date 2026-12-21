@@ -114,7 +114,12 @@ WITH prev AS (
     INSERT INTO ai_feature_settings (feature, selected, params, updated_by, updated_at)
     VALUES (sqlc.arg(feature_key), sqlc.arg(selected), sqlc.arg(params)::jsonb, sqlc.narg(actor)::uuid, clock_timestamp())
     ON CONFLICT (feature) DO UPDATE
-        SET selected = EXCLUDED.selected, params = EXCLUDED.params, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at
+        SET selected = EXCLUDED.selected,
+            -- New clients omit the legacy coefficient. Keep an explicit override for other forecast sources.
+            params = CASE WHEN EXCLUDED.feature = 'stock_mode' AND ai_feature_settings.params ? 'coefficient'
+                     THEN jsonb_build_object('coefficient', ai_feature_settings.params->'coefficient') || EXCLUDED.params
+                     ELSE EXCLUDED.params END,
+            updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at
     RETURNING feature, selected, params, updated_by, updated_at
 ), event AS (
     INSERT INTO ai_feature_setting_events (feature, previous, selected, params, changed_by)
@@ -143,13 +148,14 @@ SELECT pv.id::text AS variant_id,
        COALESCE(sum(b.safety_buffer), 0)::bigint AS safety_buffer,
        COALESCE(pa.mode, 'shared')::text AS pos_mode,
        COALESCE(pa.active_quota, 0)::bigint AS pos_quota,
+       COALESCE(vas.held_online, 0)::bigint AS held_online,
        COALESCE(vas.stock_mode, 'split')::text AS stock_mode
 FROM product_variants pv
 LEFT JOIN inventory_balances b ON b.variant_id = pv.id
 LEFT JOIN variant_pos_allocations pa ON pa.variant_id = pv.id
 LEFT JOIN variant_allocation_state vas ON vas.variant_id = pv.id
 WHERE pv.id = sqlc.arg(variant_id)::uuid
-GROUP BY pv.id, pv.sku, pa.mode, pa.active_quota, vas.stock_mode;
+GROUP BY pv.id, pv.sku, pa.mode, pa.active_quota, vas.held_online, vas.stock_mode;
 
 -- name: VariantParticipatingListings :many
 -- The online listings that currently share this variant's stock. Only these can be given a quota.
@@ -245,12 +251,13 @@ GROUP BY o.channel_code, (((o.placed_at AT TIME ZONE 'Asia/Ho_Chi_Minh') - inter
 ORDER BY o.channel_code, period;
 
 -- name: VariantFirstOrderAt :one
--- When this variant first sold. NULL for a product nobody has bought: there is no history, which is not the same
+-- When this variant first sold on a participating channel. NULL for a product nobody has bought: there is no history, which is not the same
 -- as a history of zeros.
 SELECT min(o.placed_at)::timestamptz AS first_order_at
 FROM order_items oi
 JOIN orders o ON o.id = oi.order_id
 WHERE oi.variant_id = sqlc.arg(variant_id)::uuid
+  AND o.channel_code = ANY(sqlc.arg(channel_codes)::text[])
   AND o.status <> 'cancelled';
 
 -- name: VariantUnitsSince :one
@@ -464,6 +471,7 @@ FROM ai_sku_mode_decisions d
 LEFT JOIN variant_allocation_state vas ON vas.variant_id = d.variant_id
 LEFT JOIN allocation_plans pl ON pl.id = d.plan_id
 WHERE d.period_start = sqlc.arg(period_start)::timestamptz
+  AND d.reason = 'cost_rule'
   AND d.recommended_mode <> COALESCE(vas.stock_mode, 'split')
   AND COALESCE(pl.status, '') NOT IN ('applying', 'completed')
   AND d.attempts < sqlc.arg(max_attempts)::int

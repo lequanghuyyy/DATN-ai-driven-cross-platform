@@ -21,7 +21,7 @@ import (
 var modeStudyShadow = SKUForecastShadow{
 	Mean7:   &SKUForecastDist{Expected: 7, Distribution: "poisson"},
 	Mean7NB: &SKUForecastDist{Expected: 7, Distribution: "nb2", Dispersion: 0.43},
-	LgbmNB:  &SKUForecastDist{Expected: 6.4, Distribution: "nb2", Dispersion: 0.31},
+	LgbmNB:  &SKUForecastDist{Expected: 6.4, Distribution: "nb2", Dispersion: stockModeReleaseAlpha},
 }
 
 func onlyStockMode(t *testing.T, s *Service) (StockModeReport, StockModeItem) {
@@ -53,7 +53,7 @@ func TestStockModeAdviceIsStoredOncePerPeriodAndChangesNothing(t *testing.T) {
 		t.Fatalf("first pass: %+v %v", pass, err)
 	}
 	report, item := onlyStockMode(t, s)
-	if report.Setting.Selected != StockModeSuggest || report.Setting.Coefficient != 20 || report.Setting.DelaySeconds != 300 || report.Setting.CanApply {
+	if report.Setting.Selected != StockModeSuggest || report.Setting.Coefficient != 5 || report.Setting.DelaySeconds != 300 || report.Setting.CanApply {
 		t.Fatalf("setting = %+v, want the suggest default and no way to apply without an allocation engine", report.Setting)
 	}
 	if !report.Current || report.Date != "2026-10-26" || report.Advisory == "" {
@@ -63,7 +63,7 @@ func TestStockModeAdviceIsStoredOncePerPeriodAndChangesNothing(t *testing.T) {
 	if item.SKU != allocSKU || item.CurrentMode != StockModeSplit || item.RecommendedMode != StockModeShared || item.Reason != StockModeReasonRule || item.Status != "suggested" {
 		t.Fatalf("advice = %+v", item)
 	}
-	if item.Stock != 100 || item.ForecastSource != "lgbm_nb" || item.Expected == nil || *item.Expected != 6.4 || *item.Dispersion != 0.31 || item.DelaySeconds != 300 || item.CatchUp {
+	if item.Stock != 100 || item.ForecastSource != "lgbm_nb" || item.Expected == nil || *item.Expected != 6.4 || *item.Dispersion != stockModeReleaseAlpha || item.Coefficient != 5 || item.ModelVersion != stockModeRelease || item.DelaySeconds != 300 || item.CatchUp {
 		t.Fatalf("stored figures = %+v", item.StockModeDetail)
 	}
 	if len(item.Channels) != 2 || item.Channels[0].QuotaNow != 3 || item.Channels[0].QuotaIfSplit == nil || *item.Channels[0].QuotaIfSplit+*item.Channels[1].QuotaIfSplit != 100 {
@@ -133,7 +133,7 @@ func TestStockModeAdviceFallsBackAndCanBeSwitchedOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, item := onlyStockMode(t, s)
-	if item.ForecastSource != "mean7" || item.Expected == nil || *item.Expected != 8 || item.Dispersion == nil || !(*item.Dispersion > 0) || item.RecommendedMode != StockModeShared {
+	if item.ForecastSource != "mean7" || item.Expected == nil || *item.Expected != 8 || item.Dispersion == nil || *item.Dispersion != 0 || item.FallbackReason != "lgbm_unavailable" || item.RecommendedMode != StockModeShared {
 		t.Fatalf("advice from an old forecast service = %+v", item)
 	}
 
@@ -150,8 +150,8 @@ func TestStockModeAdviceFallsBackAndCanBeSwitchedOff(t *testing.T) {
 	if _, err := s.RefreshStockModes(ctx); !errors.Is(err, ErrStockModeOff) {
 		t.Fatalf("refresh with the feature off: %v", err)
 	}
-	if _, err := s.ApplyStockMode(ctx, w.variant, "", stockModeAppliedBySeller); !errors.Is(err, ErrStockModeNotFound) {
-		t.Fatalf("apply with no advice in the period: %v", err)
+	if _, err := s.ApplyStockMode(ctx, w.variant, "", stockModeAppliedBySeller); !errors.Is(err, ErrStockModeOff) {
+		t.Fatalf("apply with feature off: %v", err)
 	}
 }
 
@@ -185,6 +185,11 @@ func TestStockModeSettingsSayWhatThisDeploymentCanRun(t *testing.T) {
 	saved, err := s.SetSelection(ctx, FeatureStockMode, StockModeAuto, map[string]any{StockModeParamCoefficient: 40.0}, "")
 	if err != nil || saved.Selected != StockModeAuto || !saved.Ready || saved.Params[StockModeParamCoefficient] != 40.0 {
 		t.Fatalf("auto with an engine: %+v %v", saved, err)
+	}
+
+	saved, err = s.SetSelection(ctx, FeatureStockMode, StockModeSuggest, map[string]any{StockModeParamDelay: 120.0}, "")
+	if err != nil || saved.Params[StockModeParamCoefficient] != 40.0 {
+		t.Fatalf("legacy override was lost: %+v, %v", saved, err)
 	}
 
 	// LightGBM is offered only when the forecast service says the model file is loaded.
@@ -272,7 +277,7 @@ SELECT $1::uuid, $2::uuid, sku, true, 'participating' FROM product_variants WHER
 	// The same steps as cmd/server: preview with the real checks, then start the plan on the orchestrator.
 	e.service.WithStockModeApplier(func(ctx context.Context, variantID string, listingIDs []string, mode string, weights map[string]int64, actor string) (string, error) {
 		plan, err := resync.PreviewAllocation(ctx, syncing.AllocationPreviewRequest{VariantID: variantID, ListingIDs: listingIDs,
-			StockMode: mode, Weights: weights, ActorUserID: actor, Interactive: true})
+			StockMode: mode, Weights: weights, ActorUserID: actor, Interactive: actor != "", StockModeAdvice: true})
 		switch {
 		case errors.Is(err, syncing.ErrAllocationPlanConflict), errors.Is(err, syncing.ErrValidation):
 			return "", ErrSKUStale
@@ -544,7 +549,7 @@ func TestStockModeOverHTTP(t *testing.T) {
 	if summary := body["summary"].(map[string]any); summary["to_shared"] != 1.0 || summary["total"] != 1.0 {
 		t.Fatalf("summary over HTTP: %v", summary)
 	}
-	if setting := body["setting"].(map[string]any); setting["selected"] != "suggest" || setting["can_apply"] != true || setting["coefficient"] != 20.0 {
+	if setting := body["setting"].(map[string]any); setting["selected"] != "suggest" || setting["can_apply"] != true || setting["coefficient"] != 5.0 {
 		t.Fatalf("setting over HTTP: %v", setting)
 	}
 	code, applied := do("POST", "/m/"+e.w.variant+"/apply")
@@ -566,5 +571,135 @@ func TestStockModeOverHTTP(t *testing.T) {
 	}
 	if code, _ := do("GET", "/m?limit=x"); code != 400 {
 		t.Fatalf("bad limit: %d", code)
+	}
+}
+
+func TestStockModeGuardsRecheckBudgetWindowAndOptOut(t *testing.T) {
+	ctx := context.Background()
+	w := newSKUWorld(t, 30)
+	now := skuInWindow
+	fc := &fakeForecast{}
+	fc.expected.Store(8.0)
+	fc.shadow.Store(modeStudyShadow)
+	s := skuService(w.d, fc, t, &now)
+	s.WithStockModeApplier(func(context.Context, string, []string, string, map[string]int64, string) (string, error) {
+		t.Fatal("an ineligible change reached the inventory engine")
+		return "", nil
+	})
+	if _, err := w.d.Pool.Exec(ctx, `INSERT INTO variant_allocation_state(variant_id,held_online) VALUES ($1::uuid,12)
+            ON CONFLICT (variant_id) DO UPDATE SET held_online=12`, w.variant); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RunSKUForecastPass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	_, item := onlyStockMode(t, s)
+	if item.Stock != 88 || item.RecommendedMode != StockModeShared || item.ModelSHA256 != stockModeReleaseSHA {
+		t.Fatalf("decision: %+v", item)
+	}
+	f, err := s.ListSKUForecasts(ctx, "", 10, 0)
+	if err != nil || len(f.Items) != 1 || f.Items[0].RequestedMethod != SKUForecastLGBM || f.Items[0].ModelSHA256 != item.ModelSHA256 || f.Items[0].Dispersion != *item.Dispersion {
+		t.Fatalf("published trace: %+v, %v", f, err)
+	}
+	setStock(t, w.d, 13)
+	if _, err := s.ApplyStockMode(ctx, w.variant, "", stockModeAppliedBySeller); !errors.Is(err, ErrSKUStale) {
+		t.Fatalf("stock changed: %v", err)
+	}
+	setStock(t, w.d, 100)
+	if _, err := s.SetSelection(ctx, FeatureStockMode, StockModeAuto, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Hour)
+	if pass, err := s.RunSKUForecastPass(ctx); err != nil || pass.ModeApplied != 0 || pass.ModeFailed != 0 {
+		t.Fatalf("after 9am: %+v, %v", pass, err)
+	}
+	if _, err := s.ApplyStockMode(ctx, w.variant, "", stockModeAppliedByAuto); !errors.Is(err, ErrSKUStale) {
+		t.Fatalf("late auto: %v", err)
+	}
+	now = now.Add(24 * time.Hour)
+	if _, err := s.RunSKUForecastPass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, item = onlyStockMode(t, s); !item.CatchUp {
+		t.Fatal("late pass not recorded")
+	}
+	if _, err := s.SetSelection(ctx, FeatureStockMode, StockModeOff, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ApplyStockMode(ctx, w.variant, "", stockModeAppliedBySeller); !errors.Is(err, ErrStockModeOff) {
+		t.Fatalf("off: %v", err)
+	}
+	if _, err := s.ApplyAllStockModes(ctx, ""); !errors.Is(err, ErrStockModeOff) {
+		t.Fatalf("off batch: %v", err)
+	}
+}
+
+func TestStockModeGuardsScopeAndMissingEvidence(t *testing.T) {
+	ctx := context.Background()
+	w := newSKUWorld(t, 3)
+	sellOn(t, w.d, "woocommerce", 30, 200)
+	now := skuInWindow
+	fc := &fakeForecast{}
+	fc.expected.Store(8.0)
+	s := skuService(w.d, fc, t, &now)
+	s.WithStockModeApplier(func(context.Context, string, []string, string, map[string]int64, string) (string, error) {
+		t.Fatal("a default without evidence reached the inventory engine")
+		return "", nil
+	})
+	if _, err := s.SetSelection(ctx, FeatureStockMode, StockModeAuto, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RunSKUForecastPass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	_, item := onlyStockMode(t, s)
+	if item.Reason != StockModeReasonNoHistory || item.RecommendedMode != StockModeSplit || fc.calls.Load() != 0 {
+		t.Fatalf("outside sales counted: %+v", item)
+	}
+	// A historical default recommending shared must not slip through batch or individual application.
+	if _, err := w.d.Pool.Exec(ctx, `UPDATE ai_sku_mode_decisions SET recommended_mode='shared' WHERE variant_id=$1::uuid`, w.variant); err != nil {
+		t.Fatal(err)
+	}
+	if _, live := onlyStockMode(t, s); live.RecommendedMode != live.CurrentMode || live.Status != "in_effect" {
+		t.Fatalf("legacy default presented as pending: %+v", live)
+	}
+	if result, err := s.ApplyAllStockModes(ctx, ""); err != nil || result.Requested != 0 {
+		t.Fatalf("batch: %+v, %v", result, err)
+	}
+	if _, err := s.ApplyStockMode(ctx, w.variant, "", stockModeAppliedBySeller); !errors.Is(err, ErrSKUStale) {
+		t.Fatalf("old recommendation: %v", err)
+	}
+	now = now.AddDate(0, 0, 35)
+	if _, err := s.RunSKUForecastPass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	_, item = onlyStockMode(t, s)
+	if item.Reason != SKUBlockNoSalesEvidence || item.RecommendedMode != StockModeSplit || item.Gap != nil {
+		t.Fatalf("no sales: %+v", item)
+	}
+}
+
+func TestStockModeGuardsServiceFailurePublishesMean7(t *testing.T) {
+	w := newSKUWorld(t, 30)
+	now := skuInWindow
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }))
+	defer srv.Close()
+	s := NewService(w.d.Pool, &LocalProvider{BaseURL: srv.URL, Client: srv.Client()}, 5*time.Second)
+	s.now = func() time.Time { return now }
+	ctx := context.Background()
+	if _, err := s.RunSKUForecastPass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	_, item := onlyStockMode(t, s)
+	if item.ForecastSource != SKUForecastMean7 || item.Coefficient != 20 || item.FallbackReason != "forecast_service_unavailable" || item.ModelVersion != "mean7_smoothed.v1" || *item.Expected != 49.5/7 {
+		t.Fatalf("fallback: %+v", item)
+	}
+	h, err := s.SKUForecastHistory(ctx, w.variant, "")
+	if err != nil || len(h.Points) != 29 {
+		t.Fatalf("history: %+v, %v", h, err)
+	}
+	f := h.Points[28].Forecast
+	if f == nil || f.Method != item.ForecastSource || f.FallbackReason != item.FallbackReason || f.RequestedMethod != SKUForecastLGBM || f.Expected != *item.Expected {
+		t.Fatalf("trace lost: %+v", f)
 	}
 }

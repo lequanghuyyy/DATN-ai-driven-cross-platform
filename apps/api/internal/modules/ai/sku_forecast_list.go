@@ -2,16 +2,17 @@ package ai
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
 )
 
-// SKUForecastRow is one stored 24-hour forecast as the Forecast tab shows it: the published number, the Poisson
-// figure kept beside it for comparison, and the units actually sold once they are known.
+// SKUForecastRow includes the published number, alternative forecasts and the sales once known.
 type SKUForecastRow struct {
 	VariantID string `json:"variant_id"`
 	SKU       string `json:"sku"`
@@ -89,6 +90,17 @@ func (s *Service) SKUForecastHistory(ctx context.Context, variantID, date string
 	if err != nil {
 		return SKUForecastHistory{}, err
 	}
+	row, err := s.repo.queries.GetSKUForecastByPeriod(ctx, dbgen.GetSKUForecastByPeriodParams{
+		VariantID: in.variant, PeriodStart: pgtype.Timestamptz{Time: start, Valid: true}})
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return SKUForecastHistory{}, err
+	}
+	if err == nil && len(row.ChannelCodes) > 0 && !sameStrings(row.ChannelCodes, in.channelCodes) {
+		in = &skuInputs{variant: in.variant, variantID: in.variantID, sku: in.sku, cutoff: start, channelCodes: row.ChannelCodes, perChannel: map[string][]float64{}}
+		if err := s.loadSKUHistory(ctx, in); err != nil {
+			return SKUForecastHistory{}, err
+		}
+	}
 	since := start.AddDate(0, 0, -in.n)
 	rows, err := s.repo.queries.ListSKUForecastsForVariant(ctx, dbgen.ListSKUForecastsForVariantParams{
 		VariantID: in.variant, Since: pgtype.Timestamptz{Time: since, Valid: true}, Until: pgtype.Timestamptz{Time: start, Valid: true},
@@ -134,9 +146,9 @@ func (s *Service) skuPeriodSold(ctx context.Context, in *skuInputs, start time.T
 	if err != nil {
 		return 0, err
 	}
-	scope := make(map[string]bool, len(in.listings))
-	for _, l := range in.listings {
-		scope[l.ChannelCode] = true
+	scope := make(map[string]bool, len(in.channelCodes))
+	for _, code := range in.channelCodes {
+		scope[code] = true
 	}
 	var sold float64
 	for _, r := range rows {

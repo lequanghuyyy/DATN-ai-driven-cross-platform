@@ -1353,6 +1353,7 @@ FROM ai_sku_mode_decisions d
 LEFT JOIN variant_allocation_state vas ON vas.variant_id = d.variant_id
 LEFT JOIN allocation_plans pl ON pl.id = d.plan_id
 WHERE d.period_start = $1::timestamptz
+  AND d.reason = 'cost_rule'
   AND d.recommended_mode <> COALESCE(vas.stock_mode, 'split')
   AND COALESCE(pl.status, '') NOT IN ('applying', 'completed')
   AND d.attempts < $2::int
@@ -1634,7 +1635,12 @@ WITH prev AS (
     INSERT INTO ai_feature_settings (feature, selected, params, updated_by, updated_at)
     VALUES ($1, $2, $3::jsonb, $4::uuid, clock_timestamp())
     ON CONFLICT (feature) DO UPDATE
-        SET selected = EXCLUDED.selected, params = EXCLUDED.params, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at
+        SET selected = EXCLUDED.selected,
+            -- New clients omit the legacy coefficient. Keep an explicit override for other forecast sources.
+            params = CASE WHEN EXCLUDED.feature = 'stock_mode' AND ai_feature_settings.params ? 'coefficient'
+                     THEN jsonb_build_object('coefficient', ai_feature_settings.params->'coefficient') || EXCLUDED.params
+                     ELSE EXCLUDED.params END,
+            updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at
     RETURNING feature, selected, params, updated_by, updated_at
 ), event AS (
     INSERT INTO ai_feature_setting_events (feature, previous, selected, params, changed_by)
@@ -1691,13 +1697,14 @@ SELECT pv.id::text AS variant_id,
        COALESCE(sum(b.safety_buffer), 0)::bigint AS safety_buffer,
        COALESCE(pa.mode, 'shared')::text AS pos_mode,
        COALESCE(pa.active_quota, 0)::bigint AS pos_quota,
+       COALESCE(vas.held_online, 0)::bigint AS held_online,
        COALESCE(vas.stock_mode, 'split')::text AS stock_mode
 FROM product_variants pv
 LEFT JOIN inventory_balances b ON b.variant_id = pv.id
 LEFT JOIN variant_pos_allocations pa ON pa.variant_id = pv.id
 LEFT JOIN variant_allocation_state vas ON vas.variant_id = pv.id
 WHERE pv.id = $1::uuid
-GROUP BY pv.id, pv.sku, pa.mode, pa.active_quota, vas.stock_mode
+GROUP BY pv.id, pv.sku, pa.mode, pa.active_quota, vas.held_online, vas.stock_mode
 `
 
 type VariantAllocationInputsRow struct {
@@ -1708,6 +1715,7 @@ type VariantAllocationInputsRow struct {
 	SafetyBuffer int64  `json:"safety_buffer"`
 	PosMode      string `json:"pos_mode"`
 	PosQuota     int64  `json:"pos_quota"`
+	HeldOnline   int64  `json:"held_online"`
 	StockMode    string `json:"stock_mode"`
 }
 
@@ -1723,6 +1731,7 @@ func (q *Queries) VariantAllocationInputs(ctx context.Context, variantID pgtype.
 		&i.SafetyBuffer,
 		&i.PosMode,
 		&i.PosQuota,
+		&i.HeldOnline,
 		&i.StockMode,
 	)
 	return i, err
@@ -1828,13 +1837,19 @@ SELECT min(o.placed_at)::timestamptz AS first_order_at
 FROM order_items oi
 JOIN orders o ON o.id = oi.order_id
 WHERE oi.variant_id = $1::uuid
+  AND o.channel_code = ANY($2::text[])
   AND o.status <> 'cancelled'
 `
 
-// When this variant first sold. NULL for a product nobody has bought: there is no history, which is not the same
+type VariantFirstOrderAtParams struct {
+	VariantID    pgtype.UUID `json:"variant_id"`
+	ChannelCodes []string    `json:"channel_codes"`
+}
+
+// When this variant first sold on a participating channel. NULL for a product nobody has bought: there is no history, which is not the same
 // as a history of zeros.
-func (q *Queries) VariantFirstOrderAt(ctx context.Context, variantID pgtype.UUID) (pgtype.Timestamptz, error) {
-	row := q.db.QueryRow(ctx, variantFirstOrderAt, variantID)
+func (q *Queries) VariantFirstOrderAt(ctx context.Context, arg VariantFirstOrderAtParams) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, variantFirstOrderAt, arg.VariantID, arg.ChannelCodes)
 	var first_order_at pgtype.Timestamptz
 	err := row.Scan(&first_order_at)
 	return first_order_at, err

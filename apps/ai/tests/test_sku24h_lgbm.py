@@ -1,6 +1,6 @@
 """AI-01 24 giờ, LightGBM + nhị thức âm: 22 cột đặc trưng, tệp đi kèm và sha256, method lgbm_nb, lùi về Mean7, /health.
 
-Mọi mô hình ở đây được train ngay trong test và cài vào thư mục tạm; không test nào đọc apps/ai/models.
+Kiểm tra bản bàn giao trong models và các mô hình nhỏ cài trong thư mục tạm.
 """
 import hashlib
 import importlib.util
@@ -230,17 +230,32 @@ def test_endpoint_lgbm_nb_contract(tiny, use):
     assert r["model"]["lgbm_loaded"] is True and r["model"]["poisson_loaded"] is False and r["model"]["id"] == "sku24h"
 
 
-def test_auto_mean7_poisson_keep_their_numbers(tiny, pois_path, use):
+def test_bundled_release_is_the_auto_forecast(use):
+    pytest.importorskip("lightgbm")
+    path = Path(__file__).resolve().parents[1] / "models/sku24h_lgbm_hm.txt"
+    assert hashlib.sha256(path.with_suffix(".json").read_bytes()).hexdigest() == "2dbbb46b33b7a9565288db515ff5e1caa30c1a7e67ec2e5d678bc58e0f562ad7"
+    client = use(lgbm=path)
+    r = _one(client, "auto", [0] * 7, 0)
+    assert r["method"] == "lgbm_nb" and r["requested_method"] == "auto"
+    assert r["model_version"] == "hm_x22_last_walk_f0" and r["distribution"] == "nb2"
+    assert r["model_sha256"] == "730fc26c9c1357ed34653c1a870802236ccae3e551b0830ac37f9b4507c23e10"
+    assert r["expected"] == pytest.approx(0.014986333348110665, abs=1e-12)
+    assert r["dispersion"] == pytest.approx(0.24253659839174654)
+    assert _one(client, "lgbm_nb")["dispersion"] == r["dispersion"]
+    assert _one(client, "auto", [0.5] * 7)["error"] == "history_invalid"
+
+
+def test_explicit_mean7_poisson_keep_their_numbers(tiny, pois_path, use):
     pm = PoissonModel.load(pois_path)
     mus = {"mean7": (sum(H28[-7:]) + 0.5) / 7, "poisson": float(pm.predict(np.array([[row_features(np.array(H28, float), 5)[c] for c in COLUMNS]]))[0])}
-    for lgbm in (None, tiny):  # có hay không có LightGBM thì ba method cũ vẫn ra đúng số cũ
+    for lgbm in (None, tiny):
         c = use(lgbm=lgbm, poisson=pois_path)
-        for method, chosen in (("auto", "mean7"), ("mean7", "mean7"), ("poisson", "poisson")):
+        for method, chosen in (("mean7", "mean7"), ("poisson", "poisson")):
             r = _one(c, method)
             assert r["method"] == chosen and "fallback_reason" not in r and r["expected"] == mus[chosen]
             assert [r["p10"], r["p50"], r["p90"]] == [float(poisson.ppf(q, mus[chosen])) for q in (0.1, 0.5, 0.9)]
             assert r["distribution"] == "poisson" and r["dispersion"] == 0.0
-            assert r["shadow"]["poisson"]["expected"] == mus["poisson"] and r["model"]["poisson_loaded"] is True and r["model"]["evidence"] == "test"
+            assert r["shadow"]["poisson"]["expected"] == mus["poisson"] and r["model"]["poisson_loaded"] is True and r["model"]["evidence"] == ("test" if chosen == "poisson" else "mean7_smoothed.v1")
             assert (r["shadow"]["lgbm_nb"] is not None) == (lgbm is not None) == r["model"]["lgbm_loaded"]
 
 
@@ -271,7 +286,8 @@ def test_broken_lgbm_never_turns_an_item_into_an_error(tiny, use, bad):
     for method in ("auto", "lgbm_nb"):
         r = _one(c, method)
         assert r["status"] == "ok" and r["method"] == "mean7" and r["shadow"]["lgbm_nb"] is None and r["shadow"]["mean7_nb"] is not None
-        assert r.get("fallback_reason") == ("lgbm_unavailable" if method == "lgbm_nb" else None)
+        assert r["fallback_reason"] == "lgbm_unavailable" and r["model_version"] == "mean7_smoothed.v1"
+        assert "model_sha256" not in r
 
 
 @pytest.mark.parametrize("mu", [0.5 / 7, 0.5, 2.0, 5.0, 20.0, 80.0])

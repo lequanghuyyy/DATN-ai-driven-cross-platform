@@ -61,6 +61,15 @@ func (f *fakeForecast) server(t *testing.T) *LocalProvider {
 				res.SKUForecastDist = SKUForecastDist{Expected: e, P10: e / 2, P50: e, P90: e * 2}
 				if shadow, ok := f.shadow.Load().(SKUForecastShadow); ok {
 					res.Shadow = shadow
+					if req.Method == SKUForecastLGBM && shadow.LgbmNB != nil {
+						res.Method = SKUForecastLGBM
+						res.SKUForecastDist = *shadow.LgbmNB
+						res.ModelVersion, res.ModelSHA256 = stockModeRelease, stockModeReleaseSHA
+					}
+				}
+				if req.Method == SKUForecastLGBM && res.Method == SKUForecastMean7 {
+					res.FallbackReason = "lgbm_unavailable"
+					res.ModelVersion = "mean7_smoothed.v1"
 				}
 			}
 			results = append(results, res)
@@ -357,25 +366,27 @@ func TestSKUQuotaBehindTheStockIsReferenceOnly(t *testing.T) {
 	}
 }
 
-// Poisson is the published 24-hour figure by default; an administrator can switch back to Mean7, and a forecast already
+// LightGBM is the published 24-hour figure by default; an administrator can switch back to Mean7, and a forecast already
 // published for a period keeps the method it was published with.
 func TestDailySKUForecastPublishesTheChosenMethod(t *testing.T) {
 	w := newSKUWorld(t, 30)
 	now := skuInWindow
 	fc := &fakeForecast{}
 	fc.expected.Store(8.0)
+	fc.health.Store("{\"status\":\"ok\",\"sku24h_methods\":[\"mean7\",\"lgbm_nb\"]}")
+	fc.shadow.Store(modeStudyShadow)
 	s := skuService(w.d, fc, t, &now)
 	ctx := context.Background()
 
-	if f := featureByKey(t, mustSettings(t, s), FeatureDailySKUForecast); f.Selected != SKUForecastPoisson || !f.Ready {
-		t.Fatalf("daily forecast setting = %+v, want Poisson by default and ready with a local service", f)
+	if f := featureByKey(t, mustSettings(t, s), FeatureDailySKUForecast); f.Selected != SKUForecastLGBM || !f.Ready {
+		t.Fatalf("daily forecast setting = %+v, want LightGBM by default and ready with a local service", f)
 	}
 	first, err := s.ProposeSKUTransfer(ctx, w.variant, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := fc.method.Load(); got != SKUForecastPoisson || first.Forecast == nil || first.Forecast.Method != SKUForecastPoisson {
-		t.Fatalf("asked the service for %v and published %+v, want poisson", got, first.Forecast)
+	if got := fc.method.Load(); got != SKUForecastLGBM || first.Forecast == nil || first.Forecast.Method != SKUForecastLGBM {
+		t.Fatalf("asked the service for %v and published %+v, want lgbm_nb", got, first.Forecast)
 	}
 
 	if _, err := s.SetSelection(ctx, FeatureDailySKUForecast, SKUForecastMean7, nil, ""); err != nil {
@@ -385,7 +396,7 @@ func TestDailySKUForecastPublishesTheChosenMethod(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again.ForecastID != first.ForecastID || again.Forecast.Method != SKUForecastPoisson {
+	if again.ForecastID != first.ForecastID || again.Forecast.Method != SKUForecastLGBM {
 		t.Fatalf("switching the setting rewrote a published forecast: %+v", again.Forecast)
 	}
 	now = now.Add(24 * time.Hour) // the next period is forecast with the new choice

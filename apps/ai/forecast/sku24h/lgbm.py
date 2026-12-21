@@ -59,6 +59,7 @@ class LgbmModel:
     booster: object
     disp: dict[str, list[float]]   # {"lgbm" | "mean7" | "poisson": [a, b]}
     meta: dict
+    sha256: str
 
     def predict(self, X: np.ndarray) -> np.ndarray:
         X = np.asarray(X, dtype=np.float32)  # mô hình train trên float32: ép kiểu trước để cây so điểm cắt trên đúng giá trị lúc train
@@ -85,7 +86,7 @@ class LgbmModel:
         booster = lgb.Booster(model_str=raw.decode("utf-8"))  # dựng từ đúng các byte vừa kiểm sha256
         if booster.feature_name() != GBM_COLUMNS:
             raise ValueError("booster sai cột")
-        return LgbmModel(booster, {k: _pair(side["dispersion"][k]) for k in DISPERSION_MODELS}, side.get("meta", {}))
+        return LgbmModel(booster, {k: _pair(side["dispersion"][k]) for k in DISPERSION_MODELS}, side.get("meta", {}), side["sha256"])
 
 
 def sidecar(raw: bytes, dispersion: dict, meta: dict | None = None) -> dict:
