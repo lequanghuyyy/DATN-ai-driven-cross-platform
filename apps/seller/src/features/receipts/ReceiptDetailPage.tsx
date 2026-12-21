@@ -26,7 +26,8 @@ import {
   type ReceiptRejection,
   type ReceiptAttachment,
 } from '../../api/receipts';
-import { listInventory, type InventoryRow, getInventoryRowBySku } from '../../api/inventory';
+import { getInventoryRowBySku } from '../../api/inventory';
+import { useReceiptCatalog } from './useReceiptCatalog';
 
 const statusPresentation: Record<string, { label: string; tone: 'neutral' | 'warning' | 'success' | 'danger' }> = {
   DRAFT: { label: 'Bản nháp', tone: 'neutral' },
@@ -119,7 +120,7 @@ export function ReceiptDetailPage({ id }: { id: string }) {
   const [newEditUnitCost, setNewEditUnitCost] = useState('');
 
   // Catalog & Audit logs
-  const [skuCatalog, setSkuCatalog] = useState<InventoryRow[]>([]);
+  const { skuCatalog } = useReceiptCatalog();
   const [auditEntries, setAuditEntries] = useState<ReceiptAuditEntry[]>([]);
 
   // Cancel state
@@ -229,16 +230,6 @@ export function ReceiptDetailPage({ id }: { id: string }) {
     void loadData();
   }, [id]);
 
-  useEffect(() => {
-    void (async () => {
-      try {
-        const res = await listInventory({ limit: 100 });
-        setSkuCatalog(res.items);
-      } catch {
-        // Catalogue lookup is an assistance tool
-      }
-    })();
-  }, []);
 
   const handleReceiveLineChange = (sku: string, field: keyof ReceiveFormLine, value: unknown) => {
     resetReceiveKey();
