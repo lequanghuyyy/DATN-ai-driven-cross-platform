@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/hmcatalog"
 	"strings"
 	"time"
 
@@ -280,6 +281,13 @@ func (s *WooProductLifecycle) Queue(ctx context.Context, productID, idempotencyK
 	}
 	if actualVersion != input.ExpectedProductVersion {
 		return WooProductSyncJob{}, ErrProductActionStale
+	}
+	if input.Operation != WooProductUnpublish {
+		if issue, err := hmcatalog.Check(ctx, tx, productID); err != nil {
+			return WooProductSyncJob{}, err
+		} else if issue.Code != "" {
+			return WooProductSyncJob{}, ErrProductActionNotReady
+		}
 	}
 	if input.Operation != WooProductUnpublish && (currency != "VND" || productStatus == "archived" || variants < 1 || variants > 100 || priced != variants || active != variants || uniqueSKU != variants) {
 		return WooProductSyncJob{}, ErrProductActionNotReady

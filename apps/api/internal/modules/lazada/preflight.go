@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/hmcatalog"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -529,6 +530,13 @@ func (r *Repository) PreflightProduct(ctx context.Context, channelID, productID 
 	listingIssues, err := r.listingConflicts(ctx, channelID, productID, core.Variants)
 	if err != nil {
 		return ProductPreflight{}, err
+	}
+	issue, err := hmcatalog.Check(ctx, r.pool, productID)
+	if err != nil {
+		return ProductPreflight{}, err
+	}
+	if issue.Code != "" {
+		listingIssues = append(listingIssues, PreflightIssue{Code: issue.Code, Field: issue.Field, VariantID: issue.VariantID})
 	}
 	publicationState, remoteItemID, hasRemoteListing, err := r.productRemoteState(ctx, channelID, productID)
 	if err != nil {

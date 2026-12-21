@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/hmcatalog"
 	"strings"
 	"time"
 
@@ -321,6 +322,15 @@ func (s *Service) preflight(ctx context.Context, q queryer, productID string, in
 	}
 	if actualVersion != input.ExpectedProductVersion {
 		return Preview{}, ErrStaleProductVersion
+	}
+	if input.Operation != OperationUnpublish {
+		issue, err := hmcatalog.Check(ctx, q, productID)
+		if err != nil {
+			return Preview{}, err
+		}
+		if issue.Code != "" {
+			result.addIssue(issue.Code, issue.Message, issue.Field)
+		}
 	}
 	result.ProductVersion = actualVersion
 	if input.TikiSpec != nil && (channelCode != "tiki" || (input.Operation != OperationDraft && input.Operation != OperationCatalogSync)) {

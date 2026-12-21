@@ -126,7 +126,7 @@ export function ChannelPriceManager({ productId, canWrite, channelCodes, onSaved
                 setBusy({ key, action: 'reconcile' }); setError(null); setMessage('');
                 void reconcileChannelPrice(productId,row.channel_id,row.variant_id).then(() => { setMessage('Đã yêu cầu đọc lại giá; không gửi lại lệnh ghi.'); return load(); }).catch(setError).finally(() => setBusy(null));
               }}>Đọc lại kết quả Tiki</Button> : null}
-              <Button size="sm" disabled={!canWrite || (!localOnly && !row.write_enabled) || busy !== null || outcomeUnknown || fallbackCurrencyBlocked || invalidTikiPrice || !draft.amount.trim() || !draft.reason.trim()} loading={isBusy && busy?.action === 'save'} loadingLabel="Đang lưu giá…" title={outcomeUnknown ? 'Đọc lại kết quả Tiki trước khi lưu giá mới.' : undefined} onClick={() => void save(row)}>Lưu giá riêng</Button>
+              <Button size="sm" disabled={!canWrite || (!localOnly && !row.write_enabled) || busy !== null || outcomeUnknown || fallbackCurrencyBlocked || invalidTikiPrice || !draft.amount.trim() || !draft.reason.trim()} loading={isBusy && busy?.action === 'save'} loadingLabel="Đang lưu giá…" title={outcomeUnknown ? 'Đọc lại kết quả Tiki trước khi lưu giá mới.' : undefined} onClick={() => void save(row)}>{row.channel_code === 'tiki' && row.write_enabled ? 'Lưu và đồng bộ' : 'Lưu giá riêng'}</Button>
             </div>
           </footer>
           {fallbackCurrencyBlocked ? <p className="text-caption text-error">Currency của kênh chưa khớp với Core; không thể đồng bộ giá này an toàn.</p> : null}

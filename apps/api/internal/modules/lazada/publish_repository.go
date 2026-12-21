@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/hmcatalog"
 	"strconv"
 	"strings"
 	"time"
@@ -202,6 +203,13 @@ func (r *Repository) QueueProductPublish(ctx context.Context, input PublishQueue
 	}
 	if coreVersion != core.Version {
 		return PublishJob{}, ErrStaleSpec
+	}
+	if operation != "deactivate" && operation != publishOperationReconcile {
+		if issue, err := hmcatalog.Check(ctx, tx, input.ProductID); err != nil {
+			return PublishJob{}, err
+		} else if issue.Code != "" {
+			return PublishJob{}, ErrPublishNotReady
+		}
 	}
 	var metadataVersion int64
 	err = tx.QueryRow(ctx, `SELECT metadata_version FROM lazada_product_specifications

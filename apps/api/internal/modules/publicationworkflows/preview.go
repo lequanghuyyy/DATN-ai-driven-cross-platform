@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/hmcatalog"
 	"net"
 	"net/url"
 	"sort"
@@ -121,6 +122,13 @@ func (s *Service) Preview(ctx context.Context, productID string, input PreviewIn
 		if !ownedVariants[variantID] {
 			return Preview{}, ErrInvalid
 		}
+	}
+	issue, err := hmcatalog.Check(ctx, s.pool, productID)
+	if err != nil {
+		return Preview{}, err
+	}
+	if issue.Code != "" {
+		preview.Blockers = append(preview.Blockers, Blocker{Code: issue.Code, Message: issue.Message, VariantID: issue.VariantID})
 	}
 	preview.Variants, preview.Blockers = mergeVariantPreview(preview.Blockers, variants, selectedVariants)
 

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/hmcatalog"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/listingidentity"
 	"html"
 	"math/big"
@@ -240,6 +241,11 @@ func (a *ShopifyAdapter) PushProductVersion(ctx context.Context, productID strin
 	}
 	if _, err := a.Channel(ctx, connection.ChannelID); err != nil {
 		return ProductPushResult{}, err
+	}
+	if issue, err := hmcatalog.Check(ctx, a.repo.pool, productID); err != nil {
+		return ProductPushResult{}, err
+	} else if issue.Code != "" {
+		return ProductPushResult{}, ErrProductInvalid
 	}
 	ctx = writegate.Bind(ctx, a.repo.pool, writegate.Target{ChannelID: connection.ChannelID, ProductID: productID})
 	if e := listingidentity.CatalogRewriteAllowed(ctx, a.repo.pool, connection.ChannelID, productID); e != nil {

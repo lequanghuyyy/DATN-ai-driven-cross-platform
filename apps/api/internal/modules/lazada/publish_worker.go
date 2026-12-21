@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/hmcatalog"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/listingidentity"
 	"log/slog"
 	"sort"
@@ -284,6 +285,13 @@ func (p *ProductPublisher) process(ctx context.Context, job PublishJob) error {
 			return p.failJob(ctx, job, "blocked", "ONBOARDING_WRITE_BLOCKED", "ONBOARDING_WRITE_BLOCKED")
 		}
 		return err
+	}
+	if job.Operation != "deactivate" && job.Operation != publishOperationReconcile {
+		if issue, err := hmcatalog.Check(ctx, p.Pool, job.ProductID); err != nil {
+			return err
+		} else if issue.Code != "" {
+			return p.failJob(ctx, job, "blocked", issue.Code, issue.Code)
+		}
 	}
 	if visibilityOperation(job.Operation) {
 		return p.processVisibility(ctx, job)

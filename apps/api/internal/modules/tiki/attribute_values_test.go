@@ -26,6 +26,9 @@ func TestOEMChoiceKeepsExactNameAndIDAfterLegacyWhitespaceEntries(t *testing.T) 
 		if req.Method != http.MethodGet {
 			t.Fatal("attribute lookup mutated Tiki")
 		}
+		if req.URL.Path == "/integration/v2/brands" && req.URL.Query().Get("name") == "OEM" {
+			return response(200, `{"data":[{"name":"OEM","is_active":true,"is_document_required":false}]}`), nil
+		}
 		if req.URL.Path == "/integration/v2/categories/9/attributes" {
 			return response(200, `{"data":[{"id":603,"code":"brand","is_required":true,"input_type":"select","data_type":"int"}]}`), nil
 		}
@@ -34,7 +37,11 @@ func TestOEMChoiceKeepsExactNameAndIDAfterLegacyWhitespaceEntries(t *testing.T) 
 		}
 		return response(200, string(raw)), nil
 	})
-	options, err := c.publicationOptions(context.Background(), "fixture", "values", url.Values{"attribute_id": {"603"}, "q": {"OEM"}})
+	verified, err := c.publicationOptions(context.Background(), "fixture", "values", url.Values{"attribute_id": {"603"}, "q": {"OEM"}})
+	if err != nil || len(verified.Choices) != 1 || verified.Choices[0].ID != "111461" || verified.Choices[0].Name != "OEM" {
+		t.Fatalf("registry did not resolve the canonical brand: %+v %v", verified, err)
+	}
+	options, err := c.publicationAttributeValues(context.Background(), "fixture", "603", "OEM")
 	if err != nil || len(options.Choices) != len(data) || options.HasMore || options.Choices[len(data)-1].ID != "111461" {
 		t.Fatalf("canonical OEM choice lost: %+v %v", options, err)
 	}

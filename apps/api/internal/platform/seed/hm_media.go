@@ -37,7 +37,6 @@ func ImportHMMedia(ctx context.Context, pool *pgxpool.Pool, dir, admin string) (
 	for _, ref := range refs {
 		data, err := os.ReadFile(filepath.Join(dir, ref.Article+".jpg"))
 		if !ref.Expected || errors.Is(err, os.ErrNotExist) {
-			missing++
 			continue
 		}
 		if err != nil {
@@ -52,16 +51,23 @@ func ImportHMMedia(ctx context.Context, pool *pgxpool.Pool, dir, admin string) (
 		}
 		tag, err := tx.Exec(ctx, `INSERT INTO product_media(product_id,color_code,position,is_primary,mime_type,byte_size,sha256,image_data,created_by)
           SELECT $1::uuid,$2::varchar,0,true,'image/jpeg',$3,$4,$5,$6::uuid
-          WHERE NOT EXISTS(SELECT FROM product_media WHERE product_id=$1::uuid AND color_code=$2::varchar)`,
+          WHERE NOT EXISTS(SELECT FROM product_media m LEFT JOIN product_variants v ON v.id=m.variant_id
+               WHERE m.product_id=$1::uuid AND (m.color_code=$2::varchar OR v.color=$2::varchar))`,
 			ref.Product, ref.Color, len(data), fmt.Sprintf("%x", sha256.Sum256(data)), data, admin)
 		if err != nil {
 			return 0, 0, err
 		}
 		added += int(tag.RowsAffected())
 	}
-	if _, err = tx.Exec(ctx, `UPDATE product_variants v SET awaiting_image=true FROM hm_catalog_items h WHERE h.variant_id=v.id
-       AND NOT EXISTS(SELECT FROM product_media m WHERE m.product_id=h.product_id AND (m.color_code=v.color OR m.variant_id=v.id))
-       AND NOT v.awaiting_image`); err != nil {
+	err = tx.QueryRow(ctx, `WITH images AS (
+          SELECT v.id,NOT EXISTS(SELECT FROM product_media m WHERE m.product_id=h.product_id
+            AND (m.variant_id=v.id OR (m.variant_id IS NULL AND m.color_code=v.color))) AS missing
+          FROM hm_catalog_items h JOIN product_variants v ON v.id=h.variant_id
+       ), updated AS (
+          UPDATE product_variants v SET awaiting_image=i.missing FROM images i
+          WHERE v.id=i.id AND v.awaiting_image IS DISTINCT FROM i.missing
+       ) SELECT count(*) FROM images WHERE missing`).Scan(&missing)
+	if err != nil {
 		return 0, 0, err
 	}
 	return added, missing, tx.Commit(ctx)
