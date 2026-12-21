@@ -40,6 +40,8 @@ Mô hình huấn luyện trên H&M cho ra số thấp hơn nhiều so với Mean
 
 ## 4. AI-02: mô phỏng khép kín trên H&M (không phải bảng M5)
 
+> **Cập nhật 20/12/2026:** nghiên cứu AI-02 làm lại trên số bán thật từng kênh (H&M và 28 ngày M5 chưa mở), cùng máy mô phỏng của AI-01. Xem [AI-02-NGHIEN-CUU.md](AI-02-NGHIEN-CUU.md). Kết quả: chuyển buổi sáng có duyệt chỉ gỡ được khoảng một nửa thiệt hại; cách tốt nhất là chia lại phần mỗi sáng theo dự báo, cộng tự chuyển trong ngày khi một kênh còn ≤ 2 chiếc. Phần dưới đây là nghiên cứu cũ ngày 13/12, giữ lại để đối chiếu.
+
 M5 gốc không có trên máy (`data/m5` chỉ có ba panel mẫu ngẫu nhiên, không ghép được bốn cửa hàng cùng một item). Theo đặc tả, phần M5 chưa nghiệm thu. Thay vào đó chạy đúng mục "Demo H&M" của T06: tổng bán thật từng SKU/ngày được chia cho bốn kênh bằng Multinomial, với ba kịch bản (đều, lệch 50/10/30/10, đổi kênh giữa kỳ). Khởi tạo Q = 4, 8, 16. Nhập thêm mỗi hai ngày. Duyệt tức thì, tối đa 2 chiếc, nguồn giữ ít nhất 1. 183 SKU, 4 seed test, 56 ngày.
 
 Ngưỡng chọn trên validation (2 seed): chọn **0,10 chiếc** (ít lượt cần xem nhất mà đáp ứng không giảm quá 0,5 điểm % so với D).

@@ -138,6 +138,8 @@ type skuInputs struct {
 	hasOrders     bool
 	// stockMode is how the listings hold this variant's stock right now: "split" (each its own part) or "shared".
 	stockMode string
+	// held is online stock the seller withdrew from the channels; the engine keeps it off them.
+	held int64
 }
 
 func (s *Service) gatherSKUInputs(ctx context.Context, variantID string, cutoff time.Time) (*skuInputs, error) {
@@ -154,10 +156,10 @@ func (s *Service) gatherSKUInputs(ctx context.Context, variantID string, cutoff 
 	}
 	in.sku = stock.SKU
 	in.ats = max(0, stock.OnHand-stock.Reserved-stock.SafetyBuffer)
-	if stock.PosMode == "dedicated" {
-		in.pos = stock.PosQuota
-	}
-	in.budget = max(0, in.ats-in.pos-stock.HeldOnline)
+	// Reserve the planned POS remainder and keep seller-withdrawn stock off the channels.
+	in.pos = stock.PosPlanningRemaining
+	in.held = stock.HeldOnline
+	in.budget = max(0, in.ats-in.pos-in.held)
 	in.stockMode = stock.StockMode
 	if in.listings, err = s.repo.queries.VariantSKUTransferListings(ctx, in.variant); err != nil {
 		return nil, err
@@ -388,6 +390,8 @@ func (s *Service) ProposeSKUTransfer(ctx context.Context, variantID, actor strin
 	if err != nil {
 		return SKUTransferResult{}, err
 	}
+	// POSDedicated (pos_dedicated_quota) carries what the engine keeps for a dedicated POS when it plans, which is what
+	// the POS has not sold yet; the name is older than that meaning and kept for compatibility.
 	res := SKUTransferResult{VariantID: variantID, SKU: in.sku, PeriodStart: cutoff.Format(time.RFC3339), PeriodEnd: cutoff.Add(24 * time.Hour).Format(time.RFC3339),
 		ApprovalUntil: cutoff.Add(skuApprovalWindow).Format(time.RFC3339), Channels: []SKUChannelView{}, Advisory: skuAdvisory,
 		ATS: in.ats, POSDedicated: in.pos, OnlineBudget: in.budget, QuotaTotal: in.quota}

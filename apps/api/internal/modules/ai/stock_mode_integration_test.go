@@ -97,7 +97,7 @@ func TestStockModeAdviceIsStoredOncePerPeriodAndChangesNothing(t *testing.T) {
 		t.Fatalf("apply all without an engine: %v", err)
 	}
 
-	// "Tính lại" reads the stock as it is now. With two units left and a 60-minute delay the rule keeps the parts.
+	// Targets of 3+3 now exceed the two units left. Refresh must not recommend a resplit.
 	if _, err := s.SetSelection(ctx, FeatureStockMode, StockModeSuggest, map[string]any{StockModeParamDelay: 3600.0}, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestStockModeAdviceIsStoredOncePerPeriodAndChangesNothing(t *testing.T) {
 	if err != nil || len(refreshed.Items) != 1 {
 		t.Fatalf("refresh: %+v %v", refreshed, err)
 	}
-	if got := refreshed.Items[0]; got.Stock != 2 || got.RecommendedMode != StockModeSplit || got.Status != "in_effect" || got.DelaySeconds != 3600 || got.ID != item.ID {
+	if got := refreshed.Items[0]; got.Stock != 2 || got.RecommendedMode != StockModeSplit || got.Status != "in_effect" || got.Resplit || got.Reason != "invalid_quota" || got.DelaySeconds != 3600 || got.ID != item.ID {
 		t.Fatalf("recomputed advice = %+v", got)
 	}
 	if refreshed.Summary != (StockModeSummary{Total: 1, SplitNow: 1, InEffect: 1}) || refreshed.Setting.DelaySeconds != 3600 {
@@ -443,6 +443,197 @@ func TestStockModeAdviceIsAppliedThroughTheRealAllocationEngine(t *testing.T) {
 	}
 }
 
+// sell leaves what a real sale on one channel leaves: the channel's own count drops by itself, the Core loses the units,
+// and an order-backed "sold" event names the channel (the same shape as the sync module's shared-stock tests).
+func (e *modeEngine) sell(t *testing.T, code string, quantity int64, placed time.Time) {
+	t.Helper()
+	ctx := context.Background()
+	listing := e.listings[code]
+	e.fake.mu.Lock()
+	e.fake.qty[listing] -= quantity
+	e.fake.mu.Unlock()
+	var channelID, orderID, reservation string
+	var version, onHand int64
+	if err := e.w.d.Pool.QueryRow(ctx, `SELECT channel_id::text FROM channel_listings WHERE id=$1::uuid`, listing).Scan(&channelID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.w.d.Pool.QueryRow(ctx, `UPDATE inventory_balances SET on_hand=on_hand-$2,version=version+1,updated_at=clock_timestamp()
+		WHERE variant_id=$1::uuid RETURNING version,on_hand`, e.w.variant, quantity).Scan(&version, &onHand); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.w.d.Pool.QueryRow(ctx, `INSERT INTO orders (reference,channel_code,status,item_count,total_minor,placed_at,updated_at)
+		VALUES ('mode-sale-'||($1::bigint)::text,$2,'delivered',$3::int,$3::bigint*1000,$4,$4) RETURNING id::text`, version, code, quantity, placed).Scan(&orderID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.w.d.Pool.QueryRow(ctx, `INSERT INTO order_items (order_id,variant_id,reservation_id,sku,name,quantity,unit_price_minor,created_at)
+		VALUES ($1::uuid,$2::uuid,gen_random_uuid(),$3,'sale',$4::int,1000,$5) RETURNING reservation_id::text`, orderID, e.w.variant, allocSKU, quantity, placed).Scan(&reservation); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.w.d.Pool.Exec(ctx, `INSERT INTO sync_events (variant_id,sku,channel_id,operation,source,correlation_id,before,after,version,state)
+		VALUES ($1::uuid,$2,$3::uuid,'sold','orders',$4::uuid,
+			jsonb_build_object('on_hand',$5::bigint+$6::bigint,'reserved',0,'safety_buffer',0,'available_to_sell',$5::bigint+$6::bigint),
+			jsonb_build_object('on_hand',$5::bigint,'reserved',0,'safety_buffer',0,'available_to_sell',$5::bigint),$7,'pending')`,
+		e.w.variant, allocSKU, channelID, reservation, onHand, quantity, version); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// stepUntil runs the orchestrator until done, then a few more steps so an automatic plan finishes its bookkeeping.
+func (e *modeEngine) stepUntil(t *testing.T, what string, done func() bool) {
+	t.Helper()
+	ctx := context.Background()
+	for i := 0; i < 60 && !done(); i++ {
+		if _, err := e.orch.Step(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !done() {
+		a, b := e.shown()
+		t.Fatalf("%s: the channels show %d and %d", what, a, b)
+	}
+	for i := 0; i < 10; i++ {
+		if _, err := e.orch.Step(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func partsOf(t *testing.T, item StockModeItem) map[string]int64 {
+	t.Helper()
+	out := map[string]int64{}
+	for _, c := range item.Channels {
+		if c.QuotaIfSplit == nil {
+			t.Fatalf("no part for %s in %+v", c.Channel, item.Channels)
+		}
+		out[c.Channel] = *c.QuotaIfSplit
+	}
+	return out
+}
+
+// A SKU that is split and stays split gets today's parts every morning (AI-02). Without that, a channel that sold its
+// part stays at zero until the next restock while the other channel still holds stock, and its buyers are turned away.
+func TestStockModeResplitsSplitStockEveryMorning(t *testing.T) {
+	e := newModeEngine(t, 8) // 8 units, but each listing still holds the old part of 3
+	s, ctx := e.service, context.Background()
+	if _, err := s.SetSelection(ctx, FeatureStockMode, StockModeSuggest, map[string]any{StockModeParamDelay: 4 * 3600.0}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RunSKUForecastPass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	report, advice := onlyStockMode(t, s)
+	parts := partsOf(t, advice)
+	if advice.CurrentMode != StockModeSplit || advice.RecommendedMode != StockModeSplit || !advice.Resplit || advice.Status != "suggested" {
+		t.Fatalf("8 units, Shopify selling 6 a day, a four-hour delay: %+v", advice)
+	}
+	if parts["shopify"]+parts["woocommerce"] != 8 || parts["shopify"] <= parts["woocommerce"] || parts["woocommerce"] < 1 {
+		t.Fatalf("today's parts %v: want all 8, most of them on Shopify, at least one on WooCommerce", parts)
+	}
+	if report.Summary != (StockModeSummary{Total: 1, SplitNow: 1, Resplit: 1}) {
+		t.Fatalf("summary = %+v", report.Summary)
+	}
+	t.Logf("day 1: 8 units held 3/3, today's parts %v (forecast %.2f)", parts, *advice.Expected)
+	if a, b := e.shown(); a != 3 || b != 3 {
+		t.Fatalf("reading the advice changed the channels to %d and %d", a, b)
+	}
+
+	// Only the selected row is approved, and the real engine pushes exactly the reviewed parts.
+	approval := approveAt(s, advice)
+	all, err := s.ApplySelectedStockModes(ctx, "", approval)
+	if err != nil || all.Requested != 1 || all.Submitted != 1 || len(all.Failed) != 0 {
+		t.Fatalf("apply all: %+v %v", all, err)
+	}
+	e.finish(t, all.Report.Items[0].PlanID)
+	if a, b := e.shown(); a != parts["shopify"] || b != parts["woocommerce"] {
+		t.Fatalf("after the resplit the channels show %d and %d, want today's parts %v", a, b, parts)
+	}
+	if mode := e.engineMode(t); mode != syncing.StockModeSplit {
+		t.Fatalf("engine stock mode = %q", mode)
+	}
+	report, advice = onlyStockMode(t, s)
+	if advice.Status != "in_effect" || advice.PlanStatus != "completed" || report.Summary != (StockModeSummary{Total: 1, SplitNow: 1, InEffect: 1}) {
+		t.Fatalf("after the resplit plan: %+v, summary %+v", advice, report.Summary)
+	}
+	plans := count(t, e.w.d, `SELECT count(*) FROM allocation_plans`)
+	if again, err := s.ApplySelectedStockModes(ctx, "", approval); err != nil || again.Submitted != 0 || len(again.Failed) != 1 || again.Failed[0].Error != "allocation_changed" {
+		t.Fatalf("repeated approval after the resplit: %+v %v", again, err)
+	}
+	if n := count(t, e.w.d, `SELECT count(*) FROM allocation_plans`); n != plans {
+		t.Fatalf("a no-op apply created %d plans", n-plans)
+	}
+
+	// During the day Shopify sells its whole part through real orders. Split stock means only Shopify's part goes down.
+	e.sell(t, "shopify", parts["shopify"], e.now.Add(3*time.Hour))
+	e.stepUntil(t, "after Shopify sold its part", func() bool { a, b := e.shown(); return a == 0 && b == parts["woocommerce"] })
+
+	// Next morning, in auto mode: the pass itself divides what is left again, so Shopify can sell again.
+	*e.now = e.now.Add(24 * time.Hour)
+	if _, err := s.SetSelection(ctx, FeatureStockMode, StockModeAuto, map[string]any{StockModeParamDelay: 4 * 3600.0}, ""); err != nil {
+		t.Fatal(err)
+	}
+	pass, err := s.RunSKUForecastPass(ctx)
+	if err != nil || pass.ModeAdvised != 1 || pass.ModeApplied != 1 || pass.ModeFailed != 0 {
+		t.Fatalf("next morning's auto pass: %+v %v", pass, err)
+	}
+	_, advice = onlyStockMode(t, s)
+	next := partsOf(t, advice)
+	if advice.Stock != parts["woocommerce"] || !advice.Resplit || advice.Status != "applying" || advice.AppliedBy != stockModeAppliedByAuto {
+		t.Fatalf("next morning's advice = %+v", advice)
+	}
+	for _, c := range advice.Channels {
+		if c.Channel == "shopify" && c.QuotaNow != 0 {
+			t.Fatalf("Shopify held %d this morning, want 0", c.QuotaNow)
+		}
+	}
+	if next["shopify"] < 1 || next["shopify"]+next["woocommerce"] != parts["woocommerce"] {
+		t.Fatalf("next morning's parts %v of %d units: want Shopify back on sale", next, parts["woocommerce"])
+	}
+	t.Logf("day 2: %d units held 0/%d, today's parts %v", advice.Stock, parts["woocommerce"], next)
+	e.finish(t, advice.PlanID)
+	if a, b := e.shown(); a != next["shopify"] || b != next["woocommerce"] {
+		t.Fatalf("after the morning resplit the channels show %d and %d, want %v", a, b, next)
+	}
+	if pass, err := s.RunSKUForecastPass(ctx); err != nil || pass.ModeApplied != 0 {
+		t.Fatalf("a later pass in the same period: %+v %v", pass, err)
+	}
+}
+
+// The AI's online budget must be the allocation engine's: a dedicated POS keeps what it has not sold yet, not the quota
+// it was given, and stock the seller withdrew is not a part to divide. Otherwise the parts the AI shows never match
+// what a plan pushes, and a split SKU would be divided again every morning.
+func TestStockModeBudgetIsTheAllocationEngines(t *testing.T) {
+	e := newModeEngine(t, 20)
+	ctx := context.Background()
+	if _, err := e.w.d.Pool.Exec(ctx, `INSERT INTO variant_pos_allocations (variant_id, mode, desired_mode, desired_quota, active_quota, remaining_quota)
+VALUES ($1::uuid, 'dedicated', 'dedicated', 5, 5, 3)
+ON CONFLICT (variant_id) DO UPDATE SET mode='dedicated', desired_mode='dedicated', desired_quota=5, active_quota=5, remaining_quota=3`, e.w.variant); err != nil {
+		t.Fatal(err)
+	}
+	cutoff := skuCutoff(e.now.UTC())
+	in, err := e.service.gatherSKUInputs(ctx, e.w.variant, cutoff)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in.pos != 3 || in.budget != 17 || in.held != 0 {
+		t.Fatalf("POS given 5, sold 2: pos %d, budget %d, held %d; want 3 kept and 17 online", in.pos, in.budget, in.held)
+	}
+	plan, err := syncing.NewInventoryResyncService(e.w.d.Pool, syncing.NewAdapterRouter(e.w.d.Pool, e.fake, e.fake, nil)).
+		PreviewAllocation(ctx, syncing.AllocationPreviewRequest{VariantID: e.w.variant, ListingIDs: in.listingIDs, Interactive: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.OnlineBudget != in.budget {
+		t.Fatalf("the engine plans with %d online, the AI with %d", plan.OnlineBudget, in.budget)
+	}
+	if _, err := e.w.d.Pool.Exec(ctx, `INSERT INTO variant_allocation_state (variant_id, current_revision, next_revision, held_online)
+VALUES ($1::uuid, 0, 1, 4) ON CONFLICT (variant_id) DO UPDATE SET held_online = 4`, e.w.variant); err != nil {
+		t.Fatal(err)
+	}
+	if in, err = e.service.gatherSKUInputs(ctx, e.w.variant, cutoff); err != nil || in.held != 4 || in.budget != 13 {
+		t.Fatalf("held stock: %+v %v", in, err)
+	}
+}
+
 // In auto mode the morning pass itself hands the change to the allocation engine, and says it was the worker.
 func TestStockModeAutoAppliesInTheMorningPass(t *testing.T) {
 	e := newModeEngine(t, 100)
@@ -514,6 +705,35 @@ func TestStockModeApplyFailureIsVisibleAndBounded(t *testing.T) {
 	refreshed, err := s.RefreshStockModes(ctx)
 	if err != nil || len(refreshed.Items) != 1 || refreshed.Items[0].Status != "suggested" || refreshed.Items[0].LastError != "" {
 		t.Fatalf("after recomputing: %+v %v", refreshed.Items, err)
+	}
+}
+
+func TestStockModeApprovalRejectsOutdatedSplitTargets(t *testing.T) {
+	e := newModeEngine(t, 8)
+	s, ctx := e.service, context.Background()
+	if _, err := s.SetSelection(ctx, FeatureStockMode, StockModeSuggest, map[string]any{StockModeParamDelay: 4 * 3600.0}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RunSKUForecastPass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate a stored proposal generated by an earlier split policy. Both policies
+	// allocate eight units and keep the same mode, but the channel targets differ.
+	if _, err := e.w.d.Pool.Exec(ctx, `UPDATE ai_sku_mode_decisions SET detail =
+		jsonb_set(jsonb_set(detail, '{channels,0,quota_if_split}', '4'), '{channels,1,quota_if_split}', '4')
+		WHERE variant_id=$1::uuid`, e.w.variant); err != nil {
+		t.Fatal(err)
+	}
+	_, shown := onlyStockMode(t, s)
+	if !shown.Resplit || shown.Status != "suggested" {
+		t.Fatalf("expected a pending resplit: %+v", shown)
+	}
+	s.WithStockModeApplier(func(context.Context, StockModeChange) (string, error) {
+		t.Fatal("outdated split targets reached the inventory engine")
+		return "", nil
+	})
+	if _, err := s.ApplyStockMode(ctx, shown.VariantID, "", approveAt(s, shown)); !errors.Is(err, ErrSKUStale) {
+		t.Fatalf("split targets changed after review: %v", err)
 	}
 }
 

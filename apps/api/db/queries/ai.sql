@@ -141,6 +141,9 @@ LIMIT sqlc.arg(row_limit)::int;
 
 -- name: VariantAllocationInputs :one
 -- What the allocation proposal needs to know about one variant: stock and the POS share. Read-only.
+-- pos_planning_remaining is what the allocation engine keeps for the POS when it plans (posquota.PlanningRemaining):
+-- the quota a pending change will activate, else what a dedicated POS has not sold yet. held_online is stock the
+-- seller withdrew from the channels and the engine keeps off them.
 SELECT pv.id::text AS variant_id,
        pv.sku,
        COALESCE(sum(b.on_hand), 0)::bigint AS on_hand,
@@ -148,6 +151,9 @@ SELECT pv.id::text AS variant_id,
        COALESCE(sum(b.safety_buffer), 0)::bigint AS safety_buffer,
        COALESCE(pa.mode, 'shared')::text AS pos_mode,
        COALESCE(pa.active_quota, 0)::bigint AS pos_quota,
+       (CASE WHEN pa.transition_state = 'pending' THEN CASE WHEN pa.desired_mode = 'dedicated' THEN pa.desired_quota ELSE 0 END
+             WHEN pa.mode = 'dedicated' THEN pa.remaining_quota
+             ELSE 0 END)::bigint AS pos_planning_remaining,
        COALESCE(vas.held_online, 0)::bigint AS held_online,
        COALESCE(vas.stock_mode, 'split')::text AS stock_mode
 FROM product_variants pv
@@ -155,7 +161,8 @@ LEFT JOIN inventory_balances b ON b.variant_id = pv.id
 LEFT JOIN variant_pos_allocations pa ON pa.variant_id = pv.id
 LEFT JOIN variant_allocation_state vas ON vas.variant_id = pv.id
 WHERE pv.id = sqlc.arg(variant_id)::uuid
-GROUP BY pv.id, pv.sku, pa.mode, pa.active_quota, vas.held_online, vas.stock_mode;
+GROUP BY pv.id, pv.sku, pa.mode, pa.active_quota, pa.transition_state, pa.desired_mode, pa.desired_quota, pa.remaining_quota,
+         vas.held_online, vas.stock_mode;
 
 -- name: VariantParticipatingListings :many
 -- The online listings that currently share this variant's stock. Only these can be given a quota.
@@ -443,7 +450,8 @@ LIMIT 1;
 
 -- name: ListSKUModeDecisions :many
 -- The recommendations of one period with the variant's mode as it is NOW and, when a plan was created, how far the
--- plan got. Variants whose recommendation differs from the current mode come first.
+-- plan got. Variants with something to do come first: a recommendation that differs from the current mode, or a split
+-- variant whose parts should be divided again today (detail.resplit).
 SELECT d.id::text AS id, d.variant_id::text AS variant_id, v.sku, p.name AS product_name, v.color, v.size,
        d.period_start, d.strategy, d.mode_at_decision, d.recommended_mode, d.reason, d.detail, d.status,
        COALESCE(d.applied_by, '')::text AS applied_by, d.applied_at, COALESCE(d.plan_id::text, '')::text AS plan_id,
@@ -456,7 +464,9 @@ LEFT JOIN variant_allocation_state vas ON vas.variant_id = d.variant_id
 LEFT JOIN allocation_plans pl ON pl.id = d.plan_id
 WHERE d.period_start = sqlc.arg(period_start)::timestamptz
   AND (sqlc.narg(variant_id)::uuid IS NULL OR d.variant_id = sqlc.narg(variant_id)::uuid)
-ORDER BY (d.recommended_mode <> COALESCE(vas.stock_mode, 'split')) DESC, v.sku
+ORDER BY (d.recommended_mode <> COALESCE(vas.stock_mode, 'split')
+         OR (d.recommended_mode = 'split' AND COALESCE(vas.stock_mode, 'split') = 'split' AND d.detail @> '{"resplit": true}'::jsonb
+             AND COALESCE(pl.status, '') <> 'completed')) DESC, v.sku
 LIMIT sqlc.arg(row_limit)::int OFFSET sqlc.arg(row_offset)::int;
 
 -- name: MarkSKUModeDecisionSubmitted :one
@@ -477,7 +487,7 @@ WHERE variant_id = sqlc.arg(variant_id)::uuid AND period_start = sqlc.arg(period
   AND updated_at = sqlc.arg(reviewed_at)::timestamptz;
 
 -- name: SKUModeDecisionsToApply :many
--- Recommendations of one period that differ from the variant's current mode and have no plan running or finished.
+-- Pending mode changes and split quota updates with no running or completed plan.
 -- Only the morning worker can select all pending decisions. Seller requests provide the IDs.
 SELECT d.variant_id::text AS variant_id
 FROM ai_sku_mode_decisions d
@@ -485,7 +495,8 @@ LEFT JOIN variant_allocation_state vas ON vas.variant_id = d.variant_id
 LEFT JOIN allocation_plans pl ON pl.id = d.plan_id
 WHERE d.period_start = sqlc.arg(period_start)::timestamptz
   AND d.reason = 'cost_rule'
-  AND d.recommended_mode <> COALESCE(vas.stock_mode, 'split')
+  AND (d.recommended_mode <> COALESCE(vas.stock_mode, 'split')
+       OR (d.recommended_mode = 'split' AND COALESCE(vas.stock_mode, 'split') = 'split' AND d.detail @> '{"resplit": true}'::jsonb))
   AND COALESCE(pl.status, '') NOT IN ('applying', 'completed')
   AND d.attempts < sqlc.arg(max_attempts)::int
 ORDER BY d.variant_id

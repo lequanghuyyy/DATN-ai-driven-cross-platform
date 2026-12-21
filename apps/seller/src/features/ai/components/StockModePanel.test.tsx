@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiStockModeItem, AiStockModeReport } from '../../../api/ai';
 import { ApiRequestError } from '../../../core/api-error';
-import { StockModePanel, delayText, reasonSentence } from './StockModePanel';
+import { StockModePanel, delayText, partsChange, reasonSentence } from './StockModePanel';
 
 const { getAiStockModes, refreshAiStockModes, applySelectedAiStockModes } = vi.hoisted(() => ({
   getAiStockModes: vi.fn(), refreshAiStockModes: vi.fn(), applySelectedAiStockModes: vi.fn(),
@@ -14,7 +14,7 @@ function item(overrides: Partial<AiStockModeItem> & Pick<AiStockModeItem, 'varia
     id: `d-${overrides.variant_id}`, product_name: 'Áo thun trơn', color: 'Đen', size: 'M', current_mode: 'split', recommended_mode: 'shared', reason: 'cost_rule',
     status: 'suggested', updated_at: '2026-12-19T08:00:05+07:00', stock: 40, expected: 3.4, dispersion: 0.5, forecast_source: 'lgbm_nb',
     delay_seconds: 312, order_delay_seconds: 300, push_delay_seconds: 12, push_delay_measured: true, coefficient: 5,
-    gap: -0.9, expected_oversold: 0.0000004, expected_lost: 0.9, sell_out_chance: 0.0001, previous_split: false, catch_up: false,
+    gap: -0.9, expected_oversold: 0.0000004, expected_lost: 0.9, sell_out_chance: 0.0001, previous_split: false, catch_up: false, resplit: false,
     channels: [
       { listing_id: 'l1', channel: 'shopify', share: 0.7, quota_now: 20, quota_if_split: 28 },
       { listing_id: 'l2', channel: 'lazada', share: 0.3, quota_now: 20, quota_if_split: 12 },
@@ -35,14 +35,26 @@ const lastUnits = item({
 const plenty = item({ variant_id: 'v-1', sku: 'AT-01-M' });
 const settled = item({ variant_id: 'v-3', sku: 'AK-02-L', product_name: 'Áo khoác gió', current_mode: 'shared', status: 'in_effect', applied_by: 'auto', applied_at: '2026-12-19T08:01:00+07:00' });
 
+// Split yesterday and still split today, but Shopify sold its whole part while Lazada, which sells little, kept 8.
+const drifted = item({
+  variant_id: 'v-4', sku: 'SM-03-S', product_name: 'Sơ mi linen', current_mode: 'split', recommended_mode: 'split', stock: 8, expected: 6.4,
+  gap: 0.6, expected_oversold: 0.2, expected_lost: 0.4, sell_out_chance: 0.6, previous_split: true, resplit: true,
+  channels: [
+    { listing_id: 'l5', channel: 'shopify', share: 0.86, quota_now: 0, quota_if_split: 7 },
+    { listing_id: 'l6', channel: 'lazada', share: 0.14, quota_now: 8, quota_if_split: 1 },
+  ],
+});
+
 function report(items: AiStockModeItem[], overrides: Partial<AiStockModeReport> = {}): AiStockModeReport {
+  const resplit = (row: AiStockModeItem) => row.resplit && row.current_mode === row.recommended_mode;
   const changing = items.filter((row) => row.status === 'suggested' || row.status === 'failed');
   return {
     date: '2026-12-19', period_start: '2026-12-19T08:00:00+07:00', period_end: '2026-12-20T08:00:00+07:00', current: true, previous_date: '2026-12-18',
     setting: { selected: 'suggest', coefficient: 5, delay_seconds: 300, can_apply: true },
     summary: {
       total: items.length, shared_now: items.filter((row) => row.current_mode === 'shared').length, split_now: items.filter((row) => row.current_mode === 'split').length,
-      to_shared: changing.filter((row) => row.recommended_mode === 'shared').length, to_split: changing.filter((row) => row.recommended_mode === 'split').length,
+      to_shared: changing.filter((row) => row.recommended_mode === 'shared').length, to_split: changing.filter((row) => !resplit(row) && row.recommended_mode === 'split').length,
+      resplit: changing.filter(resplit).length,
       in_effect: items.filter((row) => row.status === 'in_effect').length, applying: items.filter((row) => row.status === 'applying').length,
     },
     items, advisory: 'Xem không làm đổi gì.', ...overrides,
@@ -98,6 +110,40 @@ describe('StockModePanel', () => {
     expect(setting).toHaveTextContent('Chỉ gợi ý · Quản trị viên duyệt');
     expect(setting).not.toHaveTextContent(/hệ số|tính nặng bằng/);
     expect(setting).toHaveTextContent('Đơn về hệ thống sau khoảng 5 phút');
+  });
+
+  it('reviews the changed parts of a split SKU without submitting the other suggestions', async () => {
+    const data = report([drifted, lastUnits, settled]);
+    await show(data);
+    const tiles = screen.getByRole('group', { name: 'Tóm tắt chế độ tồn kho' });
+    expect(tiles).toHaveTextContent('2 SKU cần xem lại');
+    expect(tiles).toHaveTextContent('Sang chia riêng1');
+    expect(tiles).toHaveTextContent('Chia lại phần1');
+    expect(rowOf(drifted.sku)).toHaveTextContent('Nên chia lại');
+    expect(partsChange(drifted)).toBe('Shopify 0 → 7, Lazada 8 → 1');
+    fireEvent.click(button('Vì sao SM-03-S?'));
+    expect(screen.getByRole('region', { name: 'Lý do cho SM-03-S' })).toHaveTextContent(partsChange(drifted));
+    fireEvent.click(button('Duyệt riêng SM-03-S'));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('Giữ chế độ chia riêng, chia lại phần từng kênh');
+    expect(within(dialog).getByText('Shopify').closest('tr')).toHaveTextContent(/86% số bán gần đây07/);
+    expect(applySelectedAiStockModes).not.toHaveBeenCalled();
+    const updated = report([{ ...drifted, status: 'applying', plan_id: 'p-4' }, lastUnits, settled]);
+    applySelectedAiStockModes.mockResolvedValue({ requested: 1, submitted: 1, failed: [], report: updated });
+    getAiStockModes.mockResolvedValue(updated);
+    confirm();
+    await waitFor(() => expect(rowOf(drifted.sku)).toHaveTextContent('Đang chia lại phần'));
+    expect(applySelectedAiStockModes).toHaveBeenCalledExactlyOnceWith({
+      period_start: data.period_start, items: [approved(drifted)],
+    });
+  });
+
+  it('shows a completed automatic resplit without asking to approve it again', async () => {
+    const done: AiStockModeItem = { ...drifted, status: 'in_effect', applied_by: 'auto', applied_at: '2026-12-19T08:00:40+07:00', plan_status: 'completed' };
+    await show(report([done]));
+    expect(rowOf(drifted.sku)).toHaveTextContent('AI tự chia lại lúc 08:00');
+    expect(screen.queryByRole('button', { name: 'Duyệt riêng SM-03-S' })).toBeNull();
+    expect(reasonSentence(done)).toContain('Đã chia lại phần từng kênh');
   });
 
   it('opens the reasoning of one product: the two costs compared, each channel, and where the inputs came from', async () => {

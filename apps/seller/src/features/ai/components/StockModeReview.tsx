@@ -2,6 +2,7 @@ import type { AiStockMode, AiStockModeItem, AiStockModeReport } from '../../../a
 import { Button } from '../../../components/ui/Button';
 import { Modal } from '../../../components/ui/Modal';
 import { channelCodeLabel } from '../../inventory/allocation.presentation';
+import { isResplit } from './StockOverview';
 import { fmt0, pct } from '../charts/ChartKit';
 
 export const modeLabel: Record<AiStockMode, string> = { shared: 'Tồn chung', split: 'Chia riêng' };
@@ -74,7 +75,7 @@ export function StockModeReview({ review, checking, cancel, submit }: {
             <p className="font-mono font-bold text-on-surface">{item.sku}</p>
             <p className="font-body text-body-sm">{[item.product_name, item.color, item.size].filter(Boolean).join(' · ')}</p>
             <p className="my-2 font-body text-body-sm font-semibold text-channel-accent-ink">
-              {modeLabel[item.current_mode]} → {modeLabel[item.recommended_mode]}
+              {isResplit(item) ? 'Giữ chế độ chia riêng, chia lại phần từng kênh' : `${modeLabel[item.current_mode]} → ${modeLabel[item.recommended_mode]}`}
             </p>
             {item.catch_up ? <p className="text-body-sm">Tính muộn, chỉ áp dụng khi bạn duyệt.</p> : null}
             <ChannelPreview item={item} />

@@ -196,45 +196,117 @@ func TestStockModeAdviceWithoutEvidenceDoesNotRunTheRule(t *testing.T) {
 	}
 }
 
-func TestStockModeWeightsAreThePartsTheRuleCompared(t *testing.T) {
+func TestStockModeWeightsFollowTheForecastWhenAvailable(t *testing.T) {
 	in := modeWorld(10, StockModeShared)
-	channels := []StockModeChannel{{ListingID: "listing-a", Channel: "lazada", Share: 0.8}, {ListingID: "listing-b", Channel: "shopify", Share: 0.2}}
-	// Each channel first gets one unit, the other eight follow the shares (6.4 and 1.6), the odd unit goes to the
-	// larger remainder: 7 and 3, exactly what SplitQuota gives the rule.
-	if got := stockModeWeights(in, channels); !reflect.DeepEqual(got, map[string]int64{"lazada": 7, "shopify": 3}) {
-		t.Fatalf("weights for 10 units = %v, want the 7 and 3 the rule compared", got)
+	detail := StockModeDetail{Channels: []StockModeChannel{{ListingID: "listing-a", Channel: "lazada", Share: 0.8}, {ListingID: "listing-b", Channel: "shopify", Share: 0.2}}}
+	// Without a forecast the parts follow the shares: each channel first gets one unit, the other eight follow the
+	// shares (6.4 and 1.6), the odd unit goes to the larger remainder: 7 and 3, exactly what SplitQuota gives.
+	if got := stockModeWeights(in, detail); !reflect.DeepEqual(got, map[string]int64{"lazada": 7, "shopify": 3}) {
+		t.Fatalf("weights for 10 units = %v, want 7 and 3", got)
 	}
-	if parts := SplitQuota(10, []float64{0.8, 0.2}); !reflect.DeepEqual(parts, []int64{7, 3}) {
-		t.Fatalf("the rule's own parts are %v", parts)
+	// With the forecast stored in the advice (about 6 a day), the parts are divided by it: Shopify sells about 1.2 a
+	// day and rarely a 3rd unit, so the 8th goes to Lazada.
+	mu, alpha := 6.0, 0.3
+	detail.Expected, detail.Dispersion = &mu, &alpha
+	if got := stockModeWeights(in, detail); !reflect.DeepEqual(got, map[string]int64{"lazada": 8, "shopify": 2}) {
+		t.Fatalf("weights for 10 units with the forecast = %v, want 8 and 2", got)
 	}
 	// One unit: it goes to the busy channel and the other gets no weight (a plan weight must be positive).
 	in.budget = 1
-	if got := stockModeWeights(in, channels); !reflect.DeepEqual(got, map[string]int64{"lazada": 1}) {
+	if got := stockModeWeights(in, detail); !reflect.DeepEqual(got, map[string]int64{"lazada": 1}) {
 		t.Fatalf("weights for 1 unit = %v", got)
 	}
 	// Stock ran out between the advice and the click: keep the proportions for when stock returns.
 	in.budget = 0
-	if got := stockModeWeights(in, channels); !reflect.DeepEqual(got, map[string]int64{"lazada": 800, "shopify": 200}) {
+	if got := stockModeWeights(in, detail); !reflect.DeepEqual(got, map[string]int64{"lazada": 800, "shopify": 200}) {
 		t.Fatalf("weights without stock = %v", got)
 	}
-	if got := stockModeWeights(in, []StockModeChannel{{ListingID: "listing-a"}, {ListingID: "listing-b"}}); got != nil {
+	if got := stockModeWeights(in, StockModeDetail{Channels: []StockModeChannel{{ListingID: "listing-a"}, {ListingID: "listing-b"}}}); got != nil {
 		t.Fatalf("weights without any share = %v, want none so the plan splits equally", got)
 	}
 }
 
+// A SKU that is split and stays split gets today's parts again when the parts it holds have drifted (AI-02): without
+// this, a channel that sold its part stays at zero until the next restock while the other still holds stock.
+func TestStockModeAdviceResplitsSplitStockWhosePartsDrifted(t *testing.T) {
+	env := modeDefaults
+	env.orderDelay = 3600
+	world := func(mode string, lazada, shopify int64) *skuInputs {
+		in := modeWorld(lazada+shopify, mode)
+		in.listings[0].Quota, in.listings[1].Quota = lazada, shopify
+		return in
+	}
+	// Lazada sold its part down to 1 while Shopify, which sells one a day, still holds 7.
+	in := world(StockModeSplit, 1, 7)
+	// At k=5 this case now favours shared stock at one hour. A longer delay makes a resplit worthwhile.
+	if mode, _, detail := buildStockModeAdvice(in, modeForecast(in, modeShadow), env, true); mode != StockModeShared || detail.Coefficient != 5 || detail.Resplit {
+		t.Fatalf("one hour, released model: %s, k=%g, resplit=%v", mode, detail.Coefficient, detail.Resplit)
+	}
+	env.orderDelay = 4 * 3600
+	mode, reason, detail := buildStockModeAdvice(in, modeForecast(in, modeShadow), env, true)
+	if mode != StockModeSplit || reason != StockModeReasonRule {
+		t.Fatalf("8 units, about 6 a day, a four-hour delay: %s (%s)", mode, reason)
+	}
+	parts := []int64{*detail.Channels[0].QuotaIfSplit, *detail.Channels[1].QuotaIfSplit}
+	if !detail.Resplit || parts[0]+parts[1] != 8 || parts[0] <= parts[1] {
+		t.Fatalf("resplit %v, today's parts %v: want Lazada to get most of the 8 back", detail.Resplit, parts)
+	}
+	// Parts already equal to today's: nothing to do.
+	in = world(StockModeSplit, parts[0], parts[1])
+	if _, _, detail := buildStockModeAdvice(in, modeForecast(in, modeShadow), env, true); detail.Resplit {
+		t.Fatalf("parts %v already in place, still marked for a resplit", parts)
+	}
+	// A shared SKU that should be split changes mode; that is not a resplit.
+	in = world(StockModeShared, 1, 7)
+	if mode, _, detail := buildStockModeAdvice(in, modeForecast(in, modeShadow), env, true); mode != StockModeSplit || detail.Resplit {
+		t.Fatalf("shared to split: %s, resplit %v", mode, detail.Resplit)
+	}
+	// A split SKU that should be shared changes mode too.
+	in = world(StockModeSplit, 50, 10)
+	if mode, _, detail := buildStockModeAdvice(in, modeForecast(in, modeShadow), modeDefaults, false); mode != StockModeShared || detail.Resplit {
+		t.Fatalf("split to shared: %s, resplit %v", mode, detail.Resplit)
+	}
+	// A seller hold prevents a resplit even when the remaining parts have drifted.
+	in = world(StockModeSplit, 1, 5)
+	in.ats, in.held = 8, 2
+	if mode, _, detail := buildStockModeAdvice(in, modeForecast(in, modeShadow), env, true); mode != StockModeSplit || detail.Resplit {
+		t.Fatalf("with stock held back: %s, resplit %v", mode, detail.Resplit)
+	}
+	// Two listings on the same channel code: the plan's weights are per code and cannot give each its own part.
+	in = world(StockModeSplit, 1, 7)
+	in.listings[1].ChannelCode = "lazada"
+	in.channelCodes = []string{"lazada", "lazada"}
+	if _, _, detail := buildStockModeAdvice(in, modeForecast(in, modeShadow), env, true); detail.Resplit {
+		t.Fatalf("two listings on one channel code were marked for a resplit")
+	}
+}
+
 func TestStockModeStatusReadsTheLiveModeAndThePlan(t *testing.T) {
-	for _, c := range []struct{ current, recommended, plan, lastError, want string }{
-		{"split", "shared", "", "", "suggested"},
-		{"split", "shared", "applying", "", "applying"},
-		{"shared", "shared", "completed", "", "in_effect"},
-		{"shared", "shared", "", "", "in_effect"},
-		{"split", "shared", "failed", "", "failed"},
-		{"split", "shared", "paused", "", "failed"},
-		{"split", "shared", "", "plan_blocked", "failed"},
+	for _, c := range []struct {
+		current, recommended, plan, lastError string
+		resplit                               bool
+		want                                  string
+	}{
+		{"split", "shared", "", "", false, "suggested"},
+		{"split", "shared", "applying", "", false, "applying"},
+		{"shared", "shared", "completed", "", false, "in_effect"},
+		{"shared", "shared", "", "", false, "in_effect"},
+		{"split", "shared", "failed", "", false, "failed"},
+		{"split", "shared", "paused", "", false, "failed"},
+		{"split", "shared", "", "plan_blocked", false, "failed"},
 		// The plan finished but somebody switched the SKU back afterwards: it is a suggestion again.
-		{"split", "shared", "completed", "", "suggested"},
+		{"split", "shared", "completed", "", false, "suggested"},
+		// Split and staying split, but today's parts are not in place yet.
+		{"split", "split", "", "", false, "in_effect"},
+		{"split", "split", "", "", true, "suggested"},
+		{"split", "split", "applying", "", true, "applying"},
+		{"split", "split", "completed", "", true, "in_effect"},
+		{"split", "split", "blocked", "", true, "failed"},
+		{"split", "split", "", "plan_blocked", true, "failed"},
+		// The SKU was switched to shared after the advice: it is a change of mode again, not a resplit.
+		{"shared", "split", "", "", true, "suggested"},
 	} {
-		if got := stockModeStatus(c.current, c.recommended, c.plan, c.lastError); got != c.want {
+		if got := stockModeStatus(c.current, c.recommended, c.plan, c.lastError, c.resplit); got != c.want {
 			t.Errorf("%+v: %q", c, got)
 		}
 	}

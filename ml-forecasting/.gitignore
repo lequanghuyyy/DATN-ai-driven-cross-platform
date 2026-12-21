@@ -3,3 +3,7 @@ data/raw/
 data/processed/table.parquet
 __pycache__/
 *.log
+# Nghiên cứu AI-01 / AI-02: chỉ giữ code, protocol và bảng kết quả; dữ liệu từng mã (.npz), mô hình và log chạy lại được ở máy
+ai0*/out/*.npz
+ai0*/out/*_models/
+ai0*/out/log_*.txt

@@ -12,7 +12,8 @@ import { fmt0, fmt1, fmtForecast, pct, viz } from '../charts/ChartKit';
 import { useSkuPagination } from './useSkuPagination';
 import { usePeriodReport, type SkuContext, type SkuNavigation } from '../usePeriodReport';
 import { ChannelPreview, StockModeReview, modeLabel, periodText, type Review } from './StockModeReview';
-import { StockOverview, hasPreview, modeSetting, needsChange } from './StockOverview';
+import { channelCodeLabel } from '../../inventory/allocation.presentation';
+import { StockOverview, hasPreview, isResplit, modeSetting, needsChange } from './StockOverview';
 
 const zone = 'Asia/Ho_Chi_Minh';
 const clock = (iso: string) => new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso));
@@ -52,10 +53,18 @@ function applyError(code?: string) {
   return 'Chưa đổi được chế độ tồn. Kiểm tra tình trạng đồng bộ và tính lại trước khi thử lại.';
 }
 
+/** "Shopify 0 → 7, Lazada 8 → 1": each channel's part now and today's part, for a resplit. */
+export function partsChange(item: AiStockModeItem): string {
+  return item.channels
+    .map((channel) => `${channelCodeLabel(channel.channel)} ${fmt0(channel.quota_now)} → ${fmt0(channel.quota_if_split ?? channel.quota_now)}`)
+    .join(', ');
+}
+
 /** The few words that sit under the recommended mode in the table. */
 function shortReason(item: AiStockModeItem): string {
   switch (item.reason) {
     case 'cost_rule':
+      if (isResplit(item)) return 'giữ chia riêng, chia lại phần theo dự báo';
       if (item.recommended_mode === 'split') return 'giảm rủi ro bán trùng';
       return (item.sell_out_chance ?? 0) < 0.05 ? 'hàng còn nhiều' : 'chia ra mất đơn nhiều hơn';
     case 'insufficient_history': return 'chưa đủ lịch sử bán';
@@ -83,6 +92,12 @@ export function reasonSentence(item: AiStockModeItem): string {
     case 'cost_rule': {
       const sellOut = chance(item.sell_out_chance ?? 0);
       if (item.recommended_mode === 'split') {
+        if (isResplit(item)) {
+          const parts = partsChange(item);
+          if (item.status === 'in_effect') return `Đã chia lại phần từng kênh theo dự báo (${parts}).`;
+          if (item.status === 'applying') return `Đang chia lại phần từng kênh theo dự báo (${parts}).`;
+          return `Dự báo bán khoảng ${expected} trong 24 giờ. Chia lại ${stock} theo sức bán từng kênh (${parts}) để kênh bán chạy ít bị hết phần sớm.`;
+        }
         return `Chỉ còn ${stock} mà dự báo bán khoảng ${expected} trong 24 giờ. Khả năng bán hết là ${sellOut}. Một đơn mất khoảng ${delayText(item.delay_seconds)} mới tới được các kênh khác, nên hai kênh dễ cùng bán cái cuối. Chia riêng để giảm rủi ro bán trùng.`;
       }
       if ((item.sell_out_chance ?? 0) < 0.05) {
@@ -419,7 +434,8 @@ export function StockModePanel({ canApply = false, onOpenSettings, initial, onCo
                         <td>
                           <div className="flex flex-wrap items-center gap-1">
                             {!item.channels.length ? <span>Chưa phân bổ</span> : <ModeChip mode={item.current_mode} />} →
-                            {item.reason === 'cost_rule' ? <ModeChip mode={item.recommended_mode} strong={item.current_mode !== item.recommended_mode} /> : <span>Giữ nguyên</span>}
+                            {isResplit(item) ? <span className="font-semibold">Chia lại phần</span>
+                              : item.reason === 'cost_rule' ? <ModeChip mode={item.recommended_mode} strong={item.current_mode !== item.recommended_mode} /> : <span>Giữ nguyên</span>}
                           </div>
                           <p className="mt-1 text-caption text-on-surface-variant">{shortReason(item)}</p>
                           {item.catch_up ? <p className="mt-1 text-caption font-semibold text-channel-accent-ink">Tính muộn · Không tự áp dụng</p> : null}
@@ -469,6 +485,7 @@ export function StockModePanel({ canApply = false, onOpenSettings, initial, onCo
                 Dự báo 24 giờ cho biết số lượng có thể bán. Khi dùng <strong>tồn chung</strong>, hệ thống ước tính số chiếc có thể bán trùng trong lúc các kênh cập nhật.
                 Khi <strong>chia riêng</strong>, hệ thống ước tính số chiếc có thể mất bán vì một kênh hết hàng trước các kênh khác. Hai ước tính được quy đổi thành điểm rủi ro.
               </p>
+              <p>Khi SKU vẫn cần chia riêng, mỗi sáng hệ thống tính lại phần từng kênh theo dự báo. Nếu đủ hàng, mỗi kênh nhận trước một chiếc. Từng chiếc còn lại được phân cho kênh có khả năng bán được chiếc đó cao nhất. SKU có hàng đang giữ lại sẽ không được gợi ý chia lại.</p>
               <p>Khi hàng sắp hết, độ trễ đồng bộ càng dài thì rủi ro bán trùng càng cao. Nếu chưa đủ lịch sử hoặc chưa có đơn gần đây, hệ thống giữ nguyên chế độ tồn.</p>
               <p>
                 Nhóm đã thử nghiệm mô hình LightGBM với dữ liệu bán hàng H&amp;M và mô phỏng tồn kho, giờ đặt đơn cùng độ trễ. Hiệu quả trên đơn thực tế của shop cần được kiểm chứng riêng.
@@ -483,6 +500,7 @@ export function StockModePanel({ canApply = false, onOpenSettings, initial, onCo
 }
 
 function RowStatus({ item }: { item: AiStockModeItem }) {
+  const resplit = isResplit(item);
   const target = modeLabel[item.recommended_mode].toLowerCase();
   if (item.reason !== 'cost_rule' && item.status !== 'applying') {
     return <span className="font-body text-caption text-graphite">Chưa đủ điều kiện</span>;
@@ -491,7 +509,7 @@ function RowStatus({ item }: { item: AiStockModeItem }) {
     return (
       <div className="grid justify-items-start gap-1">
         <StatusBadge tone="success">Đã đúng</StatusBadge>
-        {item.applied_at ? <p className="font-body text-caption text-graphite">{item.applied_by === 'auto' ? 'AI tự đổi' : 'Đã áp dụng'} lúc {clock(item.applied_at)}</p> : null}
+        {item.applied_at ? <p className="font-body text-caption text-graphite">{resplit ? (item.applied_by === 'auto' ? 'AI tự chia lại' : 'Đã chia lại') : (item.applied_by === 'auto' ? 'AI tự đổi' : 'Đã áp dụng')} lúc {clock(item.applied_at)}</p> : null}
       </div>
     );
   }
@@ -499,19 +517,19 @@ function RowStatus({ item }: { item: AiStockModeItem }) {
     return (
       <div className="grid justify-items-start gap-1">
         <StatusBadge live>Đang cập nhật kênh</StatusBadge>
-        <p className="font-body text-caption text-graphite">Đang đổi sang {target}</p>
+        <p className="font-body text-caption text-graphite">{resplit ? 'Đang chia lại phần' : `Đang đổi sang ${target}`}</p>
       </div>
     );
   }
   if (item.status === 'failed') {
     return (
       <div className="grid justify-items-start gap-1.5">
-        <StatusBadge tone="danger">Chưa đổi được</StatusBadge>
+        <StatusBadge tone="danger">{resplit ? 'Chưa chia lại được' : 'Chưa đổi được'}</StatusBadge>
         <p className="max-w-56 font-body text-caption text-badge-blocked-text">{applyError(item.last_error || item.plan_status)}</p>
       </div>
     );
   }
-  return <StatusBadge tone="warning">Nên đổi</StatusBadge>;
+  return <StatusBadge tone="warning">{resplit ? 'Nên chia lại' : 'Nên đổi'}</StatusBadge>;
 }
 
 /** Everything the rule read for one product: the two costs it compared, each channel's part, and where the inputs came from. */

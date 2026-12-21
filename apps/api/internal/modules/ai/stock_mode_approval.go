@@ -41,7 +41,7 @@ func (a StockModeApproval) validate(now time.Time) error {
 			return ErrValidation
 		}
 		if !(item.CurrentMode == StockModeShared && item.RecommendedMode == StockModeSplit ||
-			item.CurrentMode == StockModeSplit && item.RecommendedMode == StockModeShared) {
+			item.CurrentMode == StockModeSplit && (item.RecommendedMode == StockModeShared || item.RecommendedMode == StockModeSplit)) {
 			return ErrValidation
 		}
 		variants[id], decisions[decision] = true, true
@@ -52,7 +52,8 @@ func (a StockModeApproval) validate(now time.Time) error {
 func (pick StockModeSelection) matches(item StockModeItem) bool {
 	return strings.EqualFold(pick.VariantID, item.VariantID) && strings.EqualFold(pick.DecisionID, item.ID) &&
 		pick.UpdatedAt == item.UpdatedAt && pick.CurrentMode == item.CurrentMode &&
-		pick.RecommendedMode == item.RecommendedMode && item.Reason == StockModeReasonRule
+		pick.RecommendedMode == item.RecommendedMode && item.Reason == StockModeReasonRule &&
+		(item.CurrentMode != item.RecommendedMode || item.Resplit)
 }
 
 func (s *Service) ApplyStockMode(ctx context.Context, variantID, actor string, approval StockModeApproval) (StockModeItem, error) {

@@ -24,12 +24,27 @@ func TestStockModeApprovalScope(t *testing.T) {
 			t.Fatalf("wrong day %v: %v", moment, err)
 		}
 	}
+	resplit := pick
+	resplit.RecommendedMode = StockModeSplit
+	batch := StockModeApproval{PeriodStart: cutoff, Items: []StockModeSelection{resplit}}
+	if err := batch.validate(now); err != nil {
+		t.Fatalf("split quota approval: %v", err)
+	}
+	row := StockModeItem{ID: resplit.DecisionID, VariantID: resplit.VariantID, UpdatedAt: resplit.UpdatedAt,
+		CurrentMode: StockModeSplit, RecommendedMode: StockModeSplit, Reason: StockModeReasonRule}
+	if resplit.matches(row) {
+		t.Fatal("same mode without a stored resplit must not be approved")
+	}
+	row.Resplit = true
+	if !resplit.matches(row) {
+		t.Fatal("stored resplit was refused")
+	}
 	for _, mutate := range []func(*StockModeSelection){
 		func(p *StockModeSelection) { p.DecisionID = "" },
 		func(p *StockModeSelection) { p.VariantID = "bad" },
 		func(p *StockModeSelection) { p.UpdatedAt = "2026-12-21" },
 		func(p *StockModeSelection) { p.CurrentMode = "other" },
-		func(p *StockModeSelection) { p.RecommendedMode = p.CurrentMode },
+		func(p *StockModeSelection) { p.CurrentMode = StockModeShared },
 	} {
 		candidate := pick
 		mutate(&candidate)

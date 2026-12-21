@@ -428,11 +428,11 @@ describe('AIPage · per-feature model registry', () => {
     const report = {
       date: '2026-12-19', period_start: '2026-12-19T08:00:00+07:00', period_end: '2026-12-20T08:00:00+07:00', current: true, previous_date: '2026-12-18',
       setting: { selected: 'suggest', coefficient: 20, delay_seconds: 300, can_apply: true },
-      summary: { total: 1, shared_now: 1, split_now: 0, to_shared: 0, to_split: 1, in_effect: 0, applying: 0 },
+      summary: { total: 1, shared_now: 1, split_now: 0, to_shared: 0, to_split: 1, resplit: 0, in_effect: 0, applying: 0 },
       items: [{
         id: 'd-1', variant_id: 'v-1', sku: 'QJ-01-32', product_name: 'Quần jean', color: '', size: '32', current_mode: 'shared', recommended_mode: 'split', reason: 'cost_rule',
         status: 'suggested', updated_at: '2026-12-19T08:00:05+07:00', stock: 2, expected: 6, dispersion: 0.4, forecast_source: 'lgbm_nb', delay_seconds: 300, order_delay_seconds: 300,
-        push_delay_seconds: 0, push_delay_measured: false, coefficient: 20, gap: 1.8, expected_oversold: 0.11, expected_lost: 0.4, sell_out_chance: 0.93, previous_split: false, catch_up: false,
+        push_delay_seconds: 0, push_delay_measured: false, coefficient: 20, gap: 1.8, expected_oversold: 0.11, expected_lost: 0.4, sell_out_chance: 0.93, previous_split: false, catch_up: false, resplit: false,
         channels: [{ listing_id: 'l1', channel: 'shopify', share: 0.6, quota_now: 2, quota_if_split: 1 }, { listing_id: 'l2', channel: 'lazada', share: 0.4, quota_now: 2, quota_if_split: 1 }],
       }],
       advisory: 'Xem không làm đổi gì.',

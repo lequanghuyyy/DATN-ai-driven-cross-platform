@@ -65,13 +65,13 @@ async function call(method, path, body, headers = {}) {
 
 const label = { shared: 'tồn chung', split: 'chia riêng' };
 function table(report) {
-  console.log(`\n${report.items.length} sản phẩm · đang tồn chung ${report.summary.shared_now} · đang chia riêng ${report.summary.split_now} · AI gợi ý đổi ${report.summary.to_shared + report.summary.to_split}`);
+  console.log(`\n${report.items.length} sản phẩm · đang tồn chung ${report.summary.shared_now} · đang chia riêng ${report.summary.split_now} · gợi ý đổi chế độ ${report.summary.to_shared + report.summary.to_split} · chia lại phần ${report.summary.resplit ?? 0}`);
   console.log(`cài đặt: ${report.setting.selected}, hệ số ${report.setting.coefficient}, độ trễ đơn ${report.setting.delay_seconds} giây\n`);
   console.log(['SKU'.padEnd(26), 'còn'.padStart(5), 'AI đoán'.padStart(8), 'đang dùng'.padEnd(11), 'AI gợi ý'.padEnd(11), 'lý do'].join('  '));
   for (const item of report.items) {
     console.log([
       item.sku.padEnd(26), String(item.stock).padStart(5), (item.expected == null ? '—' : item.expected.toFixed(item.expected < 1 ? 4 : 2)).padStart(8),
-      label[item.current_mode].padEnd(11), label[item.recommended_mode].padEnd(11), item.reason,
+      label[item.current_mode].padEnd(11), (item.resplit && item.current_mode === 'split' && item.recommended_mode === 'split' ? 'chia lại' : label[item.recommended_mode]).padEnd(11), item.reason,
     ].join('  '));
   }
 }

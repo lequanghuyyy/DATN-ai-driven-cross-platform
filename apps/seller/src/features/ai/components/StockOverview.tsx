@@ -3,8 +3,11 @@ import { Button } from '../../../components/ui/Button';
 import { fmt0 } from '../charts/ChartKit';
 import { usePeriodReport } from '../usePeriodReport';
 
+export const isResplit = (item: AiStockModeItem) =>
+  item.resplit && item.current_mode === 'split' && item.recommended_mode === 'split';
+
 export const needsChange = (item: AiStockModeItem) =>
-  item.reason === 'cost_rule' && item.current_mode !== item.recommended_mode &&
+  item.reason === 'cost_rule' && (item.current_mode !== item.recommended_mode || isResplit(item)) &&
   (item.status === 'suggested' || item.status === 'failed');
 
 export function hasPreview(item: AiStockModeItem) {
@@ -25,6 +28,7 @@ export const modeSetting = {
 export function StockOverview({ report, onOpen }: { report: AiStockModeReport; onOpen?: () => void }) {
   const { items, setting, summary } = report;
   const pending = items.filter(needsChange);
+  const resplits = pending.filter(isResplit).length;
   const shared = pending.filter((item) => item.recommended_mode === 'shared').length;
   const missing = items.filter((item) => [
     'insufficient_history', 'no_sales_evidence', 'forecast_unavailable', 'forecast_scope_mismatch', 'quota_unknown',
@@ -35,7 +39,8 @@ export function StockOverview({ report, onOpen }: { report: AiStockModeReport; o
   const counts = [
     ['SKU được xét', items.length],
     ['Sang tồn chung', shared],
-    ['Sang chia riêng', pending.length - shared],
+    ['Sang chia riêng', pending.length - shared - resplits],
+    ['Chia lại phần', resplits],
     ['Thiếu dữ liệu · Giữ nguyên', missing],
   ] as const;
   return (
@@ -54,7 +59,7 @@ export function StockOverview({ report, onOpen }: { report: AiStockModeReport; o
         {onOpen ? <Button size="sm" onClick={onOpen}>{off ? 'Xem chế độ tồn' : 'Xem gợi ý tồn kho'} →</Button> : null}
       </div>
       {items.length > 0 ? (
-        <dl className="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-outline-variant pt-3 sm:grid-cols-4">
+        <dl className="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-outline-variant pt-3 sm:grid-cols-5">
           {counts.map(([label, count]) => (
             <div key={label} className="flex flex-col-reverse justify-end gap-0.5">
               <dt className="font-body text-caption text-on-surface-variant">{label}</dt>

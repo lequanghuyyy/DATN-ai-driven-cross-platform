@@ -8449,7 +8449,7 @@ export interface components {
             quota_now: number;
             /**
              * Format: int64
-             * @description The part this listing would hold if stock were split. Null when the rule did not run.
+             * @description The part this listing would hold if stock were split today: one unit per channel first, then each unit to the channel most likely to sell it (forecast split, AI-02). Null when the rule did not run.
              */
             quota_if_split: number | null;
         };
@@ -8472,7 +8472,7 @@ export interface components {
             /** @description Only cost_rule can recommend a change. Keep the current mode for insufficient_history, no_sales_evidence, no_stock, forecast_scope_mismatch, duplicate_channel or forecast_unavailable. */
             reason: string;
             /**
-             * @description in_effect: already in the recommended mode. suggested: differs and nothing is running. applying: an allocation plan is running. failed: the last attempt did not go through.
+             * @description in_effect: already in the recommended mode (and, for a split SKU, holding today's parts). suggested: differs, or a split SKU whose parts should be divided again (resplit), and nothing is running. applying: an allocation plan is running. failed: the last attempt did not go through.
              * @enum {string}
              */
             status: "in_effect" | "suggested" | "applying" | "failed";
@@ -8528,6 +8528,8 @@ export interface components {
             previous_split: boolean;
             /** @description Computed after the first hour of the period. */
             catch_up: boolean;
+            /** @description The SKU was split, stays split, and the parts its listings hold differ from today's parts (quota_if_split, divided by the forecast). Applying divides the stock again. */
+            resplit: boolean;
             channels: components["schemas"]["AIStockModeChannel"][];
         };
         AIStockModeReport: {
@@ -8556,6 +8558,8 @@ export interface components {
                 split_now: number;
                 to_shared: number;
                 to_split: number;
+                /** @description Split SKUs that stay split but whose parts should be divided again today. */
+                resplit: number;
                 in_effect: number;
                 applying: number;
             };

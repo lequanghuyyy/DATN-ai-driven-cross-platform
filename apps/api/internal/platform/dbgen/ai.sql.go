@@ -834,7 +834,9 @@ LEFT JOIN variant_allocation_state vas ON vas.variant_id = d.variant_id
 LEFT JOIN allocation_plans pl ON pl.id = d.plan_id
 WHERE d.period_start = $1::timestamptz
   AND ($2::uuid IS NULL OR d.variant_id = $2::uuid)
-ORDER BY (d.recommended_mode <> COALESCE(vas.stock_mode, 'split')) DESC, v.sku
+ORDER BY (d.recommended_mode <> COALESCE(vas.stock_mode, 'split')
+         OR (d.recommended_mode = 'split' AND COALESCE(vas.stock_mode, 'split') = 'split' AND d.detail @> '{"resplit": true}'::jsonb
+             AND COALESCE(pl.status, '') <> 'completed')) DESC, v.sku
 LIMIT $4::int OFFSET $3::int
 `
 
@@ -871,7 +873,8 @@ type ListSKUModeDecisionsRow struct {
 }
 
 // The recommendations of one period with the variant's mode as it is NOW and, when a plan was created, how far the
-// plan got. Variants whose recommendation differs from the current mode come first.
+// plan got. Variants with something to do come first: a recommendation that differs from the current mode, or a split
+// variant whose parts should be divided again today (detail.resplit).
 func (q *Queries) ListSKUModeDecisions(ctx context.Context, arg ListSKUModeDecisionsParams) ([]ListSKUModeDecisionsRow, error) {
 	rows, err := q.db.Query(ctx, listSKUModeDecisions,
 		arg.PeriodStart,
@@ -1365,7 +1368,8 @@ LEFT JOIN variant_allocation_state vas ON vas.variant_id = d.variant_id
 LEFT JOIN allocation_plans pl ON pl.id = d.plan_id
 WHERE d.period_start = $1::timestamptz
   AND d.reason = 'cost_rule'
-  AND d.recommended_mode <> COALESCE(vas.stock_mode, 'split')
+  AND (d.recommended_mode <> COALESCE(vas.stock_mode, 'split')
+       OR (d.recommended_mode = 'split' AND COALESCE(vas.stock_mode, 'split') = 'split' AND d.detail @> '{"resplit": true}'::jsonb))
   AND COALESCE(pl.status, '') NOT IN ('applying', 'completed')
   AND d.attempts < $2::int
 ORDER BY d.variant_id
@@ -1378,7 +1382,7 @@ type SKUModeDecisionsToApplyParams struct {
 	RowLimit    int32              `json:"row_limit"`
 }
 
-// Recommendations of one period that differ from the variant's current mode and have no plan running or finished.
+// Pending mode changes and split quota updates with no running or completed plan.
 // Only the morning worker can select all pending decisions. Seller requests provide the IDs.
 func (q *Queries) SKUModeDecisionsToApply(ctx context.Context, arg SKUModeDecisionsToApplyParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, sKUModeDecisionsToApply, arg.PeriodStart, arg.MaxAttempts, arg.RowLimit)
@@ -1708,6 +1712,9 @@ SELECT pv.id::text AS variant_id,
        COALESCE(sum(b.safety_buffer), 0)::bigint AS safety_buffer,
        COALESCE(pa.mode, 'shared')::text AS pos_mode,
        COALESCE(pa.active_quota, 0)::bigint AS pos_quota,
+       (CASE WHEN pa.transition_state = 'pending' THEN CASE WHEN pa.desired_mode = 'dedicated' THEN pa.desired_quota ELSE 0 END
+             WHEN pa.mode = 'dedicated' THEN pa.remaining_quota
+             ELSE 0 END)::bigint AS pos_planning_remaining,
        COALESCE(vas.held_online, 0)::bigint AS held_online,
        COALESCE(vas.stock_mode, 'split')::text AS stock_mode
 FROM product_variants pv
@@ -1715,22 +1722,27 @@ LEFT JOIN inventory_balances b ON b.variant_id = pv.id
 LEFT JOIN variant_pos_allocations pa ON pa.variant_id = pv.id
 LEFT JOIN variant_allocation_state vas ON vas.variant_id = pv.id
 WHERE pv.id = $1::uuid
-GROUP BY pv.id, pv.sku, pa.mode, pa.active_quota, vas.held_online, vas.stock_mode
+GROUP BY pv.id, pv.sku, pa.mode, pa.active_quota, pa.transition_state, pa.desired_mode, pa.desired_quota, pa.remaining_quota,
+         vas.held_online, vas.stock_mode
 `
 
 type VariantAllocationInputsRow struct {
-	VariantID    string `json:"variant_id"`
-	SKU          string `json:"sku"`
-	OnHand       int64  `json:"on_hand"`
-	Reserved     int64  `json:"reserved"`
-	SafetyBuffer int64  `json:"safety_buffer"`
-	PosMode      string `json:"pos_mode"`
-	PosQuota     int64  `json:"pos_quota"`
-	HeldOnline   int64  `json:"held_online"`
-	StockMode    string `json:"stock_mode"`
+	VariantID            string `json:"variant_id"`
+	SKU                  string `json:"sku"`
+	OnHand               int64  `json:"on_hand"`
+	Reserved             int64  `json:"reserved"`
+	SafetyBuffer         int64  `json:"safety_buffer"`
+	PosMode              string `json:"pos_mode"`
+	PosQuota             int64  `json:"pos_quota"`
+	PosPlanningRemaining int64  `json:"pos_planning_remaining"`
+	HeldOnline           int64  `json:"held_online"`
+	StockMode            string `json:"stock_mode"`
 }
 
 // What the allocation proposal needs to know about one variant: stock and the POS share. Read-only.
+// pos_planning_remaining is what the allocation engine keeps for the POS when it plans (posquota.PlanningRemaining):
+// the quota a pending change will activate, else what a dedicated POS has not sold yet. held_online is stock the
+// seller withdrew from the channels and the engine keeps off them.
 func (q *Queries) VariantAllocationInputs(ctx context.Context, variantID pgtype.UUID) (VariantAllocationInputsRow, error) {
 	row := q.db.QueryRow(ctx, variantAllocationInputs, variantID)
 	var i VariantAllocationInputsRow
@@ -1742,6 +1754,7 @@ func (q *Queries) VariantAllocationInputs(ctx context.Context, variantID pgtype.
 		&i.SafetyBuffer,
 		&i.PosMode,
 		&i.PosQuota,
+		&i.PosPlanningRemaining,
 		&i.HeldOnline,
 		&i.StockMode,
 	)

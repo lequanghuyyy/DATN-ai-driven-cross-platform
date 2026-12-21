@@ -23736,7 +23736,7 @@
             "type": "integer",
             "format": "int64",
             "nullable": true,
-            "description": "The part this listing would hold if stock were split. Null when the rule did not run."
+            "description": "The part this listing would hold if stock were split today: one unit per channel first, then each unit to the channel most likely to sell it (forecast split, AI-02). Null when the rule did not run."
           }
         }
       },
@@ -23769,6 +23769,7 @@
           "sell_out_chance",
           "previous_split",
           "catch_up",
+          "resplit",
           "channels"
         ],
         "properties": {
@@ -23819,7 +23820,7 @@
               "applying",
               "failed"
             ],
-            "description": "in_effect: already in the recommended mode. suggested: differs and nothing is running. applying: an allocation plan is running. failed: the last attempt did not go through."
+            "description": "in_effect: already in the recommended mode (and, for a split SKU, holding today's parts). suggested: differs, or a split SKU whose parts should be divided again (resplit), and nothing is running. applying: an allocation plan is running. failed: the last attempt did not go through."
           },
           "applied_by": {
             "type": "string",
@@ -23918,6 +23919,10 @@
             "type": "boolean",
             "description": "Computed after the first hour of the period."
           },
+          "resplit": {
+            "type": "boolean",
+            "description": "The SKU was split, stays split, and the parts its listings hold differ from today's parts (quota_if_split, divided by the forecast). Applying divides the stock again."
+          },
           "channels": {
             "type": "array",
             "items": {
@@ -24000,6 +24005,7 @@
               "split_now",
               "to_shared",
               "to_split",
+              "resplit",
               "in_effect",
               "applying"
             ],
@@ -24018,6 +24024,10 @@
               },
               "to_split": {
                 "type": "integer"
+              },
+              "resplit": {
+                "type": "integer",
+                "description": "Split SKUs that stay split but whose parts should be divided again today."
               },
               "in_effect": {
                 "type": "integer"

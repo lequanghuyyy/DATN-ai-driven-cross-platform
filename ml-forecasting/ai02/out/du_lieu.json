@@ -1,0 +1,18 @@
+{
+ "nguon": "m5.zip/sales_test_evaluation.csv (d_1942..d_1969), lần đầu đọc tệp này",
+ "sha256_zip": "cc704ba15d6802f8262e6ec7d4c6041e4ad6366a94365e8c84f721e450eed774",
+ "m5x_panel_sha256": "ed9603785b7c5bc0d2a1a3aa3f42e4510b4ebd712bb7f5239d5ab3d66bc7db04",
+ "m5_pred_test2_sha256": "27bf9fafc762e05f1d11394e90cc04db469d1c19b7a82d74051d0d7b7a88f44d",
+ "ngay_test2": [
+  "2016-05-23",
+  "2016-06-19"
+ ],
+ "so_ma_mo_phong": {
+  "CA": 2473,
+  "TX": 2577,
+  "WI": 2566
+ },
+ "mo_hinh": "ai01/out/m5_models (đã khoá, không train lại)",
+ "dong_du_bao": 213248,
+ "ghi_chu": "Không in hay tính chỉ số nào trên số bán d_1942..d_1969 ở bước này."
+}
