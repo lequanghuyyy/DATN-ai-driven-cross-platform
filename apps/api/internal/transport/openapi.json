@@ -6271,6 +6271,81 @@
         }
       }
     },
+    "/api/v1/ai/hm-demo": {
+      "get": {
+        "tags": [
+          "ai"
+        ],
+        "summary": "List versioned H&M demo balances for an administrator",
+        "operationId": "getHMDemoCatalog",
+        "description": "Only registered in the isolated demo. Generated demand never inserts orders.",
+        "responses": {
+          "200": {
+            "description": "Demo response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HMDemoCatalog"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Administrator access required."
+          },
+          "503": {
+            "description": "Scenario unavailable."
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "ai"
+        ],
+        "summary": "Adjust the selected demo SKU and compute a 24h suggestion for manual review",
+        "operationId": "runHMDemoScenario",
+        "description": "Only registered in the isolated demo. Generated demand never inserts orders.",
+        "responses": {
+          "200": {
+            "description": "Demo response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HMDemoResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Administrator access required."
+          },
+          "503": {
+            "description": "Scenario unavailable."
+          },
+          "400": {
+            "description": "Invalid input."
+          },
+          "409": {
+            "description": "Stale or already approved, or stock advice disabled."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HMDemoInput"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          }
+        ]
+      }
+    },
     "/api/v1/ai/sku-forecasts": {
       "get": {
         "summary": "List the stored 24-hour SKU forecasts of one period",
@@ -24392,6 +24467,192 @@
           }
         }
       },
+      "HMDemoSKU": {
+        "type": "object",
+        "required": [
+          "variant_id",
+          "article_id",
+          "sku",
+          "name",
+          "stock",
+          "version",
+          "channels",
+          "has_image",
+          "batch"
+        ],
+        "properties": {
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "article_id": {
+            "type": "string",
+            "pattern": "^[0-9]{10}$"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "stock": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "channels": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2
+          },
+          "has_image": {
+            "type": "boolean"
+          },
+          "batch": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "HMDemoCatalog": {
+        "type": "object",
+        "required": [
+          "items",
+          "earliest",
+          "latest",
+          "period"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HMDemoSKU"
+            }
+          },
+          "earliest": {
+            "type": "string",
+            "format": "date"
+          },
+          "latest": {
+            "type": "string",
+            "format": "date"
+          },
+          "period": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        "additionalProperties": false
+      },
+      "HMDemoInput": {
+        "type": "object",
+        "required": [
+          "variant_id",
+          "version",
+          "previous_batch",
+          "period",
+          "from",
+          "stock",
+          "channels",
+          "daily",
+          "share_a",
+          "flash",
+          "delay"
+        ],
+        "properties": {
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "previous_batch": {
+            "type": "string"
+          },
+          "period": {
+            "type": "string",
+            "format": "date"
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "stock": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "channels": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2
+          },
+          "daily": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "share_a": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "flash": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          },
+          "delay": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 86400
+          }
+        },
+        "additionalProperties": false
+      },
+      "HMDemoResult": {
+        "type": "object",
+        "required": [
+          "batch",
+          "variant_id",
+          "date",
+          "source",
+          "method",
+          "pending"
+        ],
+        "properties": {
+          "batch": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "SIMULATED"
+            ]
+          },
+          "method": {
+            "type": "string"
+          },
+          "pending": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
       "AISkuForecastHistory": {
         "type": "object",
         "required": [
@@ -24404,6 +24665,7 @@
           "points"
         ],
         "properties": {
+          "demo_batch": { "type": "string", "format": "uuid" },
           "variant_id": {
             "type": "string",
             "format": "uuid"

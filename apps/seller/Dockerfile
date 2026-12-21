@@ -4,6 +4,7 @@ COPY apps/seller/package.json apps/seller/package-lock.json ./
 RUN npm ci
 COPY apps/seller/ ./
 ARG VITE_AI03_CATALOG_GROUPING=false
+ARG VITE_HM_DEMO=false
 ENV VITE_API_URL=""
 RUN npm run build
 

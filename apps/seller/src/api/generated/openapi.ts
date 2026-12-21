@@ -2175,6 +2175,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/hm-demo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List versioned H&M demo balances for an administrator
+         * @description Only registered in the isolated demo. Generated demand never inserts orders.
+         */
+        get: operations["getHMDemoCatalog"];
+        put?: never;
+        /**
+         * Adjust the selected demo SKU and compute a 24h suggestion for manual review
+         * @description Only registered in the isolated demo. Generated demand never inserts orders.
+         */
+        post: operations["runHMDemoScenario"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai/sku-forecasts": {
         parameters: {
             query?: never;
@@ -8718,7 +8742,58 @@ export interface components {
             target?: boolean;
             forecast?: components["schemas"]["AISkuStoredForecast"];
         };
+        HMDemoSKU: {
+            /** Format: uuid */
+            variant_id: string;
+            article_id: string;
+            sku: string;
+            name: string;
+            stock: number;
+            version: number;
+            channels: number;
+            has_image: boolean;
+            batch: string;
+        };
+        HMDemoCatalog: {
+            items: components["schemas"]["HMDemoSKU"][];
+            /** Format: date */
+            earliest: string;
+            /** Format: date */
+            latest: string;
+            /** Format: date */
+            period: string;
+        };
+        HMDemoInput: {
+            /** Format: uuid */
+            variant_id: string;
+            version: number;
+            previous_batch: string;
+            /** Format: date */
+            period: string;
+            /** Format: date */
+            from: string;
+            stock: number;
+            channels: number;
+            daily: number;
+            share_a: number;
+            flash: number;
+            delay: number;
+        };
+        HMDemoResult: {
+            /** Format: uuid */
+            batch: string;
+            /** Format: uuid */
+            variant_id: string;
+            /** Format: date */
+            date: string;
+            /** @enum {string} */
+            source: "SIMULATED";
+            method: string;
+            pending: boolean;
+        };
         AISkuForecastHistory: {
+            /** Format: uuid */
+            demo_batch?: string;
             /** Format: uuid */
             variant_id: string;
             sku: string;
@@ -16946,6 +17021,95 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Error"];
                 };
+            };
+        };
+    };
+    getHMDemoCatalog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Demo response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HMDemoCatalog"];
+                };
+            };
+            /** @description Administrator access required. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Scenario unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    runHMDemoScenario: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HMDemoInput"];
+            };
+        };
+        responses: {
+            /** @description Demo response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HMDemoResult"];
+                };
+            };
+            /** @description Invalid input. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Administrator access required. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale or already approved, or stock advice disabled. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Scenario unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

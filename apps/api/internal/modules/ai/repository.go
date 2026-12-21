@@ -74,12 +74,18 @@ func (s *Service) Recommend(ctx context.Context, filter Filter) (Recommendation,
 			categories = append(categories, row.Category)
 		}
 	}
-	shown := make([]Observation, 0, observationLimit)
+	// The allocation picker shares these observations. Include the entire
+	// isolated catalogue even when a low-volume item has no forecast.
+	limit := observationLimit
+	if s.hmDemo {
+		limit = len(all)
+	}
+	shown := make([]Observation, 0, limit)
 	for _, observation := range all {
 		if filter.Category != "" && observation.Category != filter.Category {
 			continue
 		}
-		if len(shown) < observationLimit {
+		if len(shown) < limit {
 			shown = append(shown, observation)
 		}
 	}

@@ -444,6 +444,7 @@ export type AiSkuHistoryPoint = {
 
 /** The history one 24-hour forecast was computed from, then the period itself. Oldest first. */
 export type AiSkuForecastHistory = {
+  demo_batch?: string;
   variant_id: string;
   sku: string;
   date: string;

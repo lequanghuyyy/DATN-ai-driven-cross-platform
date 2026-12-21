@@ -9,6 +9,8 @@ import { categoryLabel } from '../../lib/category';
 import { useApiResource } from '../shared/useApiResource';
 import { AIFailureStates } from './components/AIFailureStates';
 import { AIHeader } from './components/AIHeader';
+import { HMDemoPanel } from './components/HMDemoPanel';
+import { isHMDemo } from '../../api/hm-demo';
 import { AISectionTabs, aiSectionFromSearch, type AISectionTab } from './components/AISectionTabs';
 import { AiSettingsPanel } from './components/AiSettingsPanel';
 import { AllocationProposalPanel } from './components/AllocationProposalPanel';
@@ -295,6 +297,7 @@ export function AIPage({ mode, canChange = false }: { mode: DemoMode; canChange?
   // AI-01: the tab opens on the 24-hour period. The 7/14/30-day forecast stays one click away and keeps loading
   // underneath, because the Allocation tab lists its SKUs from that response.
   const [show24h, setShow24h] = useState(true);
+  const [demoBatch, setDemoBatch] = useState('');
   const [skuContext, setSkuContext] = useState<SkuContext>({});
   function openSku(section: 'recommendations' | 'stock-mode', context: SkuContext) {
     setSkuContext(context);
@@ -337,6 +340,13 @@ export function AIPage({ mode, canChange = false }: { mode: DemoMode; canChange?
     <section className="mx-auto flex w-full max-w-[1240px] flex-col gap-6 py-8">
       <AIHeader catalog={tab === 'listing-review'} />
       <AISectionTabs value={tab} onChange={selectTab} />
+      {isHMDemo && canChange && (tab === 'recommendations' || tab === 'stock-mode') && (
+        <HMDemoPanel selected={skuContext.variantId} onResult={(result, sku) => {
+          setDemoBatch(result.batch);
+          openSku('stock-mode', { variantId: result.variant_id, sku, date: result.date });
+          forecast.refresh();
+        }} />
+      )}
 
       {tab === 'listing-review' ? <Suspense fallback={<LoadingState label="Đang tải đối chiếu sản phẩm…" />}><ListingReviewPanel /></Suspense> : null}
 
@@ -433,7 +443,7 @@ export function AIPage({ mode, canChange = false }: { mode: DemoMode; canChange?
           </>) : null}
         </div>
       ) : null}
-      {tab === 'stock-mode' ? <StockModePanel canApply={canChange} onOpenSettings={() => selectTab('models')}
+      {tab === 'stock-mode' ? <StockModePanel key={demoBatch} canApply={canChange} onOpenSettings={() => selectTab('models')}
         initial={skuContext} onContextChange={setSkuContext} onOpenForecast={(context) => openSku('recommendations', context)} /> : null}
       {tab === 'allocation' ? <AllocationProposalPanel variants={live?.observations ?? []} /> : null}
       {tab === 'models' ? (

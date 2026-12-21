@@ -72,6 +72,7 @@ export function presentApiError(error: unknown): ErrorPresentation {
     AI_UNAVAILABLE: { title: 'Tạm thời chưa thể đọc dữ liệu AI', detail: 'Hãy tải lại sau ít phút. Nếu lỗi tiếp diễn, liên hệ quản trị viên.' },
     AI_FAILED: { title: 'Chưa hoàn tất yêu cầu AI', detail: 'Kiểm tra trạng thái hiện tại và thử lại sau ít phút.' },
     STOCK_MODE_STALE: { title: 'Gợi ý đã thay đổi', detail: 'Tồn kho, gợi ý hoặc kỳ bán đã thay đổi. Hãy tính lại rồi kiểm tra số lượng từng kênh trước khi duyệt.' },
+    HM_DEMO_CONFLICT: { title: 'Chưa chạy mô phỏng', detail: 'Tồn hoặc lượt mô phỏng đã đổi, có hàng giữ chỗ hoặc SKU đã được duyệt. Tải lại rồi kiểm tra SKU trước khi chạy.' },
     STOCK_MODE_OFF: { title: 'Gợi ý đang tắt', detail: 'Quản trị viên cần bật gợi ý tồn kho trong Cài đặt AI rồi tính lại.' },
     STOCK_MODE_BUSY: { title: 'Đang cập nhật tồn kho', detail: 'SKU đang có một lần cập nhật khác. Chờ đồng bộ xong rồi tải lại.' },
     STOCK_MODE_BLOCKED: { title: 'Chưa thể cập nhật kênh', detail: 'Kiểm tra kết nối và trạng thái đồng bộ trong phần Phân bổ của sản phẩm, rồi tính lại.' },

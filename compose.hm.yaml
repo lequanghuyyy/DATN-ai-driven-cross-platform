@@ -69,7 +69,7 @@ services:
       forecast: { condition: service_healthy }
       sync-health: { condition: service_started }
   web:
-    build: { context: ., dockerfile: apps/seller/Dockerfile }
+    build: { context: ., dockerfile: apps/seller/Dockerfile, args: { VITE_HM_DEMO: "true" } }
     networks: [default, browser]
     ports: ["127.0.0.1:15179:8080"]
     depends_on: [api]

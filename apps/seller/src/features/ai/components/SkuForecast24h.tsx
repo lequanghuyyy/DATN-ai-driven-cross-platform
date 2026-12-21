@@ -374,8 +374,11 @@ function SkuHistoryCard({ row, date, mainMethod, onOpenStock }: {
         Dự báo 24 giờ <strong className="tabular-nums">{row.status === 'ok' ? `${fmtForecast(row.expected)} cái` : '—'}</strong>
       </p>
       {notesOf(row).length > 0 ? <p className="text-body-sm text-channel-accent-ink">{notesOf(row).join(' · ')}</p> : null}
+      {shown?.demo_batch && <p className="font-body text-body-sm text-channel-accent-ink">
+        Lượt mô phỏng {shown.demo_batch.slice(0, 8)} · Các ngày trước kỳ này là số bán giả lập. Ngày cuối là số đơn vị bán từ đơn thử của kỳ.
+      </p>}
       <Legend items={[
-        { label: 'Đã bán', shape: 'bar', color: viz.actual },
+        { label: shown?.demo_batch ? 'Bán mô phỏng' : 'Đã bán', shape: 'bar', color: viz.actual },
         { label: 'AI dự báo', shape: 'dot', color: viz.forecast },
         ...(mean7 !== undefined ? [{ label: `Trung bình 7 ngày: ${fmtForecast(mean7)}`, shape: 'dash' as const, color: '#666666' }] : []),
       ]} />

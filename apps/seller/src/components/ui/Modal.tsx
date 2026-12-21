@@ -45,7 +45,7 @@ export function Modal({ children, className, description, footer, onClose, open,
             {description ? <p id={descriptionId} className="mt-2 font-body text-body-sm text-on-surface-variant">{description}</p> : null}
           </div>
           <Button variant="ghost" size="sm" aria-label="Đóng hộp thoại" onClick={onClose} className="-mr-2 -mt-2 px-2">
-            <span className="material-symbols-outlined" aria-hidden="true">close</span>
+            <span className="text-xl leading-none" aria-hidden="true">×</span>
           </Button>
         </header>
         <div className="mt-5">{children}</div>
