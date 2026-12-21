@@ -2343,7 +2343,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Recompute the stock mode advice of the running period
+         * Recompute the stock mode advice of the running period (administrators only)
          * @description Recomputes the advice from the stock and sales as they are now, publishing any missing 24-hour forecast on the way. Advice that already became an allocation plan is kept. It writes advice only: no stock, no plan, no channel.
          */
         post: operations["refreshAiStockModes"];
@@ -2353,7 +2353,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/ai/stock-mode/apply-all": {
+    "/api/v1/ai/stock-mode/apply-selected": {
         parameters: {
             query?: never;
             header?: never;
@@ -2363,10 +2363,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Apply eligible stock mode recommendations that differ from the current mode (administrators only)
-         * @description Only cost_rule decisions can be submitted. Each is rechecked against current stock and channel inputs before starting a plan. A SKU that cannot change does not stop the others; it is listed in failed.
+         * Apply selected stock mode recommendations (administrators only)
+         * @description Applies only the explicitly approved variants in the current period. Rechecks each cost_rule decision against the reviewed version, modes, current stock and channel inputs before starting its plan. Item failures appear in failed. The report includes up to 500 rows.
          */
-        post: operations["applyAllAiStockModes"];
+        post: operations["applySelectedAiStockModes"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2384,7 +2384,7 @@ export interface paths {
         put?: never;
         /**
          * Put one SKU in its recommended stock mode (administrators only)
-         * @description Rechecks the current decision and creates an allocation plan that preserves held online units (stock_mode shared, or split with the parts the rule compared as weights) and starts it on the allocation orchestrator, which lowers before it raises and reads every channel back. The advice turns to applying, then in_effect when the plan completes. Applying advice that is already in effect is a no-op.
+         * @description Requires exactly one approval matching the path and the reviewed decision in the current period. Rechecks the current decision and creates an allocation plan that preserves held online units (stock_mode shared, or split with the parts the rule compared as weights) and starts it on the allocation orchestrator, which lowers before it raises and reads every channel back. The advice turns to applying, then in_effect when the plan completes. An outdated approval cannot start a new plan.
          */
         post: operations["applyAiStockMode"];
         delete?: never;
@@ -8534,6 +8534,30 @@ export interface components {
             };
             items: components["schemas"]["AIStockModeItem"][];
             advisory: string;
+        };
+        AIStockModeSelection: {
+            /** Format: uuid */
+            variant_id: string;
+            /** Format: uuid */
+            decision_id: string;
+            /**
+             * Format: date-time
+             * @description Copy the decision timestamp exactly, preserving fractional seconds.
+             */
+            updated_at: string;
+            /** @enum {string} */
+            current_mode: "shared" | "split";
+            /** @enum {string} */
+            recommended_mode: "shared" | "split";
+        };
+        AIStockModeApproval: {
+            /**
+             * Format: date-time
+             * @description Start of the reviewed 08:00 Asia/Ho_Chi_Minh period. Historical periods cannot be submitted.
+             */
+            period_start: string;
+            /** @description Only the reviewed variants, each once. For a single apply include only the variant identified by the URL. */
+            items: components["schemas"]["AIStockModeSelection"][];
         };
         AIStockModeApplyAll: {
             requested: number;
@@ -17411,7 +17435,7 @@ export interface operations {
             };
         };
     };
-    applyAllAiStockModes: {
+    applySelectedAiStockModes: {
         parameters: {
             query?: never;
             header?: {
@@ -17421,7 +17445,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AIStockModeApproval"];
+            };
+        };
         responses: {
             /** @description How many changes were handed to the allocation engine, which could not be, and the period afterwards. */
             200: {
@@ -17432,8 +17460,26 @@ export interface operations {
                     "application/json": components["schemas"]["AIStockModeApplyAll"];
                 };
             };
+            /** @description Missing, malformed, empty, duplicate or oversized selection. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            /** @description STOCK_MODE_STALE for an expired period or STOCK_MODE_OFF when disabled. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             /** @description This deployment has no allocation engine wired to the advice. */
             503: {
                 headers: {
@@ -17457,7 +17503,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AIStockModeApproval"];
+            };
+        };
         responses: {
             /** @description The SKU's advice with its new status. */
             200: {
@@ -17468,7 +17518,7 @@ export interface operations {
                     "application/json": components["schemas"]["AIStockModeItem"];
                 };
             };
-            /** @description variantId is not a variant id. */
+            /** @description The selection is invalid or does not match the variant in the path. */
             400: {
                 headers: {
                     [name: string]: unknown;

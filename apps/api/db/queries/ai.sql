@@ -459,13 +459,15 @@ WHERE d.variant_id = sqlc.arg(variant_id)::uuid AND d.period_start = sqlc.arg(pe
 RETURNING d.id::text AS id;
 
 -- name: NoteSKUModeDecisionFailure :exec
+-- A rejected stale review must never mark a newer decision or a running plan as failed.
 UPDATE ai_sku_mode_decisions
 SET attempts = attempts + 1, last_error = sqlc.arg(last_error), updated_at = clock_timestamp()
-WHERE variant_id = sqlc.arg(variant_id)::uuid AND period_start = sqlc.arg(period_start)::timestamptz;
+WHERE variant_id = sqlc.arg(variant_id)::uuid AND period_start = sqlc.arg(period_start)::timestamptz
+  AND updated_at = sqlc.arg(reviewed_at)::timestamptz;
 
 -- name: SKUModeDecisionsToApply :many
 -- Recommendations of one period that differ from the variant's current mode and have no plan running or finished.
--- max_attempts bounds the automatic retries; a person pressing "áp dụng" passes a large number.
+-- Only the morning worker can select all pending decisions. Seller requests provide the IDs.
 SELECT d.variant_id::text AS variant_id
 FROM ai_sku_mode_decisions d
 LEFT JOIN variant_allocation_state vas ON vas.variant_id = d.variant_id

@@ -296,17 +296,26 @@ func (h Handler) RefreshStockModes(w http.ResponseWriter, r *http.Request) {
 	_ = httpjson.Encode(w, report)
 }
 
-// ApplyStockMode answers POST /api/v1/ai/stock-mode/{variantId}/apply: create and start the allocation plan that puts
-// one SKU in its advised mode. Administrator only, like executing any allocation plan.
+func readStockModeApproval(w http.ResponseWriter, r *http.Request, approval *StockModeApproval) bool {
+	fail := func(status int, code, message string) { httpjson.WriteError(w, status, code, message) }
+	// Up to 200 reviewed rows with two UUIDs and a timestamp each.
+	return httpjson.ObjectWithLimit(w, r, approval, map[string]bool{"period_start": true, "items": true}, fail, 64<<10)
+}
+
+// ApplyStockMode accepts exactly the approved snapshot for the SKU in the URL.
 func (h Handler) ApplyStockMode(w http.ResponseWriter, r *http.Request) {
 	if h.Service == nil {
 		h.skuFail(w, ErrInconsistent)
 		return
 	}
+	var approval StockModeApproval
+	if !readStockModeApproval(w, r, &approval) {
+		return
+	}
 	principal, _ := auth.PrincipalFromContext(r.Context())
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	item, err := h.Service.ApplyStockMode(ctx, chi.URLParam(r, "variantId"), principal.User.ID, stockModeAppliedBySeller)
+	item, err := h.Service.ApplyStockMode(ctx, chi.URLParam(r, "variantId"), principal.User.ID, approval)
 	if err != nil {
 		h.stockModeFail(w, err)
 		return
@@ -315,17 +324,20 @@ func (h Handler) ApplyStockMode(w http.ResponseWriter, r *http.Request) {
 	_ = httpjson.Encode(w, item)
 }
 
-// ApplyAllStockModes answers POST /api/v1/ai/stock-mode/apply-all: the same for every SKU whose advice differs from
-// its current mode. One SKU that cannot change does not stop the others; the answer lists it.
-func (h Handler) ApplyAllStockModes(w http.ResponseWriter, r *http.Request) {
+// ApplySelectedStockModes has its own route so old servers cannot treat a selection as a request to apply everything.
+func (h Handler) ApplySelectedStockModes(w http.ResponseWriter, r *http.Request) {
 	if h.Service == nil {
 		h.skuFail(w, ErrInconsistent)
+		return
+	}
+	var approval StockModeApproval
+	if !readStockModeApproval(w, r, &approval) {
 		return
 	}
 	principal, _ := auth.PrincipalFromContext(r.Context())
 	ctx, cancel := context.WithTimeout(r.Context(), 120*time.Second)
 	defer cancel()
-	result, err := h.Service.ApplyAllStockModes(ctx, principal.User.ID)
+	result, err := h.Service.ApplySelectedStockModes(ctx, principal.User.ID, approval)
 	if err != nil {
 		h.stockModeFail(w, err)
 		return

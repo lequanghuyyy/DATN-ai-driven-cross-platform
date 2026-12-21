@@ -33,6 +33,9 @@ type AllocationPreviewRequest struct {
 	StockModeAdvice bool                  `json:"-"`
 	automaticCore   bool
 	checkOnly       bool
+
+	// If set, the live preview must match the quantities in the reviewed stock mode advice.
+	ReviewedBefore, ReviewedAfter map[string]int64 `json:"-"`
 	// WorkflowID tags the persisted plan with the coordinated publication workflow that asked
 	// for it. It is optional: interactive allocation keeps its original untagged behaviour.
 	WorkflowID string `json:"workflow_id,omitempty"`
@@ -541,6 +544,14 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 		}
 		if willParticipate {
 			item.ProposedQuantity = targets[listing.id]
+		}
+		if request.ReviewedAfter != nil && willParticipate {
+			before, known := request.ReviewedBefore[listing.id]
+			after, approved := request.ReviewedAfter[listing.id]
+			if !known || !approved || item.CurrentTargetQuantity == nil || *item.CurrentTargetQuantity != before ||
+				item.ProposedQuantity != after || (request.Interactive && item.ReportedQuantity != nil && *item.ReportedQuantity != before) {
+				return AllocationPlanPreview{}, ErrAllocationPlanConflict
+			}
 		}
 		baseline, deltaBasis := int64(0), "unknown"
 		if request.Interactive && listing.reported.Valid {

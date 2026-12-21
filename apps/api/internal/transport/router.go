@@ -560,11 +560,10 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/ai/sku-transfer/proposals/{id}/reject", handler.RejectSKUTransfer)
 		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/ai/sku-transfer/proposals/{id}/preview", handler.PreviewSKUTransfer)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/ai/channel-profiles", handler.ChannelProfiles)
-		// AI-01: shared or split stock per SKU. Reading and recomputing the advice is open to staff; applying it
-		// starts an allocation plan, which is an administrator's action everywhere else too.
+		// Staff can inspect stock advice. Recomputing invalidates pending reviews, so all writes require an administrator.
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/ai/stock-mode", handler.ListStockModes)
-		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/ai/stock-mode/refresh", handler.RefreshStockModes)
-		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/ai/stock-mode/apply-all", handler.ApplyAllStockModes)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/ai/stock-mode/refresh", handler.RefreshStockModes)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/ai/stock-mode/apply-selected", handler.ApplySelectedStockModes)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/ai/stock-mode/{variantId}/apply", handler.ApplyStockMode)
 	}
 	if deps.LLM != nil {

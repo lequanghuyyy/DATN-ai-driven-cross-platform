@@ -6680,7 +6680,7 @@
     },
     "/api/v1/ai/stock-mode/refresh": {
       "post": {
-        "summary": "Recompute the stock mode advice of the running period",
+        "summary": "Recompute the stock mode advice of the running period (administrators only)",
         "description": "Recomputes the advice from the stock and sales as they are now, publishing any missing 24-hour forecast on the way. Advice that already became an allocation plan is kept. It writes advice only: no stock, no plan, no channel.",
         "operationId": "refreshAiStockModes",
         "tags": [
@@ -6721,11 +6721,19 @@
         }
       }
     },
-    "/api/v1/ai/stock-mode/apply-all": {
+    "/api/v1/ai/stock-mode/apply-selected": {
       "post": {
-        "summary": "Apply eligible stock mode recommendations that differ from the current mode (administrators only)",
-        "description": "Only cost_rule decisions can be submitted. Each is rechecked against current stock and channel inputs before starting a plan. A SKU that cannot change does not stop the others; it is listed in failed.",
-        "operationId": "applyAllAiStockModes",
+        "summary": "Apply selected stock mode recommendations (administrators only)",
+        "description": "Applies only the explicitly approved variants in the current period. Rechecks each cost_rule decision against the reviewed version, modes, current stock and channel inputs before starting its plan. Item failures appear in failed. The report includes up to 500 rows.",
+        "operationId": "applySelectedAiStockModes",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/AIStockModeApproval" }
+            }
+          }
+        },
         "tags": [
           "ai"
         ],
@@ -6735,6 +6743,14 @@
           }
         ],
         "responses": {
+          "400": {
+            "description": "Missing, malformed, empty, duplicate or oversized selection.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          },
+          "409": {
+            "description": "STOCK_MODE_STALE for an expired period or STOCK_MODE_OFF when disabled.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          },
           "200": {
             "description": "How many changes were handed to the allocation engine, which could not be, and the period afterwards.",
             "content": {
@@ -6767,8 +6783,16 @@
     "/api/v1/ai/stock-mode/{variantId}/apply": {
       "post": {
         "summary": "Put one SKU in its recommended stock mode (administrators only)",
-        "description": "Rechecks the current decision and creates an allocation plan that preserves held online units (stock_mode shared, or split with the parts the rule compared as weights) and starts it on the allocation orchestrator, which lowers before it raises and reads every channel back. The advice turns to applying, then in_effect when the plan completes. Applying advice that is already in effect is a no-op.",
+        "description": "Requires exactly one approval matching the path and the reviewed decision in the current period. Rechecks the current decision and creates an allocation plan that preserves held online units (stock_mode shared, or split with the parts the rule compared as weights) and starts it on the allocation orchestrator, which lowers before it raises and reads every channel back. The advice turns to applying, then in_effect when the plan completes. An outdated approval cannot start a new plan.",
         "operationId": "applyAiStockMode",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/AIStockModeApproval" }
+            }
+          }
+        },
         "tags": [
           "ai"
         ],
@@ -6798,7 +6822,7 @@
             }
           },
           "400": {
-            "description": "variantId is not a variant id.",
+            "description": "The selection is invalid or does not match the variant in the path.",
             "content": {
               "application/json": {
                 "schema": {
@@ -23934,6 +23958,32 @@
           },
           "advisory": {
             "type": "string"
+          }
+        }
+      },
+      "AIStockModeSelection": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["variant_id", "decision_id", "updated_at", "current_mode", "recommended_mode"],
+        "properties": {
+          "variant_id": { "type": "string", "format": "uuid" },
+          "decision_id": { "type": "string", "format": "uuid" },
+          "updated_at": { "type": "string", "format": "date-time", "description": "Copy the decision timestamp exactly, preserving fractional seconds." },
+          "current_mode": { "type": "string", "enum": ["shared", "split"] },
+          "recommended_mode": { "type": "string", "enum": ["shared", "split"] }
+        }
+      },
+      "AIStockModeApproval": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["period_start", "items"],
+        "properties": {
+          "period_start": { "type": "string", "format": "date-time", "description": "Start of the reviewed 08:00 Asia/Ho_Chi_Minh period. Historical periods cannot be submitted." },
+          "items": {
+            "type": "array",
+            "minItems": 1, "maxItems": 200, "uniqueItems": true,
+            "description": "Only the reviewed variants, each once. For a single apply include only the variant identified by the URL.",
+            "items": { "$ref": "#/components/schemas/AIStockModeSelection" }
           }
         }
       },

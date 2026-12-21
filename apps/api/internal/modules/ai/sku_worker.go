@@ -80,7 +80,7 @@ func (s *Service) RunSKUForecastPass(ctx context.Context) (SKUWorkerReport, erro
 		}
 	}
 	if modes.selected == StockModeAuto && s.modeApplier != nil && now.Before(cutoff.Add(skuApprovalWindow)) {
-		applied, err := s.applyPendingStockModes(ctx, cutoff, "", stockModeAppliedByAuto, stockModeAutoAttempts)
+		applied, err := s.applyPendingStockModes(ctx, cutoff)
 		report.ModeApplied, report.ModeFailed = applied.Submitted, report.ModeFailed+len(applied.Failed)
 		if err != nil && ctx.Err() == nil {
 			slog.Warn("stock mode auto apply failed", "error", err.Error())

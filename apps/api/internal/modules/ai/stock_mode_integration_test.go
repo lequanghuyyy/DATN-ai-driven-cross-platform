@@ -24,6 +24,13 @@ var modeStudyShadow = SKUForecastShadow{
 	LgbmNB:  &SKUForecastDist{Expected: 6.4, Distribution: "nb2", Dispersion: stockModeReleaseAlpha},
 }
 
+func approveAt(s *Service, item StockModeItem) StockModeApproval {
+	return StockModeApproval{PeriodStart: skuCutoff(s.now()), Items: []StockModeSelection{{
+		VariantID: item.VariantID, DecisionID: item.ID, UpdatedAt: item.UpdatedAt,
+		CurrentMode: item.CurrentMode, RecommendedMode: item.RecommendedMode,
+	}}}
+}
+
 func onlyStockMode(t *testing.T, s *Service) (StockModeReport, StockModeItem) {
 	t.Helper()
 	report, err := s.ListStockModes(context.Background(), "", stockModeMaxListed, 0)
@@ -83,10 +90,10 @@ func TestStockModeAdviceIsStoredOncePerPeriodAndChangesNothing(t *testing.T) {
 		t.Fatalf("advice changed inside its period: %+v", again)
 	}
 	// Applying needs an allocation engine; without one the advice stays advice.
-	if _, err := s.ApplyStockMode(ctx, w.variant, "", stockModeAppliedBySeller); !errors.Is(err, ErrStockModeUnavailable) {
+	if _, err := s.ApplyStockMode(ctx, w.variant, "", approveAt(s, item)); !errors.Is(err, ErrStockModeUnavailable) {
 		t.Fatalf("apply without an engine: %v", err)
 	}
-	if _, err := s.ApplyAllStockModes(ctx, ""); !errors.Is(err, ErrStockModeUnavailable) {
+	if _, err := s.ApplySelectedStockModes(ctx, "", approveAt(s, item)); !errors.Is(err, ErrStockModeUnavailable) {
 		t.Fatalf("apply all without an engine: %v", err)
 	}
 
@@ -150,7 +157,7 @@ func TestStockModeAdviceFallsBackAndCanBeSwitchedOff(t *testing.T) {
 	if _, err := s.RefreshStockModes(ctx); !errors.Is(err, ErrStockModeOff) {
 		t.Fatalf("refresh with the feature off: %v", err)
 	}
-	if _, err := s.ApplyStockMode(ctx, w.variant, "", stockModeAppliedBySeller); !errors.Is(err, ErrStockModeOff) {
+	if _, err := s.ApplyStockMode(ctx, w.variant, "", approveAt(s, item)); !errors.Is(err, ErrStockModeOff) {
 		t.Fatalf("apply with feature off: %v", err)
 	}
 }
@@ -179,7 +186,7 @@ func TestStockModeSettingsSayWhatThisDeploymentCanRun(t *testing.T) {
 	if _, err := s.SetSelection(ctx, FeatureStockMode, StockModeSuggest, map[string]any{StockModeParamCoefficient: 0.0}, ""); !errors.Is(err, ErrBadParams) {
 		t.Fatalf("coefficient 0 was saved: %v", err)
 	}
-	s.WithStockModeApplier(func(context.Context, string, []string, string, map[string]int64, string) (string, error) {
+	s.WithStockModeApplier(func(context.Context, StockModeChange) (string, error) {
 		return "", errors.New("unused")
 	})
 	saved, err := s.SetSelection(ctx, FeatureStockMode, StockModeAuto, map[string]any{StockModeParamCoefficient: 40.0}, "")
@@ -275,9 +282,10 @@ SELECT $1::uuid, $2::uuid, sku, true, 'participating' FROM product_variants WHER
 	fc.shadow.Store(modeStudyShadow)
 	e.service = skuService(d, fc, t, e.now)
 	// The same steps as cmd/server: preview with the real checks, then start the plan on the orchestrator.
-	e.service.WithStockModeApplier(func(ctx context.Context, variantID string, listingIDs []string, mode string, weights map[string]int64, actor string) (string, error) {
-		plan, err := resync.PreviewAllocation(ctx, syncing.AllocationPreviewRequest{VariantID: variantID, ListingIDs: listingIDs,
-			StockMode: mode, Weights: weights, ActorUserID: actor, Interactive: actor != "", StockModeAdvice: true})
+	e.service.WithStockModeApplier(func(ctx context.Context, change StockModeChange) (string, error) {
+		plan, err := resync.PreviewAllocation(ctx, syncing.AllocationPreviewRequest{VariantID: change.VariantID, ListingIDs: change.ListingIDs,
+			StockMode: change.Mode, Weights: change.Weights, ActorUserID: change.Actor, Interactive: change.Actor != "", StockModeAdvice: true,
+			ReviewedBefore: change.Before, ReviewedAfter: change.After})
 		switch {
 		case errors.Is(err, syncing.ErrAllocationPlanConflict), errors.Is(err, syncing.ErrValidation):
 			return "", ErrSKUStale
@@ -286,6 +294,9 @@ SELECT $1::uuid, $2::uuid, sku, true, 'participating' FROM product_variants WHER
 		case !plan.CanExecute:
 			t.Logf("plan issues: %v", plan.Issues)
 			return "", ErrStockModeBlocked
+		}
+		if err := change.BeforeStart(); err != nil {
+			return "", err
 		}
 		if _, err := e.orch.StartAllocation(ctx, plan.ID); err != nil {
 			return "", err
@@ -344,11 +355,12 @@ func TestStockModeAdviceIsAppliedThroughTheRealAllocationEngine(t *testing.T) {
 		t.Fatalf("reading the advice changed the channels to %d and %d", a, b)
 	}
 
-	applied, err := s.ApplyStockMode(ctx, e.w.variant, "", stockModeAppliedBySeller)
+	approval := approveAt(s, advice)
+	applied, err := s.ApplyStockMode(ctx, e.w.variant, "", approval)
 	if err != nil || applied.Status != "applying" || applied.PlanID == "" || applied.AppliedBy != stockModeAppliedBySeller || applied.AppliedAt == "" {
 		t.Fatalf("apply: %+v %v", applied, err)
 	}
-	if _, err := s.ApplyStockMode(ctx, e.w.variant, "", stockModeAppliedBySeller); !errors.Is(err, ErrStockModeBusy) {
+	if _, err := s.ApplyStockMode(ctx, e.w.variant, "", approval); !errors.Is(err, ErrStockModeBusy) {
 		t.Fatalf("a second apply while the plan runs: %v", err)
 	}
 	e.finish(t, applied.PlanID)
@@ -362,12 +374,12 @@ func TestStockModeAdviceIsAppliedThroughTheRealAllocationEngine(t *testing.T) {
 	if advice.CurrentMode != StockModeShared || advice.Status != "in_effect" || advice.PlanStatus != "completed" || report.Summary.SharedNow != 1 || report.Summary.InEffect != 1 {
 		t.Fatalf("after the plan: %+v, summary %+v", advice, report.Summary)
 	}
-	// Applying again is a no-op, and a shared SKU has no parts for AI-02 to move.
+	// Replaying an old approval cannot change stock. A shared SKU has no parts for AI-02 to move.
 	plans := count(t, e.w.d, `SELECT count(*) FROM allocation_plans`)
-	if again, err := s.ApplyStockMode(ctx, e.w.variant, "", stockModeAppliedBySeller); err != nil || again.Status != "in_effect" {
+	if again, err := s.ApplyStockMode(ctx, e.w.variant, "", approval); !errors.Is(err, ErrSKUStale) || again.Status != "in_effect" {
 		t.Fatalf("apply when already in the advised mode: %+v %v", again, err)
 	}
-	if all, err := s.ApplyAllStockModes(ctx, ""); err != nil || all.Requested != 0 || len(all.Report.Items) != 1 {
+	if all, err := s.ApplySelectedStockModes(ctx, "", approval); err != nil || all.Submitted != 0 || len(all.Failed) != 1 || len(all.Report.Items) != 1 {
 		t.Fatalf("apply all with nothing to change: %+v %v", all, err)
 	}
 	if n := count(t, e.w.d, `SELECT count(*) FROM allocation_plans`); n != plans {
@@ -415,7 +427,7 @@ func TestStockModeAdviceIsAppliedThroughTheRealAllocationEngine(t *testing.T) {
 	if advice.Stock != 2 || advice.CurrentMode != StockModeShared || advice.RecommendedMode != StockModeSplit || advice.Status != "suggested" || !(*advice.Gap > 0) {
 		t.Fatalf("advice with 2 units and a 60-minute delay = %+v", advice)
 	}
-	all, err := s.ApplyAllStockModes(ctx, "")
+	all, err := s.ApplySelectedStockModes(ctx, "", approveAt(s, advice))
 	if err != nil || all.Requested != 1 || all.Submitted != 1 || len(all.Failed) != 0 {
 		t.Fatalf("apply all: %+v %v", all, err)
 	}
@@ -471,11 +483,12 @@ func TestStockModeApplyFailureIsVisibleAndBounded(t *testing.T) {
 	}
 	// The allocation engine is replaced by one that always reports a conflict.
 	attempts := 0
-	s.WithStockModeApplier(func(context.Context, string, []string, string, map[string]int64, string) (string, error) {
+	s.WithStockModeApplier(func(context.Context, StockModeChange) (string, error) {
 		attempts++
 		return "", ErrSKUStale
 	})
-	failed, err := s.ApplyStockMode(ctx, e.w.variant, "", stockModeAppliedBySeller)
+	_, before := onlyStockMode(t, s)
+	failed, err := s.ApplyStockMode(ctx, e.w.variant, "", approveAt(s, before))
 	if !errors.Is(err, ErrSKUStale) || failed.Status != "failed" || failed.LastError != "allocation_changed" || failed.PlanID != "" {
 		t.Fatalf("failed apply: %+v %v", failed, err)
 	}
@@ -494,12 +507,109 @@ func TestStockModeApplyFailureIsVisibleAndBounded(t *testing.T) {
 		t.Fatalf("the engine was asked %d times for one SKU in one period, want %d (one by the seller, the rest by the worker)", attempts, stockModeAutoAttempts)
 	}
 	// A person can still retry, and recomputing clears the failure.
-	if _, err := s.ApplyStockMode(ctx, e.w.variant, "", stockModeAppliedBySeller); !errors.Is(err, ErrSKUStale) || attempts != stockModeAutoAttempts+1 {
+	_, latest := onlyStockMode(t, s)
+	if _, err := s.ApplyStockMode(ctx, e.w.variant, "", approveAt(s, latest)); !errors.Is(err, ErrSKUStale) || attempts != stockModeAutoAttempts+1 {
 		t.Fatalf("manual retry: %v after %d attempts", err, attempts)
 	}
 	refreshed, err := s.RefreshStockModes(ctx)
 	if err != nil || len(refreshed.Items) != 1 || refreshed.Items[0].Status != "suggested" || refreshed.Items[0].LastError != "" {
 		t.Fatalf("after recomputing: %+v %v", refreshed.Items, err)
+	}
+}
+
+func TestStockModeApprovalRejectsChangedChannelQuantity(t *testing.T) {
+	e := newModeEngine(t, 100)
+	s, ctx := e.service, context.Background()
+	if _, err := s.RunSKUForecastPass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	_, shown := onlyStockMode(t, s)
+	// A sale on Shopify has not reached the Core when the seller confirms the reviewed quantities.
+	e.fake.qty[e.listings["shopify"]] = 2
+	const actor = "10000000-0000-4000-8000-000000000010"
+	if _, err := s.ApplyStockMode(ctx, shown.VariantID, actor, approveAt(s, shown)); !errors.Is(err, ErrSKUStale) {
+		t.Fatalf("remote quantity changed after the review: %v", err)
+	}
+	if count(t, e.w.d, "SELECT count(*) FROM allocation_plans") != 0 {
+		t.Fatal("created a plan for unreviewed quantities")
+	}
+}
+
+func TestStockModeApprovalExpiresDuringChannelReads(t *testing.T) {
+	e := newModeEngine(t, 100)
+	s, ctx := e.service, context.Background()
+	if _, err := s.RunSKUForecastPass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	_, item := onlyStockMode(t, s)
+	s.WithStockModeApplier(func(ctx context.Context, change StockModeChange) (string, error) {
+		if len(change.Before) != 2 || len(change.After) != 2 {
+			t.Fatalf("missing quantities in preview")
+		}
+		for id, before := range change.Before {
+			if before != 3 || change.After[id] != 100 {
+				t.Fatalf("unexpected preview %d -> %d", before, change.After[id])
+			}
+		}
+		if _, err := s.RefreshStockModes(ctx); err != nil {
+			t.Fatal(err)
+		}
+		return "", change.BeforeStart()
+	})
+	if _, err := s.ApplyStockMode(ctx, item.VariantID, "", approveAt(s, item)); !errors.Is(err, ErrSKUStale) {
+		t.Fatalf("accepted a refreshed decision: %v", err)
+	}
+	_, latest := onlyStockMode(t, s)
+	if latest.Status != "suggested" || latest.LastError != "" || latest.UpdatedAt == item.UpdatedAt {
+		t.Fatalf("new decision was affected by old request: %+v", latest)
+	}
+	s.WithStockModeApplier(func(ctx context.Context, change StockModeChange) (string, error) {
+		*e.now = e.now.Add(24 * time.Hour)
+		return "", change.BeforeStart()
+	})
+	if _, err := s.ApplyStockMode(ctx, latest.VariantID, "", approveAt(s, latest)); !errors.Is(err, ErrSKUStale) {
+		t.Fatalf("approval crossed into another period: %v", err)
+	}
+}
+
+func TestStockModeSelectedBatchLeavesHiddenRowsUntouched(t *testing.T) {
+	e := newModeEngine(t, 100)
+	s, ctx := e.service, context.Background()
+	if _, err := s.RunSKUForecastPass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	_, shown := onlyStockMode(t, s)
+	// A second pending recommendation exists outside the seller's current filter.
+	var hidden string
+	err := e.w.d.Pool.QueryRow(ctx, `INSERT INTO ai_sku_mode_decisions
+		(variant_id, period_start, strategy, mode_at_decision, recommended_mode, reason)
+		SELECT v.id,d.period_start,d.strategy,'split','shared','cost_rule'
+		FROM product_variants v CROSS JOIN ai_sku_mode_decisions d
+		WHERE d.id=$1::uuid AND v.id<>d.variant_id LIMIT 1 RETURNING variant_id::text`, shown.ID).Scan(&hidden)
+	if err != nil {
+		t.Fatal(err)
+	}
+	approved := approveAt(s, shown)
+	invalid := approved
+	invalid.Items = append(invalid.Items, approved.Items[0])
+	if _, err := s.ApplySelectedStockModes(ctx, "", invalid); !errors.Is(err, ErrValidation) {
+		t.Fatalf("duplicate approval: %v", err)
+	}
+	stale := approveAt(s, shown)
+	stale.Items[0].UpdatedAt = e.now.Add(-time.Minute).Format(time.RFC3339Nano)
+	if result, err := s.ApplySelectedStockModes(ctx, "", stale); err != nil || result.Submitted != 0 ||
+		len(result.Failed) != 1 || result.Failed[0].Error != "allocation_changed" {
+		t.Fatalf("stale approval: %+v, %v", result, err)
+	}
+	if count(t, e.w.d, "SELECT count(*) FROM allocation_plans") != 0 {
+		t.Fatal("invalid selection started a plan")
+	}
+	result, err := s.ApplySelectedStockModes(ctx, "", approved)
+	if err != nil || result.Requested != 1 || result.Submitted != 1 || len(result.Failed) != 0 || len(result.Report.Items) != 2 {
+		t.Fatalf("filtered approval: %+v, %v", result, err)
+	}
+	if count(t, e.w.d, "SELECT count(*) FROM ai_sku_mode_decisions WHERE variant_id=$1::uuid AND plan_id IS NULL AND attempts=0", hidden) != 1 {
+		t.Fatal("the hidden SKU was attempted")
 	}
 }
 
@@ -514,10 +624,15 @@ func TestStockModeOverHTTP(t *testing.T) {
 	})
 	r.Get("/m", h.ListStockModes)
 	r.Post("/m/refresh", h.RefreshStockModes)
-	r.Post("/m/apply-all", h.ApplyAllStockModes)
+	r.Post("/m/apply-selected", h.ApplySelectedStockModes)
 	r.Post("/m/{variantId}/apply", h.ApplyStockMode)
-	do := func(method, path string) (int, map[string]any) {
-		req := httptest.NewRequest(method, path, strings.NewReader(""))
+	do := func(method, path string, approval ...StockModeApproval) (int, map[string]any) {
+		var raw []byte
+		if len(approval) == 1 {
+			raw, _ = json.Marshal(approval[0])
+		}
+		req := httptest.NewRequest(method, path, strings.NewReader(string(raw)))
+		req.Header.Set("Content-Type", "application/json")
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, req)
 		var out map[string]any
@@ -534,7 +649,8 @@ func TestStockModeOverHTTP(t *testing.T) {
 	if code, body := do("GET", "/m"); code != 200 || len(body["items"].([]any)) != 0 {
 		t.Fatalf("list before any pass: %d %v", code, body)
 	}
-	if code, body := do("POST", "/m/"+e.w.variant+"/apply"); code != 404 || errorCode(body) != "STOCK_MODE_NOT_FOUND" {
+	missing := StockModeItem{VariantID: e.w.variant, ID: e.w.variant, UpdatedAt: e.now.Format(time.RFC3339Nano), CurrentMode: StockModeSplit, RecommendedMode: StockModeShared}
+	if code, body := do("POST", "/m/"+e.w.variant+"/apply", approveAt(e.service, missing)); code != 404 || errorCode(body) != "STOCK_MODE_NOT_FOUND" {
 		t.Fatalf("apply before any advice: %d %v", code, body)
 	}
 	code, body := do("POST", "/m/refresh")
@@ -552,18 +668,44 @@ func TestStockModeOverHTTP(t *testing.T) {
 	if setting := body["setting"].(map[string]any); setting["selected"] != "suggest" || setting["can_apply"] != true || setting["coefficient"] != 5.0 {
 		t.Fatalf("setting over HTTP: %v", setting)
 	}
-	code, applied := do("POST", "/m/"+e.w.variant+"/apply")
+	_, shown := onlyStockMode(t, e.service)
+	approval := approveAt(e.service, shown)
+	for _, target := range []string{"/m/apply-selected", "/m/" + e.w.variant + "/apply"} {
+		if code, _ := do("POST", target); code != 400 {
+			t.Fatalf("empty confirmation for %s: %d", target, code)
+		}
+		past := approval
+		past.PeriodStart = past.PeriodStart.Add(-24 * time.Hour)
+		if code, body := do("POST", target, past); code != 409 || errorCode(body) != "STOCK_MODE_STALE" {
+			t.Fatalf("historical approval for %s: %d %v", target, code, body)
+		}
+	}
+	if code, _ := do("POST", "/m/"+shown.ID+"/apply", approval); code != 400 {
+		t.Fatalf("variant path mismatch accepted: %d", code)
+	}
+	if code, _ := do("POST", "/m/refresh"); code != 200 {
+		t.Fatalf("refresh before confirmation: %d", code)
+	}
+	if code, body := do("POST", "/m/"+e.w.variant+"/apply", approval); code != 409 || errorCode(body) != "STOCK_MODE_STALE" {
+		t.Fatalf("superseded review: %d %v", code, body)
+	}
+	if count(t, e.w.d, "SELECT count(*) FROM allocation_plans") != 0 {
+		t.Fatal("invalid confirmation created a plan")
+	}
+	_, shown = onlyStockMode(t, e.service)
+	approval = approveAt(e.service, shown)
+	code, applied := do("POST", "/m/"+e.w.variant+"/apply", approval)
 	if code != 200 || applied["status"] != "applying" || applied["plan_id"] == "" {
 		t.Fatalf("apply: %d %v", code, applied)
 	}
-	if code, body := do("POST", "/m/"+e.w.variant+"/apply"); code != 409 || errorCode(body) != "STOCK_MODE_BUSY" {
+	if code, body := do("POST", "/m/"+e.w.variant+"/apply", approval); code != 409 || errorCode(body) != "STOCK_MODE_BUSY" {
 		t.Fatalf("apply while running: %d %v", code, body)
 	}
 	e.finish(t, applied["plan_id"].(string))
-	if code, body := do("POST", "/m/apply-all"); code != 200 || body["requested"] != 0.0 {
-		t.Fatalf("apply all: %d %v", code, body)
+	if code, body := do("POST", "/m/apply-selected", approval); code != 200 || body["submitted"] != 0.0 || len(body["failed"].([]any)) != 1 {
+		t.Fatalf("apply selection: %d %v", code, body)
 	}
-	if code, _ := do("POST", "/m/not-a-uuid/apply"); code != 400 {
+	if code, _ := do("POST", "/m/not-a-uuid/apply", approval); code != 400 {
 		t.Fatalf("bad variant id: %d", code)
 	}
 	if code, _ := do("GET", "/m?date=2026-13-40"); code != 400 {
@@ -582,7 +724,7 @@ func TestStockModeGuardsRecheckBudgetWindowAndOptOut(t *testing.T) {
 	fc.expected.Store(8.0)
 	fc.shadow.Store(modeStudyShadow)
 	s := skuService(w.d, fc, t, &now)
-	s.WithStockModeApplier(func(context.Context, string, []string, string, map[string]int64, string) (string, error) {
+	s.WithStockModeApplier(func(context.Context, StockModeChange) (string, error) {
 		t.Fatal("an ineligible change reached the inventory engine")
 		return "", nil
 	})
@@ -602,7 +744,7 @@ func TestStockModeGuardsRecheckBudgetWindowAndOptOut(t *testing.T) {
 		t.Fatalf("published trace: %+v, %v", f, err)
 	}
 	setStock(t, w.d, 13)
-	if _, err := s.ApplyStockMode(ctx, w.variant, "", stockModeAppliedBySeller); !errors.Is(err, ErrSKUStale) {
+	if _, err := s.ApplyStockMode(ctx, w.variant, "", approveAt(s, item)); !errors.Is(err, ErrSKUStale) {
 		t.Fatalf("stock changed: %v", err)
 	}
 	setStock(t, w.d, 100)
@@ -613,7 +755,7 @@ func TestStockModeGuardsRecheckBudgetWindowAndOptOut(t *testing.T) {
 	if pass, err := s.RunSKUForecastPass(ctx); err != nil || pass.ModeApplied != 0 || pass.ModeFailed != 0 {
 		t.Fatalf("after 9am: %+v, %v", pass, err)
 	}
-	if _, err := s.ApplyStockMode(ctx, w.variant, "", stockModeAppliedByAuto); !errors.Is(err, ErrSKUStale) {
+	if _, err := s.applyStockMode(ctx, w.variant, "", skuCutoff(now), nil); !errors.Is(err, ErrSKUStale) {
 		t.Fatalf("late auto: %v", err)
 	}
 	now = now.Add(24 * time.Hour)
@@ -626,10 +768,10 @@ func TestStockModeGuardsRecheckBudgetWindowAndOptOut(t *testing.T) {
 	if _, err := s.SetSelection(ctx, FeatureStockMode, StockModeOff, nil, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ApplyStockMode(ctx, w.variant, "", stockModeAppliedBySeller); !errors.Is(err, ErrStockModeOff) {
+	if _, err := s.ApplyStockMode(ctx, w.variant, "", approveAt(s, item)); !errors.Is(err, ErrStockModeOff) {
 		t.Fatalf("off: %v", err)
 	}
-	if _, err := s.ApplyAllStockModes(ctx, ""); !errors.Is(err, ErrStockModeOff) {
+	if _, err := s.ApplySelectedStockModes(ctx, "", approveAt(s, item)); !errors.Is(err, ErrStockModeOff) {
 		t.Fatalf("off batch: %v", err)
 	}
 }
@@ -642,7 +784,7 @@ func TestStockModeGuardsScopeAndMissingEvidence(t *testing.T) {
 	fc := &fakeForecast{}
 	fc.expected.Store(8.0)
 	s := skuService(w.d, fc, t, &now)
-	s.WithStockModeApplier(func(context.Context, string, []string, string, map[string]int64, string) (string, error) {
+	s.WithStockModeApplier(func(context.Context, StockModeChange) (string, error) {
 		t.Fatal("a default without evidence reached the inventory engine")
 		return "", nil
 	})
@@ -663,10 +805,11 @@ func TestStockModeGuardsScopeAndMissingEvidence(t *testing.T) {
 	if _, live := onlyStockMode(t, s); live.RecommendedMode != live.CurrentMode || live.Status != "in_effect" {
 		t.Fatalf("legacy default presented as pending: %+v", live)
 	}
-	if result, err := s.ApplyAllStockModes(ctx, ""); err != nil || result.Requested != 0 {
+	item.RecommendedMode = StockModeShared
+	if result, err := s.ApplySelectedStockModes(ctx, "", approveAt(s, item)); err != nil || result.Submitted != 0 || len(result.Failed) != 1 {
 		t.Fatalf("batch: %+v, %v", result, err)
 	}
-	if _, err := s.ApplyStockMode(ctx, w.variant, "", stockModeAppliedBySeller); !errors.Is(err, ErrSKUStale) {
+	if _, err := s.ApplyStockMode(ctx, w.variant, "", approveAt(s, item)); !errors.Is(err, ErrSKUStale) {
 		t.Fatalf("old recommendation: %v", err)
 	}
 	now = now.AddDate(0, 0, 35)

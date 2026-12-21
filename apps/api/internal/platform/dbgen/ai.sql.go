@@ -1039,16 +1039,24 @@ const noteSKUModeDecisionFailure = `-- name: NoteSKUModeDecisionFailure :exec
 UPDATE ai_sku_mode_decisions
 SET attempts = attempts + 1, last_error = $1, updated_at = clock_timestamp()
 WHERE variant_id = $2::uuid AND period_start = $3::timestamptz
+  AND updated_at = $4::timestamptz
 `
 
 type NoteSKUModeDecisionFailureParams struct {
 	LastError   pgtype.Text        `json:"last_error"`
 	VariantID   pgtype.UUID        `json:"variant_id"`
 	PeriodStart pgtype.Timestamptz `json:"period_start"`
+	ReviewedAt  pgtype.Timestamptz `json:"reviewed_at"`
 }
 
+// A rejected stale review must never mark a newer decision or a running plan as failed.
 func (q *Queries) NoteSKUModeDecisionFailure(ctx context.Context, arg NoteSKUModeDecisionFailureParams) error {
-	_, err := q.db.Exec(ctx, noteSKUModeDecisionFailure, arg.LastError, arg.VariantID, arg.PeriodStart)
+	_, err := q.db.Exec(ctx, noteSKUModeDecisionFailure,
+		arg.LastError,
+		arg.VariantID,
+		arg.PeriodStart,
+		arg.ReviewedAt,
+	)
 	return err
 }
 
@@ -1368,7 +1376,7 @@ type SKUModeDecisionsToApplyParams struct {
 }
 
 // Recommendations of one period that differ from the variant's current mode and have no plan running or finished.
-// max_attempts bounds the automatic retries; a person pressing "áp dụng" passes a large number.
+// Only the morning worker can select all pending decisions. Seller requests provide the IDs.
 func (q *Queries) SKUModeDecisionsToApply(ctx context.Context, arg SKUModeDecisionsToApplyParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, sKUModeDecisionsToApply, arg.PeriodStart, arg.MaxAttempts, arg.RowLimit)
 	if err != nil {

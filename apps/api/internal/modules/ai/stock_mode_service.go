@@ -48,9 +48,19 @@ var (
 	ErrStockModeOff         = errors.New("stock mode advice is switched off")
 )
 
-// StockModeApplier turns advice into a running allocation plan. It is injected so this package does not depend on
-// the syncing module. weights is nil for shared stock; for split stock it maps a channel code to its part.
-type StockModeApplier func(ctx context.Context, variantID string, listingIDs []string, mode string, weights map[string]int64, actor string) (planID string, err error)
+// StockModeChange carries the quantities and the final check needed after channel reads.
+type StockModeChange struct {
+	VariantID     string
+	ListingIDs    []string
+	Mode          string
+	Weights       map[string]int64
+	Actor         string
+	Before, After map[string]int64
+	BeforeStart   func() error
+}
+
+// StockModeApplier is injected so this package does not depend on the syncing module.
+type StockModeApplier func(context.Context, StockModeChange) (planID string, err error)
 
 // WithStockModeApplier enables applying advice (by a person or, in auto mode, by the worker). Call it before the
 // worker starts.
@@ -146,7 +156,7 @@ type StockModeReport struct {
 	Advisory     string           `json:"advisory"`
 }
 
-// StockModeApplyAll is the answer of "apply every recommendation".
+// StockModeApplyAll reports the outcome of an explicitly selected batch or a worker pass.
 type StockModeApplyAll struct {
 	Requested int               `json:"requested"`
 	Submitted int               `json:"submitted"`
@@ -324,7 +334,7 @@ func stockModeStatus(current, recommended, planStatus, lastError string) string 
 func stockModeItem(r dbgen.ListSKUModeDecisionsRow) StockModeItem {
 	item := StockModeItem{ID: r.ID, VariantID: r.VariantID, SKU: r.SKU, ProductName: r.ProductName, Color: r.Color, Size: r.Size,
 		CurrentMode: r.CurrentMode, RecommendedMode: r.RecommendedMode, Reason: r.Reason, AppliedBy: r.AppliedBy, PlanID: r.PlanID,
-		PlanStatus: r.PlanStatus, LastError: r.LastError, UpdatedAt: r.UpdatedAt.Time.UTC().Format(time.RFC3339)}
+		PlanStatus: r.PlanStatus, LastError: r.LastError, UpdatedAt: r.UpdatedAt.Time.UTC().Format(time.RFC3339Nano)}
 	if r.AppliedAt.Valid {
 		item.AppliedAt = r.AppliedAt.Time.UTC().Format(time.RFC3339)
 	}
@@ -428,8 +438,10 @@ func (s *Service) RefreshStockModes(ctx context.Context) (StockModeReport, error
 
 func stockModeErrorCode(err error) string {
 	switch {
-	case errors.Is(err, ErrSKUStale):
+	case errors.Is(err, ErrSKUStale), errors.Is(err, ErrStockModeNotFound):
 		return "allocation_changed"
+	case errors.Is(err, ErrStockModeOff):
+		return "stock_mode_off"
 	case errors.Is(err, ErrStockModeBlocked):
 		return "plan_blocked"
 	case errors.Is(err, ErrStockModeBusy):
@@ -474,9 +486,8 @@ func stockModeWeights(in *skuInputs, channels []StockModeChannel) map[string]int
 	return out
 }
 
-// ApplyStockMode turns the current period's advice for one SKU into a running allocation plan. by is
-// stockModeAppliedBySeller or stockModeAppliedByAuto; actor is the user id, empty for the worker.
-func (s *Service) ApplyStockMode(ctx context.Context, variantID, actor, by string) (StockModeItem, error) {
+// Only the morning worker may act without a reviewed row. Both paths pin the original period.
+func (s *Service) applyStockMode(ctx context.Context, variantID, actor string, cutoff time.Time, reviewed *StockModeSelection) (StockModeItem, error) {
 	if s == nil || s.repo == nil || dbgen.Missing(s.repo.db) {
 		return StockModeItem{}, ErrInconsistent
 	}
@@ -487,11 +498,17 @@ func (s *Service) ApplyStockMode(ctx context.Context, variantID, actor, by strin
 	var variant pgtype.UUID
 	_ = variant.Scan(variantID)
 	now := s.now().UTC()
+	if !skuCutoff(now).Equal(cutoff) {
+		return StockModeItem{}, ErrSKUStale
+	}
+	by := stockModeAppliedBySeller
+	if reviewed == nil {
+		by = stockModeAppliedByAuto
+	}
 	env := s.loadStockModeEnv(ctx, now)
 	if env.selected == StockModeOff || by == stockModeAppliedByAuto && env.selected != StockModeAuto {
 		return StockModeItem{}, ErrStockModeOff
 	}
-	cutoff := skuCutoff(now)
 	period := pgtype.Timestamptz{Time: cutoff, Valid: true}
 	read := func() (StockModeItem, error) {
 		rows, err := s.repo.queries.ListSKUModeDecisions(ctx, dbgen.ListSKUModeDecisionsParams{PeriodStart: period, VariantID: variant, RowLimit: 1})
@@ -508,10 +525,12 @@ func (s *Service) ApplyStockMode(ctx context.Context, variantID, actor, by strin
 		return StockModeItem{}, err
 	}
 	switch {
-	case item.Status == "in_effect":
-		return item, nil // already there; applying twice is not an error
 	case item.Status == "applying":
 		return item, ErrStockModeBusy
+	case reviewed != nil && !reviewed.matches(item):
+		return item, ErrSKUStale
+	case item.Status == "in_effect" || item.PlanStatus == "completed":
+		return item, ErrSKUStale
 	case s.modeApplier == nil:
 		return item, ErrStockModeUnavailable
 	}
@@ -520,8 +539,10 @@ func (s *Service) ApplyStockMode(ctx context.Context, variantID, actor, by strin
 		return item, err
 	}
 	fail := func(cause error) (StockModeItem, error) {
+		reviewedAt, _ := time.Parse(time.RFC3339Nano, item.UpdatedAt)
 		_ = s.repo.queries.NoteSKUModeDecisionFailure(context.WithoutCancel(ctx), dbgen.NoteSKUModeDecisionFailureParams{VariantID: variant, PeriodStart: period,
-			LastError: pgtype.Text{String: stockModeErrorCode(cause), Valid: true}})
+			ReviewedAt: pgtype.Timestamptz{Time: reviewedAt, Valid: true},
+			LastError:  pgtype.Text{String: stockModeErrorCode(cause), Valid: true}})
 		failed, readErr := read()
 		if readErr != nil {
 			return item, cause
@@ -548,23 +569,63 @@ func (s *Service) ApplyStockMode(ctx context.Context, variantID, actor, by strin
 			return fail(ErrSKUStale)
 		}
 	}
-	if by == stockModeAppliedByAuto {
-		sold, err := s.repo.queries.VariantUnitsSince(ctx, dbgen.VariantUnitsSinceParams{VariantID: variant, Since: period})
-		if err != nil {
-			return item, err
+	checkWindow := func() error {
+		now := s.now()
+		if !skuCutoff(now).Equal(cutoff) {
+			return ErrSKUStale
 		}
-		if item.CatchUp || row.CatchUp || sold > 0 || !s.now().Before(cutoff.Add(skuApprovalWindow)) {
-			return fail(ErrSKUStale)
+		if by == stockModeAppliedByAuto {
+			sold, err := s.repo.queries.VariantUnitsSince(ctx, dbgen.VariantUnitsSinceParams{VariantID: variant, Since: period})
+			if err != nil {
+				return err
+			}
+			if item.CatchUp || row.CatchUp || sold > 0 || !now.Before(cutoff.Add(skuApprovalWindow)) {
+				return ErrSKUStale
+			}
 		}
+		return nil
 	}
-	if !skuCutoff(s.now()).Equal(cutoff) {
-		return fail(ErrSKUStale)
+	if err := checkWindow(); err != nil {
+		return fail(err)
 	}
 	var weights map[string]int64
 	if recommended == StockModeSplit {
 		weights = stockModeWeights(in, fresh.Channels)
 	}
-	planID, err := s.modeApplier(ctx, variantID, in.listingIDs, item.RecommendedMode, weights, actor)
+	// A live preview may span a refresh, a settings change or the 08:00 boundary.
+	beforeStart := func() error {
+		if err := checkWindow(); err != nil {
+			return err
+		}
+		selected, _ := s.selection(ctx, FeatureStockMode)
+		if selected == StockModeOff || by == stockModeAppliedByAuto && selected != StockModeAuto {
+			return ErrStockModeOff
+		}
+		latest, err := read()
+		if err != nil {
+			return err
+		}
+		if latest.Status == "applying" {
+			return ErrStockModeBusy
+		}
+		if latest.ID != item.ID || latest.UpdatedAt != item.UpdatedAt || latest.CurrentMode != item.CurrentMode ||
+			latest.RecommendedMode != item.RecommendedMode || latest.Reason != StockModeReasonRule {
+			return ErrSKUStale
+		}
+		return nil
+	}
+	before, after := make(map[string]int64, len(item.Channels)), make(map[string]int64, len(item.Channels))
+	for _, ch := range item.Channels {
+		before[ch.ListingID], after[ch.ListingID] = ch.QuotaNow, item.Stock
+		if recommended == StockModeSplit {
+			if ch.QuotaIfSplit == nil {
+				return fail(ErrSKUStale)
+			}
+			after[ch.ListingID] = *ch.QuotaIfSplit
+		}
+	}
+	planID, err := s.modeApplier(ctx, StockModeChange{VariantID: variantID, ListingIDs: in.listingIDs,
+		Mode: item.RecommendedMode, Weights: weights, Actor: actor, Before: before, After: after, BeforeStart: beforeStart})
 	if err != nil {
 		return fail(err)
 	}
@@ -582,46 +643,27 @@ func (s *Service) ApplyStockMode(ctx context.Context, variantID, actor, by strin
 	return read()
 }
 
-// applyPendingStockModes applies every recommendation of the period that differs from the SKU's current mode.
-func (s *Service) applyPendingStockModes(ctx context.Context, cutoff time.Time, actor, by string, maxAttempts int32) (StockModeApplyAll, error) {
+// Only the automatic pass queries pending IDs. Manual approvals provide an explicit list.
+func (s *Service) applyPendingStockModes(ctx context.Context, cutoff time.Time) (StockModeApplyAll, error) {
 	out := StockModeApplyAll{Failed: []StockModeFailed{}}
 	ids, err := s.repo.queries.SKUModeDecisionsToApply(ctx, dbgen.SKUModeDecisionsToApplyParams{PeriodStart: pgtype.Timestamptz{Time: cutoff, Valid: true},
-		MaxAttempts: maxAttempts, RowLimit: stockModeApplyBatch})
+		MaxAttempts: stockModeAutoAttempts, RowLimit: stockModeApplyBatch})
 	if err != nil {
 		return out, err
 	}
 	for _, id := range ids {
-		if !skuCutoff(s.now()).Equal(cutoff) || by == stockModeAppliedByAuto && !s.now().Before(cutoff.Add(skuApprovalWindow)) {
+		if !skuCutoff(s.now()).Equal(cutoff) || !s.now().Before(cutoff.Add(skuApprovalWindow)) {
 			break
 		}
 		if ctx.Err() != nil {
 			return out, ctx.Err()
 		}
 		out.Requested++
-		if _, err := s.ApplyStockMode(ctx, id, actor, by); err != nil {
+		if _, err := s.applyStockMode(ctx, id, "", cutoff, nil); err != nil {
 			out.Failed = append(out.Failed, StockModeFailed{VariantID: id, Error: stockModeErrorCode(err)})
 			continue
 		}
 		out.Submitted++
 	}
 	return out, nil
-}
-
-// ApplyAllStockModes is the "Áp dụng tất cả" button.
-func (s *Service) ApplyAllStockModes(ctx context.Context, actor string) (StockModeApplyAll, error) {
-	if s == nil || s.repo == nil || dbgen.Missing(s.repo.db) {
-		return StockModeApplyAll{}, ErrInconsistent
-	}
-	if selected, _ := s.selection(ctx, FeatureStockMode); selected == StockModeOff {
-		return StockModeApplyAll{}, ErrStockModeOff
-	}
-	if s.modeApplier == nil {
-		return StockModeApplyAll{}, ErrStockModeUnavailable
-	}
-	out, err := s.applyPendingStockModes(ctx, skuCutoff(s.now().UTC()), actor, stockModeAppliedBySeller, math.MaxInt32)
-	if err != nil {
-		return out, err
-	}
-	out.Report, err = s.ListStockModes(ctx, "", stockModeMaxListed, 0)
-	return out, err
 }

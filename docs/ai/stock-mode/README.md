@@ -94,11 +94,41 @@ Mục **Dự báo 24 giờ** mặc định chọn LightGBM. Một shop đã ch�
 | API | Ai gọi được | Làm gì |
 |---|---|---|
 | `GET /api/v1/ai/stock-mode?date=` | nhân viên, quản trị | Gợi ý đã lưu của một kỳ; không tính gì, không đổi gì |
-| `POST /api/v1/ai/stock-mode/refresh` | nhân viên, quản trị | Tính lại kỳ đang chạy theo tồn hiện tại; chỉ ghi gợi ý |
-| `POST /api/v1/ai/stock-mode/{variantId}/apply` | quản trị | Đưa một sản phẩm về chế độ được gợi ý |
-| `POST /api/v1/ai/stock-mode/apply-all` | quản trị | Làm vậy cho mọi sản phẩm có gợi ý khác chế độ đang dùng |
+| `POST /api/v1/ai/stock-mode/refresh` | quản trị | Tính lại kỳ đang chạy theo tồn hiện tại; chỉ ghi gợi ý |
+| `POST /api/v1/ai/stock-mode/{variantId}/apply` | quản trị | Duyệt riêng một SKU khớp với mã biến thể trên đường dẫn |
+| `POST /api/v1/ai/stock-mode/apply-selected` | quản trị | Duyệt từ 1 đến 200 SKU đã chọn, trả kết quả riêng cho từng SKU gặp lỗi |
 
-Giao diện: trang **Trợ lý AI**, tab **Tồn chung / chia riêng** (`apps/seller/src/features/ai/components/StockModePanel.tsx`). Mỗi dòng là một sản phẩm: còn bao nhiêu, AI đoán bán bao nhiêu, đang dùng chế độ nào, AI gợi ý chế độ nào, trạng thái. Bấm "Vì sao?" để xem lý do bằng câu thường, hai mức thiệt hại đã so và số lượng từng kênh.
+### Thao tác của chủ shop
+
+1. Vào **Trợ lý AI → Dự báo** để biết bao nhiêu SKU cần xem lại. Chọn SKU để xem dự báo 24 giờ và lịch sử bán, rồi mở gợi ý tồn kho. Khi đi qua lại giữa hai tab, hệ thống giữ đúng SKU và kỳ bán. Nếu SKU vắng ở tab đích, giao diện báo thiếu dữ liệu.
+2. Trong **Tồn chung / chia riêng**, lọc theo mã, tên hoặc hướng chuyển. Mở **Vì sao?** để xem rủi ro, nguồn dự báo và lượng hàng từng kênh. Ví dụ, kho còn 2 chiếc và hai kênh cùng hiển thị 2. Khi chia riêng, mỗi kênh có thể được phân 1 chiếc.
+3. Bấm **Duyệt SKU** hoặc chọn các SKU đang hiện và bấm **Duyệt**. Kiểm tra đúng kỳ, mã hàng, chế độ và số lượng trước → sau trên mỗi kênh. Bấm **Hủy** hoặc Esc sẽ đóng cửa sổ mà không gửi yêu cầu. Chỉ **Xác nhận** mới gửi danh sách đã xem. Đổi bộ lọc hoặc đổi kỳ sẽ bỏ lựa chọn.
+4. Theo dõi từng SKU. **Đã gửi** nghĩa là hệ thống đã nhận yêu cầu. Chờ **Đã đúng** sau khi các kênh cập nhật và được kiểm tra lại. Nếu một phần bị lỗi, kiểm tra hướng dẫn của từng SKU. Khi mất kết nối, web tự thử đọc lại trạng thái, không tự gửi lại lệnh duyệt.
+
+Kỳ bán bắt đầu lúc 08:00 giờ Việt Nam. Kỳ cũ chỉ dùng để tra cứu. Nhân viên xem được lý do. Chỉ quản trị viên được tính lại và duyệt vì tính lại sẽ làm hết hiệu lực các gợi ý đang chờ xác nhận. **Tính lại** cập nhật gợi ý của kỳ hiện tại theo số tồn mới, không thay đổi dự báo đã công bố hoặc số lượng trên kênh. Chế độ mặc định vẫn là **Chỉ gợi ý**. Tự động áp dụng dùng luồng riêng với các điều kiện ở mục 3.
+
+### Dữ liệu xác nhận và triển khai
+
+Cả hai API duyệt đều yêu cầu JSON. Web dùng `apply-selected` cho cả một và nhiều SKU. Sao chép `period_start` từ báo cáo, `decision_id` từ `item.id` và giữ nguyên chuỗi `updated_at` của từng gợi ý.
+
+```json
+{
+  "period_start": "2026-12-21T08:00:00+07:00",
+  "items": [
+    {
+      "variant_id": "10000000-0000-4000-8000-000000000001",
+      "decision_id": "20000000-0000-4000-8000-000000000002",
+      "updated_at": "2026-12-21T08:01:02.123456+07:00",
+      "current_mode": "shared",
+      "recommended_mode": "split"
+    }
+  ]
+}
+```
+
+- Máy chủ từ chối yêu cầu rỗng, trùng SKU, sai kỳ hoặc thiếu thông tin. Máy chủ kiểm tra lại gợi ý và số lượng từng kênh trước khi chạy kế hoạch. Nếu một SKU đã thay đổi, các SKU hợp lệ khác vẫn có thể được gửi. Đọc `requested`, `submitted` và `failed` để phân biệt các trường hợp.
+- Web đọc báo cáo theo từng trang tối đa 500 SKU và giữ nguyên ngày cho các trang sau. Phản hồi duyệt chỉ kèm trang đầu tiên. Web tải lại danh sách sau khi gửi để cập nhật toàn bộ kết quả.
+- Cập nhật API trước, sau đó cập nhật Seller. Đường dẫn cũ `apply-all` đã được bỏ vì máy chủ cũ có thể bỏ qua danh sách xác nhận và duyệt toàn bộ. Không gọi lại đường dẫn cũ nếu máy chủ chưa hỗ trợ `apply-selected`.
 
 ## 5. Nạp và kiểm tra mô hình
 
