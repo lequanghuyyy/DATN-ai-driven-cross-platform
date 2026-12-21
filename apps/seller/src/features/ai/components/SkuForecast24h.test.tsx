@@ -134,6 +134,86 @@ describe('SkuForecast24h', () => {
     expect(screen.queryByText(/ngày gần nhất không có đơn nào/)).not.toBeInTheDocument();
   });
 
+  it('distinguishes a fractional forecast, an exact zero and missing data consistently', async () => {
+    const target = row('HM', 0.0044, { p10: 0, p90: 0, actual_units: 0 });
+    getAiSkuForecasts.mockResolvedValue(period({ items: [
+      target, row('ZERO', 0, { p90: 0 }),
+      row('NEW', 0, { status: 'insufficient_history', periods_usable: 2, needed: 7, shadow: {} }),
+    ] }));
+    getAiSkuForecastHistory.mockResolvedValue(history('v-HM', '2026-12-14', [0], { forecast: target }));
+    render(<SkuForecast24h />);
+    const chart = await screen.findByRole('list', { name: 'Dự báo từng sản phẩm' });
+    const tiny = within(chart).getByRole('button', { name: 'HM: AI dự báo 0,0044 cái, bán thật 0' });
+    expect(tiny).toHaveTextContent('0,0044');
+    expect(within(chart).getByRole('button', { name: 'ZERO: AI dự báo 0 cái' })).toBeVisible();
+    expect(within(chart).getByRole('button', { name: 'NEW: chưa đủ dữ liệu' })).toBeVisible();
+    expect(screen.getByLabelText('Tóm tắt ngày bán')).toHaveTextContent('0,0044 cái');
+    expect(screen.getByLabelText('Độ chính xác kỳ này')).toHaveTextContent('AI dự báo tổng 0,0044 cái, bán thật 0 cái');
+    expect(screen.getByText(/Số lẻ là mức bán trung bình dự kiến/)).toBeVisible();
+    fireEvent.focus(tiny);
+    expect(chart.parentElement).toHaveTextContent('0,0044 cái');
+    const days = await screen.findByRole('list', { name: 'Số bán theo ngày của HM' });
+    const last = within(days).getAllByRole('listitem').at(-1)!;
+    expect(last).toHaveAccessibleName(/AI dự báo 0,0044$/);
+    fireEvent.focus(last);
+    expect(within(screen.getByLabelText('Lịch sử bán của HM')).getAllByText('0,0044 cái')).toHaveLength(2);
+    showTable();
+    const table = screen.getByRole('table');
+    expect(within(table).getByRole('button', { name: 'Xem lịch sử HM' }).closest('tr')).toHaveTextContent('Dự báo 0,0044 cái');
+    expect(within(table).getByRole('button', { name: 'Xem lịch sử ZERO' }).closest('tr')).toHaveTextContent('Dự báo 0 cái');
+    expect(within(table).getByRole('button', { name: 'Xem lịch sử NEW' }).closest('tr')).toHaveTextContent('Dự báo —');
+    expect(target.expected).toBe(0.0044);
+  });
+
+  it('keeps nearby values distinct and sums raw forecasts before rounding', async () => {
+    getAiSkuForecasts.mockResolvedValue(period({ items: [row('A', 0.07516), row('B', 0.09516), row('C', 0.00001)] }));
+    render(<SkuForecast24h />);
+    const chart = await screen.findByRole('list', { name: 'Dự báo từng sản phẩm' });
+    expect(within(chart).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual([
+      'B: AI dự báo 0,0952 cái', 'A: AI dự báo 0,0752 cái', 'C: AI dự báo < 0,0001 cái',
+    ]);
+    expect(screen.getByLabelText('Tóm tắt ngày bán')).toHaveTextContent('0,1703 cái');
+  });
+
+  it('clears stale history on filtering, including an empty list and a late response', async () => {
+    const onContextChange = vi.fn();
+    const date = '2026-12-14';
+    getAiSkuForecasts.mockResolvedValue(period({ items: [row('TT-1', 3), row('AI-DEMO', 0.0044)] }));
+    let finish!: (h: AiSkuForecastHistory) => void;
+    getAiSkuForecastHistory.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    render(<SkuForecast24h onContextChange={onContextChange} />);
+    fireEvent.click(await screen.findByRole('button', { name: /TT-1: AI dự báo/ }));
+    const pending = getAiSkuForecastHistory.mock.calls[0]?.[2] as AbortSignal;
+    const search = screen.getByRole('searchbox');
+    fireEvent.change(search, { target: { value: ' AI-demo ' } });
+    expect(pending.aborted).toBe(true);
+    expect(onContextChange).toHaveBeenLastCalledWith({ variantId: 'v-AI-DEMO', sku: 'AI-DEMO', date });
+    finish(history('v-TT-1', date, [9]));
+    expect(await screen.findByRole('list', { name: 'Số bán theo ngày của AI-DEMO' })).toBeVisible();
+    expect(screen.queryByLabelText('Lịch sử bán của TT-1')).toBeNull();
+    expect(screen.getByRole('button', { name: /AI-DEMO: AI dự báo/ })).toHaveAttribute('aria-pressed', 'true');
+    showTable();
+    expect(screen.getByRole('button', { name: 'Xem lịch sử AI-DEMO' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.change(search, { target: { value: 'absent' } });
+    expect(screen.getByText('Không tìm thấy SKU phù hợp.')).toBeVisible();
+    expect(screen.queryByRole('region', { name: /Lịch sử bán của/ })).toBeNull();
+    expect(onContextChange).toHaveBeenLastCalledWith({ date });
+    fireEvent.change(search, { target: { value: 'TT-1' } });
+    expect(await screen.findByLabelText('Lịch sử bán của TT-1')).toBeVisible();
+  });
+
+  it('keeps a linked SKU visible beyond the first page and does not duplicate it on expansion', async () => {
+    const rows = Array.from({ length: 30 }, (_, i) => row(`HM-${i}`, 30 - i));
+    getAiSkuForecasts.mockResolvedValue(period({ items: rows }));
+    render(<SkuForecast24h initial={{ variantId: 'v-HM-28', sku: 'HM-28' }} />);
+    const linked = await screen.findByRole('button', { name: /HM-28: AI dự báo/ });
+    expect(linked).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByLabelText('Lịch sử bán của HM-28')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /Xem thêm SKU/ }));
+    expect(screen.getAllByRole('button', { name: /HM-28: AI dự báo/ })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: /HM-19: AI dự báo/ })).toBeVisible();
+  });
+
   it('moves between days by the dates the server gives and can return to today', async () => {
     getAiSkuForecasts.mockResolvedValueOnce(period({ items: [row('A', 1)] }));
     getAiSkuForecasts.mockResolvedValueOnce(period({ current: false, date: '2026-12-13', previous_date: '2026-12-12', next_date: '2026-12-14', items: [] }));

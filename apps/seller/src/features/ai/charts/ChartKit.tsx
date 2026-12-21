@@ -26,6 +26,16 @@ export const fmt1 = (value: number) => one.format(value);
 export const fmt0 = (value: number) => whole.format(value);
 export const pct = (value: number) => `${whole.format(value * 100)}%`;
 
+// Display only. Ranking, comparison and totals always use the original numbers.
+const fractionalUnits = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 4 });
+const largerUnits = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
+export function fmtForecast(value: number): string {
+  if (!Number.isFinite(value)) return '—';
+  if (value === 0) return '0';
+  if (Math.abs(value) < 0.0001) return value > 0 ? '< 0,0001' : '> −0,0001';
+  return (Math.abs(value) < 1 ? fractionalUnits : largerUnits).format(value);
+}
+
 /** A rounded axis top and its ticks: 0, step, 2·step … ≥ max. Small unit counts get whole-number steps where possible. */
 export function axisTicks(max: number, count = 4): { top: number; ticks: number[] } {
   if (!(max > 0)) return { top: 1, ticks: [0, 1] };
@@ -69,8 +79,8 @@ export function TipBox({ tip }: { tip: Tip }) {
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none absolute z-30 min-w-36 -translate-x-1/2 -translate-y-full rounded-lg border border-black/10 bg-pure-white px-3 py-2 font-body text-caption text-graphite shadow-lg"
-      style={{ left: tip.x, top: tip.y - 12 }}
+      className="pointer-events-none absolute z-30 w-60 max-w-full -translate-x-1/2 -translate-y-full [overflow-wrap:anywhere] rounded-lg border border-black/10 bg-pure-white px-3 py-2 font-body text-caption text-graphite shadow-lg"
+      style={{ left: `clamp(min(50%, 7.5rem), ${tip.x}px, max(50%, 100% - 7.5rem))`, top: tip.y - 12 }}
     >
       {tip.content}
     </div>
@@ -80,9 +90,9 @@ export function TipBox({ tip }: { tip: Tip }) {
 /** A tooltip line: value first and strong, the series name after it, keyed by a short stroke of the series colour. */
 export function TipRow({ color, value, label }: { color?: string; value: ReactNode; label: ReactNode }) {
   return (
-    <div className="flex items-center gap-2 whitespace-nowrap leading-5">
+    <div className="flex items-center gap-2 leading-5">
       {color ? <span aria-hidden="true" className="inline-block h-0.5 w-3 rounded-full" style={{ background: color }} /> : <span className="inline-block w-3" />}
-      <strong className="font-semibold tabular-nums text-on-surface">{value}</strong>
+      <strong className="shrink-0 max-w-full font-semibold tabular-nums text-on-surface">{value}</strong>
       <span>{label}</span>
     </div>
   );

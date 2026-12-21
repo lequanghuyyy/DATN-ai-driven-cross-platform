@@ -6,7 +6,7 @@ import { clsx as cn } from 'clsx';
 import { previewAiSkuTransfer, proposeAiSkuTransfer, rejectAiSkuTransfer, type AiSkuTransfer } from '../../../api/ai';
 import type { AllocationPlanPreview } from '../../../api/allocations';
 import { BarRows, type BarRow } from '../charts/BarRows';
-import { ChartCard, Legend, StatRow, StatTile, ViewSwitch, fmt0, fmt1, pct, viz } from '../charts/ChartKit';
+import { ChartCard, Legend, StatRow, StatTile, ViewSwitch, fmt0, fmtForecast, pct, viz } from '../charts/ChartKit';
 import { PlanTable } from './AllocationProposalPanel';
 
 /** Why the AI keeps things as they are or cannot advise, in a shop owner's words. Unknown codes are shown as they are. */
@@ -140,7 +140,7 @@ export function SkuTransferAdvice({ variantId, request }: { variantId: string; r
       { value: c.quota, color: viz.neutral, name: 'Đang mở bán', text: `${fmt0(c.quota)} cái` },
       ...(changes ? [{ value: c.quota_after, color: viz.ink, name: 'Sau khi chuyển', text: `${fmt0(c.quota_after)} cái${c.quota_after !== c.quota ? ` (${signed(c.quota_after - c.quota)})` : ''}` }] : []),
     ],
-    marker: { value: c.expected_units, color: viz.forecast, name: 'AI dự kiến bán hôm nay', text: `${fmt1(c.expected_units)} cái` },
+    marker: { value: c.expected_units, color: viz.forecast, name: 'AI dự kiến bán hôm nay', text: `${fmtForecast(c.expected_units)} cái` },
     end: risk(c),
     muted: !c.healthy,
     note: <>Phần trăm số bán gần đây: {pct(c.share)}. Khả năng hết hàng trong ngày: {risk(c)}.{c.healthy ? '' : ' Kênh đang lỗi.'}</>,
@@ -182,12 +182,12 @@ export function SkuTransferAdvice({ variantId, request }: { variantId: string; r
 
           {f?.status === 'ok' && f.expected !== undefined ? (
             <StatRow label="Dự báo hôm nay">
-              <StatTile label="AI dự báo cả ngày" value={`${fmt1(f.expected)} cái`}
+              <StatTile label="AI dự báo cả ngày" value={`${fmtForecast(f.expected)} cái`}
                 detail={<>{f.method === 'poisson' ? 'theo mô hình học máy' : 'theo trung bình 7 ngày'}{f.low_confidence ? <> · <StatusBadge tone="neutral">Sản phẩm mới, độ tin cậy thấp</StatusBadge></> : null}</>} />
-              <StatTile label="Khoảng thường gặp" value={f.p10 !== undefined && f.p90 !== undefined ? `${fmt1(f.p10)}–${fmt1(f.p90)}` : '—'} detail="8 trên 10 ngày, số bán thật nằm trong khoảng này" />
+              <StatTile label="Khoảng thường gặp" value={f.p10 !== undefined && f.p90 !== undefined ? `${fmtForecast(f.p10)}–${fmtForecast(f.p90)}` : '—'} detail="8 trên 10 ngày, số bán thật nằm trong khoảng này" />
               <StatTile label="Đang mở bán online" value={`${fmt0(data.quota_total)} cái`} detail={`trên ${data.channels.length} kênh · còn bán được ${fmt0(data.available_to_sell)}`} />
-              <StatTile label={moving ? 'Bán thêm nhờ chuyển' : 'Lợi nếu chuyển'} value={`${fmt1(moving ? d.gain : d.best_gain)} cái`}
-                detail={moving ? 'dự kiến, trong cả ngày' : `cần từ ${fmt1(d.threshold)} cái mới đáng chuyển`} tone={moving ? 'good' : 'neutral'} />
+              <StatTile label={moving ? 'Bán thêm nhờ chuyển' : 'Lợi nếu chuyển'} value={`${fmtForecast(moving ? d.gain : d.best_gain)} cái`}
+                detail={moving ? 'dự kiến, trong cả ngày' : `cần từ ${fmtForecast(d.threshold)} cái mới đáng chuyển`} tone={moving ? 'good' : 'neutral'} />
             </StatRow>
           ) : d.reason === 'insufficient_history' || f?.status === 'insufficient_history' ? (
             <p className="font-body text-body-sm text-on-surface">
@@ -206,7 +206,7 @@ export function SkuTransferAdvice({ variantId, request }: { variantId: string; r
                   ]} />
                   <span className="font-body text-caption text-graphite">Cột phải: khả năng hết hàng</span>
                 </div>
-                <BarRows rows={rows} ariaLabel="Hàng mở bán và dự kiến bán của từng kênh" format={fmt1} axisUnit="cái" />
+                <BarRows rows={rows} ariaLabel="Hàng mở bán và dự kiến bán của từng kênh" format={fmtForecast} axisUnit="cái" />
               </div>
             ) : (
               <ChannelTable data={data} risk={risk} />
@@ -247,7 +247,7 @@ export function SkuTransferAdvice({ variantId, request }: { variantId: string; r
             <ul className="mt-2 grid list-disc gap-1 pl-4">
               <li>AI đoán cả ngày sản phẩm bán được bao nhiêu, rồi chia cho từng kênh theo phần trăm số bán gần đây (ngày càng gần càng được tính nặng).</li>
               <li>Khả năng hết hàng là xác suất một kênh bán hết số hàng đang mở bán trước 8:00 sáng mai. Đây là ước tính, không phải chuyện đã xảy ra.</li>
-              <li>Chỉ gợi ý chuyển khi bán thêm được từ {fmt1(d.threshold)} cái trở lên; mỗi lần tối đa 2 cái, kênh cho đi còn ít nhất 1 cái, mỗi ngày một lần.</li>
+              <li>Chỉ gợi ý chuyển khi bán thêm được từ {fmtForecast(d.threshold)} cái trở lên; mỗi lần tối đa 2 cái, kênh cho đi còn ít nhất 1 cái, mỗi ngày một lần.</li>
               {data.advisory ? <li>{data.advisory}</li> : null}
             </ul>
           </details>
@@ -266,7 +266,7 @@ function Verdict({ data, name }: { data: AiSkuTransfer; name: (id?: string) => s
         <span className="material-symbols-outlined mt-0.5 text-xl text-channel-accent" aria-hidden="true">swap_horiz</span>
         <div className="grid gap-0.5 font-body text-body-sm text-on-surface">
           <p><strong>{data.reference_only ? 'Nếu còn trong hạn duyệt, sẽ đề xuất chuyển' : 'Đề xuất chuyển'} {d.units} cái</strong> từ <strong>{name(d.source)}</strong> sang <strong>{name(d.dest)}</strong>.</p>
-          <p className="text-caption text-graphite">Dự kiến bán thêm khoảng {fmt1(d.gain)} cái trong ngày. Tổng hàng mở bán không đổi.</p>
+          <p className="text-caption text-graphite">Dự kiến bán thêm khoảng {fmtForecast(d.gain)} cái trong ngày. Tổng hàng mở bán không đổi.</p>
         </div>
       </div>
     );
@@ -278,7 +278,7 @@ function Verdict({ data, name }: { data: AiSkuTransfer; name: (id?: string) => s
       <div className="grid gap-0.5 font-body text-body-sm">
         <p><strong>{blocked ? 'Chưa đề xuất được.' : 'Giữ nguyên, không cần chuyển.'}</strong> {reasons[d.reason ?? ''] ?? d.reason}</p>
         {d.action === 'keep_current' && d.reason === 'keep_below_threshold' ? (
-          <p className="text-caption text-graphite">Cách chuyển tốt nhất chỉ bán thêm được {fmt1(d.best_gain)} cái, chưa tới mức {fmt1(d.threshold)} cái đáng làm.</p>
+          <p className="text-caption text-graphite">Cách chuyển tốt nhất chỉ bán thêm được {fmtForecast(d.best_gain)} cái, chưa tới mức {fmtForecast(d.threshold)} cái đáng làm.</p>
         ) : null}
       </div>
     </div>
@@ -301,7 +301,7 @@ function ChannelTable({ data, risk }: { data: AiSkuTransfer; risk: (c: AiSkuTran
             <tr key={c.listing_id} className="border-t border-outline-variant">
               <td className="py-2 font-mono text-caption">{c.channel}</td>
               <td className="py-2 tabular-nums">{pct(c.share)}</td>
-              <td className="py-2 tabular-nums">{fmt1(c.expected_units)}</td>
+              <td className="py-2 tabular-nums">{fmtForecast(c.expected_units)}</td>
               <td className="py-2 tabular-nums">{c.quota}</td>
               <td className="py-2 font-semibold tabular-nums">{c.quota_after}{c.quota_after !== c.quota ? ` (${signed(c.quota_after - c.quota)})` : ''}</td>
               <td className="py-2 tabular-nums">{risk(c)}</td>

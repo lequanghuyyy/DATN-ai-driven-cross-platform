@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { clsx as cn } from 'clsx';
-import { TipBox, TipRow, TipTitle, axisTicks, fmt1, useChartTip, viz } from './ChartKit';
+import { TipBox, TipRow, TipTitle, axisTicks, fmtForecast, useChartTip, viz } from './ChartKit';
 
 export type RangeRow = {
   key: string;
@@ -23,16 +23,17 @@ export type RangeRow = {
  */
 export function RangeRows({ rows, unit, selected, onSelect, ariaLabel }: { rows: RangeRow[]; unit: string; selected?: string; onSelect?: (key: string) => void; ariaLabel: string }) {
   const { frame, tip, atPointer, atElement, hide } = useChartTip();
-  const max = Math.max(1, ...rows.flatMap((r) => [r.high ?? 0, r.expected ?? 0, r.actual ?? 0]));
-  const { top, ticks } = axisTicks(max);
+  const max = Math.max(0, ...rows.flatMap((r) => [r.high ?? 0, r.expected ?? 0, r.actual ?? 0]));
+  // Keep sub-unit forecasts distinguishable without drawing duplicate tick labels.
+  const { top, ticks } = axisTicks(max > 0 ? Math.max(max, 0.0004) : 0);
   const at = (v: number) => `${(Math.max(0, v) / top) * 100}%`;
 
   const tipFor = (r: RangeRow) => (
     <>
       <TipTitle>{r.label}</TipTitle>
-      {r.expected !== undefined ? <TipRow color={viz.forecast} value={`${fmt1(r.expected)} ${unit}`} label="AI dự báo" /> : <TipRow value={r.missing ?? '—'} label="" />}
-      {r.low !== undefined && r.high !== undefined ? <TipRow color={viz.forecastBand} value={`${fmt1(r.low)}–${fmt1(r.high)}`} label="khoảng thường gặp" /> : null}
-      {r.actual !== undefined ? <TipRow color={viz.actual} value={`${fmt1(r.actual)} ${unit}`} label="bán thật" /> : null}
+      {r.expected !== undefined ? <TipRow color={viz.forecast} value={`${fmtForecast(r.expected)} ${unit}`} label="AI dự báo" /> : <TipRow value={r.missing ?? '—'} label="" />}
+      {r.low !== undefined && r.high !== undefined ? <TipRow color={viz.forecastBand} value={`${fmtForecast(r.low)}–${fmtForecast(r.high)}`} label="khoảng thường gặp" /> : null}
+      {r.actual !== undefined ? <TipRow color={viz.actual} value={`${fmtForecast(r.actual)} ${unit}`} label="bán thật" /> : null}
       {r.note ? <p className="mt-1 max-w-56 whitespace-normal">{r.note}</p> : null}
     </>
   );
@@ -42,7 +43,7 @@ export function RangeRows({ rows, unit, selected, onSelect, ariaLabel }: { rows:
       <ul aria-label={ariaLabel} className="grid gap-0.5">
         {rows.map((r) => {
           const active = selected === r.key;
-          const summary = `${r.label}: ${r.expected !== undefined ? `AI dự báo ${fmt1(r.expected)} ${unit}` : r.missing ?? 'không có dự báo'}${r.actual !== undefined ? `, bán thật ${fmt1(r.actual)}` : ''}`;
+          const summary = `${r.label}: ${r.expected !== undefined ? `AI dự báo ${fmtForecast(r.expected)} ${unit}` : r.missing ?? 'không có dự báo'}${r.actual !== undefined ? `, bán thật ${fmtForecast(r.actual)}` : ''}`;
           const body = (
             <>
               <span className={cn('truncate text-left font-mono text-caption', active ? 'font-bold text-on-surface' : 'text-on-surface-variant')}>{r.label}</span>
@@ -59,11 +60,11 @@ export function RangeRows({ rows, unit, selected, onSelect, ariaLabel }: { rows:
                 ) : null}
               </span>
               <span className={cn('text-right font-body text-body-sm tabular-nums', r.expected !== undefined ? 'font-semibold text-on-surface' : 'text-caption text-graphite')}>
-                {r.expected !== undefined ? fmt1(r.expected) : r.missing ?? '—'}
+                {r.expected !== undefined ? fmtForecast(r.expected) : r.missing ?? '—'}
               </span>
             </>
           );
-          const cls = cn('grid w-full grid-cols-[minmax(0,1fr)_auto] items-center sm:grid-cols-[minmax(6.5rem,10rem)_minmax(0,1fr)_3rem] gap-3 rounded-md px-2', active ? 'bg-surface-container-low' : '', onSelect ? 'hover:bg-surface-container-low focus-visible:bg-surface-container-low' : '');
+          const cls = cn('grid w-full grid-cols-[minmax(0,1fr)_auto] items-center sm:grid-cols-[minmax(6.5rem,10rem)_minmax(0,1fr)_5rem] gap-3 rounded-md px-2', active ? 'bg-surface-container-low' : '', onSelect ? 'hover:bg-surface-container-low focus-visible:bg-surface-container-low' : '');
           return (
             <li key={r.key}>
               {onSelect ? (
@@ -78,11 +79,11 @@ export function RangeRows({ rows, unit, selected, onSelect, ariaLabel }: { rows:
           );
         })}
       </ul>
-      <div aria-hidden="true" className="grid grid-cols-[minmax(0,1fr)] gap-3 px-2 pt-1 sm:grid-cols-[minmax(6.5rem,10rem)_minmax(0,1fr)_3rem]">
+      <div aria-hidden="true" className="grid grid-cols-[minmax(0,1fr)] gap-3 px-2 pt-1 sm:grid-cols-[minmax(6.5rem,10rem)_minmax(0,1fr)_5rem]">
         <span className="hidden sm:block" />
         <span className="relative h-4 border-t" style={{ borderColor: viz.axis }}>
           {ticks.map((t, i) => (
-            <span key={t} className={cn('absolute top-0.5 font-body text-[0.625rem] tabular-nums text-graphite', i === 0 ? '' : i === ticks.length - 1 ? '-translate-x-full' : '-translate-x-1/2')} style={{ left: at(t) }}>{fmt1(t)}</span>
+            <span key={t} className={cn('absolute top-0.5 font-body text-[0.625rem] tabular-nums text-graphite', i === 0 ? '' : i === ticks.length - 1 ? '-translate-x-full' : '-translate-x-1/2')} style={{ left: at(t) }}>{fmtForecast(t)}</span>
           ))}
         </span>
         <span className="hidden text-right font-body text-[0.625rem] text-graphite sm:block">{unit}</span>

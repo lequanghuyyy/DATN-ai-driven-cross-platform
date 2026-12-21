@@ -4,7 +4,7 @@ import { Button } from '../../../components/ui/Button';
 import { usePeriodReport, type SkuContext, type SkuNavigation } from '../usePeriodReport';
 import { ForecastStockOverview } from './StockOverview';
 import { getAiSkuForecastHistory, getAiSkuForecasts, type AiSkuForecastRow } from '../../../api/ai';
-import { ChartCard, Legend, StatRow, StatTile, ViewSwitch, fmt1, viz } from '../charts/ChartKit';
+import { ChartCard, Legend, StatRow, StatTile, ViewSwitch, fmtForecast, viz } from '../charts/ChartKit';
 import { HistoryColumns, type HistoryPoint } from '../charts/HistoryColumns';
 import { RangeRows } from '../charts/RangeRows';
 
@@ -77,6 +77,11 @@ function notesOf(row: AiSkuForecastRow): string[] {
   ].filter((note): note is string => note !== null);
 }
 
+function matchingSkus(rows: AiSkuForecastRow[], query: string) {
+  const search = query.trim().toLowerCase();
+  return search ? rows.filter((row) => row.sku.toLowerCase().includes(search)) : rows;
+}
+
 /** AI-01 on the Forecast tab: what each product is expected to sell in one 08:00 → 08:00 day, and what it then sold. */
 export function SkuForecast24h({ initial, onContextChange, onOpenStock }: SkuNavigation & {
   onOpenStock?: (context: SkuContext) => void;
@@ -122,9 +127,25 @@ export function SkuForecast24h({ initial, onContextChange, onOpenStock }: SkuNav
   const fallbackCount = okRows.filter((row) => row.fallback_reason).length;
   const mainMethod = methods.length === 1 ? methods[0] : undefined;
   const score = scored(rows);
-  const matches = rows.filter((row) => row.sku.toLowerCase().includes(query.trim().toLowerCase()));
+  const matches = matchingSkus(rows, query);
+  const availableCount = matches.filter((row) => row.status === 'ok').length;
   const visible = matches.slice(0, limit);
-  const selected = picked ? rows.find((row) => row.variant_id === picked) : visible[0];
+  // A link from stock advice can target a SKU below the first page. Keep it in view.
+  const linked = picked ? matches.find((row) => row.variant_id === picked) : undefined;
+  if (linked && !visible.includes(linked)) {
+    visible.pop();
+    visible.unshift(linked);
+  }
+  const selected = picked ? linked : visible[0];
+
+  function changeQuery(value: string) {
+    const results = matchingSkus(rows, value);
+    const next = results.find((row) => row.variant_id === picked) ?? results[0];
+    setQuery(value);
+    setLimit(20);
+    setPicked(next?.variant_id);
+    onContextChange?.(next ? { variantId: next.variant_id, sku: next.sku, date: data?.date } : { date: data?.date });
+  }
   const total = okRows.reduce((sum, row) => sum + row.expected, 0);
   const soldRows = okRows.filter((row) => soldOf(row) !== undefined);
   const soldTotal = soldRows.reduce((sum, row) => sum + (soldOf(row) as number), 0);
@@ -161,7 +182,9 @@ export function SkuForecast24h({ initial, onContextChange, onOpenStock }: SkuNav
         </div>
       ) : null}
       {data && onOpenStock ? (
-        <ForecastStockOverview date={data.date} onOpen={() => onOpenStock({ date: data.date })} />
+        <ForecastStockOverview date={data.date} onOpen={() => onOpenStock(linked
+          ? { date: data.date, variantId: linked.variant_id, sku: linked.sku }
+          : { date: data.date })} />
       ) : null}
       {!loading && !error && data && rows.length === 0 ? (
         <div className="flex items-start gap-3 rounded-card border border-outline-variant bg-pure-white p-5">
@@ -175,17 +198,17 @@ export function SkuForecast24h({ initial, onContextChange, onOpenStock }: SkuNav
       {!loading && !error && data && rows.length > 0 ? (
         <>
           <StatRow label="Tóm tắt ngày bán">
-            <StatTile icon="insights" label="AI dự báo cả ngày" value={okRows.length ? `${fmt1(total)} cái` : '—'}
+            <StatTile icon="insights" label="AI dự báo cả ngày" value={okRows.length ? `${fmtForecast(total)} cái` : '—'}
               detail={`${okRows.length} sản phẩm${mainMethod ? ` · ${methodLabel[mainMethod] ?? mainMethod}` : ''}`} />
             <StatTile icon="local_fire_department" label="Bán chạy nhất" value={okRows[0] ? <span className="break-all font-mono text-lg">{okRows[0].sku}</span> : '—'}
-              detail={okRows[0] ? `khoảng ${fmt1(okRows[0].expected)} cái (${fmt1(okRows[0].p10)}–${fmt1(okRows[0].p90)})` : undefined} />
+              detail={okRows[0] ? `khoảng ${fmtForecast(okRows[0].expected)} cái (${fmtForecast(okRows[0].p10)}–${fmtForecast(okRows[0].p90)})` : undefined} />
             <StatTile icon="shopping_bag" label="Đã bán thật"
-              value={soldRows.length > 0 ? `${fmt1(soldTotal)} cái` : '—'}
+              value={soldRows.length > 0 ? `${fmtForecast(soldTotal)} cái` : '—'}
               detail={soldRows.length > 0 ? (allFinal ? 'đã chốt, không đổi nữa' : 'tạm tính, còn có thể đổi') : data.current ? 'ngày đang diễn ra · có số sau 8:00 sáng mai' : 'chưa có số'} />
             <StatTile icon="target" label="AI đoán lệch"
-              value={mainMae !== undefined ? `${fmt1(mainMae)} cái` : '—'}
+              value={mainMae !== undefined ? `${fmtForecast(mainMae)} cái` : '—'}
               detail={mainMae !== undefined
-                ? `mỗi sản phẩm, trên ${score.count} sản phẩm${otherMae !== undefined ? ` · cách kia lệch ${fmt1(otherMae)}` : ''}`
+                ? `mỗi sản phẩm, trên ${score.count} sản phẩm${otherMae !== undefined ? ` · cách kia lệch ${fmtForecast(otherMae)}` : ''}`
                 : 'có sau khi ngày bán kết thúc'} />
           </StatRow>
           {missing > 0 ? (
@@ -204,9 +227,9 @@ export function SkuForecast24h({ initial, onContextChange, onOpenStock }: SkuNav
 
           {score.count > 0 ? (
             <p className="rounded-card bg-surface-container-low px-4 py-3 font-body text-body-sm text-on-surface" aria-label="Độ chính xác kỳ này">
-              <strong>{score.count} sản phẩm đã chốt số bán.</strong> AI dự báo tổng {fmt1(score.forecastTotal)} cái, bán thật {score.soldTotal} cái.
-              {score.mean7 !== undefined ? <> Mỗi sản phẩm lệch trung bình: trung bình 7 ngày <strong>{fmt1(score.mean7)}</strong> cái</> : null}
-              {score.mean7 !== undefined && score.model !== undefined ? <>, mô hình học máy <strong>{fmt1(score.model)}</strong> cái</> : null}
+              <strong>{score.count} sản phẩm đã chốt số bán.</strong> AI dự báo tổng {fmtForecast(score.forecastTotal)} cái, bán thật {score.soldTotal} cái.
+              {score.mean7 !== undefined ? <> Mỗi sản phẩm lệch trung bình: trung bình 7 ngày <strong>{fmtForecast(score.mean7)}</strong> cái</> : null}
+              {score.mean7 !== undefined && score.model !== undefined ? <>, mô hình học máy <strong>{fmtForecast(score.model)}</strong> cái</> : null}
               {score.mean7 !== undefined ? '.' : null} Một ngày là quá ít để kết luận cách nào tốt hơn.
             </p>
           ) : null}
@@ -217,15 +240,18 @@ export function SkuForecast24h({ initial, onContextChange, onOpenStock }: SkuNav
               actions={<ViewSwitch value={view} onChange={setView} />}>
               <input type="search" aria-label="Tìm mã SKU" placeholder="Tìm mã SKU" value={query}
                 className="min-h-10 w-full rounded-control border border-outline-variant px-3 font-body text-body-sm"
-                onChange={(event) => { setQuery(event.target.value); setLimit(20); }} />
-              {!visible.length ? <p className="text-body-sm">Không tìm thấy SKU phù hợp.</p> : view === 'chart' ? (
+                onChange={(event) => changeQuery(event.target.value)} />
+              {visible.some((row) => row.status === 'ok' && !Number.isInteger(row.expected)) ? (
+                <p className="font-body text-caption text-on-surface-variant">Số lẻ là mức bán trung bình dự kiến. Ví dụ, 0,1 cái tương đương 1 cái trong 10 kỳ tương tự.</p>
+              ) : null}
+              {!visible.length ? <p role="status" className="text-body-sm">Không tìm thấy SKU phù hợp.</p> : view === 'chart' ? (
                 <>
                   <Legend items={[
                     { label: 'AI dự báo', shape: 'dot', color: viz.forecast },
                     { label: 'Khoảng thường gặp', shape: 'band', color: viz.forecastBand },
                     ...(soldRows.length > 0 ? [{ label: 'Bán thật', shape: 'diamond' as const, color: viz.actual }] : []),
                   ]} />
-                  <RangeRows ariaLabel="Dự báo từng sản phẩm" unit="cái" selected={selected?.variant_id} onSelect={selectSku}
+                  <RangeRows key={query} ariaLabel="Dự báo từng sản phẩm" unit="cái" selected={selected?.variant_id} onSelect={selectSku}
                     rows={visible.map((row) => ({
                       key: row.variant_id,
                       label: row.sku,
@@ -241,13 +267,14 @@ export function SkuForecast24h({ initial, onContextChange, onOpenStock }: SkuNav
                 <ForecastTable rows={visible} current={data.current} selected={selected?.variant_id} onSelect={selectSku} />
               )}
               {matches.length > visible.length ? <Button size="sm" variant="secondary" onClick={() => setLimit((n) => n + 20)}>Xem thêm SKU ({visible.length}/{matches.length})</Button> : null}
-              <p className="font-body text-caption text-graphite">
-                {rows.length - missing} sản phẩm có dự báo{missing > 0 ? `, ${missing} sản phẩm chưa đủ 7 ngày dữ liệu nên chưa đoán (không điền số 0 thay cho dữ liệu thiếu)` : ''}.
-                {' '}Khoảng thường gặp là ước tính của mô hình cho 80% trường hợp.
-              </p>
+              {matches.length > 0 ? (
+                <p className="font-body text-caption text-graphite">
+                  {availableCount}/{matches.length} SKU có dự báo. Khoảng thường gặp là ước tính của mô hình cho 80% trường hợp.
+                </p>
+              ) : null}
             </ChartCard>
             <div ref={historyRef} tabIndex={-1} className="min-w-0 scroll-mt-4 rounded-card [overflow-wrap:anywhere]">
-              {selected ? <SkuHistoryCard row={selected} date={data.date} mainMethod={mainMethod}
+              {selected ? <SkuHistoryCard key={selected.variant_id} row={selected} date={data.date} mainMethod={mainMethod}
                 onOpenStock={onOpenStock ? () => onOpenStock({ date: data.date, variantId: selected.variant_id, sku: selected.sku }) : undefined} />
                 : picked ? <p role="status" className="p-4 text-body-sm">Chưa có dự báo cho {initial?.sku ?? 'SKU đã chọn'} trong kỳ này. Chọn SKU khác hoặc đổi ngày.</p> : null}
             </div>
@@ -294,10 +321,10 @@ function ForecastTable({ rows, current, selected, onSelect }: {
                   <button type="button" className="min-h-10 w-full rounded-control px-2 text-left font-mono font-bold underline underline-offset-4 aria-pressed:bg-surface-container"
                     aria-label={`Xem lịch sử ${row.sku}`} aria-pressed={selected === row.variant_id} onClick={() => onSelect(row.variant_id)}>{row.sku}</button>
                 </td>
-                <td>Dự báo <strong>{ok ? `${fmt1(row.expected)} cái` : '—'}</strong></td>
-                <td>Khoảng {ok ? `${fmt1(row.p10)}–${fmt1(row.p90)}` : '—'}</td>
+                <td>Dự báo <strong>{ok ? `${fmtForecast(row.expected)} cái` : '—'}</strong></td>
+                <td>Khoảng {ok ? `${fmtForecast(row.p10)}–${fmtForecast(row.p90)}` : '—'}</td>
                 <td className="col-span-full">Cách tính · {ok && row.method ? (methodLabel[row.method] ?? row.method) : '—'}</td>
-                <td className="col-span-full">So sánh · {ok && compare.value !== undefined ? `${compare.label} ${fmt1(compare.value)}` : '—'}</td>
+                <td className="col-span-full">So sánh · {ok && compare.value !== undefined ? `${compare.label} ${fmtForecast(compare.value)}` : '—'}</td>
                 <td className="col-span-full">Đã bán · {soldText(row, current)}</td>
                 <td className="col-span-full text-channel-accent-ink">{notesOf(row).join(' · ')}</td>
               </tr>
@@ -326,6 +353,7 @@ function SkuHistoryCard({ row, date, mainMethod, onOpenStock }: {
       sold: p.partial && p.sold === 0 ? undefined : p.sold,
       partial: p.partial,
       target: p.target,
+      note: p.forecast?.status === 'insufficient_history' ? 'Chưa đủ dữ liệu dự báo' : undefined,
       forecast: f ? { expected: f.expected, low: f.p10, high: f.p90 } : undefined,
     };
   });
@@ -342,11 +370,14 @@ function SkuHistoryCard({ row, date, mainMethod, onOpenStock }: {
     <ChartCard label={`Lịch sử bán của ${row.sku}`} title={<>Lịch sử bán · <span className="font-mono text-base">{row.sku}</span></>}
       actions={onOpenStock ? <Button size="sm" onClick={onOpenStock} aria-label={`Xem gợi ý tồn kho cho ${row.sku}`}>Xem gợi ý tồn kho →</Button> : null}
       subtitle={`Số bán mỗi ngày trên các kênh online mà AI đã nhìn vào, và ngày đang được dự báo (cột cuối).`}>
+      <p className="font-body text-body-sm text-on-surface">
+        Dự báo 24 giờ <strong className="tabular-nums">{row.status === 'ok' ? `${fmtForecast(row.expected)} cái` : '—'}</strong>
+      </p>
       {notesOf(row).length > 0 ? <p className="text-body-sm text-channel-accent-ink">{notesOf(row).join(' · ')}</p> : null}
       <Legend items={[
         { label: 'Đã bán', shape: 'bar', color: viz.actual },
         { label: 'AI dự báo', shape: 'dot', color: viz.forecast },
-        ...(mean7 !== undefined ? [{ label: `Trung bình 7 ngày: ${fmt1(mean7)}`, shape: 'dash' as const, color: '#666666' }] : []),
+        ...(mean7 !== undefined ? [{ label: `Trung bình 7 ngày: ${fmtForecast(mean7)}`, shape: 'dash' as const, color: '#666666' }] : []),
       ]} />
       {error ? (
         <div className="grid gap-2">
@@ -358,11 +389,11 @@ function SkuHistoryCard({ row, date, mainMethod, onOpenStock }: {
       ) : (
         <>
           <HistoryColumns ariaLabel={`Số bán theo ngày của ${row.sku}`} unit="cái" points={points}
-            reference={mean7 !== undefined ? { value: mean7, label: `Trung bình 7 ngày: ${fmt1(mean7)}` } : undefined} />
+            reference={mean7 !== undefined ? { value: mean7, label: `Trung bình 7 ngày: ${fmtForecast(mean7)}` } : undefined} />
           {suspicious ? (
             <p className="flex items-start gap-2 rounded-card bg-badge-blocked-bg px-4 py-3 font-body text-caption text-badge-blocked-text">
               <span className="material-symbols-outlined text-base" aria-hidden="true">warning</span>
-              <span><strong>{emptyRun} ngày gần nhất không có đơn nào</strong>, trong khi trước đó sản phẩm này bán khoảng {fmt1(usual)} cái/ngày. Nếu đó là do thiếu dữ liệu chứ không phải không ai mua, con số AI đoán sẽ thấp hơn thực tế.</span>
+              <span><strong>{emptyRun} ngày gần nhất không có đơn nào</strong>, trong khi trước đó sản phẩm này bán khoảng {fmtForecast(usual)} cái/ngày. Nếu đó là do thiếu dữ liệu chứ không phải không ai mua, con số AI đoán sẽ thấp hơn thực tế.</span>
             </p>
           ) : null}
           <p className="font-body text-caption text-graphite">

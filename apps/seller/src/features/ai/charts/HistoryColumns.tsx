@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { clsx as cn } from 'clsx';
-import { TipBox, TipRow, TipTitle, axisTicks, fmt1, useChartTip, viz } from './ChartKit';
+import { TipBox, TipRow, TipTitle, axisTicks, fmtForecast, useChartTip, viz } from './ChartKit';
 
 export type HistoryPoint = {
   key: string;
@@ -29,8 +29,9 @@ export function HistoryColumns({ points, unit, reference, ariaLabel, height = 20
   height?: number;
 }) {
   const { frame, tip, atPointer, atElement, hide } = useChartTip();
-  const max = Math.max(1, reference?.value ?? 0, ...points.flatMap((p) => [p.sold ?? 0, p.forecast?.high ?? 0, p.forecast?.expected ?? 0]));
-  const { top, ticks } = axisTicks(max);
+  const max = Math.max(0, reference?.value ?? 0, ...points.flatMap((p) => [p.sold ?? 0, p.forecast?.high ?? 0, p.forecast?.expected ?? 0]));
+  // Keep sub-unit forecasts distinguishable without drawing duplicate tick labels.
+  const { top, ticks } = axisTicks(max > 0 ? Math.max(max, 0.0004) : 0);
   const y = (v: number) => `${(Math.max(0, v) / top) * 100}%`;
   const every = points.length > 21 ? 7 : points.length > 10 ? 3 : 1;
   const showLabel = (i: number, p: HistoryPoint) => p.target || (points.length - 1 - i) % every === 0;
@@ -38,18 +39,18 @@ export function HistoryColumns({ points, unit, reference, ariaLabel, height = 20
   const tipFor = (p: HistoryPoint) => (
     <>
       <TipTitle>{p.title}{p.target ? ' · ngày được dự báo' : ''}</TipTitle>
-      {p.sold !== undefined ? <TipRow color={viz.actual} value={`${fmt1(p.sold)} ${unit}`} label={p.partial ? 'đã bán đến lúc này' : 'đã bán'} /> : null}
-      {p.forecast ? <TipRow color={viz.forecast} value={`${fmt1(p.forecast.expected)} ${unit}`} label={`AI dự báo (${fmt1(p.forecast.low)}–${fmt1(p.forecast.high)})`} /> : null}
+      {p.sold !== undefined ? <TipRow color={viz.actual} value={`${fmtForecast(p.sold)} ${unit}`} label={p.partial ? 'đã bán đến lúc này' : 'đã bán'} /> : null}
+      {p.forecast ? <TipRow color={viz.forecast} value={`${fmtForecast(p.forecast.expected)} ${unit}`} label={`AI dự báo (${fmtForecast(p.forecast.low)}–${fmtForecast(p.forecast.high)})`} /> : null}
       {p.note ? <p className="mt-1 max-w-56 whitespace-normal">{p.note}</p> : null}
     </>
   );
 
   return (
     <div ref={frame} className="relative" onPointerLeave={hide}>
-      <div className="grid grid-cols-[2.25rem_minmax(0,1fr)] gap-2">
+      <div className="grid grid-cols-[3.25rem_minmax(0,1fr)] gap-2">
         <div aria-hidden="true" className="relative" style={{ height }}>
           {ticks.map((t) => (
-            <span key={t} className="absolute right-0 translate-y-1/2 font-body text-[0.625rem] tabular-nums text-graphite" style={{ bottom: y(t) }}>{fmt1(t)}</span>
+            <span key={t} className="absolute right-0 translate-y-1/2 font-body text-[0.625rem] tabular-nums text-graphite" style={{ bottom: y(t) }}>{fmtForecast(t)}</span>
           ))}
         </div>
         <div className="relative" style={{ height }}>
@@ -58,7 +59,7 @@ export function HistoryColumns({ points, unit, reference, ariaLabel, height = 20
           ))}
           <ol aria-label={ariaLabel} className="absolute inset-0 flex">
             {points.map((p) => {
-              const summary = `${p.title}: ${p.sold !== undefined ? `đã bán ${fmt1(p.sold)} ${unit}${p.partial ? ' (đến lúc này)' : ''}` : 'chưa có số bán'}${p.forecast ? `, AI dự báo ${fmt1(p.forecast.expected)}` : ''}`;
+              const summary = `${p.title}: ${p.sold !== undefined ? `đã bán ${fmtForecast(p.sold)} ${unit}${p.partial ? ' (đến lúc này)' : ''}` : 'chưa có số bán'}${p.forecast ? `, AI dự báo ${fmtForecast(p.forecast.expected)}` : typeof p.note === 'string' ? `, ${p.note}` : ''}`;
               return (
                 <li key={p.key} className="group relative h-full min-w-0 flex-1 outline-none" tabIndex={0} aria-label={summary}
                   onPointerMove={(e) => atPointer(e, tipFor(p))} onFocus={(e) => atElement(e.currentTarget, tipFor(p))} onBlur={hide}>

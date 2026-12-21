@@ -8,7 +8,7 @@ import {
   type AiStockMode, type AiStockModeItem, type AiStockModeReport,
 } from '../../../api/ai';
 import { BarRows } from '../charts/BarRows';
-import { fmt0, fmt1, pct, viz } from '../charts/ChartKit';
+import { fmt0, fmt1, fmtForecast, pct, viz } from '../charts/ChartKit';
 import { usePeriodReport, type SkuContext, type SkuNavigation } from '../usePeriodReport';
 import { ChannelPreview, StockModeReview, modeLabel, periodText, type Review } from './StockModeReview';
 import { StockOverview, hasPreview, modeSetting, needsChange } from './StockOverview';
@@ -16,9 +16,6 @@ import { StockOverview, hasPreview, modeSetting, needsChange } from './StockOver
 const zone = 'Asia/Ho_Chi_Minh';
 const clock = (iso: string) => new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso));
 
-const two = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
-/** Expected units far below one unit are "almost none", not a row of zeros. */
-const small = (value: number) => (value < 0.005 ? 'gần 0' : two.format(value));
 /** A chance is never shown as a flat 0% or 100%: the rule only ever says "almost". */
 const chance = (value: number) => (value < 0.005 ? 'dưới 1%' : value > 0.995 ? 'trên 99%' : pct(value));
 
@@ -75,7 +72,8 @@ function shortReason(item: AiStockModeItem): string {
 /** The whole reason in one or two plain sentences, built only from the figures the rule used. */
 export function reasonSentence(item: AiStockModeItem): string {
   const stock = `${fmt0(item.stock)} cái`;
-  const expected = item.expected !== null && item.expected !== undefined ? `${fmt1(item.expected)} cái` : null;
+  const expected = item.expected !== null && item.expected !== undefined ? `${fmtForecast(item.expected)} cái` : null;
+  if (item.reason === 'cost_rule' && !expected) return 'Chưa có số dự báo. Hãy tính lại trước khi duyệt.';
   switch (item.reason) {
     case 'cost_rule': {
       const sellOut = chance(item.sell_out_chance ?? 0);
@@ -85,7 +83,7 @@ export function reasonSentence(item: AiStockModeItem): string {
       if ((item.sell_out_chance ?? 0) < 0.05) {
         return `Còn ${stock}, dự báo bán khoảng ${expected} trong 24 giờ. Khả năng bán hết là ${sellOut}, nên rủi ro bán trùng thấp. Để chung thì kênh nào cũng bán được đến cái cuối.`;
       }
-      return `Còn ${stock}, dự báo bán khoảng ${expected} trong 24 giờ (khả năng bán hết ${sellOut}). Nếu chia riêng, kênh bán chạy sẽ hết phần sớm và mất khoảng ${small(item.expected_lost ?? 0)} cái. Rủi ro bán trùng khi để chung nhỏ hơn thế.`;
+      return `Còn ${stock}, dự báo bán khoảng ${expected} trong 24 giờ (khả năng bán hết ${sellOut}). Nếu chia riêng, kênh bán chạy sẽ hết phần sớm và mất khoảng ${fmtForecast(item.expected_lost ?? 0)} cái. Rủi ro bán trùng khi để chung nhỏ hơn thế.`;
     }
     case 'insufficient_history':
       return 'Sản phẩm chưa đủ 7 ngày dữ liệu bán hàng. Giữ nguyên chế độ đang dùng cho đến khi có đủ lịch sử.';
@@ -151,7 +149,7 @@ const filters: { key: Filter; label: string; matches: (item: AiStockModeItem) =>
 const preview = 20;
 const maxBatch = 200;
 const available = (item: AiStockModeItem) =>
-  needsChange(item) && item.plan_status !== 'completed' && !!item.id && !!item.updated_at && hasPreview(item);
+  needsChange(item) && item.expected != null && Number.isFinite(item.expected) && item.plan_status !== 'completed' && !!item.id && !!item.updated_at && hasPreview(item);
 const active = (report: AiStockModeReport) =>
   report.current && Date.now() < Date.parse(report.period_end) && report.setting.selected !== 'off';
 const priority = (item: AiStockModeItem) =>
@@ -390,7 +388,7 @@ export function StockModePanel({ canApply = false, onOpenSettings, initial, onCo
                           <div className="min-w-0">
                             {item.product_name ? <p className="font-semibold">{item.product_name}</p> : null}
                             <p className="font-mono text-caption">{[item.sku, item.color, item.size].filter(Boolean).join(' · ')}</p>
-                            <p className="mt-1 text-caption text-on-surface-variant">Còn bán {fmt0(item.stock)} cái · Dự báo 24 giờ {item.expected == null ? '—' : `${fmt1(item.expected)} cái`}</p>
+                            <p className="mt-1 text-caption text-on-surface-variant">Còn bán {fmt0(item.stock)} cái · Dự báo 24 giờ {item.expected == null ? '—' : `${fmtForecast(item.expected)} cái`}</p>
                           </div>
                         </td>
                         <td>
@@ -507,12 +505,12 @@ function Detail({ item }: { item: AiStockModeItem }) {
         {ruled ? (
           <div className="grid content-start gap-2 rounded-card border border-outline-variant bg-pure-white p-4">
             <h4 className="font-body text-body-sm font-semibold text-on-surface">So sánh rủi ro của hai chế độ</h4>
-            <BarRows ariaLabel={`Điểm rủi ro của ${item.sku} theo từng chế độ`} format={small} axisUnit="điểm"
+            <BarRows ariaLabel={`Điểm rủi ro của ${item.sku} theo từng chế độ`} format={fmtForecast} axisUnit="điểm"
               rows={[
-                { key: 'shared', label: 'Tồn chung', bars: [{ value: sharedCost, color: viz.forecast, name: 'điểm rủi ro', text: `${small(sharedCost)} điểm` }], end: pick('shared'),
-                  note: `Bán trùng khoảng ${small(item.expected_oversold as number)} cái.` },
-                { key: 'split', label: 'Chia riêng', bars: [{ value: splitCost, color: viz.forecast, name: 'điểm rủi ro', text: `${small(splitCost)} điểm` }], end: pick('split'),
-                  note: `Mất bán khoảng ${small(item.expected_lost as number)} cái.` },
+                { key: 'shared', label: 'Tồn chung', bars: [{ value: sharedCost, color: viz.forecast, name: 'điểm rủi ro', text: `${fmtForecast(sharedCost)} điểm` }], end: pick('shared'),
+                  note: `Bán trùng khoảng ${fmtForecast(item.expected_oversold as number)} cái.` },
+                { key: 'split', label: 'Chia riêng', bars: [{ value: splitCost, color: viz.forecast, name: 'điểm rủi ro', text: `${fmtForecast(splitCost)} điểm` }], end: pick('split'),
+                  note: `Mất bán khoảng ${fmtForecast(item.expected_lost as number)} cái.` },
               ]} />
             <p className="font-body text-caption text-graphite">
               Điểm thấp hơn cho biết phương án có ít rủi ro hơn theo dự báo. Điểm này không thể hiện số tiền thiệt hại.

@@ -475,7 +475,13 @@ describe('AIPage · per-feature model registry', () => {
     fireEvent.click(screen.getByRole('button', { name: '← Hôm trước' }));
     await screen.findByRole('list', { name: 'Dự báo từng sản phẩm' });
     fireEvent.click(screen.getByRole('button', { name: 'Bảng' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Xem lịch sử TARGET' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xem lịch sử OTHER' }));
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Tìm mã SKU' }), { target: { value: 'TARGET' } });
+    expect(screen.queryByRole('button', { name: 'Xem gợi ý tồn kho cho OTHER' })).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: 'Tồn chung / chia riêng' }));
+    expect(await screen.findByRole('region', { name: 'Lý do cho TARGET' })).toBeVisible();
+    fireEvent.click(screen.getByRole('tab', { name: 'Dự báo' }));
+    expect(await screen.findByLabelText('Lịch sử bán của TARGET')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Xem gợi ý tồn kho cho TARGET' }));
     expect(await screen.findByRole('region', { name: 'Lý do cho TARGET' })).toHaveTextContent('Giữ nguyên');
     expect(getAiStockModes).toHaveBeenLastCalledWith(day.date, expect.anything());

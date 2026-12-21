@@ -51,6 +51,15 @@ describe('SkuTransferAdvice', () => {
     expect(within(table).getByText(/1 \(−2\)/)).toBeTruthy();
   });
 
+  it('preserves low SKU and channel forecasts in the summary, chart and table', async () => {
+    await ask({ ...base, forecast: { ...base.forecast!, expected: 0.0044 },
+      channels: base.channels.map((channel) => ({ ...channel, expected_units: 0.0022 })) });
+    expect(await screen.findByLabelText('Dự báo hôm nay')).toHaveTextContent('0,0044 cái');
+    expect(screen.getAllByRole('listitem', { name: /AI dự kiến bán hôm nay 0,0022 cái/ })).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Bảng' }));
+    expect(within(screen.getByRole('table')).getAllByText('0,0022')).toHaveLength(2);
+  });
+
   it('marks stale advice as reference only', async () => {
     await ask({ ...base, reference_only: true, reference_reason: 'approval_window_closed' });
     expect((await screen.findAllByText(/Chỉ để tham khảo/)).length).toBeGreaterThan(0);

@@ -125,6 +125,17 @@ describe('StockModePanel', () => {
     expect(screen.queryByRole('region', { name: 'Lý do cho QJ-01-32' })).toBeNull();
   });
 
+  it('displays low demand consistently in the stock row and its reason without changing quantities', async () => {
+    await show(report([{ ...plenty, expected: 0.0044, expected_oversold: 0.00001 }]));
+    expect(rowOf(plenty.sku)).toHaveTextContent('Dự báo 24 giờ 0,0044 cái');
+    fireEvent.click(button('Vì sao AT-01-M?'));
+    const detail = screen.getByLabelText('Lý do cho AT-01-M');
+    expect(detail).toHaveTextContent('dự báo bán khoảng 0,0044 cái');
+    fireEvent.focus(within(detail).getByRole('listitem', { name: /Tồn chung: điểm rủi ro/ }));
+    expect(detail).toHaveTextContent('Bán trùng khoảng < 0,0001 cái');
+    expect(within(detail).getByRole('table')).toHaveTextContent('2040');
+  });
+
   it('lets staff read everything but shows no apply button to them', async () => {
     await show(report([lastUnits, plenty]), false);
     expect(screen.queryByRole('button', { name: /Duyệt riêng|Chọn .*SKU|Thử lại/ })).toBeNull();
