@@ -1,0 +1,19 @@
+{
+  "source": "61118756e6191205e6fde5fa82301036fa1c70ab07ed10f9bf11e625427c0c9e",
+  "exported": "730fc26c9c1357ed34653c1a870802236ccae3e551b0830ac37f9b4507c23e10",
+  "metadata": "2dbbb46b33b7a9565288db515ff5e1caa30c1a7e67ec2e5d678bc58e0f562ad7",
+  "matrix": "c255f84d25d7b2c18c90089321aa64a16ffb3ccf32e800c3cf3fac2ad7a43564",
+  "test": [
+    "2020-07-29",
+    "2020-09-22",
+    5625553
+  ],
+  "units": 2019082,
+  "sku_days": 5625553,
+  "groups_in_14d_batches": 1103254,
+  "max_abs_mu_difference": 0.0,
+  "mae": 0.2238293883382658,
+  "wape": 0.6236319708929584,
+  "alpha": 0.24253659839174654,
+  "lightgbm": "4.7.0"
+}

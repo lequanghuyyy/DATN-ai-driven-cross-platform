@@ -1,0 +1,45 @@
+{
+  "grid": [
+    1,
+    2,
+    3,
+    5,
+    10,
+    15,
+    20,
+    30,
+    50
+  ],
+  "methods": [
+    "mean7",
+    "poisson22",
+    "nb22",
+    "lgb22"
+  ],
+  "config": {
+    "backend": "180ca63cee082b89f23b29eb048a04221c178e99",
+    "golden_cases": 369,
+    "service_parity_cases": 2048,
+    "matrix_sha256": "c255f84d25d7b2c18c90089321aa64a16ffb3ccf32e800c3cf3fac2ad7a43564",
+    "channel1_sha256": "1d4e444d6c780181abef834987664a239839e94a6d400cba00222ca611e7f280",
+    "seed": 19830921,
+    "delay_seconds": 300,
+    "push_p95_seconds": 0,
+    "coefficient": 20,
+    "peak_factor": 2,
+    "hysteresis": 0.001,
+    "auto_transfer": false,
+    "initial_stock": 4,
+    "cover_days": 3,
+    "reorder_every": 2
+  },
+  "checkpoint": "293691e1da2424431e6e6c7250a94a2743f0b09fe6e5b9d2093ddaeb190802bb",
+  "distinct_submissions": 95285566,
+  "go_service_cases": 18432,
+  "golden": 369,
+  "model_sha256": "d34764ee4bda6919cfa1924ef2090317107760d57526d9a8d22d6aaeafa58036",
+  "plan_sha256": "9325ee1474b6d5159368a189c45eda151268deb1b1549f9d8de8a90f24e42d55",
+  "overlay_sha256": "65d5182d1b15d010671155411d5fca64af9726e5187fcd9af75d099c5741d384",
+  "validation_sha256": "5605a97255e421150c94ee37b2a63c54fdb54a3dc68ea69f63e34a61457c4614",
+  "full_sha256": "50d854f2ca711c0d43c9ee37e9f60bbe60cede48f17f01671d6c7ce23725ac6d"
+}

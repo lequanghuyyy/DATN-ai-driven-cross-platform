@@ -1,0 +1,17 @@
+{
+  "models": 16,
+  "original_model_hash_matches": 4,
+  "max_prior_metric_error": 6.629696791549122e-12,
+  "max_abs_scipy_error": 1.5261125696497402e-12,
+  "base_fingerprints_and_label_histograms_match": true,
+  "weighted_pooling": true,
+  "csv_rows": 40,
+  "effect_rows": 160,
+  "product_sha256": "e0a9829764652cbea547a12bed5eb5d464130c1c6722ecb5d623fc89ac7bd904",
+  "checked_windows": 4422,
+  "max_abs_delta": 0.0,
+  "lookahead_changes": 0,
+  "normalized_float32_mismatches": 0,
+  "checked_groups": 10125,
+  "group_rows": 26756
+}

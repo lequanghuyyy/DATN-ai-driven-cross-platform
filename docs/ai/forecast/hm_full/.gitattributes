@@ -1,0 +1,16 @@
+# Preserve the exact byte sequences recorded in experiment checksums.
+cost_sensitivity/*.json -text whitespace=cr-at-eol
+cost_sensitivity/*.csv -text whitespace=cr-at-eol
+feature_*/*.json -text whitespace=cr-at-eol
+feature_*/*.csv -text whitespace=cr-at-eol
+lightgbm_walk/*.json -text whitespace=cr-at-eol
+lightgbm_walk/*.csv -text whitespace=cr-at-eol
+model*/*.json -text whitespace=cr-at-eol
+model*/*.csv -text whitespace=cr-at-eol
+simulation_four/*.json -text whitespace=cr-at-eol
+simulation_four/*.csv -text whitespace=cr-at-eol
+stock_mode_go/*.json -text whitespace=cr-at-eol
+stock_mode_go/*.csv -text whitespace=cr-at-eol
+model22_*/TABLES.md -text whitespace=cr-at-eol
+final/model/*.txt binary
+model22_r_k_bands/*.pdf binary

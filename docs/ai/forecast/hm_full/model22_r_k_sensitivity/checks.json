@@ -1,0 +1,25 @@
+{
+  "verified": true,
+  "probes": {
+    "all_A": 442,
+    "all_B": 442,
+    "last224_A": 432,
+    "last224_B": 432
+  },
+  "grid_rows": 72,
+  "tests_verified": 216,
+  "draws_each": 49999,
+  "sha256": {
+    "analyze.py": "b358258bb53aa75ed874a67068a986de3f01831b36b83374ad19e786ef0697c3",
+    "check.py": "84f2f79278a8e2cf425b701faf6ce0043b26300db8c081112a0a15872d9761aa",
+    "grid.csv": "6a0ff440e39a2136a0ae747db133cea84f5e87512c737d590846f66798c1d776",
+    "intervals.csv": "228ce3f16ca2697d6e23666d98f9089cc3f8c76753e1849caf0448ba30294e7f",
+    "PLAN.md": "c4f6ea7df5198e9256f58bf635836193222800e12bb4d335a6f94971bcaca221",
+    "README.md": "ce84aed4cc01ffcca3f89d16ada31315d2631307a54a79ffd1fcd84a54800aeb",
+    "results.json": "9e45c8e5a4937ce297f5d02208185818981d7ca514f46a5b97e8bee9a1371aba",
+    "segments.csv": "bc3c8f78718d2ad5115bae5fdb87ddae39d6cbfe9a22578dba59f95807d90ee2",
+    "TABLES.md": "686913f5b0d0203d48c87940ab522fd97eac75552fc35dc059975751730761da",
+    "tables.py": "2743c869a4c09a4046db72e16a8277856c1b703b2c563d50f28f6b7bd1e3730e",
+    "tests.csv": "24b3c37bd72c1d7c11eb60c077f3920c3d6b575df969c6d391b43738ef02c738"
+  }
+}

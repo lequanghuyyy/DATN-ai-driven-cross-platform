@@ -1,0 +1,24 @@
+{
+  "rows": 288,
+  "exact_p_matches": true,
+  "holm_matches": true,
+  "ci_max_error": 5.1514348342607263e-14,
+  "bootstrap": "explicit circular indices and frequency matrix",
+  "replicates": 49999,
+  "family_size": 42,
+  "main_and_secondary_separate": true,
+  "sha256": {
+    "comparisons.csv": "e402a1608d0d5b1901ea6fe559b84a861ac80f1ce59f1aefc193b1aea9c22715",
+    "daily_forecast.csv": "0cb6afb4ddbe6c27022317fa400eebfb4598bf6d2faa63715e69394a3a8d467d",
+    "daily_stock.csv": "1cc3db415c35a876440cb8180501ea7d51b55a89c800f1286027ad510627d737",
+    "forecast_checks.json": "d6aaf6fc61784e95ece4ca242642b61589c7304f4a761e03921884251e3ef758",
+    "inference.py": "6a5d7d06b724943b9154dae6bb086826119920afe06557492e5a99bb2f25212f",
+    "PLAN.md": "8c3d1a82fdafaa5c1eb4ba2bad8fa6b655e5ceac34fa15a8b727cf0adff85813",
+    "replay_models.py": "e78a7123c6e0db8c31068c58d25982fdf31e95ed8636bc39a4ce8a3910f40a1a",
+    "results.json": "2fc2e41ebe79c2bc0a0b9d50b6042b18825f27c0222d62cd36c38332fdd805d1",
+    "score_models.py": "109a0d5f9a0e928f43c640d1938c6bb17e85ce4342b9f4a7d3b94f28265db342",
+    "stock_checks.json": "2c6441e08e8ffc0c9b5e93e1d9ecb12e01e8104c793dea2c09ce62a449a179ab",
+    "stock_periods.json": "836968ce069fafba8e49df90aa2c15a0d51e64250238ff6d0c235b6085b151a8",
+    "verify.py": "054c3706d94ee98005b0f8941f4a096a5bceffd2c8178db23d57235ccbf6451d"
+  }
+}

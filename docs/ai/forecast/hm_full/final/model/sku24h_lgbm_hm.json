@@ -1,0 +1,75 @@
+{
+  "schema_version": "sku24h.lgbm.v1",
+  "family": "lgbm_poisson_nb2",
+  "columns": [
+    "log_mean7",
+    "log_mean28",
+    "log_lag1",
+    "log_lag7",
+    "share_sold28",
+    "log_periods",
+    "log_lag2",
+    "log_lag3",
+    "log_lag4",
+    "log_lag5",
+    "log_lag6",
+    "log_mean14",
+    "log_same_wd",
+    "log_std7",
+    "log_std28",
+    "log_max7",
+    "log_max28",
+    "nz7",
+    "days_since_sale",
+    "trend",
+    "log_ewm",
+    "weekday"
+  ],
+  "sha256": "730fc26c9c1357ed34653c1a870802236ccae3e551b0830ac37f9b4507c23e10",
+  "dispersion": {
+    "lgbm": [
+      -1.4166026587889797,
+      0.0
+    ],
+    "mean7": [
+      -0.08208188849227852,
+      -0.388882233345005
+    ],
+    "poisson": [
+      -0.19057625010148244,
+      -0.47121174253525694
+    ]
+  },
+  "meta": {
+    "label": "hm_x22_last_walk_f0",
+    "source": "hm",
+    "source_sha256": "61118756e6191205e6fde5fa82301036fa1c70ab07ed10f9bf11e625427c0c9e",
+    "train": [
+      "2018-09-27",
+      "2020-06-30",
+      41711454
+    ],
+    "validation": [
+      "2020-07-01",
+      "2020-07-28",
+      2699791
+    ],
+    "test": [
+      "2020-07-29",
+      "2020-09-22",
+      5625553
+    ],
+    "num_trees": 240,
+    "feature_dtype": "float32",
+    "input": "gbm_features unscaled; integer item counts",
+    "scaled_thresholds_per_column": [
+      227,
+      266,
+      872,
+      238,
+      280,
+      481
+    ],
+    "alpha": 0.24253659839174654
+  }
+}

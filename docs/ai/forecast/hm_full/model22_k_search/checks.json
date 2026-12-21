@@ -1,0 +1,37 @@
+{
+  "verified": true,
+  "days": 734,
+  "branches": 36,
+  "requests_each": 31788324,
+  "compared_policy_days_by_eligibility": 11744,
+  "period_rows": 612,
+  "circular_replicates_per_length": 49999,
+  "bootstrap_contrasts_verified": 24,
+  "source_files": {
+    "model22_significance/daily_stock.csv": "899fd116cb2873124b0fce6126a036739f1959df7c3968666ceeeae3b83fd784",
+    "model22_significance/inference.py": "8f4701dfba3fbe7bce56476e447af2d0402ceec6f291dbd45809e22fade3e69b",
+    "model22_cost_sensitivity/daily_k3.csv": "28cff16ad770aeaf2dd1b444c6677be318480e8ef207321163e7b8121c7e3ddd",
+    "model22_significance/paired_stock.py": "b8c8ff036fef88a78218edc14bacec28a34740498e51e78a738f85cf2de7924a",
+    "stock_mode_go/bridge_test.go": "97196df9b34e5f1d191077f7ff21a899647037463ee188a6fdf5e10fbf4ae999"
+  },
+  "sha256": {
+    "audit.py": "2a1dc4a9dbb40e610951096ed468c2e50d9a266cc5bcf3b66bcb9aacdbd410c3",
+    "batch_checks.json": "2b7a4977af5bd894b417ad0c04b03a7048d51238af66524b103668181bcd7fbd",
+    "batches.py": "fc6d76f3add551f6389e8fc7194cef3f4882a986dda5461bcd68e97937659f93",
+    "choose.py": "05e3274e04c56e2077311be12c654a4a7b2864431fd6bd60aba626130799e889",
+    "comparison.csv": "db21cb88502fb7a5896db0a64cfe06ec4d89ce4f0e92aae234ab02170587c3d7",
+    "daily_cold.csv": "69bce606aaf96f0f840cf8df411df1cab461bb63a2de560d23cd3e375b398f7a",
+    "daily_eligible.csv": "f8728ddfb5492200875d784217a03d21e372592ad34c47cf3120aa562c4ff267",
+    "evaluate.py": "a87feeb4077951e534f514c1786709884d55408d05b4f4bd8c280133313f49d8",
+    "grid_go.py": "176378974acdc0372c05342ef4c1702fbc5221c3aeaa81fa5f4ca4d9daf2c367",
+    "locked.json": "6f4a49537713a9c8eb065cc062d353a70f20f7db7a55ca5e77c31fd454d1a68f",
+    "periods.csv": "cb57a5b5b53bd8d1df122591bc69a3b15a58752758bcca6c2c5dcd0db44ce210",
+    "periods.json": "2e6904c5dd74e6f1d1fe30579325390c3d325211f043b49cc73d0fa65682f401",
+    "PLAN.md": "9325ee1474b6d5159368a189c45eda151268deb1b1549f9d8de8a90f24e42d55",
+    "replay_checks.json": "42742daeda937f6143d7cab738557325ce71456f1a724e8f13f4bde8dbc673fa",
+    "run_grid.py": "3d2f231b5e0ceba2d9de4d8891465450db499914a3cff3c7f5419a586429cae3",
+    "tests.csv": "fdfa6e251e8f91c9e2c2caf0b8bc1de91b2b0dcf80605624ccf70d0306b8851f",
+    "tests.json": "98a34d044f8a23547e28da6d63ac1c80a939c3c0bb52bdf1fa15fb25e2d2cccf",
+    "validation.csv": "ad347ff500e513c89767f816665af6d0a594eda1f2a95370084c4e43a9e4da7f"
+  }
+}

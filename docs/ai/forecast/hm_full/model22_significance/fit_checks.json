@@ -1,0 +1,9 @@
+{
+  "product_rows": 12288,
+  "unique_within_fold": 8551,
+  "objective_checks": 120,
+  "worst_objective_error": 1.1102230246251565e-15,
+  "numerical_gradients": 564,
+  "max_gradient_error": 2.7138896685485747e-09,
+  "max_training_gradient": 1.9748136249539416e-07
+}
