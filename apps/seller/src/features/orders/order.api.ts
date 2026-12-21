@@ -64,6 +64,8 @@ export interface OrderApiRow {
   channelId: string;
   shopId: string;
   reference: string;
+  dataOrigin?: ApiOrder['data_origin'];
+  dataBatch?: string;
   /** The channel's own order id, when it supplied one. Empty is not the same as absent. */
   externalId: string;
   /** `channel_code`, exactly as the write recorded it. Never mapped through a channel table
@@ -111,6 +113,8 @@ export function toOrderApiRow(order: ApiOrder): OrderApiRow {
     channelId: order.channel_id ?? '',
     shopId: order.shop_id ?? '',
     reference: order.reference,
+    dataOrigin: order.data_origin,
+    dataBatch: order.data_batch,
     externalId: order.external_id ?? '',
     channelCode: order.channel_code,
     manualPaymentConfirmationAllowed: order.manual_payment_confirmation_allowed ?? false,

@@ -1,3 +1,4 @@
+import { OrderOrigin } from './OrderOrigin';
 import { Fragment } from 'react';
 import { Button } from '../../../components/ui/Button';
 import { Card } from '../../../components/ui/Card';
@@ -80,7 +81,7 @@ export function OrderApiLedger(props: OrderApiLedgerProps) {
                   <tr className={cn('font-body text-body-sm hover:bg-surface-container-low/60', expanded ? 'bg-secondary-fixed/60' : null)}>
                     <td className="px-4 py-3"><Checkbox label={<span className="sr-only">Chọn {order.reference}</span>} checked={selectedIds.has(order.id)} onChange={() => onToggle(order.id)} /></td>
                     <td className="max-w-64 px-3 py-3">
-                      <strong className="block break-all text-on-surface">{order.reference}</strong>
+                      <strong className="block break-all text-on-surface">{order.reference}</strong><OrderOrigin order={order} />
                       <code className="block break-all font-mono text-[10px] text-graphite">{order.externalId || '—'}</code>
                       <div className="mt-2"><span className="inline-flex min-h-7 min-w-7 place-items-center rounded bg-carbon px-1.5 font-body text-[9px] font-bold text-pure-white">{channelName(order.channelCode)}</span></div>
                     </td>
@@ -120,7 +121,7 @@ export function OrderApiLedger(props: OrderApiLedgerProps) {
             <article key={order.id} className={cn('grid min-w-0 gap-4 rounded-card bg-surface-container-low p-4', expanded ? 'ring-2 ring-carbon' : null)}>
               <div className="flex min-w-0 items-start gap-3">
                 <Checkbox label={<span className="sr-only">Chọn {order.reference}</span>} checked={selectedIds.has(order.id)} onChange={() => onToggle(order.id)} />
-                <div className="min-w-0 flex-1"><strong className="block break-all font-body text-body-sm text-on-surface">{order.reference}</strong><span className="break-words font-body text-caption text-graphite">{channelName(order.channelCode)}</span></div>
+                <div className="min-w-0 flex-1"><strong className="block break-all font-body text-body-sm text-on-surface">{order.reference}</strong><OrderOrigin order={order} /><span className="break-words font-body text-caption text-graphite">{channelName(order.channelCode)}</span></div>
                 <StatusCell order={order} />
               </div>
               <div className="flex min-w-0 items-center justify-between gap-3"><span className="min-w-0 break-words font-body text-caption text-graphite">{order.customerName || 'Không có tên khách'}</span><strong className="shrink-0 font-display text-lg tabular-nums text-on-surface">{order.totalFormatted}</strong></div>

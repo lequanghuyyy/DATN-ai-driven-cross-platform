@@ -6524,6 +6524,9 @@ export interface components {
             returned_quantity?: number;
         };
         Order: {
+            /** @enum {string} */
+            data_origin?: "LIVE" | "HM_HISTORICAL" | "SIMULATED";
+            data_batch?: string;
             /** Format: uuid */
             id: string;
             reference: string;

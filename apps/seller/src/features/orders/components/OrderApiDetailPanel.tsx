@@ -1,3 +1,4 @@
+import { OrderOrigin } from './OrderOrigin';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { Button } from '../../../components/ui/Button';
 import { Card } from '../../../components/ui/Card';
@@ -32,6 +33,7 @@ export function OrderApiDetailPanel({ order, onOpenDetail }: { order: OrderApiRo
             <span className="font-body text-caption font-semibold uppercase tracking-wider text-graphite">
               {onOpenDetail ? 'Xem nhanh đơn hàng' : 'Thông tin đơn hàng'}
             </span>
+            <OrderOrigin order={order} />
             <div className="mt-1 flex items-center gap-2">
               <h2 className="font-display text-2xl font-bold text-on-surface">{order.reference}</h2>
               <CopyButton text={order.reference} label="Sao chép mã đơn hàng" />

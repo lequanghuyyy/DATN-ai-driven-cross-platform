@@ -4,6 +4,7 @@ package seed_test
 
 import (
 	"context"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/seed"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/testdb"
 	"testing"
@@ -42,6 +43,21 @@ func TestCanonicalHMAndLegacyIsolation(t *testing.T) {
 	}
 	if _, err = d.Pool.Exec(ctx, `INSERT INTO orders(reference,channel_code,item_count,total_minor) VALUES('hmhist:demo','hm-demo-b',1,100),('normal','pos',1,100)`); err != nil {
 		t.Fatal(err)
+	}
+	svc := orders.NewService(d.Pool)
+	result, err := svc.List(ctx, orders.ListParams{})
+	if err != nil || len(result.Orders) != 2 {
+		t.Fatalf("source list: %v", err)
+	}
+	for _, row := range result.Orders {
+		want := "LIVE"
+		if row.Reference == "hmhist:demo" {
+			want = "HM_HISTORICAL"
+		}
+		detail, err := svc.Get(ctx, row.ID)
+		if err != nil || row.DataOrigin != want || detail.DataOrigin != want || row.DataBatch != detail.DataBatch {
+			t.Fatalf("origin %s %s: %v", row.DataOrigin, detail.DataOrigin, err)
+		}
 	}
 	if seed.ValidateRuntime(ctx, d.Pool, false) == nil {
 		t.Fatal("mixed database accepted as live")

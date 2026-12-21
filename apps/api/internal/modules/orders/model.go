@@ -126,6 +126,8 @@ type Item struct {
 // Order carries money as integer minor units. Clients must not perform money
 // arithmetic in floating point; the minor unit is the smallest indivisible amount.
 type Order struct {
+	DataOrigin                       string                        `json:"data_origin,omitempty"`
+	DataBatch                        string                        `json:"data_batch,omitempty"`
 	ID                               string                        `json:"id"`
 	Reference                        string                        `json:"reference"`
 	ShopID                           *string                       `json:"shop_id,omitempty"`
