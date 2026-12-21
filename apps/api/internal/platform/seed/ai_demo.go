@@ -48,6 +48,8 @@ type AIDemoReport struct {
 
 // AIDemoOptions tune ApplyAIDemo.
 type AIDemoOptions struct {
+	// HMSimulated isolates H&M history and stock from existing channel listings.
+	HMSimulated bool
 	// TopVariants is how many best-selling variants are listed on the simulated channels (1-50).
 	TopVariants int
 	// Degrade, when it names a demo channel code, adds a burst of failed deliveries to that channel in the last half hour
@@ -91,6 +93,16 @@ func ApplyAIDemo(ctx context.Context, pool *pgxpool.Pool, environment string, op
 
 	if _, err := tx.Exec(ctx, `INSERT INTO shops (id, name, currency) VALUES ($1, 'Demo Shop', 'VND') ON CONFLICT (id) DO NOTHING`, aiDemoShopID); err != nil {
 		return AIDemoReport{}, fmt.Errorf("shop: %w", err)
+	}
+	if options.HMSimulated {
+		if len(options.Channels) != 0 || options.RetireSimulated || options.Degrade != "" || options.ResetToday {
+			return AIDemoReport{}, errors.New("--hm-simulated only accepts --variants and preserves published forecasts")
+		}
+		report, err := seedHMSimulator(ctx, tx, topVariants)
+		if err != nil {
+			return AIDemoReport{}, err
+		}
+		return report, tx.Commit(ctx)
 	}
 	demo := aiDemoChannels
 	if len(options.Channels) > 0 {

@@ -846,7 +846,10 @@ func (o *AllocationOrchestrator) validateAllocationPlan(ctx context.Context, pla
 		CASE c.code WHEN 'tiki' THEN EXISTS(SELECT 1 FROM tiki_listing_metadata tm JOIN tiki_connections tc ON tc.channel_id=tm.channel_id WHERE tm.listing_id=l.id AND tm.scope_generation=tc.generation AND tm.scope_verified_at IS NOT NULL AND tm.warehouse_id IS NOT NULL) WHEN 'shopify' THEN COALESCE(l.inventory_tracking_enabled AND l.external_inventory_item_id IS NOT NULL AND l.external_location_id IS NOT NULL,false)
 			WHEN 'woocommerce' THEN COALESCE(l.woocommerce_stock_managed,false)
 			WHEN 'ebay' THEN l.external_offer_id IS NOT NULL AND l.external_marketplace_id IS NOT NULL AND l.merchant_location_key IS NOT NULL
-			WHEN 'lazada' THEN COALESCE(l.external_verified_at IS NOT NULL AND l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL AND listing_identity_verified(l.id) AND l.quantity_basis='ats',false) ELSE false END,
+			WHEN 'lazada' THEN COALESCE(l.external_verified_at IS NOT NULL AND l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL AND listing_identity_verified(l.id) AND l.quantity_basis='ats',false)
+			ELSE c.environment='simulated' AND l.quantity_basis='ats' AND EXISTS (
+				SELECT 1 FROM simulated_channel_inventory si
+				WHERE si.listing_id=l.id AND si.channel_id=c.id AND si.external_sku=l.external_sku) END,
 		(l.external_verified_at IS NOT NULL AND listing_identity_verified(l.id)
 			AND (NULLIF(l.external_product_id,'') IS NOT NULL OR NULLIF(l.external_offer_id,'') IS NOT NULL OR NULLIF(l.external_listing_id,'') IS NOT NULL)
 			AND NOT EXISTS(SELECT 1 FROM shopify_mapping_issues x WHERE x.channel_id=l.channel_id AND x.external_variant_id=l.external_variant_id

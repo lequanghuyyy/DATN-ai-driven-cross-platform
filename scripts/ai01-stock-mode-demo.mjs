@@ -12,6 +12,7 @@
 // changes nothing without --apply (the default is a dry run that only prints the plan).
 //
 //   SMOKE_AUTH_EMAIL=... SMOKE_AUTH_PASSWORD=... node scripts/ai01-stock-mode-demo.mjs --apply
+//   --hm-simulated limits this scenario to shared H&M listings on hm-demo-a and hm-demo-b.
 //   options: --tight 3 (how many SKUs to squeeze)  --units 2 (stock left on each)  --base http://127.0.0.1:8080
 //
 // Before it: import the sales history up to yesterday and list the demo products (apps/api):
@@ -33,13 +34,16 @@ const base = String(option('base', process.env.SMOKE_BASE_URL || 'http://127.0.0
 const tight = Number(option('tight', 3));
 const units = Number(option('units', 2));
 const apply = flag('apply');
+const hmSimulated = flag('hm-simulated');
+const isHMSimulator = (item) => item.sku.startsWith('HM-') && item.channels.length === 2 &&
+  ['hm-demo-a', 'hm-demo-b'].every((code) => item.channels.some((c) => c.channel === code));
 
 if (!Number.isInteger(tight) || tight < 1 || tight > 20 || !Number.isInteger(units) || units < 1 || units > 50) {
   console.error('--tight must be 1-20 and --units 1-50');
   process.exit(2);
 }
 const host = new URL(base).hostname;
-if (!['127.0.0.1', 'localhost', '::1', '[::1]'].includes(host) && !flag('allow-remote')) {
+if (!['127.0.0.1', 'localhost', '::1', '[::1]'].includes(host) && (hmSimulated || !flag('allow-remote'))) {
   console.error(`Refusing to change stock on ${host}: this scenario is meant for a local demo. Pass --allow-remote to override.`);
   process.exit(2);
 }
@@ -66,58 +70,72 @@ function table(report) {
   console.log(['SKU'.padEnd(26), 'còn'.padStart(5), 'AI đoán'.padStart(8), 'đang dùng'.padEnd(11), 'AI gợi ý'.padEnd(11), 'lý do'].join('  '));
   for (const item of report.items) {
     console.log([
-      item.sku.padEnd(26), String(item.stock).padStart(5), (item.expected == null ? '—' : item.expected.toFixed(1)).padStart(8),
+      item.sku.padEnd(26), String(item.stock).padStart(5), (item.expected == null ? '—' : item.expected.toFixed(item.expected < 1 ? 4 : 2)).padStart(8),
       label[item.current_mode].padEnd(11), label[item.recommended_mode].padEnd(11), item.reason,
     ].join('  '));
   }
 }
 
-let report = await call('GET', '/api/v1/ai/stock-mode');
-if (report.setting.selected === 'off') {
-  console.error('Chế độ tồn kho đang tắt trong Cài đặt AI. Bật "Chỉ gợi ý" rồi chạy lại.');
-  process.exit(1);
-}
-if (report.items.length === 0) report = await call('POST', '/api/v1/ai/stock-mode/refresh');
-if (report.items.length === 0) {
-  console.error('Chưa có sản phẩm nào bán trên 2 đến 4 kênh. Chạy `dbtool seed-ai-demo` trước.');
-  process.exit(1);
-}
-console.log('TRƯỚC KHI BƠM DỮ LIỆU');
-table(report);
-
-// The best sellers with a forecast are the ones where running low matters; a product that hardly sells stays shared
-// whatever its stock.
-const targets = report.items
-  .filter((item) => item.expected != null && item.expected > 0 && item.stock > units)
-  .sort((a, b) => b.expected - a.expected)
-  .slice(0, tight);
-if (targets.length === 0) {
-  console.log(`\nKhông có sản phẩm nào vừa có dự báo vừa còn hơn ${units} cái. Không có gì để bơm.`);
-  process.exit(0);
-}
-
-console.log(`\nKẾ HOẠCH: hạ tồn của ${targets.length} sản phẩm bán chạy nhất xuống còn ${units} cái bán online`);
-for (const item of targets) console.log(`  ${item.sku}: ${item.stock} → ${units} (điều chỉnh ${units - item.stock})`);
-if (!apply) {
-  console.log('\nChạy thử: chưa thay đổi gì. Thêm --apply để thực hiện.');
-  process.exit(0);
-}
-
-for (const item of targets) {
-  // The adjustment is conditional on the version just read, so a sale that lands in between is not overwritten.
-  const snapshot = await call('GET', `/api/v1/inventory/${encodeURIComponent(item.sku)}`);
-  const delta = units - snapshot.online_budget;
-  if (delta >= 0) {
-    console.log(`  ${item.sku}: đã còn ${snapshot.online_budget} cái, bỏ qua`);
-    continue;
+async function run() {
+  let report = await call('GET', '/api/v1/ai/stock-mode');
+  if (report.setting.selected === 'off') {
+    console.error('Chế độ tồn kho đang tắt trong Cài đặt AI. Bật "Chỉ gợi ý" rồi chạy lại.');
+    process.exitCode = 1;
+    return;
   }
-  await call('POST', '/api/v1/inventory/adjust',
-    { sku: item.sku, delta, reason: 'AI-01 demo: kịch bản sắp hết hàng (dữ liệu giả lập)', expected_version: snapshot.version },
-    { 'Idempotency-Key': randomUUID() });
-  console.log(`  ${item.sku}: đã điều chỉnh ${delta} (ghi trong sổ tồn kho)`);
+  if (apply && (report.items.length === 0 || (hmSimulated && !report.items.some(isHMSimulator)))) {
+    report = await call('POST', '/api/v1/ai/stock-mode/refresh');
+  }
+  if (report.items.length === 0 || (hmSimulated && !report.items.some(isHMSimulator))) {
+    console.error('Chưa có sản phẩm nào bán trên 2 đến 4 kênh. Chạy `dbtool seed-ai-demo` trước.');
+    process.exitCode = 1;
+    return;
+  }
+  console.log('TRƯỚC KHI BƠM DỮ LIỆU');
+  table(report);
+
+  // The best sellers with a forecast are the ones where running low matters; a product that hardly sells stays shared
+  // whatever its stock.
+  const targets = report.items
+    .filter((item) => !hmSimulated || (isHMSimulator(item) && item.current_mode === 'shared' &&
+      !item.plan_id && item.status === 'in_effect' && item.reason === 'cost_rule'))
+    .filter((item) => item.expected != null && item.expected > 0 && item.stock > units)
+    .sort((a, b) => b.expected - a.expected)
+    .slice(0, tight);
+  if (targets.length === 0) {
+    console.log(`\nKhông có sản phẩm nào vừa có dự báo vừa còn hơn ${units} cái. Không có gì để bơm.`);
+    return;
+  }
+
+  console.log(`\nKẾ HOẠCH: hạ tồn của ${targets.length} sản phẩm bán chạy nhất xuống còn ${units} cái bán online`);
+  for (const item of targets) console.log(`  ${item.sku}: ${item.stock} → ${units} (điều chỉnh ${units - item.stock})`);
+  if (!apply) {
+    console.log('\nChạy thử: chưa thay đổi gì. Thêm --apply để thực hiện.');
+    return;
+  }
+
+  for (const item of targets) {
+    // The adjustment is conditional on the version just read, so a sale that lands in between is not overwritten.
+    const snapshot = await call('GET', `/api/v1/inventory/${encodeURIComponent(item.sku)}`);
+    if (hmSimulated && (snapshot.variant_id !== item.variant_id || snapshot.stock_mode !== 'shared' ||
+      snapshot.online_budget !== item.stock)) {
+      throw new Error(`Tồn của ${item.sku} đã thay đổi. Kiểm tra lại trước khi chạy demo.`);
+    }
+    const delta = units - snapshot.online_budget;
+    if (delta >= 0) {
+      console.log(`  ${item.sku}: đã còn ${snapshot.online_budget} cái, bỏ qua`);
+      continue;
+    }
+    await call('POST', '/api/v1/inventory/adjust',
+      { sku: item.sku, delta, reason: 'AI-01 demo: kịch bản sắp hết hàng (dữ liệu giả lập)', expected_version: snapshot.version },
+      { 'Idempotency-Key': randomUUID() });
+    console.log(`  ${item.sku}: đã điều chỉnh ${delta} (ghi trong sổ tồn kho)`);
+  }
+
+  report = await call('POST', '/api/v1/ai/stock-mode/refresh');
+  console.log('\nSAU KHI BƠM DỮ LIỆU VÀ TÍNH LẠI');
+  table(report);
+  console.log('\nMở tab "Tồn chung / chia riêng" trong Trợ lý AI để xem. Số tồn vừa tạo là dữ liệu giả lập cho buổi demo.');
 }
 
-report = await call('POST', '/api/v1/ai/stock-mode/refresh');
-console.log('\nSAU KHI BƠM DỮ LIỆU VÀ TÍNH LẠI');
-table(report);
-console.log('\nMở tab "Tồn chung / chia riêng" trong Trợ lý AI để xem. Số tồn vừa tạo là dữ liệu giả lập cho buổi demo.');
+await run();

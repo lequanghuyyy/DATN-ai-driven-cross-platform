@@ -70,7 +70,7 @@ Dữ liệu bán dùng để bơm demo (`seed-hm-history --sales .../sales_daily
 2. **Chia hàng:** chọn một trong 8 SKU, tạo đề xuất, xem trước. Với `--degrade shop-c`, shop-c bị loại và hàng dồn cho hai kênh còn lại.
 3. **Giám sát đồng bộ:** đổi giữa "Isolation Forest + luật" và "Độ trễ và tỉ lệ lỗi từng kênh".
 4. **Hàng đệm:** chọn "Động theo độ trễ đo thật"; gợi ý vẫn bằng 0 vì độ trễ đo được (khoảng 2 phút) chưa tới ngưỡng 60 phút của EX03.
-5. **Tồn chung / chia riêng:** nhập lịch sử với `--end <hôm qua> --replace --fill-gap` và chạy `seed-ai-demo --variants 8 --reset-today` (không thì dự báo hôm nay vẫn là bản cũ), mở tab, bấm "Tính lại"; với tồn đầu kỳ đủ 3 tuần bán, mọi sản phẩm được gợi ý tồn chung. Chạy `node scripts/ai01-stock-mode-demo.mjs --apply` (cần `SMOKE_AUTH_EMAIL`, `SMOKE_AUTH_PASSWORD` của tài khoản quản trị) để hạ tồn vài sản phẩm bán chạy xuống còn 2 cái qua API điều chỉnh tồn, rồi xem các dòng đó chuyển sang gợi ý chia riêng. Bấm "Vì sao?" để xem lý do. Với kênh mô phỏng, nút đổi chế độ báo "Chưa đổi được" (kênh chưa nối sàn thật). Chi tiết: `docs/ai/stock-mode/README.md`.
+5. **Tồn chung / chia riêng** dùng [quy trình demo hai kênh H&M](stock-mode/README.md#6-demo-hm-với-hai-kênh-mô-phỏng). Khởi tạo riêng với `seed-ai-demo --hm-simulated --variants 20` trên dữ liệu H&M mới. Luồng này cho phép xác nhận, gửi số tồn và đọc lại kết quả. Kịch bản ba kênh ở mục 1 phục vụ các màn hình phân bổ và giám sát. Hai kịch bản dùng các liên kết kênh khác nhau, hãy chọn một cho cùng bộ SKU.
 
 ## 4. Giới hạn của môi trường này (không phải của AI)
 

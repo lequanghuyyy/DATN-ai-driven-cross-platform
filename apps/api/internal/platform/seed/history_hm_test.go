@@ -5,6 +5,20 @@ import (
 	"time"
 )
 
+func TestRecentSalesUsesCalendarDaysAndKeepsAllRowsOnBoundary(t *testing.T) {
+	sales := []HistorySale{{Date: day("2020-09-21")}, {Date: day("2020-09-22")}, {Date: day("2020-09-19")}, {Date: day("2020-09-21")}}
+	got, err := recentSales(sales, 2)
+	if err != nil || len(got) != 3 || got[0].Date != sales[0].Date || got[1].Date != sales[1].Date || got[2].Date != sales[3].Date {
+		t.Fatalf("selected %+v, %v", got, err)
+	}
+	if all, err := recentSales(sales, 0); err != nil || len(all) != 4 {
+		t.Fatal("default must keep full history")
+	}
+	if _, err := recentSales(sales, -1); err == nil {
+		t.Fatal("invalid window accepted")
+	}
+}
+
 func day(s string) time.Time {
 	t, err := time.Parse("2006-01-02", s)
 	if err != nil {

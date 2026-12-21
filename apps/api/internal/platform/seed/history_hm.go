@@ -29,6 +29,9 @@ type HistorySale struct {
 
 // HistoryOptions controls ApplyHMHistory.
 type HistoryOptions struct {
+	// RecentDays limits imported source history before shifting or filling gaps.
+	// Each inserted order holds an advisory lock until the transaction commits.
+	RecentDays int
 	// End is the last day the shifted history should reach. Zero means yesterday (UTC).
 	End time.Time
 	// Replace deletes the orders this import wrote earlier (channel hm-history) before importing again.
@@ -142,6 +145,13 @@ func ApplyHMHistory(ctx context.Context, pool *pgxpool.Pool, environment string,
 		return HistoryReport{}, errors.New("demo history import is disabled outside development/test")
 	}
 	var report HistoryReport
+	sales, err := recentSales(sales, options.RecentDays)
+	if err != nil {
+		return report, err
+	}
+	if len(sales) == 0 {
+		return report, errors.New("empty history")
+	}
 	first, last := sales[0].Date, sales[0].Date
 	skus := map[string]bool{}
 	for _, sale := range sales {
@@ -238,6 +248,29 @@ JOIN products p ON p.id = pv.product_id`, refs, skuCol, units, prices, days); er
 		return report, fmt.Errorf("history items: %w", err)
 	}
 	return report, tx.Commit(ctx)
+}
+
+func recentSales(sales []HistorySale, days int) ([]HistorySale, error) {
+	if days < 0 || days > 36500 {
+		return nil, errors.New("--recent-days must be between 0 and 36500")
+	}
+	if days == 0 {
+		return sales, nil
+	}
+	var end time.Time
+	for _, s := range sales {
+		if s.Date.After(end) {
+			end = s.Date
+		}
+	}
+	start := end.AddDate(0, 0, 1-days)
+	var out []HistorySale
+	for _, s := range sales {
+		if !s.Date.Before(start) {
+			out = append(out, s)
+		}
+	}
+	return out, nil
 }
 
 // ApplyHMHistoryFile reads path and imports it.

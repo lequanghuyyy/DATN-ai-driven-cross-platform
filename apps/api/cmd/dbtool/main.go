@@ -178,6 +178,7 @@ func run(args []string) error {
 	}
 	if action == "seed-ai-demo" {
 		flags := flag.NewFlagSet("seed-ai-demo", flag.ContinueOnError)
+		hm := flags.Bool("hm-simulated", false, "use only H&M imports and two isolated simulator channels with readable stock")
 		top := flags.Int("variants", 8, "list this many best-selling variants on the simulated channels (1-50)")
 		degrade := flags.String("degrade", "", "add a burst of failed deliveries to this demo channel (shop-a, shop-b or shop-c) so the monitor has something to flag")
 		realChannels := flags.String("channels", "", "comma-separated codes of channels that are already connected (for example shopify,woocommerce); use them instead of the simulated channels")
@@ -192,12 +193,16 @@ func run(args []string) error {
 				codes = append(codes, code)
 			}
 		}
-		report, err := seed.ApplyAIDemo(ctx, pool, cfg.Env, seed.AIDemoOptions{TopVariants: *top, Degrade: *degrade, Channels: codes, RetireSimulated: *retire, ResetToday: *resetToday})
+		report, err := seed.ApplyAIDemo(ctx, pool, cfg.Env, seed.AIDemoOptions{TopVariants: *top, HMSimulated: *hm, Degrade: *degrade, Channels: codes, RetireSimulated: *retire, ResetToday: *resetToday})
 		if err != nil {
 			return errors.New("AI demo seed failed; nothing was changed: " + err.Error())
 		}
 		if *resetToday {
 			fmt.Printf("Today's 24-hour forecasts removed for the demo products: %d. They are computed again at the next pass (restart the API, or press \"Tính lại\" on the stock-mode tab).\n", report.Reset)
+		}
+		if *hm {
+			fmt.Printf("H&M simulator ready: %d variants, %d new listings on hm-demo-a and hm-demo-b, %d imported orders assigned using a 60/40 mix and %d synthetic delivery records.\n", report.Variants, report.Listings, report.Relabel, report.Jobs)
+			return nil
 		}
 		if len(codes) > 0 {
 			fmt.Printf("AI demo ready on %s: %d variants listed (%d listings); %d recent imported orders spread over those channels and %d invented delivery records written (synthetic data, not measurements).\n", strings.Join(codes, ", "), report.Variants, report.Listings, report.Relabel, report.Jobs)
@@ -290,6 +295,7 @@ func readPassword(stdin io.Reader, getenv func(string) string) (string, error) {
 func seedHMHistory(ctx context.Context, pool *pgxpool.Pool, environment string, args []string) error {
 	flags := flag.NewFlagSet("seed-hm-history", flag.ContinueOnError)
 	sales := flags.String("sales", "", "path to sales_daily.csv (date,sku,qty,orders,unit_price,returned_qty)")
+	days := flags.Int("recent-days", 0, "keep only this many calendar days from the end of the source file (0: all)")
 	end := flags.String("end", "", "last day the history should reach, YYYY-MM-DD (default: yesterday UTC)")
 	replace := flags.Bool("replace", false, "delete the previously imported history (channel hm-history) first")
 	fillGap := flags.Bool("fill-gap", false, "repeat the last days of the file so the history reaches --end (the shift is whole weeks, so up to 6 days would otherwise have no sales)")
@@ -297,9 +303,9 @@ func seedHMHistory(ctx context.Context, pool *pgxpool.Pool, environment string, 
 		return err
 	}
 	if *sales == "" {
-		return errors.New("usage: dbtool seed-hm-history --sales PATH [--end YYYY-MM-DD] [--replace] [--fill-gap]")
+		return errors.New("usage: dbtool seed-hm-history --sales PATH [--end YYYY-MM-DD] [--recent-days N] [--replace] [--fill-gap]")
 	}
-	options := seed.HistoryOptions{Replace: *replace, FillGap: *fillGap}
+	options := seed.HistoryOptions{Replace: *replace, FillGap: *fillGap, RecentDays: *days}
 	if *end != "" {
 		day, err := time.Parse("2006-01-02", *end)
 		if err != nil {

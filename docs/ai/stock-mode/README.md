@@ -139,43 +139,52 @@ Hai tệp `apps/ai/models/sku24h_lgbm_hm.txt` và `sku24h_lgbm_hm.json` đi cùn
 - Kiểm tra một kỳ mới với mô hình thật trên PostgreSQL dành riêng cho test. Cấu hình `APP_ENV=test`, các biến kết nối DB, `goose` và `AI01_TEST_FORECAST_URL` trỏ tới dịch vụ Python thử nghiệm. Tại `apps/api`, chạy `go test -tags=integration -count=1 -v ./internal/modules/ai -run '^TestStockModeReleaseWithPython$'`. Ca này yêu cầu nguồn công bố và nguồn của luật đều là `lgbm_nb`, cùng phiên bản, cùng dự báo và hệ số của luật bằng 5.
 - Kiểm thử hàng giữ lại và nguồn xác nhận bằng `go test -tags=integration -count=1 ./internal/modules/syncing -run '^TestStockAdvicePreservesHeldOnlineAndIdentifiesApproval$'`.
 
-## 6. Bơm dữ liệu giả để thử
+## 6. Demo H&M với hai kênh mô phỏng
 
-Cơ chế gồm ba bước, mỗi bước là một lệnh. Tất cả chỉ chạy ở môi trường `development`/`test`.
+Dùng cơ sở dữ liệu phát triển đã chạy migration `00154` và bật đồng bộ tồn kho. Khi đã có dữ liệu demo, vào **Trợ lý AI → Dự báo**, tìm `HM-` rồi chọn mã để xem lịch sử, số dự báo và đề xuất tồn kho. Xem mô hình thực tế ở cột **Cách tính** trong dạng bảng. Số thập phân biểu thị nhu cầu kỳ vọng. Chẳng hạn, dự báo 0,35 chiếc trong một ngày vẫn có thể đi kèm nhiều ngày không bán được chiếc nào.
 
-**Bước 1. Lịch sử bán hàng và kênh** (xem thêm `docs/ai/RUN_LOCAL.md`):
+### Chuẩn bị trên cơ sở dữ liệu phát triển mới
+
+Chạy từ `apps/api`. Thay đường dẫn và ngày kết thúc trước khi chạy. Chọn ngày liền trước ngày bắt đầu kỳ hiện tại theo mốc 08:00 giờ Việt Nam.
 
 ```bash
-cd apps/api
 go run ./cmd/dbtool seed-hm
-go run ./cmd/dbtool seed-hm-history --sales PATH/sales_daily.csv --end <hôm qua> --replace --fill-gap
+go run ./cmd/dbtool seed-hm-history --sales PATH/sales_daily.csv --end 2026-12-20 --recent-days 60 --fill-gap
 go run ./cmd/dbtool seed-hm-stock --weeks 3
-go run ./cmd/dbtool seed-ai-demo --variants 8 --reset-today
+go run ./cmd/dbtool seed-ai-demo --hm-simulated --variants 20
 ```
 
-- `--fill-gap`: lịch sử H&M được dời theo **số tuần chẵn** để giữ đúng thứ trong tuần, nên có thể thiếu tới 6 ngày cuối. Thiếu các ngày đó thì mọi cách dự báo đều hiểu là "hàng vừa ngừng bán" và đoán rất thấp. Lựa chọn này chép lại đúng các thứ đó của tuần liền trước để lịch sử chạy tới hôm qua. Ví dụ đo ngày 19/12/2026 trên sản phẩm bán chạy nhất: không lấp thì LightGBM đoán 1,6 cái/ngày trong khi trung bình 7 ngày là 11; có lấp thì 19,5 so với 16,2.
-- `--reset-today`: dự báo 24 giờ được chốt **một lần mỗi kỳ** (8:00 sáng) để sau này chấm điểm được, nên lịch sử bơm vào giữa ngày bình thường phải tới sáng hôm sau mới có tác dụng. Lựa chọn này xoá dự báo của kỳ đang chạy cho các sản phẩm demo, cùng các gợi ý chế độ tồn kho chưa được áp dụng, để lần tính tiếp theo dùng lịch sử mới. Gợi ý đã thành kế hoạch phân bổ được giữ nguyên. Chỉ dùng cho demo.
+- `--recent-days 60` chọn 60 ngày cuối của tệp trước khi dịch ngày. Cửa sổ dự báo chỉ dùng tối đa 28 ngày. Việc nhập gọn tránh vượt giới hạn khóa PostgreSQL khi mỗi đơn có một khóa riêng đến cuối giao dịch. Không truyền tùy chọn này thì lệnh đọc toàn bộ lịch sử.
+- Lịch sử được dịch theo tuần để giữ đúng thứ. `--fill-gap` chép từ tuần trước nếu còn trống tối đa 6 ngày cuối. `--replace` xóa lịch sử H&M đã nhập trước đó. Chỉ dùng khi chủ đích cần thay lịch sử trong môi trường demo. `seed-hm-stock` cấp tồn đầu kỳ cho các SKU H&M có số tồn bằng 0, chỉ chạy lúc khởi tạo.
+- `--hm-simulated` chỉ xét các đơn có tiền tố `hmhist:` của SKU `HM-`. Lệnh chọn SKU theo số bán 28 ngày gần nhất, tạo hai kênh mô phỏng riêng `hm-demo-a` và `hm-demo-b` và phân các đơn nhập gần đây theo tỷ trọng mục tiêu 60/40. Tỷ lệ thực tế phụ thuộc số lượng từng đơn. Độ trễ và kênh bán là dữ liệu giả lập.
+- Nửa đầu danh sách khởi tạo tồn chung, số còn lại chia riêng. Mỗi kênh lưu số tồn độc lập trong `simulated_channel_inventory`. Lệnh từ chối SKU có liên kết kênh bên ngoài và giữ nguyên số tồn cũng như dự báo đã công bố nếu chạy lại. Không kết hợp tùy chọn này với `--channels`, `--reset-today`, `--degrade` hoặc `--retire-simulated`.
+- Chờ tác vụ định kỳ hoặc bấm **Tính lại** tại **Tồn chung / chia riêng**. Dự báo cũ của kỳ đã công bố vẫn giữ nguyên. Nếu nâng cấp trong ngày, các SKU cũ có thể còn hiện Poisson đến kỳ kế tiếp. Dự báo mới dùng lựa chọn của shop, mặc định là LightGBM.
 
-**Bước 2. Tạo tình huống "sắp hết hàng".** Với tồn đầu kỳ đủ 3 tuần bán, mọi sản phẩm được gợi ý tồn chung. Kịch bản dưới đây hạ tồn của vài sản phẩm bán chạy nhất. Nó đi qua **API của chính sản phẩm** (điều chỉnh tồn có ghi sổ, rồi tính lại gợi ý), không ghi thẳng vào database:
+### Tạo tình huống và xác minh
+
+Từ thư mục gốc, cung cấp `SMOKE_AUTH_EMAIL` và `SMOKE_AUTH_PASSWORD` của tài khoản quản trị thử nghiệm qua môi trường. Lệnh đầu chỉ xem trước. Lệnh sau điều chỉnh tồn qua API, ghi sổ và tính lại gợi ý cho kỳ hiện tại.
 
 ```bash
-# chạy thử, chỉ in kế hoạch:
-SMOKE_AUTH_EMAIL=admin@demo.test SMOKE_AUTH_PASSWORD='...' node scripts/ai01-stock-mode-demo.mjs
-# thực hiện: hạ tồn 3 sản phẩm bán chạy nhất xuống còn 2 cái
-SMOKE_AUTH_EMAIL=admin@demo.test SMOKE_AUTH_PASSWORD='...' node scripts/ai01-stock-mode-demo.mjs --apply --tight 3 --units 2
+node scripts/ai01-stock-mode-demo.mjs --hm-simulated --tight 3 --units 2
+node scripts/ai01-stock-mode-demo.mjs --hm-simulated --tight 3 --units 2 --apply
 ```
 
-Kịch bản chỉ chạy với địa chỉ máy cục bộ (trừ khi thêm `--allow-remote`). Số tồn nó tạo ra là dữ liệu giả lập cho buổi demo; mọi thay đổi nằm trong sổ điều chỉnh tồn kho với lý do "AI-01 demo".
+Chờ đồng bộ điều chỉnh tồn hoàn tất rồi bấm **Tính lại** nếu số tồn từng kênh ở bản xem trước còn cũ. Xem lý do và lượng trước/sau. Duyệt một SKU hoặc một nhóm cụ thể, theo dõi **Đang cập nhật kênh → Đã đúng**. Mở màn hình kho để đối chiếu tồn thực tế. Khi chia riêng, tổng số trên hai kênh bằng lượng có thể bán trực tuyến. Khi để chung, mỗi kênh cùng hiển thị lượng đó. SKU hết hàng giữ nguyên chế độ. Chỉ số tồn thấp chưa đủ để kết luận phải chia riêng.
 
-**Bước 3. Xem kết quả** ở Trợ lý AI → tab “Tồn chung / chia riêng”. Bảng dưới là ví dụ lưu từ ngày 19/12/2026, dùng mô hình cũ và k = 20. Bản mới có thể cho gợi ý khác.
+### Lần chạy ngày 21/12/2026
 
-| Sản phẩm | Còn | AI đoán 24 giờ | AI gợi ý |
-|---|---|---|---|
-| 3 sản phẩm bị hạ tồn | 2 cái | 7,3 / 9,4 / 19,5 cái | Chia riêng ("sắp hết, dễ bán trùng") |
-| 3 sản phẩm còn nhiều | 10 / 23 / 148 cái | 2,5 / 4,9 / 3,8 cái | Tồn chung ("hàng còn nhiều") |
-| 2 sản phẩm hết hàng | 0 cái | 1,9 / 2,5 cái | Giữ nguyên chế độ đang dùng |
+- Đã nhập 120 sản phẩm, 183 biến thể, 1.710 đơn tổng hợp theo SKU và ngày với 4.806 đơn vị hàng. Có 134 SKU có lịch sử trong cửa sổ nhập. Dữ liệu từ ngày 17/10 đến 20/12, gồm 5 ngày lấp từ tuần trước.
+- Đối chiếu 20 SKU trên hai kênh mô phỏng. Cả 20 dùng `hm_x22_last_walk_f0`, hệ số 5. Chạy lại từ lịch sử đơn cho kết quả khớp cả giá trị trung bình lẫn P10, P50 và P90.
+- Chủ động tạo tình huống bằng cách điều chỉnh tồn. Đã xác nhận chuyển đổi qua web, chờ kế hoạch hoàn thành và đọc lại từng kênh.
 
-Lưu ý: khi dự báo thấp (dưới khoảng 2 cái/ngày) thì dù chỉ còn 2 cái, luật vẫn chọn tồn chung, vì trong 5 đến 7 phút trễ gần như không thể có hai đơn cùng lúc. Muốn thấy nhiều sản phẩm cần chia riêng hơn mà không đổi tồn: tăng độ trễ trong cài đặt (ví dụ 60 phút).
+| SKU | Tồn bán online | Dự báo 24 giờ | Trước | Kết quả |
+|---|---:|---:|---|---|
+| HM-768931-BLACK | 2 | 15,0051 | Tồn chung 2 và 2 | Chia riêng 1 và 1 |
+| HM-543548-BLACK | 14 | 0,3479 | Chia riêng 7 và 7 | Tồn chung 14 và 14 |
+| HM-543548-DARK-GREY | 15 | 0,5161 | Chia riêng 8 và 7 | Tồn chung 15 và 15 |
+| HM-768931-GREY | 0 | 1,1236 | Tồn chung 0 và 0 | Giữ nguyên, không có nút duyệt |
+
+Đây là kiểm thử chức năng trên kênh mô phỏng. Độ chính xác dự báo và hiệu quả kinh doanh cần được đánh giá riêng. Kiểm thử tích hợp có thể chạy lại tại `apps/api` trên PostgreSQL thử nghiệm bằng `go test -tags=integration -count=1 ./internal/modules/syncing -run '^TestHMStockModeSimulatorRoundTrip$'`.
 
 ## 7. Kết quả lịch sử cho phiên bản cũ dùng k = 20
 
