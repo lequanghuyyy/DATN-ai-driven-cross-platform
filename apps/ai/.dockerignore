@@ -1,0 +1,16 @@
+**
+!requirements-serve.txt
+!forecast/
+!forecast/*.py
+!forecast/sku24h/
+!forecast/sku24h/*.py
+!forecast/sku24h/dispersion_hm.json
+!sync_health/
+!sync_health/*.py
+!artifacts/forecast/shop-hm/manifest.json
+!artifacts/sync_health/iforest.json
+!artifacts/sync_health/iforest.joblib
+!models/sku24h_hm.json
+!models/sku24h_lgbm_hm.json
+!models/sku24h_lgbm_hm.txt
+**/__pycache__/

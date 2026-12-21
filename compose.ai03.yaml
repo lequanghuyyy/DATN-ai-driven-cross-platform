@@ -2,7 +2,56 @@
 include:
   - apps/ai/sku_matching/compose.matcher.yml
 
+x-ai-service: &ai-service
+  pull_policy: build
+  networks: [ai-internal]
+  read_only: true
+  tmpfs: ["/tmp:size=32m,mode=1777"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
 services:
+  forecast:
+    <<: *ai-service
+    build:
+      context: ./apps/ai
+      target: forecast
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import json, sys, urllib.request
+          with urllib.request.urlopen("http://127.0.0.1:8092/health", timeout=3) as r:
+              h = json.load(r)
+          # Mean7 keeps the API available if the optional trained models fail to load.
+          sys.exit(0 if h["status"] == "ok" and "mean7" in h["sku24h_methods"] else 1)
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+  sync-health:
+    <<: *ai-service
+    build:
+      context: ./apps/ai
+      target: sync-health
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import json, sys, urllib.request
+          with urllib.request.urlopen("http://127.0.0.1:8091/health", timeout=3) as r:
+              h = json.load(r)
+          sys.exit(0 if h["status"] == "ok" and h["detector"] == "iforest" else 1)
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+
   # Plain 'compose up' must pick up new migrations, routes and Seller assets
   # even on machines with pre-AI03 images. BuildKit reuses unchanged layers.
   migrate:
@@ -19,10 +68,14 @@ services:
       ONBOARDING_IMAGE_HOSTS: ${ONBOARDING_IMAGE_HOSTS:-}
       ONBOARDING_CHECKOUT_ORIGIN: ${ONBOARDING_CHECKOUT_ORIGIN:-}
       ONBOARDING_CHECKOUT_KEY: ${ONBOARDING_CHECKOUT_KEY:-}
+      AI_LOCAL_URL: http://forecast:8092
+      AI_SYNC_HEALTH_URL: http://sync-health:8091
       SKU_MATCHER_URL: http://sku-matcher:8092
       SKU_MATCHER_API_KEY: ${SKU_MATCHER_API_KEY:?Run node scripts/setup.mjs --ai03}
-    networks: [default, matcher-internal]
+    networks: [default, matcher-internal, ai-internal]
     depends_on:
+      forecast: {condition: service_healthy}
+      sync-health: {condition: service_healthy}
       sku-matcher: {condition: service_healthy}
       ai03-access: {condition: service_completed_successfully}
 
@@ -44,3 +97,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     restart: "no"
+
+networks:
+  ai-internal:
+    internal: true

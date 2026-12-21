@@ -5,6 +5,7 @@ package lazada
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -18,6 +19,42 @@ import (
 )
 
 type aliasLazadaHTTP func(*http.Request) (*http.Response, error)
+
+func TestAIStockModeDoesNotConfirmStaleLazadaPoll(t *testing.T) {
+	ctx := context.Background()
+	d := testdb.New(t)
+	f := testfixtures.NewAlias(t, d.Pool, "lazada", "")
+	f.Activate(t)
+	a := InventoryAdapter{Pool: d.Pool}
+	state := inventoryListing{ListingID: f.Listing, ChannelID: f.Channel, ExternalSKU: f.ExternalSKU}
+	planID := testfixtures.ID(t, d.Pool, `INSERT INTO allocation_plans
+		(variant_id,core_version,base_allocation_revision,allocation_revision,available_to_sell,
+		online_budget,pos_remaining,policy_type,status,can_execute)
+		VALUES($1::uuid,1,0,1,20,20,0,'equal','applying',true) RETURNING id::text`, f.Variant)
+	testfixtures.SQL(t, d.Pool, `INSERT INTO allocation_plan_items
+		(plan_id,listing_id,channel_id,channel_code,external_sku,current_allocation_state,planned_state,
+		currently_participating,will_participate,platform_product_exists,published,publication_state,
+		inventory_tracking_ready,inventory_write_enabled,mapping_verified,ready_to_sell,reported_quantity,
+		preflight_observed_quantity,proposed_quantity,delta_basis,can_execute)
+		VALUES($1,$2,$3,'lazada',$4,'participating','continuing',true,true,true,true,'published',
+		true,true,true,true,3,3,5,'reported',true)`, planID, f.Listing, f.Channel, f.ExternalSKU)
+	stepID := testfixtures.ID(t, d.Pool, `INSERT INTO allocation_execution_steps
+		(plan_id,listing_id,direction,status,before_quantity,target_quantity)
+		VALUES($1,$2,'increase','in_progress',3,5) RETURNING id::text`, planID, f.Listing)
+	req := syncing.PushRequest{EventID: stepID, ListingID: f.Listing, Quantity: 5, VariantID: f.Variant, AllocationRevision: 1}
+	for _, source := range []string{"system", "ai_auto", "ai_seller", "manual"} {
+		testfixtures.SQL(t, d.Pool, "UPDATE allocation_plans SET preview_source=$2 WHERE id=$1", planID, source)
+		manual, err := a.manuallyConfirmedStep(ctx, req, 3)
+		if err != nil || manual != (source == "manual") {
+			t.Fatalf("source=%s manual=%t err=%v", source, manual, err)
+		}
+		var deferred *syncing.DeferredError
+		err = a.safeToIncrease(ctx, state, manual)
+		if (manual && err != nil) || (!manual && !errors.As(err, &deferred)) {
+			t.Fatalf("source=%s stale order poll result: %v", source, err)
+		}
+	}
+}
 
 func (f aliasLazadaHTTP) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 func TestAliasLazadaInventoryNativeTarget(t *testing.T) {
