@@ -222,6 +222,7 @@ type AllocationPlan struct {
 	PosActorUserID     pgtype.UUID `json:"pos_actor_user_id"`
 	MembershipRevision int64       `json:"membership_revision"`
 	HeldOnline         int64       `json:"held_online"`
+	PreviewSource      string      `json:"preview_source"`
 }
 
 type AllocationPlanItem struct {

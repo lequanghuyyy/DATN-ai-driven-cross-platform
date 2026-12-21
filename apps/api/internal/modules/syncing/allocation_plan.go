@@ -30,6 +30,7 @@ type AllocationPreviewRequest struct {
 	DesiredPOSQuota *int64                `json:"desired_pos_quota,omitempty"`
 	ActorUserID     string                `json:"-"`
 	Interactive     bool                  `json:"-"`
+	StockModeAdvice bool                  `json:"-"`
 	automaticCore   bool
 	checkOnly       bool
 	// WorkflowID tags the persisted plan with the coordinated publication workflow that asked
@@ -38,6 +39,21 @@ type AllocationPreviewRequest struct {
 	// WorkflowGeneration makes plan creation idempotent across worker restarts while allowing
 	// an explicit retry to create a later immutable plan for the same workflow and variant.
 	WorkflowGeneration int `json:"workflow_generation,omitempty"`
+}
+
+// A seller approving a mode recommendation did not review a per-listing stock read.
+// Only the manual allocation screen provides that confirmation.
+func (r AllocationPreviewRequest) previewSource() string {
+	switch {
+	case r.StockModeAdvice && r.Interactive && r.ActorUserID != "":
+		return "ai_seller"
+	case r.StockModeAdvice:
+		return "ai_auto"
+	case r.Interactive:
+		return "manual"
+	default:
+		return "system"
+	}
 }
 
 type AllocationAdjustment struct {
@@ -386,7 +402,8 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 		}
 	}
 	allocationBudget := plan.OnlineBudget
-	if request.automaticCore || (request.Adjustment == nil && request.Weights == nil) {
+	// Advice may change the weights, but it never releases units held by the seller.
+	if request.automaticCore || request.StockModeAdvice || (request.Adjustment == nil && request.Weights == nil) {
 		plan.HeldOnline = min(heldOnline, allocationBudget)
 		allocationBudget -= plan.HeldOnline
 	}
@@ -578,7 +595,7 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 				item.Issues = append(item.Issues, "CORE_VARIANT_INACTIVE")
 			}
 		}
-		if !request.Interactive && listing.channelCode == "lazada" && willParticipate &&
+		if request.previewSource() != "manual" && listing.channelCode == "lazada" && willParticipate &&
 			(!listing.reported.Valid && item.ProposedQuantity > 0 ||
 				listing.reported.Valid && item.ProposedQuantity > listing.reported.Int64) {
 			var recentOrderPoll bool
@@ -662,12 +679,12 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 	err = tx.QueryRow(ctx, `INSERT INTO allocation_plans
 		(variant_id,core_version,membership_revision,base_allocation_revision,allocation_revision,available_to_sell,pos_revision,pos_expected_revision,
 		 pos_remaining,online_budget,pos_target_mode,pos_target_quota,pos_target_explicit,pos_actor_user_id,
-		 policy_type,policy_weights,status,can_execute,issues,publication_workflow_id,publication_workflow_generation,held_online)
-		VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$7,$8,$9,$10,$11,$12,NULLIF($13,'')::uuid,$14,$15::jsonb,'projected',$16,$17::jsonb,NULLIF($18,'')::uuid,$19,$20)
+		 policy_type,policy_weights,status,can_execute,issues,publication_workflow_id,publication_workflow_generation,held_online,preview_source)
+		VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$7,$8,$9,$10,$11,$12,NULLIF($13,'')::uuid,$14,$15::jsonb,'projected',$16,$17::jsonb,NULLIF($18,'')::uuid,$19,$20,$21)
 		RETURNING id::text,created_at`, request.VariantID, plan.CoreVersion, plan.MembershipRevision, baseRevision, allocationRevision,
 		plan.AvailableToSell, plan.POSRevision, plan.PlannedPOSRemaining, plan.OnlineBudget,
 		string(plan.DesiredPOSMode), plan.DesiredPOSQuota, request.DesiredPOSMode != nil, request.ActorUserID,
-		policyType, weightsJSON, plan.CanExecute, issuesJSON, request.WorkflowID, request.WorkflowGeneration, plan.HeldOnline).Scan(&plan.ID, &createdAt)
+		policyType, weightsJSON, plan.CanExecute, issuesJSON, request.WorkflowID, request.WorkflowGeneration, plan.HeldOnline, request.previewSource()).Scan(&plan.ID, &createdAt)
 	if err != nil {
 		return AllocationPlanPreview{}, err
 	}

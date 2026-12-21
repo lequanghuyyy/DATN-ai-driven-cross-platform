@@ -341,6 +341,7 @@ func (a *InventoryAdapter) manuallyConfirmedStep(ctx context.Context, req syncin
 		WHERE s.id::text=$1 AND s.listing_id=$2::uuid AND s.status='in_progress'
 		AND s.target_quantity=$3 AND p.variant_id=$4::uuid AND p.allocation_revision=$5
 		AND p.status='applying' AND p.plan_kind='reallocation' AND p.publication_workflow_id IS NULL
+		AND p.preview_source='manual'
 		AND s.before_quantity=$6 AND i.reported_quantity=$6 AND i.preflight_observed_quantity=$6)`,
 		req.EventID, req.ListingID, req.Quantity, req.VariantID, req.AllocationRevision, observed).Scan(&confirmed)
 	return confirmed, err

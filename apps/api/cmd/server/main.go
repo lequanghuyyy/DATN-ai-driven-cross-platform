@@ -639,7 +639,7 @@ func run(logger *slog.Logger) error {
 		// one, then started on the same orchestrator, which pushes and reads back every channel.
 		deps.AI.WithStockModeApplier(func(ctx context.Context, variantID string, listingIDs []string, mode string, weights map[string]int64, actor string) (string, error) {
 			plan, err := previewer.PreviewAllocation(ctx, syncing.AllocationPreviewRequest{VariantID: variantID, ListingIDs: listingIDs,
-				StockMode: mode, Weights: weights, ActorUserID: actor, Interactive: true})
+				StockMode: mode, Weights: weights, ActorUserID: actor, Interactive: actor != "", StockModeAdvice: true})
 			switch {
 			case errors.Is(err, syncing.ErrAllocationPlanConflict), errors.Is(err, syncing.ErrValidation):
 				return "", aimod.ErrSKUStale

@@ -176,6 +176,40 @@ func smProposed(plan AllocationPlanPreview) map[string]int64 {
 	return out
 }
 
+func TestStockAdvicePreservesHeldOnlineAndIdentifiesApproval(t *testing.T) {
+	f := newSMFixture(t)
+	f.service.WithAllocationReader(f.adapter)
+	f.execute(t, f.preview(t, AllocationPreviewRequest{StockMode: StockModeShared}))
+	smExec(t, f.db, "UPDATE variant_allocation_state SET held_online=2 WHERE variant_id=$1::uuid", smVariant)
+	checkSource := func(plan AllocationPlanPreview, want string) {
+		t.Helper()
+		var source string
+		err := f.db.Pool.QueryRow(context.Background(), "SELECT preview_source FROM allocation_plans WHERE id=$1::uuid", plan.ID).Scan(&source)
+		if err != nil || source != want || plan.HeldOnline != 2 {
+			t.Fatalf("source=%q want=%q held=%d err=%v", source, want, plan.HeldOnline, err)
+		}
+	}
+	split := f.preview(t, AllocationPreviewRequest{StockMode: StockModeSplit, StockModeAdvice: true,
+		Weights: map[string]int64{"shopify": 2, "ebay": 1}})
+	checkSource(split, "ai_auto")
+	f.execute(t, split)
+	if a, b := f.remote(t); a+b != smStock-2 || a <= b {
+		t.Fatalf("split sent %d and %d, expected five weighted units", a, b)
+	}
+	var seller string
+	if err := f.db.Pool.QueryRow(context.Background(), `INSERT INTO users(email,password_hash,role)
+		VALUES('seller@ai01.invalid',repeat('x',60),'ADMIN') RETURNING id::text`).Scan(&seller); err != nil {
+		t.Fatal(err)
+	}
+	shared := f.preview(t, AllocationPreviewRequest{StockMode: StockModeShared, StockModeAdvice: true, ActorUserID: seller, Interactive: true})
+	checkSource(shared, "ai_seller")
+	f.execute(t, shared)
+	if a, b := f.remote(t); a != smStock-2 || b != smStock-2 {
+		t.Fatalf("shared sent %d and %d, expected five on each channel", a, b)
+	}
+	checkSource(f.preview(t, AllocationPreviewRequest{StockMode: StockModeSplit, Interactive: true}), "manual")
+}
+
 func TestSharedStockModeShowsFullStockEverywhereAndFollowsTheCore(t *testing.T) {
 	f := newSMFixture(t)
 	ctx := context.Background()
