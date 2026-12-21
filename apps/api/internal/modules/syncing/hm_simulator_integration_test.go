@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/seed"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/testdb"
 )
@@ -45,6 +47,33 @@ func TestHMStockModeSimulatorRoundTrip(t *testing.T) {
 		JOIN channels c ON c.id=l.channel_id WHERE c.environment='simulated' GROUP BY variant_id`).Scan(&variant, &ids); err != nil {
 		t.Fatal(err)
 	}
+	var variantID pgtype.UUID
+	if err := variantID.Scan(variant); err != nil {
+		t.Fatal(err)
+	}
+	assertReady := func(want int) {
+		t.Helper()
+		listings, err := dbgen.New(d.Pool).VariantSKUTransferListings(ctx, variantID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := 0
+		for _, l := range listings {
+			if l.InSync {
+				got++
+			}
+		}
+		if got != want {
+			t.Fatalf("verified HM listings %d, want %d", got, want)
+		}
+	}
+	assertReady(2)
+	smExec(t, d, `UPDATE channel_listings SET reported_quantity=NULL,reported_at=NULL WHERE id=$1::uuid`, ids[0])
+	assertReady(1)
+	smExec(t, d, `UPDATE channel_listings SET reported_quantity=target_quantity,reported_at=now(),external_verified_at=NULL WHERE id=$1::uuid`, ids[0])
+	assertReady(1)
+	smExec(t, d, `UPDATE channel_listings SET external_verified_at=now() WHERE id=$1::uuid`, ids[0])
+	assertReady(2)
 	sim := NewSimulator(d.Pool)
 	adapter := NewAdapterRouter(d.Pool, sim, sim, nil)
 	resync := NewInventoryResyncService(d.Pool, adapter).WithAllocationReader(adapter)

@@ -226,6 +226,11 @@ SELECT l.id::text AS listing_id, c.code AS channel_code, c.status AS channel_sta
        COALESCE(l.target_quantity, -1)::bigint AS quota,
        (l.target_quantity IS NOT NULL AND l.listed AND l.allocation_state='participating'
         AND c.status='connected'
+        AND (NOT EXISTS (SELECT FROM hm_catalog_items h WHERE h.variant_id=l.variant_id)
+             OR (l.external_verified_at IS NOT NULL AND l.target_version IS NOT NULL
+                 AND l.reported_quantity IS NOT NULL AND l.reported_at IS NOT NULL
+                 AND l.pushed_quantity IS NOT NULL AND l.pushed_version IS NOT NULL
+                 AND l.pushed_version=l.target_version))
         AND (l.reported_quantity IS NULL OR l.reported_quantity=l.target_quantity)
         AND (l.pushed_quantity IS NULL OR l.pushed_quantity=l.target_quantity)
         AND COALESCE(l.target_version, 0) = COALESCE(b.version, 0)
