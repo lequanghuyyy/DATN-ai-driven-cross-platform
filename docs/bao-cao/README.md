@@ -7,6 +7,8 @@
 | `Bao-cao-tot-nghiep.docx` | Bản báo cáo duy nhất mà cả nhóm cùng sửa |
 | `NOI_DUNG_DA_CAT.md` | Nguyên văn mọi đoạn đã cắt hoặc rút gọn, để đối chiếu |
 | `quy-dinh/` | Hướng dẫn, quy định trình bày và template của khoa |
+| `HUONG_DAN_NOP_DATN.md` | Hướng dẫn nộp bài theo email của Khoa ngày 25/11/2026, kèm checklist |
+| `poster/` | Poster phản biện (.pptx) làm từ mẫu của Khoa, nộp lên ELIT |
 
 Bản trước đợt sửa (20/12/2026) vẫn còn trong lịch sử git, ở commit `docs(bao-cao): add the team's report…`. Để xem bản đó, chạy `git log -- docs/bao-cao/Bao-cao-tot-nghiep.docx`.
 
@@ -32,6 +34,9 @@ Các phần đã làm trong đợt sửa:
 
 ## Việc còn lại
 
+- [ ] **Hạn chót hết 27/12/2026, không gia hạn.** Nộp bản cứng tại Văn phòng Khoa và nộp đủ trên hệ thống KLTN lẫn ELIT. Chi tiết ở `HUONG_DAN_NOP_DATN.md`.
+- [ ] Báo cáo **in 2 mặt**, 3 quyển, bìa giấy cứng trắng (theo email của Khoa). Trước khi in, bật lề đối xứng: lề trong 3,5 cm, lề ngoài 2 cm.
+- [ ] Xem lại poster trong `poster/`. Mã QR trỏ tới repo này nên repo phải được public trước buổi phản biện.
 - [ ] **Huy:** chạy lại các thí nghiệm đồng bộ. Số liệu hiện có là của bản ngày 20/10/2026, đã cũ.
 - [ ] **Huy:** đọc `NOI_DUNG_DA_CAT.md` để xem lại các phần đã cắt.
 - [ ] **Huy:** đối chiếu nội dung phần đồng bộ với code.
