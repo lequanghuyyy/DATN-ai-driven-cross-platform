@@ -42,6 +42,7 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/safeimage"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/seed"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/transport"
 )
 
@@ -84,6 +85,13 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	defer pool.Close()
+	hmDemo, err := seed.DemoEnabled(cfg)
+	if err != nil {
+		return err
+	}
+	if err := seed.ValidateRuntime(signals, pool, hmDemo); err != nil {
+		return err
+	}
 	// This worker owns only session/staging/audit state. Register reviewed read-only
 	// adapters here; sources without an adapter retain ADAPTER_NOT_READY.
 	var onboardingService *onboarding.SessionService

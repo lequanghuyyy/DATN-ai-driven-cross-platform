@@ -78,6 +78,11 @@ type AIDemoOptions struct {
 // marked as imported history, and it writes no stock and no sync event. It exists so a reviewer can see the allocation
 // proposal on data with a real, uneven channel mix; the split itself is invented, which the demo says plainly.
 func ApplyAIDemo(ctx context.Context, pool *pgxpool.Pool, environment string, options AIDemoOptions) (AIDemoReport, error) {
+	if options.HMSimulated {
+		if err := checkHistoryTarget(ctx, pool, environment); err != nil {
+			return AIDemoReport{}, err
+		}
+	}
 	topVariants := options.TopVariants
 	if environment != "development" && environment != "test" {
 		return AIDemoReport{}, ErrAIDemoRefused
@@ -91,6 +96,15 @@ func ApplyAIDemo(ctx context.Context, pool *pgxpool.Pool, environment string, op
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 
+	if !options.HMSimulated {
+		var hm bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM hm_catalog_items) OR EXISTS(SELECT FROM orders WHERE reference LIKE 'hmhist:%')`).Scan(&hm); err != nil {
+			return AIDemoReport{}, err
+		}
+		if hm {
+			return AIDemoReport{}, errors.New("H&M cannot be seeded on connected channels")
+		}
+	}
 	if _, err := tx.Exec(ctx, `INSERT INTO shops (id, name, currency) VALUES ($1, 'Demo Shop', 'VND') ON CONFLICT (id) DO NOTHING`, aiDemoShopID); err != nil {
 		return AIDemoReport{}, fmt.Errorf("shop: %w", err)
 	}

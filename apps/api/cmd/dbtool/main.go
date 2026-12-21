@@ -32,11 +32,11 @@ func main() {
 
 func run(args []string) error {
 	if len(args) < 1 {
-		return errors.New("usage: dbtool up|status|version|seed|seed-hm|seed-hm-history|seed-hm-stock|seed-channels|seed-ai-demo|verify-shopify-sandbox [--allow-writes]|reset-demo-stock --confirm-destructive|down --confirm-destructive")
+		return errors.New("usage: dbtool up|status|version|import-hm-catalog|init-hm-demo|seed|seed-hm|seed-hm-history|seed-hm-stock|seed-channels|seed-ai-demo|verify-shopify-sandbox [--allow-writes]|reset-demo-stock --confirm-destructive|down --confirm-destructive")
 	}
 	action := args[0]
 	switch action {
-	case "up", "status", "version", "seed", "seed-hm", "seed-hm-history", "seed-hm-stock", "seed-channels", "seed-ai-demo", "verify-shopify-sandbox", "create-user", "reset-demo-stock", "down":
+	case "up", "status", "version", "import-hm-catalog", "init-hm-demo", "seed", "seed-hm", "seed-hm-history", "seed-hm-stock", "seed-channels", "seed-ai-demo", "verify-shopify-sandbox", "create-user", "reset-demo-stock", "down":
 	default:
 		return errors.New("unsupported database action")
 	}
@@ -67,7 +67,7 @@ func run(args []string) error {
 			return nil
 		}
 	}
-	if !destructive && action != "create-user" && action != "seed-hm-history" && action != "seed-hm-stock" &&
+	if !destructive && action != "import-hm-catalog" && action != "create-user" && action != "seed-hm-history" && action != "seed-hm-stock" &&
 		action != "verify-shopify-sandbox" && action != "seed-ai-demo" && len(args) != 1 {
 		return errors.New("unexpected database command argument")
 	}
@@ -89,6 +89,38 @@ func run(args []string) error {
 		return err
 	}
 	defer pool.Close()
+	if action == "import-hm-catalog" {
+		if len(args) != 4 || args[1] != "--confirm-catalog" {
+			return errors.New("usage: dbtool import-hm-catalog --confirm-catalog ADMIN_ID IMAGE_DIRECTORY")
+		}
+		if err := seed.ValidateRuntime(ctx, pool, false); err != nil {
+			return err
+		}
+		var admin string
+		if err := pool.QueryRow(ctx, `SELECT id::text FROM users WHERE id=$1::uuid AND role='ADMIN' AND is_active`, args[2]).Scan(&admin); err != nil {
+			return errors.New("expected active administrator")
+		}
+		if info, err := os.Stat(args[3]); err != nil || !info.IsDir() {
+			return errors.New("image directory required")
+		}
+		n, v, err := seed.ImportHMCatalog(ctx, pool)
+		if err != nil {
+			return err
+		}
+		a, m, err := seed.ImportHMMedia(ctx, pool, args[3], admin)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("H&M: %d products, %d variants, %d new photos, %d missing. Check prices, sizes and packages before publication.\n", n, v, a, m)
+		return nil
+	}
+	if action == "init-hm-demo" {
+		enabled, err := seed.DemoEnabled(cfg)
+		if err != nil || !enabled {
+			return errors.New("init-hm-demo requires isolated development settings")
+		}
+		return initHMDemo(ctx, pool, cfg)
+	}
 	if action == "create-user" {
 		password, err := readPassword(os.Stdin, os.Getenv)
 		if err != nil {

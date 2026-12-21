@@ -145,6 +145,9 @@ func ApplyHMHistory(ctx context.Context, pool *pgxpool.Pool, environment string,
 		return HistoryReport{}, errors.New("demo history import is disabled outside development/test")
 	}
 	var report HistoryReport
+	if err := checkHistoryTarget(ctx, pool, environment); err != nil {
+		return report, err
+	}
 	sales, err := recentSales(sales, options.RecentDays)
 	if err != nil {
 		return report, err
@@ -292,6 +295,9 @@ func ApplyHMHistoryFile(ctx context.Context, pool *pgxpool.Pool, environment, pa
 // balances: a variant that already has stock is left alone, and nothing is ever lowered. Development/test only;
 // real stock arrives through POST /api/v1/inventory/adjust.
 func ApplyHMStock(ctx context.Context, pool *pgxpool.Pool, environment string, weeks int) (int64, error) {
+	if err := checkHistoryTarget(ctx, pool, environment); err != nil {
+		return 0, err
+	}
 	if environment != "development" && environment != "test" {
 		return 0, errors.New("demo stock seeding is disabled outside development/test")
 	}
