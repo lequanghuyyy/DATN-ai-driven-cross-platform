@@ -119,6 +119,7 @@ func (s *Service) WithHMDemo() *Service { s.hmDemo = true; return s }
 
 type skuInputs struct {
 	demoDelay     *float64
+	demoBatch     string
 	invalidQuota  bool
 	variant       pgtype.UUID
 	variantID     string
@@ -198,6 +199,11 @@ func (s *Service) gatherSKUInputs(ctx context.Context, variantID string, cutoff 
 
 // Build only the series covered by the forecast. A past forecast keeps its original channel scope.
 func (s *Service) loadSKUHistory(ctx context.Context, in *skuInputs) error {
+	if s.hmDemo {
+		if found, err := s.demoSeries(ctx, in); found || err != nil {
+			return err
+		}
+	}
 	cutoff := in.cutoff
 	first, err := s.repo.queries.VariantFirstOrderAt(ctx, dbgen.VariantFirstOrderAtParams{
 		VariantID: in.variant, ChannelCodes: in.channelCodes})

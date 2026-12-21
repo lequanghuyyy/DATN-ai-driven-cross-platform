@@ -290,7 +290,11 @@ func run(logger *slog.Logger) error {
 		// failure a transactional outbox exists to make impossible.
 		recorder := func(q *dbgen.Queries) outbox.Recorder { return outbox.NewSQLRecorder(q) }
 		deps.Reservations = reservations.NewService(pool).WithEvents(recorder)
-		deps.Adjust = inventory.NewAdjustService(pool).WithEvents(recorder)
+		adjust := inventory.NewAdjustService(pool).WithEvents(recorder)
+		deps.Adjust = adjust
+		if hmDemo {
+			deps.HMDemo = &aimod.HMDemoHandler{Service: deps.AI, Pool: pool, Adjust: adjust}
+		}
 		deps.BulkAdjust = inventory.NewBulkAdjustService(pool).WithEvents(recorder)
 		deps.InventoryExport = inventory.NewExportService(pool)
 		deps.Orders = orders.NewService(pool).WithEvents(recorder)

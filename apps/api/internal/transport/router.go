@@ -118,6 +118,7 @@ type Dependencies struct {
 	Tiki                *tiki.Handler
 	OrderLoad           *orderload.Service
 	AI                  *ai.Service
+	HMDemo              *ai.HMDemoHandler
 	LLM                 *ai.LLMService
 	Reports             *reports.Service
 	Onboarding          onboarding.Sessions
@@ -540,6 +541,10 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 	}
 	if deps.AI != nil {
 		handler := ai.Handler{Service: deps.AI, Timeout: h.Timeout}
+		if deps.HMDemo != nil {
+			r.With(security.Authenticate, adminOnly).Get("/api/v1/ai/hm-demo", deps.HMDemo.Catalog)
+			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/ai/hm-demo", deps.HMDemo.Run)
+		}
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/ai/recommendations", handler.Recommend)
 		// Readable separately because it has to answer when the forecast cannot: the screen
 		// needs the "no provider configured" state precisely in the case with no forecast.

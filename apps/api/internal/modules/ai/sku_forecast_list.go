@@ -48,6 +48,7 @@ type SKUHistoryPoint struct {
 // SKUForecastHistory is what the 24-hour forecast of one period was computed from (the periods before it, exactly as
 // the forecast reads them) followed by the period itself.
 type SKUForecastHistory struct {
+	DemoBatch   string            `json:"demo_batch,omitempty"`
 	VariantID   string            `json:"variant_id"`
 	SKU         string            `json:"sku"`
 	Date        string            `json:"date"`
@@ -119,7 +120,7 @@ func (s *Service) SKUForecastHistory(ctx context.Context, variantID, date string
 			Shadow: r.Shadow, CatchUp: r.CatchUp, ActualProvisional: r.ActualProvisional, ActualUnits: r.ActualUnits, LabeledAt: r.LabeledAt,
 		})
 	}
-	out := SKUForecastHistory{
+	out := SKUForecastHistory{DemoBatch: in.demoBatch,
 		VariantID: in.variantID, SKU: in.sku, Date: start.Format("2006-01-02"), Current: current,
 		PeriodStart: start.Format(time.RFC3339), PeriodEnd: start.Add(24 * time.Hour).Format(time.RFC3339),
 		Points: make([]SKUHistoryPoint, 0, in.n+1),
