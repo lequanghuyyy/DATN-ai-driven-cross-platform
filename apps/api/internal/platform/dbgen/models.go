@@ -870,6 +870,36 @@ type HistoricalOrderLineLink struct {
 	RecordedAt          pgtype.Timestamptz `json:"recorded_at"`
 }
 
+type HmCatalogItem struct {
+	ArticleID       string      `json:"article_id"`
+	ProductID       pgtype.UUID `json:"product_id"`
+	VariantID       pgtype.UUID `json:"variant_id"`
+	MasterSKU       string      `json:"master_sku"`
+	SKU             string      `json:"sku"`
+	CatalogPriceVnd int64       `json:"catalog_price_vnd"`
+	ImageExpected   bool        `json:"image_expected"`
+}
+
+type HmDemoBatch struct {
+	ID        pgtype.UUID        `json:"id"`
+	VariantID pgtype.UUID        `json:"variant_id"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	Settings  []byte             `json:"settings"`
+	Active    bool               `json:"active"`
+}
+
+type HmDemoOrderBatch struct {
+	OrderID pgtype.UUID `json:"order_id"`
+	BatchID pgtype.UUID `json:"batch_id"`
+}
+
+type HmDemoScope struct {
+	Singleton bool               `json:"singleton"`
+	BatchID   pgtype.UUID        `json:"batch_id"`
+	StartedAt pgtype.Timestamptz `json:"started_at"`
+	Ready     bool               `json:"ready"`
+}
+
 type InboundOrderEvent struct {
 	ID                 pgtype.UUID        `json:"id"`
 	ShopID             pgtype.UUID        `json:"shop_id"`
@@ -1768,6 +1798,12 @@ type OrderAttachmentEvent struct {
 	ActorUserID  pgtype.UUID        `json:"actor_user_id"`
 	ActorEmail   string             `json:"actor_email"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
+type OrderDataOrigin struct {
+	OrderID pgtype.UUID `json:"order_id"`
+	Source  string      `json:"source"`
+	BatchID interface{} `json:"batch_id"`
 }
 
 type OrderDiscountAudit struct {

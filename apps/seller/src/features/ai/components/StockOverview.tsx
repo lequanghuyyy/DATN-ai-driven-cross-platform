@@ -29,6 +29,8 @@ export function StockOverview({ report, onOpen }: { report: AiStockModeReport; o
   const missing = items.filter((item) => [
     'insufficient_history', 'no_sales_evidence', 'forecast_unavailable', 'forecast_scope_mismatch', 'quota_unknown',
   ].includes(item.reason)).length;
+  const unlisted = items.filter((item) => !item.channels.length).length;
+  const sharedNow = items.filter((item) => item.channels.length && item.current_mode === 'shared').length;
   const off = setting.selected === 'off';
   const counts = [
     ['SKU được xét', items.length],
@@ -45,7 +47,7 @@ export function StockOverview({ report, onOpen }: { report: AiStockModeReport; o
           </h3>
           <p className="font-body text-caption text-on-surface-variant">
             {onOpen ? `Tồn chung / chia riêng · ${modeSetting[setting.selected]}` :
-              `Đang dùng tồn chung ${fmt0(summary.shared_now)} SKU · Chia riêng ${fmt0(summary.split_now)} SKU`}
+              `Đang dùng tồn chung ${fmt0(sharedNow)} SKU · Chia riêng ${fmt0(items.length - sharedNow - unlisted)} SKU · Chưa phân bổ ${fmt0(unlisted)} SKU`}
             {summary.applying > 0 ? ` · ${fmt0(summary.applying)} SKU đang cập nhật kênh` : ''}
           </p>
         </div>

@@ -307,6 +307,9 @@ func (s *Service) optionAvailability(feature, option string, caps capabilities) 
 		if s.skuLocal() == nil {
 			return false, "needs_local_forecast_service"
 		}
+		if option == StockModeAuto && s.hmDemo {
+			return false, "demo_manual_only"
+		}
 		if option == StockModeAuto && s.modeApplier == nil {
 			return false, "no_allocation_engine"
 		}
@@ -376,6 +379,9 @@ func (s *Service) selection(ctx context.Context, feature string) (string, map[st
 	}
 	for _, row := range rows {
 		if row.Feature == feature && def.has(row.Selected) {
+			if s.hmDemo && feature == FeatureStockMode && row.Selected == StockModeAuto {
+				return StockModeSuggest, decodeParams(row.Params)
+			}
 			return row.Selected, decodeParams(row.Params)
 		}
 	}

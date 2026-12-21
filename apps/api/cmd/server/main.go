@@ -246,6 +246,9 @@ func run(logger *slog.Logger) error {
 		}
 	}
 	deps.AI = aimod.NewService(pool, primary, 30*time.Second).WithBuffer(aimod.BufferConfigFromEnv()).WithSyncMonitor(aimod.NewSyncMonitorFromEnv())
+	if hmDemo {
+		deps.AI.WithHMDemo()
+	}
 	if fallback != nil {
 		deps.AI.WithFallback(fallback)
 	}

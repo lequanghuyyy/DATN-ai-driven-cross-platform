@@ -114,7 +114,12 @@ func (s *Service) skuLocal() *LocalProvider {
 
 // skuInputs is everything known at the cutoff for one variant. History starts no earlier than the variant's first
 // order: days before it are unknown, not zero, so a product created yesterday has one period of history, not 28.
+// WithHMDemo is wired only after the server verifies the isolated database.
+func (s *Service) WithHMDemo() *Service { s.hmDemo = true; return s }
+
 type skuInputs struct {
+	demoDelay     *float64
+	invalidQuota  bool
 	variant       pgtype.UUID
 	variantID     string
 	sku           string
@@ -135,7 +140,7 @@ type skuInputs struct {
 }
 
 func (s *Service) gatherSKUInputs(ctx context.Context, variantID string, cutoff time.Time) (*skuInputs, error) {
-	in := &skuInputs{variantID: variantID, cutoff: cutoff, perChannel: map[string][]float64{}}
+	in := &skuInputs{variantID: variantID, cutoff: cutoff, listingIDs: []string{}, channelCodes: []string{}, perChannel: map[string][]float64{}}
 	if err := in.variant.Scan(variantID); err != nil {
 		return nil, ErrValidation
 	}
@@ -167,6 +172,20 @@ func (s *Service) gatherSKUInputs(ctx context.Context, variantID string, cutoff 
 		} else {
 			in.quota += l.Quota
 		}
+	}
+	if s.hmDemo && len(in.listings) == 0 {
+		// Imported daily aggregates without an online assignment are a separate
+		// demand series. They cannot contribute sales shares for real channels.
+		in.channelCodes = []string{"hm-history"}
+	}
+	if in.stockMode == StockModeShared {
+		for _, l := range in.listings {
+			if l.Quota > in.budget {
+				in.invalidQuota = true
+			}
+		}
+	} else if in.quota > in.budget {
+		in.invalidQuota = true
 	}
 	sort.Strings(in.listingIDs)
 	sort.Strings(in.channelCodes)

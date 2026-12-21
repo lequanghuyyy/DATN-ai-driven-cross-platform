@@ -18,6 +18,7 @@ const unavailableReasons: Record<string, { text: string; setting?: string }> = {
   forecast_service_unreachable: { text: 'Không liên lạc được dịch vụ dự báo' },
   lstm_weights_not_loaded: { text: 'Dịch vụ dự báo chưa nạp mô hình LSTM', setting: 'SHOP_LSTM_PATH' },
   lgbm_model_not_installed: { text: 'Máy chủ chưa cài tệp mô hình LightGBM', setting: 'python -m forecast.sku24h.install_lgbm' },
+  demo_manual_only: { text: 'Bản H&M mô phỏng yêu cầu quản trị viên duyệt từng lần thay đổi' },
   no_allocation_engine: { text: 'Máy chủ này chưa nối bộ phân bổ với gợi ý' },
 };
 

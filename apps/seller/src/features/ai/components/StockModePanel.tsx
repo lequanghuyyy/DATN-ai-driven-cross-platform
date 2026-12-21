@@ -62,8 +62,12 @@ function shortReason(item: AiStockModeItem): string {
     case 'duplicate_channel': return 'trùng kênh bán';
     case 'no_sales_evidence': return 'chưa có đơn gần đây';
     case 'no_stock': return 'hết hàng, giữ nguyên';
+    case 'no_listing': return 'chưa có kênh tham gia';
+    case 'not_in_sync': return 'kênh chưa đồng bộ';
+    case 'invalid_quota': return 'hạn mức vượt tồn';
+    case 'single_listing': return 'chỉ có 1 kênh tham gia';
     case 'quota_unknown': return 'chưa rõ tồn trên kênh';
-    case 'single_listing': case 'scope_too_large': return 'cần từ 2 đến 4 kênh';
+    case 'scope_too_large': return 'cần từ 2 đến 4 kênh';
     case 'forecast_scope_mismatch': return 'kênh vừa đổi, giữ nguyên';
     default: return 'chưa đủ cơ sở để đổi';
   }
@@ -95,7 +99,15 @@ export function reasonSentence(item: AiStockModeItem): string {
       return 'Có nhiều gian hàng cùng kênh nên chưa xác định được tỷ trọng của từng gian hàng. Giữ nguyên chế độ đang dùng.';
     case 'quota_unknown':
       return 'Chưa xác định được tồn trên từng kênh. Kiểm tra đồng bộ rồi tính lại.';
-    case 'single_listing': case 'scope_too_large':
+    case 'no_listing':
+      return 'Chưa có kênh bán tham gia phân bổ. Có thể xem dự báo khi có lịch sử. Cần 2 đến 4 kênh đã đồng bộ để so sánh chế độ tồn.';
+    case 'single_listing':
+      return 'Mới có 1 kênh tham gia. Dự báo chỉ tính doanh số trong phạm vi kênh đó. Hãy kết nối và xác minh thêm một kênh trước khi chia tồn.';
+    case 'not_in_sync':
+      return 'Chờ kênh kết nối và xác minh tồn khớp với hệ thống, sau đó tính lại.';
+    case 'invalid_quota':
+      return 'Hạn mức kênh vượt tồn có thể bán. Kiểm tra phân bổ và đồng bộ trước khi tính lại.';
+    case 'scope_too_large':
       return 'Chỉ so sánh chế độ tồn cho SKU đang bán trên 2 đến 4 kênh.';
     case 'no_stock':
       return 'Không còn hàng để mở bán online, nên không có gì để chia hay để chung. Giữ nguyên chế độ đang dùng.';
@@ -393,7 +405,7 @@ export function StockModePanel({ canApply = false, onOpenSettings, initial, onCo
                         </td>
                         <td>
                           <div className="flex flex-wrap items-center gap-1">
-                            <ModeChip mode={item.current_mode} /> →
+                            {!item.channels.length ? <span>Chưa phân bổ</span> : <ModeChip mode={item.current_mode} />} →
                             {item.reason === 'cost_rule' ? <ModeChip mode={item.recommended_mode} strong={item.current_mode !== item.recommended_mode} /> : <span>Giữ nguyên</span>}
                           </div>
                           <p className="mt-1 text-caption text-on-surface-variant">{shortReason(item)}</p>
@@ -520,7 +532,7 @@ function Detail({ item }: { item: AiStockModeItem }) {
         ) : null}
         <div className="grid content-start gap-2 rounded-card border border-outline-variant bg-pure-white p-4">
           <h4 className="font-body text-body-sm font-semibold text-on-surface">Tồn từng kênh lúc tính và theo gợi ý</h4>
-          <ChannelPreview item={item} />
+          {item.channels.length ? <ChannelPreview item={item} /> : <p>Chưa có kênh tham gia phân bổ.</p>}
         </div>
       </div>
       <p className="font-body text-caption text-graphite">

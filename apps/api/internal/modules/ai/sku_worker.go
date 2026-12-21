@@ -25,8 +25,8 @@ type SKUWorkerReport struct {
 	ModeFailed  int
 }
 
-// RunSKUForecastPass publishes the forecast of the current 08:00 period for every SKU that shares stock across two
-// or more channels, stores the stock-mode advice built on it, then updates provisional labels and freezes the ones
+// RunSKUForecastPass publishes the forecast of the current 08:00 period for each catalogue or listed SKU,
+// including SKUs with no eligible transfer, stores the stock-mode advice built on it, then updates provisional labels and freezes the ones
 // that are 48 hours old. It is idempotent: a second pass in the same period changes nothing, and a SKU whose forecast
 // or advice is already stored is left alone. Only when an administrator chose "auto" does the pass also hand the
 // advised mode changes to the allocation engine.
@@ -53,10 +53,6 @@ func (s *Service) RunSKUForecastPass(ctx context.Context) (SKUWorkerReport, erro
 		if err != nil {
 			report.Failed++
 			slog.Warn("sku forecast inputs failed", "variant_id", id, "error", err.Error())
-			continue
-		}
-		if len(in.listings) < 2 || len(in.listings) > SKUMaxListings || in.quotaUnknown {
-			report.Skipped++
 			continue
 		}
 		modes.catchUp = catchUp || !s.now().Before(cutoff.Add(skuApprovalWindow))

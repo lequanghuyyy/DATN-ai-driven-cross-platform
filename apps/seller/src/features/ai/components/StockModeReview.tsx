@@ -35,8 +35,8 @@ export function ChannelPreview({ item }: { item: AiStockModeItem }) {
                   {channelCodeLabel(channel.channel)}
                   {scored ? <span className="block text-caption text-graphite">{pct(channel.share)} số bán gần đây</span> : null}
                 </td>
-                <td className="text-right tabular-nums">{fmt0(before)}</td>
-                <td className="text-right font-bold tabular-nums">{after == null ? '—' : fmt0(after)}</td>
+                <td className="text-right tabular-nums">{before < 0 ? '—' : fmt0(before)}</td>
+                <td className="text-right font-bold tabular-nums">{after == null || after < 0 ? '—' : fmt0(after)}</td>
               </tr>
             );
           })}

@@ -1279,12 +1279,15 @@ const sKUForecastCandidates = `-- name: SKUForecastCandidates :many
 SELECT l.variant_id::text AS variant_id
 FROM channel_listings l
 WHERE l.allocation_state IN ('participating', 'joining')
-GROUP BY l.variant_id
-HAVING count(*) >= 2
-ORDER BY l.variant_id
+UNION
+SELECT h.variant_id::text AS variant_id FROM hm_catalog_items h
+JOIN product_variants v ON v.id=h.variant_id AND v.is_active
+JOIN products p ON p.id=v.product_id AND p.is_active
+ORDER BY variant_id
 `
 
-// Variants that share stock across at least two participating listings: the only ones a transfer can involve.
+// A forecast can exist without a transfer. Keep unlisted catalogue variants
+// and single-channel listings visible, and never count joining listings as eligible.
 func (q *Queries) SKUForecastCandidates(ctx context.Context) ([]string, error) {
 	rows, err := q.db.Query(ctx, sKUForecastCandidates)
 	if err != nil {
@@ -1902,7 +1905,10 @@ func (q *Queries) VariantParticipatingListings(ctx context.Context, variantID pg
 const variantSKUTransferListings = `-- name: VariantSKUTransferListings :many
 SELECT l.id::text AS listing_id, c.code AS channel_code, c.status AS channel_status,
        COALESCE(l.target_quantity, -1)::bigint AS quota,
-       (l.target_quantity IS NOT NULL
+       (l.target_quantity IS NOT NULL AND l.listed AND l.allocation_state='participating'
+        AND c.status='connected'
+        AND (l.reported_quantity IS NULL OR l.reported_quantity=l.target_quantity)
+        AND (l.pushed_quantity IS NULL OR l.pushed_quantity=l.target_quantity)
         AND COALESCE(l.target_version, 0) = COALESCE(b.version, 0)
         AND COALESCE(l.target_allocation_revision, 0) = COALESCE(vas.current_revision, 0))::boolean AS in_sync
 FROM channel_listings l

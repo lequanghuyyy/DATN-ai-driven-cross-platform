@@ -236,19 +236,15 @@ func buildStockModeAdvice(in *skuInputs, row dbgen.GetSKUForecastByPeriodRow, en
 			detail.PushDelay = math.Max(detail.PushDelay, *p.LatencyP95Ms/1000)
 		}
 	}
+	if in.demoDelay != nil {
+		detail.OrderDelay = *in.demoDelay
+	}
 	detail.DelaySeconds = detail.OrderDelay + detail.PushDelay
 
 	channels := make([]SKUChannel, 0, len(in.listings))
 	for _, l := range in.listings {
 		channels = append(channels, SKUChannel{ID: l.ListingID, Quota: l.Quota, Daily: in.perChannel[l.ChannelCode]})
 		detail.Channels = append(detail.Channels, StockModeChannel{ListingID: l.ListingID, Channel: l.ChannelCode, QuotaNow: l.Quota})
-	}
-	if len(in.channelCodes) != len(in.listings) {
-		return current, SKUBlockDuplicateChannel, detail
-	}
-	shares, _, why := skuSalesShares(channels)
-	for i := range detail.Channels {
-		detail.Channels[i].Share = shares[detail.Channels[i].ListingID]
 	}
 	f, ok := stockModeForecast(row)
 	if ok {
@@ -257,6 +253,28 @@ func buildStockModeAdvice(in *skuInputs, row dbgen.GetSKUForecastByPeriodRow, en
 		if isStockModeRelease(f) {
 			detail.Coefficient = stockModeDefaultCoefficient
 		}
+	}
+	switch {
+	case len(in.listings) == 0:
+		return current, "no_listing", detail
+	case len(in.listings) == 1:
+		return current, StockModeReasonSingle, detail
+	case len(in.listings) > SKUMaxListings:
+		return current, StockModeReasonTooMany, detail
+	case len(in.channelCodes) != len(in.listings):
+		return current, SKUBlockDuplicateChannel, detail
+	case in.quotaUnknown:
+		return current, StockModeReasonQuotaUnknown, detail
+	case in.notInSync:
+		return current, "not_in_sync", detail
+	case in.budget <= 0:
+		return current, StockModeReasonNoStock, detail
+	case in.invalidQuota:
+		return current, "invalid_quota", detail
+	}
+	shares, _, why := skuSalesShares(channels)
+	for i := range detail.Channels {
+		detail.Channels[i].Share = shares[detail.Channels[i].ListingID]
 	}
 	switch {
 	case !sameStrings(row.ListingIds, in.listingIDs) || !sameStrings(row.ChannelCodes, in.channelCodes):
@@ -268,8 +286,6 @@ func buildStockModeAdvice(in *skuInputs, row dbgen.GetSKUForecastByPeriodRow, en
 		return current, StockModeReasonNoForecast, detail
 	case why != "":
 		return current, why, detail
-	case in.budget <= 0:
-		return current, StockModeReasonNoStock, detail
 	}
 	weights := make([]float64, len(in.listings))
 	for i, l := range in.listings {
@@ -422,7 +438,7 @@ func (s *Service) RefreshStockModes(ctx context.Context) (StockModeReport, error
 			return StockModeReport{}, ctx.Err()
 		}
 		in, err := s.gatherSKUInputs(ctx, id, cutoff)
-		if err != nil || len(in.listings) < 2 || len(in.listings) > SKUMaxListings || in.quotaUnknown {
+		if err != nil {
 			continue
 		}
 		row, err := s.ensureSKUForecast(ctx, in, env.catchUp)

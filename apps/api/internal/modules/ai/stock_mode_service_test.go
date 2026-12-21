@@ -264,3 +264,26 @@ func TestStockModeSettingAcceptsOnlyItsTwoNumbers(t *testing.T) {
 		t.Errorf("default coefficient = %v", got)
 	}
 }
+
+func TestForecastIsSeparateFromModeEligibility(t *testing.T) {
+	cases := []struct {
+		name, reason string
+		change       func(*skuInputs)
+	}{
+		{"no listing", "no_listing", func(i *skuInputs) { i.listings = nil; i.channelCodes = []string{"hm-history"} }},
+		{"one", "single_listing", func(i *skuInputs) { i.listings = i.listings[:1]; i.channelCodes = i.channelCodes[:1] }},
+		{"joining", "not_in_sync", func(i *skuInputs) { i.notInSync = true }},
+		{"unknown", "quota_unknown", func(i *skuInputs) { i.quotaUnknown = true }},
+		{"over budget", "invalid_quota", func(i *skuInputs) { i.invalidQuota = true }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			i := modeWorld(22, StockModeShared)
+			tc.change(i)
+			got, why, d := buildStockModeAdvice(i, modeForecast(i, modeShadow), stockModeEnv{}, false)
+			if got != StockModeShared || why != tc.reason || d.Expected == nil || d.Gap != nil {
+				t.Fatalf("mode %s reason %s detail %+v", got, why, d)
+			}
+		})
+	}
+}

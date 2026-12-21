@@ -369,7 +369,7 @@ function SkuHistoryCard({ row, date, mainMethod, onOpenStock }: {
   return (
     <ChartCard label={`Lịch sử bán của ${row.sku}`} title={<>Lịch sử bán · <span className="font-mono text-base">{row.sku}</span></>}
       actions={onOpenStock ? <Button size="sm" onClick={onOpenStock} aria-label={`Xem gợi ý tồn kho cho ${row.sku}`}>Xem gợi ý tồn kho →</Button> : null}
-      subtitle={`Số bán mỗi ngày trên các kênh online mà AI đã nhìn vào, và ngày đang được dự báo (cột cuối).`}>
+      subtitle={`Số bán từng ngày trong phạm vi dự báo. Cột cuối là kỳ đang xem.`}>
       <p className="font-body text-body-sm text-on-surface">
         Dự báo 24 giờ <strong className="tabular-nums">{row.status === 'ok' ? `${fmtForecast(row.expected)} cái` : '—'}</strong>
       </p>

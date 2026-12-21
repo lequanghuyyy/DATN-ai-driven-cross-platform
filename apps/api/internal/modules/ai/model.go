@@ -169,6 +169,7 @@ type Recommendation struct {
 }
 
 type Service struct {
+	hmDemo          bool
 	repo            *Repository
 	provider        Provider
 	fallback        Provider
