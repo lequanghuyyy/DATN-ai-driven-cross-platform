@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { Button } from '../../../components/ui/Button';
+import { skuPageSize, useSkuPagination } from './useSkuPagination';
 import { usePeriodReport, type SkuContext, type SkuNavigation } from '../usePeriodReport';
 import { ForecastStockOverview } from './StockOverview';
 import { getAiSkuForecastHistory, getAiSkuForecasts, type AiSkuForecastRow } from '../../../api/ai';
@@ -91,23 +92,25 @@ export function SkuForecast24h({ initial, onContextChange, onOpenStock }: SkuNav
   const [view, setView] = useState<'chart' | 'table'>('chart');
   const [picked, setPicked] = useState(initial?.variantId);
   const [query, setQuery] = useState('');
-  const [limit, setLimit] = useState(20);
   const historyRef = useRef<HTMLDivElement>(null);
   const [showHistory, setShowHistory] = useState(!!initial?.variantId);
 
   function changeDate(next?: string) {
     setDate(next);
     setQuery('');
-    setLimit(20);
     onContextChange?.({ ...initial, date: next });
     reload();
   }
 
+  function updateSelection(row?: AiSkuForecastRow) {
+    setPicked(row?.variant_id);
+    onContextChange?.(row ? { variantId: row.variant_id, sku: row.sku, date: data?.date } : { date: data?.date });
+  }
+
   function selectSku(variantId: string) {
-    const row = data?.items.find((item) => item.variant_id === variantId);
-    if (!row || !data) return;
-    setPicked(variantId);
-    onContextChange?.({ variantId, sku: row.sku, date: data.date });
+    const row = visible.find((item) => item.variant_id === variantId);
+    if (!row) return;
+    updateSelection(row);
     setShowHistory(true);
   }
 
@@ -129,22 +132,19 @@ export function SkuForecast24h({ initial, onContextChange, onOpenStock }: SkuNav
   const score = scored(rows);
   const matches = matchingSkus(rows, query);
   const availableCount = matches.filter((row) => row.status === 'ok').length;
-  const visible = matches.slice(0, limit);
-  // A link from stock advice can target a SKU below the first page. Keep it in view.
-  const linked = picked ? matches.find((row) => row.variant_id === picked) : undefined;
-  if (linked && !visible.includes(linked)) {
-    visible.pop();
-    visible.unshift(linked);
-  }
+  // Follow a linked SKU to its actual rank, even when a new date changes that rank.
+  const pickedIndex = picked ? matches.findIndex((row) => row.variant_id === picked) : -1;
+  const linked = matches[pickedIndex];
+  const page = Math.floor(Math.max(0, pickedIndex) / skuPageSize) + 1;
+  const { visible, picker, pages } = useSkuPagination(matches, page, (next) => {
+    updateSelection(matches[(next - 1) * skuPageSize]);
+  });
   const selected = picked ? linked : visible[0];
 
   function changeQuery(value: string) {
-    const results = matchingSkus(rows, value);
-    const next = results.find((row) => row.variant_id === picked) ?? results[0];
+    const firstPage = matchingSkus(rows, value).slice(0, skuPageSize);
     setQuery(value);
-    setLimit(20);
-    setPicked(next?.variant_id);
-    onContextChange?.(next ? { variantId: next.variant_id, sku: next.sku, date: data?.date } : { date: data?.date });
+    updateSelection(firstPage.find((row) => row.variant_id === picked) ?? firstPage[0]);
   }
   const total = okRows.reduce((sum, row) => sum + row.expected, 0);
   const soldRows = okRows.filter((row) => soldOf(row) !== undefined);
@@ -241,6 +241,7 @@ export function SkuForecast24h({ initial, onContextChange, onOpenStock }: SkuNav
               <input type="search" aria-label="Tìm mã SKU" placeholder="Tìm mã SKU" value={query}
                 className="min-h-10 w-full rounded-control border border-outline-variant px-3 font-body text-body-sm"
                 onChange={(event) => changeQuery(event.target.value)} />
+              {picker}
               {visible.some((row) => row.status === 'ok' && !Number.isInteger(row.expected)) ? (
                 <p className="font-body text-caption text-on-surface-variant">Số lẻ là mức bán trung bình dự kiến. Ví dụ, 0,1 cái tương đương 1 cái trong 10 kỳ tương tự.</p>
               ) : null}
@@ -251,7 +252,7 @@ export function SkuForecast24h({ initial, onContextChange, onOpenStock }: SkuNav
                     { label: 'Khoảng thường gặp', shape: 'band', color: viz.forecastBand },
                     ...(soldRows.length > 0 ? [{ label: 'Bán thật', shape: 'diamond' as const, color: viz.actual }] : []),
                   ]} />
-                  <RangeRows key={query} ariaLabel="Dự báo từng sản phẩm" unit="cái" selected={selected?.variant_id} onSelect={selectSku}
+                  <RangeRows key={`${page}:${query}`} ariaLabel="Dự báo từng sản phẩm" unit="cái" selected={selected?.variant_id} onSelect={selectSku}
                     rows={visible.map((row) => ({
                       key: row.variant_id,
                       label: row.sku,
@@ -266,7 +267,7 @@ export function SkuForecast24h({ initial, onContextChange, onOpenStock }: SkuNav
               ) : (
                 <ForecastTable rows={visible} current={data.current} selected={selected?.variant_id} onSelect={selectSku} />
               )}
-              {matches.length > visible.length ? <Button size="sm" variant="secondary" onClick={() => setLimit((n) => n + 20)}>Xem thêm SKU ({visible.length}/{matches.length})</Button> : null}
+              {pages}
               {matches.length > 0 ? (
                 <p className="font-body text-caption text-graphite">
                   {availableCount}/{matches.length} SKU có dự báo. Khoảng thường gặp là ước tính của mô hình cho 80% trường hợp.

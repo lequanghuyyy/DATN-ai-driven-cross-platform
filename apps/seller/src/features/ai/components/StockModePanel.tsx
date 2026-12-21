@@ -9,6 +9,7 @@ import {
 } from '../../../api/ai';
 import { BarRows } from '../charts/BarRows';
 import { fmt0, fmt1, fmtForecast, pct, viz } from '../charts/ChartKit';
+import { useSkuPagination } from './useSkuPagination';
 import { usePeriodReport, type SkuContext, type SkuNavigation } from '../usePeriodReport';
 import { ChannelPreview, StockModeReview, modeLabel, periodText, type Review } from './StockModeReview';
 import { StockOverview, hasPreview, modeSetting, needsChange } from './StockOverview';
@@ -158,29 +159,6 @@ const filters: { key: Filter; label: string; matches: (item: AiStockModeItem) =>
   { key: 'progress', label: 'Đang cập nhật', matches: (item) => item.status === 'applying' },
   { key: 'failed', label: 'Chưa đổi được', matches: (item) => item.status === 'failed' },
 ];
-const pageSize = 20;
-
-function StockPages({ page, total, onChange }: { page: number; total: number; onChange: (next: number) => void }) {
-  // Keep both ends and the current neighbourhood reachable on narrow screens.
-  const start = Math.max(2, Math.min(page - 1, total - 3));
-  const pages = total <= 6 ? Array.from({ length: total }, (_, i) => i + 1) : [
-    1, ...(start > 2 ? ['left'] : []), start, start + 1, start + 2, ...(start + 3 < total ? ['right'] : []), total,
-  ];
-  return (
-    <nav aria-label="Phân trang SKU" className="flex flex-wrap items-center justify-center gap-1 border-t border-outline-variant pt-4 tabular-nums">
-      <Button size="sm" variant="secondary" className="min-w-9 px-2" aria-label="Trang trước"
-        disabled={page === 1} onClick={() => onChange(page - 1)}>←</Button>
-      {pages.map((n) => typeof n === 'number' ? (
-        <Button key={n} size="sm" className="min-w-9 px-2" variant={n === page ? 'primary' : 'ghost'}
-          aria-label={'Trang ' + n} aria-current={n === page ? 'page' : undefined}
-          onClick={() => onChange(n)}>{n}</Button>
-      ) : <span key={n} className="text-graphite" aria-hidden="true">…</span>)}
-      <Button size="sm" variant="secondary" className="min-w-9 px-2" aria-label="Trang sau"
-        disabled={page === total} onClick={() => onChange(page + 1)}>→</Button>
-    </nav>
-  );
-}
-
 const maxBatch = 200;
 const available = (item: AiStockModeItem) =>
   needsChange(item) && item.expected != null && Number.isFinite(item.expected) && item.plan_status !== 'completed' && !!item.id && !!item.updated_at && hasPreview(item);
@@ -203,7 +181,6 @@ export function StockModePanel({ canApply = false, onOpenSettings, initial, onCo
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
-  const pagePicker = useRef<HTMLSelectElement>(null);
   const [open, setOpen] = useState(() => new Set(initial?.variantId ? [initial.variantId] : []));
   const [selection, setSelection] = useState<Review | null>(null);
   const [review, setReview] = useState<Review | null>(null);
@@ -315,20 +292,12 @@ export function StockModePanel({ canApply = false, onOpenSettings, initial, onCo
     .sort((a, b) => Number(reviewed.has(b.variant_id)) - Number(reviewed.has(a.variant_id)) ||
       Number(b.variant_id === pinned?.variantId) - Number(a.variant_id === pinned?.variantId) ||
       priority(a) - priority(b) || (b.sell_out_chance ?? 0) - (a.sell_out_chance ?? 0));
-  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const currentPage = Math.min(page, totalPages);
-  const offset = (currentPage - 1) * pageSize;
-  const shown = filtered.slice(offset, offset + pageSize);
-  const unselected = shown.filter((item) => available(item) && !selectedIds.has(item.variant_id));
-
-  function goToPage(next: number) {
-    if (next === currentPage || locked.current) return;
+  const { visible: shown, picker, pages } = useSkuPagination(filtered, page, (next) => {
+    if (locked.current) return;
     setPage(next);
     setReview(null);
-    pagePicker.current?.focus({ preventScroll: true });
-    pagePicker.current?.scrollIntoView?.({ block: 'start' });
-  }
-
+  });
+  const unselected = shown.filter((item) => available(item) && !selectedIds.has(item.variant_id));
   const off = data?.setting.selected === 'off';
 
   return (
@@ -397,21 +366,7 @@ export function StockModePanel({ canApply = false, onOpenSettings, initial, onCo
                   })}
                 </div>
               </div>
-              {totalPages > 1 && (
-                <div className="flex flex-wrap items-center justify-between gap-2 text-body-sm tabular-nums">
-                  <span role="status" className="text-on-surface-variant">
-                    <strong className="text-on-surface">{fmt0(offset + 1)}–{fmt0(offset + shown.length)}</strong> / {fmt0(filtered.length)} SKU
-                  </span>
-                  <label className="flex items-center gap-2">Trang
-                    <select ref={pagePicker} aria-label="Chuyển đến trang SKU" value={currentPage}
-                      className="min-h-10 scroll-mt-20 rounded-control border border-outline-variant bg-pure-white px-2 font-semibold"
-                      onChange={(event) => goToPage(Number(event.target.value))}>
-                      {Array.from({ length: totalPages }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
-                    </select>
-                    <span> / {fmt0(totalPages)}</span>
-                  </label>
-                </div>
-              )}
+              {picker}
               {mayApply && (unselected.length > 0 || selected.length > 0) ? (
                 <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-card border border-outline-variant bg-pure-white p-2 shadow-sm">
                   {unselected.length > 0 && (
@@ -499,7 +454,7 @@ export function StockModePanel({ canApply = false, onOpenSettings, initial, onCo
                   {!shown.length ? <tr><td colSpan={4}>Không có sản phẩm nào trong nhóm này.</td></tr> : null}
                 </tbody>
               </table>
-              {totalPages > 1 && <StockPages page={currentPage} total={totalPages} onChange={goToPage} />}
+              {pages}
               {mayApply && review?.report === data ? (
                 <StockModeReview review={review} checking={checking} cancel={() => setReview(null)} submit={() => void act('apply')} />
               ) : null}

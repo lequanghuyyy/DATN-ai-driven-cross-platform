@@ -28,6 +28,7 @@ function history(variantId: string, date: string, sold: number[], target: Partia
   return { variant_id: variantId, sku: variantId.slice(2), date, period_start: `${date}T08:00:00+07:00`, period_end: '', current: true, points };
 }
 
+const chartButtons = () => within(screen.getByRole('list', { name: 'Dự báo từng sản phẩm' })).getAllByRole('button');
 const showTable = () => fireEvent.click(screen.getByRole('button', { name: 'Bảng' }));
 
 beforeEach(() => {
@@ -202,16 +203,54 @@ describe('SkuForecast24h', () => {
     expect(await screen.findByLabelText('Lịch sử bán của TT-1')).toBeVisible();
   });
 
-  it('keeps a linked SKU visible beyond the first page and does not duplicate it on expansion', async () => {
+  it('opens the page containing a linked SKU without moving it ahead of higher-ranked results', async () => {
     const rows = Array.from({ length: 30 }, (_, i) => row(`HM-${i}`, 30 - i));
     getAiSkuForecasts.mockResolvedValue(period({ items: rows }));
     render(<SkuForecast24h initial={{ variantId: 'v-HM-28', sku: 'HM-28' }} />);
     const linked = await screen.findByRole('button', { name: /HM-28: AI dự báo/ });
     expect(linked).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByLabelText('Lịch sử bán của HM-28')).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: /Xem thêm SKU/ }));
-    expect(screen.getAllByRole('button', { name: /HM-28: AI dự báo/ })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Trang 2' })).toHaveAttribute('aria-current', 'page');
+    const chart = within(screen.getByRole('list', { name: 'Dự báo từng sản phẩm' }));
+    expect(chart.getAllByRole('button')).toHaveLength(10);
+    expect(chart.getAllByRole('button')[8]).toBe(linked);
+    expect(chart.queryByRole('button', { name: /HM-19: AI dự báo/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Trang trước' }));
+    expect(chartButtons()).toHaveLength(20);
     expect(screen.getByRole('button', { name: /HM-19: AI dự báo/ })).toBeVisible();
+    expect(screen.queryByLabelText('Lịch sử bán của HM-28')).toBeNull();
+    expect(screen.getByLabelText('Lịch sử bán của HM-0')).toBeVisible();
+  });
+
+  it('uses the same pages in the chart and table, updates history, and searches the whole period', async () => {
+    const onContextChange = vi.fn();
+    const items = Array.from({ length: 183 }, (_, i) => row(`HM-${1000 + i}`, 183 - i));
+    getAiSkuForecasts.mockResolvedValue(period({ items }));
+    render(<SkuForecast24h onContextChange={onContextChange} />);
+    const picker = await screen.findByRole('combobox', { name: 'Chuyển đến trang SKU' });
+    expect(screen.getByRole('button', { name: 'Trang trước' })).toBeDisabled();
+    expect(chartButtons()).toHaveLength(20);
+    fireEvent.click(screen.getByRole('button', { name: 'Trang sau' }));
+    expect(picker).toHaveFocus();
+    expect(picker).toHaveValue('2');
+    expect(screen.getByRole('button', { name: /HM-1020: AI dự báo/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(getAiSkuForecastHistory).toHaveBeenLastCalledWith('v-HM-1020', '2026-12-14', expect.anything());
+    showTable();
+    expect(screen.getByRole('button', { name: 'Xem lịch sử HM-1020' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.change(picker, { target: { value: '10' } });
+    expect(screen.getByRole('button', { name: 'Trang sau' })).toBeDisabled();
+    expect(screen.getAllByRole('button', { name: /Xem lịch sử HM-/ })).toHaveLength(3);
+    expect(onContextChange).toHaveBeenLastCalledWith({ variantId: 'v-HM-1180', sku: 'HM-1180', date: '2026-12-14' });
+    fireEvent.click(screen.getByRole('button', { name: 'Xem lịch sử HM-1182' }));
+    expect(screen.getByLabelText('Lịch sử bán của HM-1182')).toBeVisible();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'HM-11' } });
+    expect(picker).toHaveValue('1');
+    expect(screen.getByLabelText('Lịch sử bán của HM-1100')).toBeVisible();
+    expect(screen.queryByLabelText('Lịch sử bán của HM-1182')).toBeNull();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'HM-1182' } });
+    expect(screen.queryByRole('navigation', { name: 'Phân trang SKU' })).toBeNull();
+    expect(screen.getByLabelText('Lịch sử bán của HM-1182')).toBeVisible();
+    expect(getAiSkuForecasts).toHaveBeenCalledTimes(1);
   });
 
   it('moves between days by the dates the server gives and can return to today', async () => {
