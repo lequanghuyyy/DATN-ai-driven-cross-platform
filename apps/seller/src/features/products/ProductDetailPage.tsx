@@ -30,6 +30,7 @@ import { ProductPriceEditor } from './components/ProductPriceEditor';
 import { ProductSetupPanel } from './components/ProductSetupPanel';
 import { ProductMediaManager } from './components/ProductMediaManager';
 import { ProductChannelHistory } from './components/ProductChannelHistory';
+import { PublicationStockNotice } from './components/PublicationStockNotice';
 import { ProductPublicationPanel } from './components/ProductPublicationPanel';
 import { LazadaProductDetailPanel } from './components/LazadaProductDetailPanel';
 import { WooCommerceProductPanel } from './components/WooCommerceProductPanel';
@@ -153,6 +154,7 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
       </> : null,
       presence: <>
         <ChannelHeading label="Hiện diện trên kênh" title="Đăng và đồng bộ" />
+        <PublicationStockNotice variants={apiProduct.variants} />
         <OperationDisclosure title="Shopify" reveal={liveChannels.shopify}>
           <ProductPublicationPanel productId={id} productVersion={apiProduct.productVersion} canWrite={canManageCatalog} channelCodeFilter="shopify" onHistory={openHistory} />
         </OperationDisclosure>

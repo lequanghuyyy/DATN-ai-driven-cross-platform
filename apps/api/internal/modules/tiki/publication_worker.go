@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
@@ -188,11 +189,16 @@ func (w *PublicationWorker) Step(ctx context.Context) (bool, error) {
 				}
 			}
 			for _, identity := range ordered {
-				_, err = tx.Exec(ctx, `UPDATE channel_listings l SET listed=$3::boolean,reported_quantity=CASE WHEN $3::boolean THEN 0 ELSE NULL END,reported_at=clock_timestamp(),
+				joining := active == 1 && w.Repo.cfg.InventoryWriteEnabled
+				var variantID, sku string
+				err = tx.QueryRow(ctx, `UPDATE channel_listings l SET allocation_state=CASE WHEN $5 THEN 'joining' ELSE allocation_state END,listed=$3::boolean,reported_quantity=CASE WHEN $3::boolean THEN 0 ELSE NULL END,reported_at=clock_timestamp(),
  pushed_quantity=CASE WHEN $3::boolean THEN pushed_quantity ELSE NULL END,pushed_on_hand=CASE WHEN $3::boolean THEN pushed_on_hand ELSE NULL END,
  reported_on_hand=CASE WHEN $3::boolean THEN reported_on_hand ELSE NULL END,target_quantity=CASE WHEN $3::boolean THEN target_quantity ELSE NULL END,updated_at=clock_timestamp()
-    FROM product_variants v WHERE l.variant_id=v.id AND l.channel_id=$1::uuid AND v.product_id=$2::uuid AND l.external_product_id=$4;
-   `, channel, product, active == 1, identity.ProductID)
+    FROM product_variants v WHERE l.variant_id=v.id AND l.channel_id=$1::uuid AND v.product_id=$2::uuid AND l.external_product_id=$4
+    RETURNING l.variant_id::text,v.sku`, channel, product, active == 1, identity.ProductID, joining).Scan(&variantID, &sku)
+				if err == nil && joining {
+					err = outbox.RecordMembershipChange(ctx, tx, outbox.MembershipChange{Published: true, ChannelID: channel, VariantID: variantID, SKU: sku, Operation: outbox.OpListed, Source: outbox.SourceChannel, CorrelationID: id})
+				}
 				if err != nil {
 					return err
 				}

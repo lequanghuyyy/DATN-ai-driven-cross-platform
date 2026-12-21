@@ -96,6 +96,9 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 	if err != nil {
 		return Detail{}, err
 	}
+	if input.AllocationSnapshot != "" && input.AllocationSnapshot != projection.AllocationSnapshot {
+		return Detail{}, ErrConflict
+	}
 	if !projection.CanStart {
 		return Detail{}, ErrBlocked
 	}
@@ -211,10 +214,10 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO channel_publication_workflow_variants
 			(workflow_id,variant_id,sku,on_hand,reserved,safety_buffer,available_to_sell,core_version,allocation_revision,
-			 policy_weights,preview_items)
-			VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb)`,
+			 policy_weights,preview_items,confirmed_policy_type,confirmed_online,confirmed_pos_revision)
+			VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,$12,$13,$14)`,
 			workflowID, variant.VariantID, variant.SKU, variant.OnHand, variant.Reserved, variant.SafetyBuffer,
-			variant.AvailableToSell, variant.CoreVersion, variant.AllocationRevision, string(weightsJSON), string(itemsJSON)); err != nil {
+			variant.AvailableToSell, variant.CoreVersion, variant.AllocationRevision, string(weightsJSON), string(itemsJSON), allocation.PolicyType, allocation.AvailableOnline, allocation.POSRevision); err != nil {
 			return Detail{}, err
 		}
 	}
@@ -476,8 +479,8 @@ func (s *Service) loadChannelStates(ctx context.Context, workflowID string) ([]C
 
 func (s *Service) loadVariantStates(ctx context.Context, workflowID string) ([]VariantState, error) {
 	rows, err := s.pool.Query(ctx, `SELECT variant_id::text,sku,on_hand,reserved,safety_buffer,available_to_sell,core_version,
-		allocation_revision,policy_weights,COALESCE(allocation_plan_id::text,''),allocation_state,COALESCE(last_error_code,''),COALESCE(last_error_message,''),
-		COALESCE((SELECT p.policy_type FROM allocation_plans p WHERE p.id=w.allocation_plan_id),
+		allocation_revision,COALESCE((SELECT p.policy_weights FROM allocation_plans p WHERE p.id=w.allocation_plan_id),w.policy_weights),COALESCE(allocation_plan_id::text,''),allocation_state,COALESCE(last_error_code,''),COALESCE(last_error_message,''),
+		COALESCE((SELECT p.policy_type FROM allocation_plans p WHERE p.id=w.allocation_plan_id),w.confirmed_policy_type,
 			(SELECT s.stock_mode FROM variant_allocation_state s WHERE s.variant_id=w.variant_id),'')
 		FROM channel_publication_workflow_variants w WHERE workflow_id=$1::uuid ORDER BY sku,variant_id`, workflowID)
 	if err != nil {
@@ -488,7 +491,7 @@ func (s *Service) loadVariantStates(ctx context.Context, workflowID string) ([]V
 	for rows.Next() {
 		var item VariantState
 		var weights []byte
-		// planOrMode is the policy of the workflow's allocation plan, or the variant's stock mode while no plan exists.
+		// Prefer the execution plan, then the confirmation, then the current mode for legacy rows.
 		var planOrMode string
 		if err := rows.Scan(&item.VariantID, &item.SKU, &item.OnHand, &item.Reserved, &item.SafetyBuffer,
 			&item.AvailableToSell, &item.CoreVersion, &item.AllocationRevision, &weights, &item.AllocationPlanID,
@@ -567,7 +570,7 @@ func addWorkflowEvent(ctx context.Context, tx pgx.Tx, workflowID, eventType, mes
 }
 
 func canonicalCreateInput(input CreateInput) CreateInput {
-	input = CreateInput{ExpectedProductVersion: input.ExpectedProductVersion, VariantIDs: append([]string{}, input.VariantIDs...),
+	input = CreateInput{AllocationSnapshot: input.AllocationSnapshot, ExpectedProductVersion: input.ExpectedProductVersion, VariantIDs: append([]string{}, input.VariantIDs...),
 		Channels: append([]ChannelSelection{}, input.Channels...), Confirm: input.Confirm}
 	for i := range input.VariantIDs {
 		input.VariantIDs[i] = strings.ToLower(strings.TrimSpace(input.VariantIDs[i]))

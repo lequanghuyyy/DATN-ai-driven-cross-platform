@@ -1186,6 +1186,8 @@ func (p *ProductPublisher) processLive(ctx context.Context, job PublishJob, publ
 	}
 	for _, item := range joining {
 		if err := outbox.RecordMembershipChange(ctx, tx, outbox.MembershipChange{
+			Published: job.Operation == publishOperationCreate ||
+				(job.Operation == publishOperationUpdate && strings.HasPrefix(job.RequestKey, "variant-auto-"+item.id+"-")),
 			ChannelID: job.ChannelID, VariantID: item.id, SKU: item.sku,
 			Operation: outbox.OpListed, Source: outbox.SourceChannel, CorrelationID: job.ID,
 		}); err != nil {

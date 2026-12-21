@@ -17974,6 +17974,7 @@
         "type": "object",
         "required": ["expected_product_version", "variant_ids", "channels", "confirm"],
         "properties": {
+          "allocation_snapshot": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
           "expected_product_version": { "type": "integer", "format": "int64", "minimum": 1 },
           "variant_ids": { "type": "array", "minItems": 1, "maxItems": 100, "uniqueItems": true, "items": { "type": "string", "format": "uuid" } },
           "channels": { "type": "array", "minItems": 1, "maxItems": 3, "items": { "$ref": "#/components/schemas/PublicationWorkflowChannelSelection" } },
@@ -18040,6 +18041,9 @@
         "type": "object",
         "required": ["variant_id", "sku", "available_to_sell", "policy_type", "weights", "items", "can_execute", "issues"],
         "properties": {
+          "default_shared": {"type": "boolean"},
+          "available_online": {"type": "integer", "format": "int64", "minimum": 0},
+          "pos_revision": {"type": "integer", "format": "int64", "minimum": 0},
           "variant_id": { "type": "string", "format": "uuid" }, "sku": { "type": "string" },
           "available_to_sell": { "type": "integer", "format": "int64", "minimum": 0 }, "policy_type": { "type": "string" },
           "weights": { "type": "object", "additionalProperties": { "type": "integer", "format": "int64" } },
@@ -18052,6 +18056,7 @@
         "type": "object",
         "required": ["product_id", "product_name", "currency", "product_version", "selected_variant_ids", "variants", "channels", "allocations", "blockers", "can_start"],
         "properties": {
+          "allocation_snapshot": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
           "product_id": { "type": "string", "format": "uuid" }, "product_name": { "type": "string" }, "currency": { "type": "string" },
           "product_version": { "type": "integer", "format": "int64", "minimum": 1 },
           "selected_variant_ids": { "type": "array", "items": { "type": "string", "format": "uuid" } },
@@ -18584,6 +18589,9 @@
           "available_to_sell"
         ],
         "properties": {
+          "default_shared": {"type": "boolean"},
+          "publication_shared": {"type": "boolean"},
+          "available_online": {"type": "integer", "format": "int64", "minimum": 0},
           "id": {
             "type": "string",
             "format": "uuid"

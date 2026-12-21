@@ -2,6 +2,7 @@ package publicationworkflows
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/hmcatalog"
@@ -87,6 +88,7 @@ func (s *Service) Preview(ctx context.Context, productID string, input PreviewIn
 		selectedChannels[selection.ChannelID] = true
 		channels = append(channels, selection)
 	}
+	sort.Slice(channels, func(i, j int) bool { return channels[i].ChannelID < channels[j].ChannelID })
 	input.Channels = channels
 
 	preview := Preview{ProductID: productID, ProductVersion: input.ExpectedProductVersion,
@@ -208,6 +210,11 @@ func (s *Service) Preview(ctx context.Context, productID string, input PreviewIn
 			preview.CanStart = false
 		}
 	}
+	snapshot, err := json.Marshal(preview.Allocations)
+	if err != nil {
+		return Preview{}, err
+	}
+	preview.AllocationSnapshot = hashText(string(snapshot))
 	return preview, nil
 }
 
@@ -464,7 +471,7 @@ func (s *Service) loadVariantListings(ctx context.Context, variantID string) ([]
 			&item.verified, &item.channelReady, &item.target); err != nil {
 			return nil, err
 		}
-		item.participating = item.listed || item.allocationState == "participating" || item.allocationState == "joining" || item.allocationState == "leaving"
+		item.participating = item.listed && item.allocationState == "participating"
 		item.hasExternalID = item.externalProduct != "" || item.externalOffer != "" || item.externalListing != ""
 		listings = append(listings, item)
 	}
@@ -488,6 +495,11 @@ func (s *Service) previewVariantAllocation(ctx context.Context, variant previewV
 	}
 	byChannel := make(map[string]previewListing, len(listings))
 	for _, listing := range listings {
+		// A different pending join or withdrawal is not a confirmed participant.
+		// Let it settle before taking a new snapshot.
+		if listing.allocationState == "joining" || listing.allocationState == "leaving" {
+			allocation.Issues = appendUnique(allocation.Issues, "ALLOCATION_MEMBERSHIP_PENDING")
+		}
 		byChannel[listing.channelID] = listing
 	}
 	selected := make(map[string]bool, len(selections))
@@ -570,9 +582,24 @@ func (s *Service) previewVariantAllocation(ctx context.Context, variant previewV
 		allocation.Items = items
 		return allocation, nil
 	}
+	if validBalance {
+		var version int64
+		err = s.pool.QueryRow(ctx, `SELECT core_version,pos_revision,default_shared,available_online
+            FROM variant_publication_stock WHERE variant_id=$1::uuid`, variant.id).Scan(
+			&version, &allocation.POSRevision, &allocation.DefaultShared, &allocation.AvailableOnline)
+		if err != nil {
+			return VariantAllocation{}, err
+		}
+		if version != variant.coreVersion {
+			return VariantAllocation{}, ErrConflict
+		}
+		if allocation.DefaultShared {
+			policy = policy.WithShared(true)
+		}
+	}
 	allocation.Weights = policy.Weights()
 	allocation.PolicyType = policy.Type()
-	targets, err := policy.Allocate(allocation.AvailableToSell, participants)
+	targets, err := policy.Allocate(allocation.AvailableOnline, participants)
 	if err != nil {
 		if errors.Is(err, syncing.ErrValidation) {
 			allocation.Issues = appendUnique(allocation.Issues, "ALLOCATION_TARGET_UNAVAILABLE")
@@ -763,6 +790,7 @@ func allocationIssueMessage(code string) string {
 		"CORE_BALANCE_INVALID":          "Tồn kho Core không hợp lệ; không thể tính phân bổ an toàn.",
 		"CORE_VARIANT_INACTIVE":         "Mẫu mã hoặc sản phẩm đang ngừng kinh doanh.",
 		"ALLOCATION_POLICY_UNAVAILABLE": "Chưa đọc được chính sách phân bổ hiện tại.",
+		"ALLOCATION_MEMBERSHIP_PENDING": "Chờ kênh hoàn tất tham gia hoặc rút khỏi phân bổ rồi tính lại tồn.",
 		"ALLOCATION_TARGET_UNAVAILABLE": "Không thể chia tồn kho cho các listing đã chọn.",
 		"MAPPING_INVALID":               "Liên kết SKU trên kênh chưa được xác minh.",
 		"CHANNEL_UNAVAILABLE":           "Kênh đang không khả dụng.",

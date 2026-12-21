@@ -37,7 +37,6 @@ type variantRow struct {
 	id, sku, planID, allocationState string
 	onHand, reserved, safety, ats    int64
 	coreVersion, allocationRevision  int64
-	weights                          map[string]int64
 	generation                       int
 }
 
@@ -438,7 +437,7 @@ func (s *Service) advanceAllocations(ctx context.Context, workflow workflowRow, 
 
 func (s *Service) excludeUnselectedJoiningListings(ctx context.Context, workflowID string) error {
 	_, err := s.pool.Exec(ctx, `UPDATE channel_listings l SET allocation_state='excluded',target_quantity=NULL,
-		target_version=NULL,target_allocation_revision=NULL,target_at=NULL,updated_at=clock_timestamp()
+		target_version=0,target_allocation_revision=0,target_at=NULL,updated_at=clock_timestamp()
 		FROM channel_publication_workflow_channels c,products p,product_variants v
 		WHERE c.workflow_id=$1::uuid AND c.state IN ('published','allocating','verified')
 		AND l.channel_id=c.channel_id AND p.id=(SELECT product_id FROM channel_publication_workflows WHERE id=$1::uuid)
@@ -475,10 +474,11 @@ func (s *Service) advanceVariantAllocation(ctx context.Context, workflow workflo
 		if err != nil {
 			return "", err
 		}
+		if len(publishedChannels) == 0 {
+			return "failed", s.setVariantState(ctx, workflow.id, variant.id, "failed", "NO_PUBLISHED_CHANNEL")
+		}
 		if len(listingIDs) == 0 {
-			_, err := s.pool.Exec(ctx, `UPDATE channel_publication_workflow_variants SET allocation_state='verified',updated_at=clock_timestamp()
-				WHERE workflow_id=$1::uuid AND variant_id=$2::uuid`, workflow.id, variant.id)
-			return "verified", err
+			return "blocked", s.setVariantState(ctx, workflow.id, variant.id, "blocked", "PUBLISHED_LISTING_MISSING")
 		}
 		var planID string
 		var planStatus string
@@ -487,13 +487,10 @@ func (s *Service) advanceVariantAllocation(ctx context.Context, workflow workflo
 			WHERE publication_workflow_id=$1::uuid AND variant_id=$2::uuid AND publication_workflow_generation=$3`,
 			workflow.id, variant.id, variant.generation).Scan(&planID, &planStatus, &canExecute)
 		if errors.Is(err, pgx.ErrNoRows) {
-			weightsJSON, _ := json.Marshal(variant.weights)
-			var weights map[string]int64
-			if err := json.Unmarshal(weightsJSON, &weights); err != nil {
-				return "", err
-			}
+			// Resolve the effective policy, including any policy applied since a prior
+			// generation. Never reapply stale weights on a channel retry.
 			plan, err := s.allocation.PreviewAllocation(ctx, syncing.AllocationPreviewRequest{VariantID: variant.id,
-				ListingIDs: listingIDs, Weights: weights, WorkflowID: workflow.id, WorkflowGeneration: variant.generation})
+				ListingIDs: listingIDs, WorkflowID: workflow.id, WorkflowGeneration: variant.generation})
 			if err != nil {
 				return "", err
 			}
@@ -504,6 +501,31 @@ func (s *Service) advanceVariantAllocation(ctx context.Context, workflow workflo
 		} else if err != nil {
 			return "", err
 		}
+		// Also validate a plan recovered after a worker restart. Failed channels may
+		// be absent, but a successful channel must have a real participating target.
+		var matches bool
+		channelIDs := make([]string, 0, len(publishedChannels))
+		for id := range publishedChannels {
+			channelIDs = append(channelIDs, id)
+		}
+		err = s.pool.QueryRow(ctx, `SELECT p.core_version=w.core_version AND p.base_allocation_revision=w.allocation_revision
+            AND (w.confirmed_policy_type IS NULL OR w.allocation_generation>1 OR (
+                p.policy_type=w.confirmed_policy_type AND p.policy_weights=w.policy_weights
+                AND p.online_budget-p.held_online=w.confirmed_online AND p.pos_revision=w.confirmed_pos_revision
+                AND NOT EXISTS (
+                    SELECT FROM allocation_plan_items i WHERE i.plan_id=p.id AND i.will_participate
+                    AND NOT EXISTS (SELECT FROM jsonb_array_elements(w.preview_items) expected
+                        WHERE expected->>'channel_id'=i.channel_id::text
+                        AND (expected->>'proposed_target')::bigint=i.proposed_quantity))))
+            AND NOT EXISTS (SELECT FROM unnest($2::uuid[]) c(id) WHERE NOT EXISTS (
+                SELECT FROM allocation_plan_items i WHERE i.plan_id=p.id AND i.channel_id=c.id AND i.will_participate))
+            FROM allocation_plans p JOIN channel_publication_workflow_variants w
+            ON w.workflow_id=p.publication_workflow_id AND w.variant_id=p.variant_id WHERE p.id=$1::uuid`,
+			planID, channelIDs).Scan(&matches)
+		if err != nil {
+			return "", err
+		}
+		canExecute = canExecute && matches
 		if _, err := s.pool.Exec(ctx, `UPDATE channel_publication_workflow_variants SET allocation_plan_id=$3::uuid,
 			allocation_state=CASE WHEN $4 THEN 'projected' ELSE 'blocked' END,
 			last_error_code=CASE WHEN $4 THEN NULL ELSE 'ALLOCATION_PLAN_NOT_EXECUTABLE' END,
@@ -581,7 +603,7 @@ func (s *Service) participatingListingIDs(ctx context.Context, variantID string,
 	}
 	rows, err := s.pool.Query(ctx, `SELECT l.id::text FROM channel_listings l
 		WHERE l.variant_id=$1::uuid AND l.listed AND (
-			l.allocation_state IN ('participating','leaving') OR l.channel_id=ANY($2::uuid[]))
+			l.allocation_state='participating' OR (l.allocation_state='joining' AND l.channel_id=ANY($2::uuid[])))
 		ORDER BY l.id`, variantID, channelIDs)
 	if err != nil {
 		return nil, err
@@ -631,7 +653,7 @@ func (s *Service) loadWorkerChannels(ctx context.Context, workflowID string) ([]
 
 func (s *Service) loadWorkerVariants(ctx context.Context, workflowID string) ([]variantRow, error) {
 	rows, err := s.pool.Query(ctx, `SELECT variant_id::text,sku,on_hand,reserved,safety_buffer,available_to_sell,core_version,allocation_revision,
-		policy_weights,COALESCE(allocation_plan_id::text,''),allocation_state,allocation_generation
+		COALESCE(allocation_plan_id::text,''),allocation_state,allocation_generation
 		FROM channel_publication_workflow_variants WHERE workflow_id=$1::uuid ORDER BY sku,variant_id`, workflowID)
 	if err != nil {
 		return nil, err
@@ -640,12 +662,8 @@ func (s *Service) loadWorkerVariants(ctx context.Context, workflowID string) ([]
 	result := make([]variantRow, 0)
 	for rows.Next() {
 		var item variantRow
-		var weights []byte
 		if err := rows.Scan(&item.id, &item.sku, &item.onHand, &item.reserved, &item.safety, &item.ats, &item.coreVersion,
-			&item.allocationRevision, &weights, &item.planID, &item.allocationState, &item.generation); err != nil {
-			return nil, err
-		}
-		if err := json.Unmarshal(weights, &item.weights); err != nil {
+			&item.allocationRevision, &item.planID, &item.allocationState, &item.generation); err != nil {
 			return nil, err
 		}
 		result = append(result, item)

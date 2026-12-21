@@ -73,20 +73,23 @@ type ProductCatalogFields struct {
 }
 
 type Variant struct {
-	ID               string          `json:"id"`
-	SKU              string          `json:"sku"`
-	Color            string          `json:"color,omitempty"`
-	ColorDescription string          `json:"color_description,omitempty"`
-	Package          json.RawMessage `json:"package,omitempty"`
-	Size             string          `json:"size,omitempty"`
-	PriceMinor       *int64          `json:"price_minor"`
-	Barcode          *string         `json:"barcode"`
-	VariantIsActive  bool            `json:"variant_is_active"`
-	IsActive         bool            `json:"is_active"`
-	OnHand           int64           `json:"on_hand"`
-	Reserved         int64           `json:"reserved"`
-	SafetyBuffer     int64           `json:"safety_buffer"`
-	AvailableToSell  int64           `json:"available_to_sell"`
+	DefaultShared     bool            `json:"default_shared"`
+	PublicationShared bool            `json:"publication_shared"`
+	AvailableOnline   int64           `json:"available_online"`
+	ID                string          `json:"id"`
+	SKU               string          `json:"sku"`
+	Color             string          `json:"color,omitempty"`
+	ColorDescription  string          `json:"color_description,omitempty"`
+	Package           json.RawMessage `json:"package,omitempty"`
+	Size              string          `json:"size,omitempty"`
+	PriceMinor        *int64          `json:"price_minor"`
+	Barcode           *string         `json:"barcode"`
+	VariantIsActive   bool            `json:"variant_is_active"`
+	IsActive          bool            `json:"is_active"`
+	OnHand            int64           `json:"on_hand"`
+	Reserved          int64           `json:"reserved"`
+	SafetyBuffer      int64           `json:"safety_buffer"`
+	AvailableToSell   int64           `json:"available_to_sell"`
 }
 
 type Detail struct {

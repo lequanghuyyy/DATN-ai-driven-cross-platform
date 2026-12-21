@@ -1,3 +1,4 @@
+import { PublicationStockPreview } from './PublicationStockNotice';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   createEbayInventoryLocation,
@@ -491,6 +492,7 @@ export function EbayProductPanel({ product, canWrite, initialChannelId, wizardMo
         {pending === 'draft' ? <p>OctoFlow sẽ tạo sản phẩm cùng các mẫu mã trên eBay, sau đó đọc lại để xác minh. Số lượng khởi tạo trên eBay là 0; tồn kho vật lý trong OctoFlow không thay đổi.</p> : null}
         {pending === 'sync' ? <p>Chỉ thông tin và giá trên eBay được cập nhật. Số lượng hiện tại trên eBay được giữ nguyên.</p> : null}
         {pending === 'price_sync' ? <p>Giá mới được gửi bằng {selectedCurrency}; tồn kho và thông tin khác không thay đổi. Chỉ xác nhận sau khi đọc lại đúng giá và currency.</p> : null}
+        {pending === 'publish' && <PublicationStockPreview productId={product.id} />}
         {pending === 'publish' ? <p>Chỉ đăng khi sản phẩm OctoFlow đang hoạt động, mọi SKU được ghép đúng và chính sách bán cùng địa điểm gửi hợp lệ.</p> : null}
         {pending === 'withdraw' ? <p>Sản phẩm sẽ được tạm dừng bán trên eBay. OctoFlow sẽ đọc lại trạng thái trước khi xác nhận; sản phẩm và tồn kho Core không bị xóa.</p> : null}
         {pending === 'create_location' ? <p>Địa chỉ này sẽ được thêm vào tài khoản eBay Sandbox và xác minh trước khi có thể chọn cho sản phẩm.</p> : null}

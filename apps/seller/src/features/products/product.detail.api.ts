@@ -31,6 +31,9 @@ export interface ProductApiVariant {
   reserved: number;
   safetyBuffer: number;
   availableToSell: number;
+  availableOnline?: number;
+  defaultShared?: boolean;
+  publicationShared?: boolean;
 }
 
 export interface ProductApiDetail {
@@ -102,6 +105,9 @@ export function toProductApiDetail(detail: ProductDetail): ProductApiDetail {
       reserved: variant.reserved,
       safetyBuffer: variant.safety_buffer,
       availableToSell: variant.available_to_sell,
+      availableOnline: variant.available_online,
+      defaultShared: variant.default_shared,
+      publicationShared: variant.publication_shared,
     })),
   };
 }

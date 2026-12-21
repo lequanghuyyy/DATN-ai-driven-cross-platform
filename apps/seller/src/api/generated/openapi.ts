@@ -5932,6 +5932,7 @@ export interface components {
             channels: components["schemas"]["PublicationWorkflowChannelSelection"][];
         };
         PublicationWorkflowCreateRequest: {
+            allocation_snapshot?: string;
             /** Format: int64 */
             expected_product_version: number;
             variant_ids: string[];
@@ -6014,6 +6015,11 @@ export interface components {
             required_changes: string[];
         };
         PublicationWorkflowAllocation: {
+            default_shared?: boolean;
+            /** Format: int64 */
+            available_online?: number;
+            /** Format: int64 */
+            pos_revision?: number;
             /** Format: uuid */
             variant_id: string;
             sku: string;
@@ -6028,6 +6034,7 @@ export interface components {
             issues: string[];
         };
         PublicationWorkflowPreview: {
+            allocation_snapshot?: string;
             /** Format: uuid */
             product_id: string;
             product_name: string;
@@ -6443,6 +6450,10 @@ export interface components {
             available_to_sell: number;
         };
         ProductVariant: {
+            default_shared?: boolean;
+            publication_shared?: boolean;
+            /** Format: int64 */
+            available_online?: number;
             /** Format: uuid */
             id: string;
             sku: string;

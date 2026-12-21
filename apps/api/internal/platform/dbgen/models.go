@@ -511,6 +511,9 @@ type ChannelPublicationWorkflowVariant struct {
 	LastErrorMessage     pgtype.Text        `json:"last_error_message"`
 	CreatedAt            pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+	ConfirmedPolicyType  pgtype.Text        `json:"confirmed_policy_type"`
+	ConfirmedOnline      pgtype.Int8        `json:"confirmed_online"`
+	ConfirmedPosRevision pgtype.Int8        `json:"confirmed_pos_revision"`
 }
 
 type ChannelSyncEvidence struct {
@@ -3034,6 +3037,15 @@ type VariantPosAllocationEvent struct {
 	CorrelationID  pgtype.Text        `json:"correlation_id"`
 	ActorUserID    pgtype.UUID        `json:"actor_user_id"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+type VariantPublicationStock struct {
+	VariantID       pgtype.UUID `json:"variant_id"`
+	CoreVersion     int64       `json:"core_version"`
+	PosRevision     int64       `json:"pos_revision"`
+	DefaultShared   bool        `json:"default_shared"`
+	StockMode       string      `json:"stock_mode"`
+	AvailableOnline int64       `json:"available_online"`
 }
 
 // Append-only history of product_variants attribute changes. Written in the same transaction as the change itself.

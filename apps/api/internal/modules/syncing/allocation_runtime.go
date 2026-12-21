@@ -38,8 +38,12 @@ func allocationPolicyForVariantQuery(ctx context.Context, query allocationPolicy
 		fallback, _ = NewQuotaPolicy(nil)
 	}
 	var revision int64
-	err := query.QueryRow(ctx, `SELECT current_revision FROM variant_allocation_state WHERE variant_id=$1::uuid`, variantID).Scan(&revision)
-	if errors.Is(err, pgx.ErrNoRows) || err == nil && revision == 0 {
+	var mode string
+	err := query.QueryRow(ctx, `SELECT current_revision,stock_mode FROM variant_allocation_state WHERE variant_id=$1::uuid`, variantID).Scan(&revision, &mode)
+	if err == nil && revision == 0 {
+		return fallback.WithShared(mode == StockModeShared), nil
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
 		return fallback, nil
 	}
 	if err != nil {

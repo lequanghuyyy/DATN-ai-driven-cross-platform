@@ -479,6 +479,11 @@ func TestRollingBackSharedModeIsRefusedWhileItIsInUse(t *testing.T) {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("%s: rollback failed for another reason: %v", when, err)
 		}
+		// Goose already reverted migrations newer than the refused one. Restore
+		// them before using the current planner (including preview_source).
+		if err := f.db.MigrateBackUp(f.db.MigrationDir); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	// A shared plan was previewed but has not run: the variant still says split, yet the plan could start any moment.

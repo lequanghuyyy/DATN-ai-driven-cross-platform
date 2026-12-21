@@ -1459,6 +1459,8 @@ func persistWooListings(ctx context.Context, tx pgx.Tx, job wooProductJob, produ
 		}
 		if needsMembershipEvent {
 			if err := outbox.RecordMembershipChange(ctx, tx, outbox.MembershipChange{
+				Published: !priorListed && (job.Operation == string(WooProductPublish) ||
+					(job.Operation == string(WooProductSync) && errors.Is(priorErr, pgx.ErrNoRows) && result.InventoryOn && reported != nil)),
 				ChannelID: job.ChannelID, VariantID: remote.CoreVariantID, SKU: remote.SKU,
 				Operation: outbox.OpListed, Source: outbox.SourceChannel, CorrelationID: job.ID,
 			}); err != nil {

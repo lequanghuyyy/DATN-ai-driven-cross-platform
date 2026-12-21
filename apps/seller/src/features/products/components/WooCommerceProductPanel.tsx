@@ -1,3 +1,4 @@
+import { PublicationStockPreview } from './PublicationStockNotice';
 import { useCallback, useEffect, useState } from 'react';
 import {
   getWooCommerceProductJobs,
@@ -306,6 +307,7 @@ export function WooCommerceProductPanel({ product, canWrite, onHistory, wizardMo
       <p className="text-sm leading-6 text-graphite">{pending === 'create_draft' ? canRestoreStatusConflict
         ? 'OctoFlow sẽ xác minh mã liên kết rồi chuyển chính sản phẩm WooCommerce hiện có về bản nháp. Nếu không xác minh được quyền sở hữu, tác vụ sẽ dừng để tránh sửa nhầm sản phẩm.'
         : 'Sản phẩm sẽ được tạo trên WooCommerce ở trạng thái bản nháp. Khách hàng chưa thể mua sản phẩm này.' : pending === 'publish' ? 'OctoFlow sẽ tự chuẩn bị theo dõi tồn kho, xác minh WooCommerce rồi mở bán. Sau đó hệ thống đồng bộ hạn mức tồn từ Core.' : pending === 'unpublish' ? 'OctoFlow sẽ thu hồi hạn mức tồn của từng SKU, xác minh tồn trên WooCommerce về 0 rồi chuyển sản phẩm về bản nháp. Đơn hiện có và tồn kho thực tế được giữ nguyên.' : pending === 'sync' ? 'OctoFlow sẽ gửi lại thông tin và giá từ Core. Trạng thái bán hiện tại được giữ nguyên.' : 'Tác vụ lỗi sẽ được gửi lại và xác minh kết quả.'}</p>
+      {pending === 'publish' && <PublicationStockPreview productId={product.id} />}
     </Modal>
   </Card>;
 }

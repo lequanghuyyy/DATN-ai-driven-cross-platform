@@ -1,3 +1,4 @@
+import { PublicationStockPreview } from '../../products/components/PublicationStockNotice';
 import { useEffect, useLayoutEffect, useState } from 'react';
 import type { TikiPublicationSpec } from '../../../api/tiki';
 import { Button } from '../../../components/ui/Button';
@@ -37,6 +38,7 @@ export function TikiPublicationPanel({ productId, productVersion, channelId, can
       <Button disabled={disabled} loading={state.busy} onClick={() => void state.inspect(true)}>Lưu cấu hình tại OctoFlow</Button>
     </div>
     <div className="grid gap-3 rounded-control border border-outline-variant p-3">
+      {state.channel?.can_publish && <PublicationStockPreview productId={productId} />}
       {blockedReason ? <p role="status" className="text-sm text-graphite">{blockedReason}</p> : null}
       <label className="flex items-start gap-2 text-sm text-on-surface"><input type="checkbox" checked={confirmed} disabled={disabled} onChange={(event) => setConfirmed(event.target.checked)} className="mt-1" /><span>{state.retryRequestId ? 'Tôi xác nhận nội dung, quyền sử dụng ảnh/chứng từ và gửi lại bản nháp đến Tiki.' : 'Tôi xác nhận nội dung, quyền sử dụng ảnh/chứng từ và thao tác gửi đến Tiki.'}</span></label>
       <div className="flex flex-wrap gap-2">
@@ -49,6 +51,8 @@ export function TikiPublicationPanel({ productId, productVersion, channelId, can
       <h5 className="font-semibold">Trạng thái đăng sản phẩm trên Tiki</h5>
       <p role="status" className="font-semibold">{({ queued: 'Đang chờ gửi đến Tiki', sending: 'Đang gửi đến Tiki', tracking: 'Đang theo dõi duyệt', verified: 'Đã xác minh trên Tiki', failed: 'Cần chỉnh sửa trước khi gửi lại', unknown: 'Đang kiểm tra kết quả lần gửi trước', superseded: 'Thông tin đã thay đổi — cần kiểm tra lại' } as Record<string, string>)[state.channel.tiki_delivery.state] ?? 'Đang cập nhật trạng thái'}</p>
       {state.channel.tiki_delivery.tracking_reason || state.channel.tiki_delivery.safe_error_code ? <div role="alert" className="grid gap-2 rounded-control border border-error/20 bg-error-container/30 p-3 leading-6">
+        {state.channel.tiki_delivery.tracking_reason && state.channel.tiki_delivery.safe_error_code === 'TIKI_REQUEST_REJECTED'
+          ? <strong>{tikiPublicationFailureMessage('TIKI_REQUEST_REJECTED')}</strong> : null}
         {state.channel.tiki_delivery.tracking_reason?.includes('is_warranty_applied') ? <strong>Cần bổ sung thông tin bảo hành</strong> : null}
         <p className="whitespace-pre-wrap break-words">{state.channel.tiki_delivery.tracking_reason ? tikiRejectionMessage(state.channel.tiki_delivery.tracking_reason) : tikiPublicationFailureMessage(state.channel.tiki_delivery.safe_error_code ?? '')}</p>
       </div> : null}

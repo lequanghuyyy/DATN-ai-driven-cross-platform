@@ -95,6 +95,8 @@ type Event struct {
 // allocation. It carries the current Core snapshot for the Sync Center, but its independent
 // revision—not Version—determines whether allocation has processed the change.
 type MembershipChange struct {
+	// Published is only set by a verified publish, never by imports or mapping repairs.
+	Published     bool
 	ChannelID     string
 	VariantID     string
 	ListingID     string // Optional exact listing; callers invalidating mappings set this before changing it.
@@ -140,6 +142,21 @@ func RecordMembershipChange(ctx context.Context, q membershipEventQuerier, chang
 			return nil
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+	}
+	if change.Published && change.Operation == OpListed && currentRevision == 0 {
+		if _, err := q.Exec(ctx, `UPDATE variant_allocation_state SET stock_mode='shared'
+            WHERE variant_id=$1::uuid AND first_publication_shared($1::uuid,$2::uuid)
+            AND EXISTS (SELECT FROM channel_listings WHERE variant_id=$1::uuid AND channel_id=$2::uuid
+                AND listed AND allocation_state='joining')
+            AND NOT EXISTS (
+                SELECT FROM channel_publication_workflows w
+                JOIN product_variants v ON v.product_id=w.product_id AND v.id=$1::uuid
+                JOIN channel_publication_workflow_channels c ON c.workflow_id=w.id AND c.channel_id=$2::uuid
+                LEFT JOIN channel_publication_workflow_variants selected ON selected.workflow_id=w.id AND selected.variant_id=v.id
+                WHERE w.state IN ('queued','preparing','publishing','allocating')
+                AND selected.confirmed_policy_type IS DISTINCT FROM 'shared')`, change.VariantID, change.ChannelID); err != nil {
 			return err
 		}
 	}

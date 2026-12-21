@@ -8,7 +8,11 @@ vi.mock('../../../api/woocommerce', () => ({
   getWooCommerceProductJobs: async () => [],
   getWooCommerceProductState: api.state, queueWooCommerceProductAction: api.queue,
 }));
-vi.mock('../../../api/products', () => ({ getChannelPrices: async () => ({ prices: [] }) }));
+vi.mock('../../../api/products', () => ({
+  getChannelPrices: async () => ({ prices: [] }),
+  getProduct: async () => ({ variants: [{ id: 'v', sku: 'tee', is_active: true,
+    available_online: 20, default_shared: true, publication_shared: true }] }),
+}));
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
 function showProduct(publication_state: string, enabled = true) {
@@ -34,6 +38,8 @@ it.each([['published', 'Ẩn khỏi kênh', 'unpublish'], ['unpublished', 'Đăn
     await waitFor(() => expect(check).toBeEnabled());
     fireEvent.click(check);
     fireEvent.click(await screen.findByRole('button', { name: /Xác nhận / }));
+    if (operation === 'publish') expect(await screen.findByText('20 mỗi kênh')).toBeInTheDocument();
+    else expect(screen.queryByText('20 mỗi kênh')).toBeNull();
     expect(api.queue).not.toHaveBeenCalled();
     fireEvent.click(await screen.findByRole('button', { name: 'Xác nhận' }));
     await waitFor(() => expect(api.queue).toHaveBeenCalledWith('p', { operation, confirm: true, expected_product_version: 2 }, expect.any(String)));
