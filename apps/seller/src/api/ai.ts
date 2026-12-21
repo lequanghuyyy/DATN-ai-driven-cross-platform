@@ -1,5 +1,5 @@
 import type { AllocationPlanPreview } from './allocations';
-import type { components } from './generated/openapi';
+import type { components, paths } from './generated/openapi';
 import { apiFetch, createApiClient } from './client';
 import { ApiRequestError, parseApiError } from '../core/api-error';
 
@@ -392,10 +392,43 @@ export type AiSkuForecastPeriod = {
   items: AiSkuForecastRow[];
 };
 
-/** Reads stored forecasts only; omitting `date` asks for the period running now. */
+// Follow full pages even when the API has no total. Pin subsequent reads to the first
+// business day so crossing 08:00 or changing settings cannot produce a mixed approval.
+async function readPeriod<T extends AiSkuForecastPeriod | AiStockModeReport>(
+  path: string, date: string | undefined, signal: AbortSignal | undefined, fallback: string,
+): Promise<T> {
+  const limit = 500;
+  const seen = new Set<string>();
+  let report: T | undefined;
+  for (let offset = 0; ; offset += limit) {
+    const query = new URLSearchParams();
+    const day: string | undefined = report?.date ?? date;
+    if (day) query.set('date', day);
+    query.set('limit', String(limit));
+    query.set('offset', String(offset));
+    const page = await aiJson<T>(`/api/v1/ai/${path}?${query}`, { method: 'GET', signal }, fallback);
+    const count = page.items.length;
+    if ((day && page.date !== day) || (report && (
+      page.period_start !== report.period_start || page.period_end !== report.period_end || page.current !== report.current ||
+      ('setting' in page && 'setting' in report && JSON.stringify(page.setting) !== JSON.stringify(report.setting))
+    ))) throw new Error(fallback);
+    for (const row of page.items) {
+      if (seen.has(row.variant_id)) throw new Error(fallback);
+      seen.add(row.variant_id);
+    }
+    if (!report) report = page;
+    else if ('summary' in report && 'summary' in page) {
+      report.items.push(...page.items);
+      for (const key of Object.keys(report.summary) as (keyof AiStockModeReport['summary'])[]) {
+        report.summary[key] += page.summary[key];
+      }
+    } else if (!('summary' in report) && !('summary' in page)) report.items.push(...page.items);
+    if (count < limit) return report;
+  }
+}
+
 export async function getAiSkuForecasts(date?: string, signal?: AbortSignal): Promise<AiSkuForecastPeriod> {
-  const query = date ? `?date=${encodeURIComponent(date)}` : '';
-  return aiJson<AiSkuForecastPeriod>(`/api/v1/ai/sku-forecasts${query}`, { method: 'GET', signal }, 'Không tải được dự báo 24 giờ. Hãy thử lại sau.');
+  return readPeriod<AiSkuForecastPeriod>('sku-forecasts', date, signal, 'Không tải được dự báo 24 giờ. Hãy thử lại sau.');
 }
 
 /** One 08:00 → 08:00 period of a SKU: units sold on its participating listings and the forecast stored for it, if any. */
@@ -511,8 +544,7 @@ export type AiStockModeApplyAll = components['schemas']['AIStockModeApplyAll'];
 
 /** Reads stored advice only; omitting `date` asks for the period running now. */
 export async function getAiStockModes(date?: string, signal?: AbortSignal): Promise<AiStockModeReport> {
-  const query = date ? `?date=${encodeURIComponent(date)}` : '';
-  return aiJson<AiStockModeReport>(`/api/v1/ai/stock-mode${query}`, { method: 'GET', signal }, 'Không tải được gợi ý chế độ tồn kho. Hãy thử lại sau.');
+  return readPeriod<AiStockModeReport>('stock-mode', date, signal, 'Không tải được gợi ý chế độ tồn kho. Hãy thử lại sau.');
 }
 
 /** Recomputes the running period's advice from the stock as it is now. Writes advice only, never stock. */
@@ -520,12 +552,19 @@ export async function refreshAiStockModes(): Promise<AiStockModeReport> {
   return aiJson<AiStockModeReport>('/api/v1/ai/stock-mode/refresh', { method: 'POST' }, 'Không tính lại được gợi ý. Hãy thử lại sau.');
 }
 
-/** Administrators only. Starts the allocation plan that puts one SKU in its recommended mode. */
-export async function applyAiStockMode(variantId: string): Promise<AiStockModeItem> {
-  return aiJson<AiStockModeItem>(`/api/v1/ai/stock-mode/${encodeURIComponent(variantId)}/apply`, { method: 'POST' }, 'Không áp dụng được. Hãy thử lại sau.');
-}
+export type AiStockModeApproval = components['schemas']['AIStockModeApproval'];
+export type AiStockModeSelection = components['schemas']['AIStockModeSelection'];
 
-/** Administrators only. Does the same for every SKU whose recommendation differs from its current mode. */
-export async function applyAllAiStockModes(): Promise<AiStockModeApplyAll> {
-  return aiJson<AiStockModeApplyAll>('/api/v1/ai/stock-mode/apply-all', { method: 'POST' }, 'Không áp dụng được. Hãy thử lại sau.');
+/** The batch endpoint accepts one SKU too. Never infer the set to approve from the live report. */
+export async function applySelectedAiStockModes(approval: AiStockModeApproval): Promise<AiStockModeApplyAll> {
+  const variants = new Set(approval.items.map((item) => item.variant_id));
+  if (!variants.size || variants.size > 200 || variants.size !== approval.items.length) {
+    throw new ApiRequestError({ code: 'VALIDATION_ERROR', message: 'Chọn từ 1 đến 200 SKU khác nhau.', request_id: '' });
+  }
+  const endpoint = '/api/v1/ai/stock-mode/apply-selected' satisfies keyof paths;
+  return aiJson<AiStockModeApplyAll>(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(approval),
+  }, 'Chưa xác nhận được kết quả. Hãy kiểm tra trạng thái trước khi thử lại.');
 }

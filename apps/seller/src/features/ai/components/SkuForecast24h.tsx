@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { Button } from '../../../components/ui/Button';
-import { presentApiError } from '../../../core/api-error';
-import { getAiSkuForecastHistory, getAiSkuForecasts, type AiSkuForecastHistory, type AiSkuForecastPeriod, type AiSkuForecastRow } from '../../../api/ai';
+import { usePeriodReport, type SkuContext, type SkuNavigation } from '../usePeriodReport';
+import { ForecastStockOverview } from './StockOverview';
+import { getAiSkuForecastHistory, getAiSkuForecasts, type AiSkuForecastRow } from '../../../api/ai';
 import { ChartCard, Legend, StatRow, StatTile, ViewSwitch, fmt1, viz } from '../charts/ChartKit';
 import { HistoryColumns, type HistoryPoint } from '../charts/HistoryColumns';
 import { RangeRows } from '../charts/RangeRows';
@@ -72,34 +73,45 @@ function notesOf(row: AiSkuForecastRow): string[] {
     !ok ? `Mới có ${row.periods_usable}/${row.needed ?? 7} ngày dữ liệu, chưa đoán` : null,
     ok && row.fallback_reason ? 'Dùng dự báo dự phòng vì phương pháp đã chọn không khả dụng' : null,
     ok && row.low_confidence ? 'Sản phẩm mới, số đoán chưa chắc' : null,
-    row.catch_up ? 'Tạo muộn (sau 9:00), chỉ để tham khảo' : null,
+    row.catch_up ? 'Tạo muộn (sau 9:00), không tự áp dụng' : null,
   ].filter((note): note is string => note !== null);
 }
 
 /** AI-01 on the Forecast tab: what each product is expected to sell in one 08:00 → 08:00 day, and what it then sold. */
-export function SkuForecast24h() {
-  const [date, setDate] = useState<string | undefined>(undefined);
-  const [data, setData] = useState<AiSkuForecastPeriod | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
+export function SkuForecast24h({ initial, onContextChange, onOpenStock }: SkuNavigation & {
+  onOpenStock?: (context: SkuContext) => void;
+} = {}) {
+  const [date, setDate] = useState(initial?.date);
+  const { data, loading, error, reload } = usePeriodReport(getAiSkuForecasts, date);
   const [view, setView] = useState<'chart' | 'table'>('chart');
-  const [picked, setPicked] = useState<string | undefined>(undefined);
+  const [picked, setPicked] = useState(initial?.variantId);
+  const [query, setQuery] = useState('');
+  const [limit, setLimit] = useState(20);
+  const historyRef = useRef<HTMLDivElement>(null);
+  const [showHistory, setShowHistory] = useState(!!initial?.variantId);
+
+  function changeDate(next?: string) {
+    setDate(next);
+    setQuery('');
+    setLimit(20);
+    onContextChange?.({ ...initial, date: next });
+    reload();
+  }
+
+  function selectSku(variantId: string) {
+    const row = data?.items.find((item) => item.variant_id === variantId);
+    if (!row || !data) return;
+    setPicked(variantId);
+    onContextChange?.({ variantId, sku: row.sku, date: data.date });
+    setShowHistory(true);
+  }
 
   useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    setError(null);
-    getAiSkuForecasts(date, controller.signal)
-      .then((result) => { if (!controller.signal.aborted) setData(result); })
-      .catch((failure: unknown) => {
-        if (controller.signal.aborted) return;
-        setData(null);
-        setError(presentApiError(failure).detail);
-      })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
-  }, [date, attempt]);
+    if (!showHistory || !historyRef.current) return;
+    historyRef.current.focus({ preventScroll: true });
+    historyRef.current.scrollIntoView?.({ block: 'nearest' });
+    setShowHistory(false);
+  }, [showHistory, data]);
 
   // Best sellers first; a product without enough history has no number to rank by and goes last.
   const rows = data ? [...data.items].sort((a, b) => (a.status === 'ok' ? 0 : 1) - (b.status === 'ok' ? 0 : 1) || b.expected - a.expected || a.sku.localeCompare(b.sku)) : [];
@@ -110,7 +122,9 @@ export function SkuForecast24h() {
   const fallbackCount = okRows.filter((row) => row.fallback_reason).length;
   const mainMethod = methods.length === 1 ? methods[0] : undefined;
   const score = scored(rows);
-  const selected = rows.find((row) => row.variant_id === picked) ?? okRows[0] ?? rows[0];
+  const matches = rows.filter((row) => row.sku.toLowerCase().includes(query.trim().toLowerCase()));
+  const visible = matches.slice(0, limit);
+  const selected = picked ? rows.find((row) => row.variant_id === picked) : visible[0];
   const total = okRows.reduce((sum, row) => sum + row.expected, 0);
   const soldRows = okRows.filter((row) => soldOf(row) !== undefined);
   const soldTotal = soldRows.reduce((sum, row) => sum + (soldOf(row) as number), 0);
@@ -132,9 +146,10 @@ export function SkuForecast24h() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2" role="group" aria-label="Chọn ngày">
-          <Button size="sm" variant="secondary" disabled={!data || loading} onClick={() => data && setDate(data.previous_date)}>← Hôm trước</Button>
-          <Button size="sm" variant="secondary" disabled={!data?.next_date || loading} onClick={() => data?.next_date && setDate(data.next_date)}>Hôm sau →</Button>
-          {data && !data.current ? <Button size="sm" variant="ghost" disabled={loading} onClick={() => setDate(undefined)}>Về hôm nay</Button> : null}
+          <Button size="sm" variant="secondary" disabled={!data || loading} onClick={() => data && changeDate(data.previous_date)}>← Hôm trước</Button>
+          <Button size="sm" variant="secondary" disabled={!data?.next_date || loading} onClick={() => data?.next_date && changeDate(data.next_date)}>Hôm sau →</Button>
+          <Button size="sm" variant="ghost" disabled={loading} onClick={reload}>Tải lại</Button>
+          {(data && !data.current) || (error && date) ? <Button size="sm" variant="ghost" disabled={loading} onClick={() => changeDate(undefined)}>Về hôm nay</Button> : null}
         </div>
       </div>
 
@@ -142,14 +157,17 @@ export function SkuForecast24h() {
       {!loading && error ? (
         <div className="grid gap-2 rounded-card border border-outline-variant bg-pure-white p-5">
           <p role="alert" className="font-body text-body-sm text-badge-blocked-text">{error}</p>
-          <div><Button size="sm" variant="secondary" onClick={() => setAttempt((n) => n + 1)}>Thử lại</Button></div>
+          <div><Button size="sm" variant="secondary" onClick={reload}>Thử lại</Button></div>
         </div>
+      ) : null}
+      {data && onOpenStock ? (
+        <ForecastStockOverview date={data.date} onOpen={() => onOpenStock({ date: data.date })} />
       ) : null}
       {!loading && !error && data && rows.length === 0 ? (
         <div className="flex items-start gap-3 rounded-card border border-outline-variant bg-pure-white p-5">
           <span className="material-symbols-outlined text-graphite" aria-hidden="true">event_busy</span>
           <p className="font-body text-body-sm text-on-surface">
-            Chưa có dự báo nào cho ngày này. {data.current ? 'AI chốt dự báo lúc 8:00 sáng; hãy tải lại sau ít phút.' : 'Hệ thống không đoán bù cho ngày đã qua, nên ngày này để trống.'}
+            Chưa có dự báo nào cho ngày này. {data.current ? 'AI chốt dự báo lúc 8:00 sáng. Hãy tải lại sau ít phút.' : 'Hệ thống không đoán bù cho ngày đã qua, nên ngày này để trống.'}
           </p>
         </div>
       ) : null}
@@ -157,7 +175,7 @@ export function SkuForecast24h() {
       {!loading && !error && data && rows.length > 0 ? (
         <>
           <StatRow label="Tóm tắt ngày bán">
-            <StatTile icon="insights" label="AI dự báo cả ngày" value={`${fmt1(total)} cái`}
+            <StatTile icon="insights" label="AI dự báo cả ngày" value={okRows.length ? `${fmt1(total)} cái` : '—'}
               detail={`${okRows.length} sản phẩm${mainMethod ? ` · ${methodLabel[mainMethod] ?? mainMethod}` : ''}`} />
             <StatTile icon="local_fire_department" label="Bán chạy nhất" value={okRows[0] ? <span className="break-all font-mono text-lg">{okRows[0].sku}</span> : '—'}
               detail={okRows[0] ? `khoảng ${fmt1(okRows[0].expected)} cái (${fmt1(okRows[0].p10)}–${fmt1(okRows[0].p90)})` : undefined} />
@@ -170,6 +188,14 @@ export function SkuForecast24h() {
                 ? `mỗi sản phẩm, trên ${score.count} sản phẩm${otherMae !== undefined ? ` · cách kia lệch ${fmt1(otherMae)}` : ''}`
                 : 'có sau khi ngày bán kết thúc'} />
           </StatRow>
+          {missing > 0 ? (
+            <p role="status" className="font-body text-body-sm text-channel-accent-ink">
+              {missing}/{rows.length} SKU chưa đủ lịch sử. Những SKU này giữ nguyên chế độ tồn.
+            </p>
+          ) : null}
+          {rows.some((row) => row.catch_up) ? (
+            <p className="font-body text-body-sm text-channel-accent-ink">Có dự báo tạo sau 09:00. Các SKU tính muộn không tự áp dụng gợi ý.</p>
+          ) : null}
           {fallbackCount > 0 ? (
             <p role="status" className="font-body text-body-sm text-on-surface-variant">
               {fallbackCount} sản phẩm dùng trung bình 7 ngày dự phòng. Xem cột “Cách tính” trong bảng để biết nguồn dự báo của từng sản phẩm.
@@ -187,17 +213,20 @@ export function SkuForecast24h() {
 
           <div className="grid gap-5 xl:grid-cols-2">
             <ChartCard label="AI dự báo từng sản phẩm" title="AI dự báo từng sản phẩm"
-              subtitle={view === 'chart' ? 'Bấm vào một sản phẩm để xem lịch sử bán của nó.' : undefined}
+              subtitle="Chọn mã SKU để xem lịch sử bán và gợi ý tồn kho."
               actions={<ViewSwitch value={view} onChange={setView} />}>
-              {view === 'chart' ? (
+              <input type="search" aria-label="Tìm mã SKU" placeholder="Tìm mã SKU" value={query}
+                className="min-h-10 w-full rounded-control border border-outline-variant px-3 font-body text-body-sm"
+                onChange={(event) => { setQuery(event.target.value); setLimit(20); }} />
+              {!visible.length ? <p className="text-body-sm">Không tìm thấy SKU phù hợp.</p> : view === 'chart' ? (
                 <>
                   <Legend items={[
                     { label: 'AI dự báo', shape: 'dot', color: viz.forecast },
                     { label: 'Khoảng thường gặp', shape: 'band', color: viz.forecastBand },
                     ...(soldRows.length > 0 ? [{ label: 'Bán thật', shape: 'diamond' as const, color: viz.actual }] : []),
                   ]} />
-                  <RangeRows ariaLabel="Dự báo từng sản phẩm" unit="cái" selected={selected?.variant_id} onSelect={setPicked}
-                    rows={rows.map((row) => ({
+                  <RangeRows ariaLabel="Dự báo từng sản phẩm" unit="cái" selected={selected?.variant_id} onSelect={selectSku}
+                    rows={visible.map((row) => ({
                       key: row.variant_id,
                       label: row.sku,
                       expected: row.status === 'ok' ? row.expected : undefined,
@@ -209,14 +238,19 @@ export function SkuForecast24h() {
                     }))} />
                 </>
               ) : (
-                <ForecastTable rows={rows} current={data.current} />
+                <ForecastTable rows={visible} current={data.current} selected={selected?.variant_id} onSelect={selectSku} />
               )}
+              {matches.length > visible.length ? <Button size="sm" variant="secondary" onClick={() => setLimit((n) => n + 20)}>Xem thêm SKU ({visible.length}/{matches.length})</Button> : null}
               <p className="font-body text-caption text-graphite">
                 {rows.length - missing} sản phẩm có dự báo{missing > 0 ? `, ${missing} sản phẩm chưa đủ 7 ngày dữ liệu nên chưa đoán (không điền số 0 thay cho dữ liệu thiếu)` : ''}.
-                {' '}Khoảng thường gặp: 8 trên 10 ngày, số bán thật nằm trong khoảng này.
+                {' '}Khoảng thường gặp là ước tính của mô hình cho 80% trường hợp.
               </p>
             </ChartCard>
-            {selected ? <SkuHistoryCard row={selected} date={data.date} mainMethod={mainMethod} /> : null}
+            <div ref={historyRef} tabIndex={-1} className="min-w-0 scroll-mt-4 rounded-card [overflow-wrap:anywhere]">
+              {selected ? <SkuHistoryCard row={selected} date={data.date} mainMethod={mainMethod}
+                onOpenStock={onOpenStock ? () => onOpenStock({ date: data.date, variantId: selected.variant_id, sku: selected.sku }) : undefined} />
+                : picked ? <p role="status" className="p-4 text-body-sm">Chưa có dự báo cho {initial?.sku ?? 'SKU đã chọn'} trong kỳ này. Chọn SKU khác hoặc đổi ngày.</p> : null}
+            </div>
           </div>
 
           <details className="rounded-card border border-outline-variant bg-pure-white px-5 py-4">
@@ -227,7 +261,7 @@ export function SkuForecast24h() {
                 LightGBM dùng 22 đặc trưng từ lịch sử bán tối đa 28 ngày và thứ trong tuần. Dự báo chính cũng là đầu vào để gợi ý chế độ tồn kho.
                 Nếu mô hình đã chọn không khả dụng, hệ thống dùng trung bình 7 ngày đã hiệu chỉnh bằng cách cộng 0,5 vào tổng số bán trước khi chia cho 7.
               </p>
-              <p>AI chỉ dùng số bán trước 8:00 sáng, và không tính những ngày trước khi sản phẩm có đơn đầu tiên. Bạn có thể đổi cách tính ở tab "Cài đặt AI". Thay đổi có hiệu lực từ kỳ dự báo tiếp theo.</p>
+              <p>AI chỉ dùng số bán trước 8:00 sáng, và không tính những ngày trước khi sản phẩm có đơn đầu tiên. Quản trị viên có thể đổi cách tính ở tab "Cài đặt AI". Thay đổi có hiệu lực từ kỳ dự báo tiếp theo.</p>
               <p>Cột "Đã bán" cho thấy số thật sau khi ngày kết thúc: "tạm tính" trong 24 giờ đầu, "đã chốt" sau đó và không đổi nữa.</p>
             </div>
           </details>
@@ -237,35 +271,35 @@ export function SkuForecast24h() {
   );
 }
 
-function ForecastTable({ rows, current }: { rows: AiSkuForecastRow[]; current: boolean }) {
+function ForecastTable({ rows, current, selected, onSelect }: {
+  rows: AiSkuForecastRow[]; current: boolean; selected?: string; onSelect: (variantId: string) => void;
+}) {
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left font-body text-body-sm">
+    <div className="min-w-0">
+      <table className="block w-full text-left font-body text-body-sm">
         <caption className="sr-only">Dự báo 24 giờ tới theo sản phẩm</caption>
-        <thead>
-          <tr className="text-caption uppercase tracking-[0.08em] text-graphite">
-            <th className="py-2 pr-3">Sản phẩm</th>
-            <th className="py-2 pr-3">AI dự báo</th>
-            <th className="py-2 pr-3">Khoảng thường gặp</th>
-            <th className="py-2 pr-3">Cách tính</th>
-            <th className="py-2 pr-3">So sánh</th>
-            <th className="py-2 pr-3">Đã bán</th>
-            <th className="py-2">Ghi chú</th>
+        <thead className="sr-only">
+          <tr>
+            <th>Sản phẩm</th><th>AI dự báo</th><th>Khoảng thường gặp</th><th>Cách tính</th>
+            <th>So sánh</th><th>Đã bán</th><th>Ghi chú</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody className="grid gap-2">
           {rows.map((row) => {
             const ok = row.status === 'ok';
             const compare = other(row);
             return (
-              <tr key={row.variant_id} className="border-t border-outline-variant">
-                <td className="py-2 pr-3 font-mono text-caption">{row.sku}</td>
-                <td className="py-2 pr-3 tabular-nums">{ok ? <><strong>{fmt1(row.expected)}</strong> cái</> : '—'}</td>
-                <td className="py-2 pr-3 tabular-nums">{ok ? `${fmt1(row.p10)}–${fmt1(row.p90)}` : '—'}</td>
-                <td className="py-2 pr-3 text-caption">{ok && row.method ? (methodLabel[row.method] ?? row.method) : '—'}</td>
-                <td className="py-2 pr-3 tabular-nums text-graphite">{ok && compare.value !== undefined ? `${compare.label} ${fmt1(compare.value)}` : '—'}</td>
-                <td className="py-2 pr-3 tabular-nums">{soldText(row, current)}</td>
-                <td className="py-2 text-caption text-graphite">{notesOf(row).join(' · ') || '—'}</td>
+              <tr key={row.variant_id} className="grid grid-cols-2 gap-x-2 gap-y-1 rounded-card border border-outline-variant p-3 text-caption [overflow-wrap:anywhere]">
+                <td className="col-span-full">
+                  <button type="button" className="min-h-10 w-full rounded-control px-2 text-left font-mono font-bold underline underline-offset-4 aria-pressed:bg-surface-container"
+                    aria-label={`Xem lịch sử ${row.sku}`} aria-pressed={selected === row.variant_id} onClick={() => onSelect(row.variant_id)}>{row.sku}</button>
+                </td>
+                <td>Dự báo <strong>{ok ? `${fmt1(row.expected)} cái` : '—'}</strong></td>
+                <td>Khoảng {ok ? `${fmt1(row.p10)}–${fmt1(row.p90)}` : '—'}</td>
+                <td className="col-span-full">Cách tính · {ok && row.method ? (methodLabel[row.method] ?? row.method) : '—'}</td>
+                <td className="col-span-full">So sánh · {ok && compare.value !== undefined ? `${compare.label} ${fmt1(compare.value)}` : '—'}</td>
+                <td className="col-span-full">Đã bán · {soldText(row, current)}</td>
+                <td className="col-span-full text-channel-accent-ink">{notesOf(row).join(' · ')}</td>
               </tr>
             );
           })}
@@ -276,20 +310,12 @@ function ForecastTable({ rows, current }: { rows: AiSkuForecastRow[]; current: b
 }
 
 /** The days the forecast of one product was computed from, and the day being forecast. */
-function SkuHistoryCard({ row, date, mainMethod }: { row: AiSkuForecastRow; date: string; mainMethod?: string }) {
-  const [history, setHistory] = useState<AiSkuForecastHistory | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setError(null);
-    getAiSkuForecastHistory(row.variant_id, date, controller.signal)
-      .then((result) => { if (!controller.signal.aborted) setHistory(result); })
-      .catch((failure: unknown) => { if (!controller.signal.aborted) { setHistory(null); setError(presentApiError(failure).detail); } });
-    return () => controller.abort();
-  }, [row.variant_id, date, attempt]);
-
+function SkuHistoryCard({ row, date, mainMethod, onOpenStock }: {
+  row: AiSkuForecastRow; date: string; mainMethod?: string; onOpenStock?: () => void;
+}) {
+  const load = useCallback((day?: string, signal?: AbortSignal) =>
+    getAiSkuForecastHistory(row.variant_id, day, signal), [row.variant_id]);
+  const { data: history, error, reload } = usePeriodReport(load, date);
   const shown = history && history.variant_id === row.variant_id && history.date === date ? history : null;
   const points: HistoryPoint[] = (shown?.points ?? []).map((p) => {
     const f = p.forecast && p.forecast.status === 'ok' ? p.forecast : undefined;
@@ -314,7 +340,9 @@ function SkuHistoryCard({ row, date, mainMethod }: { row: AiSkuForecastRow; date
 
   return (
     <ChartCard label={`Lịch sử bán của ${row.sku}`} title={<>Lịch sử bán · <span className="font-mono text-base">{row.sku}</span></>}
+      actions={onOpenStock ? <Button size="sm" onClick={onOpenStock} aria-label={`Xem gợi ý tồn kho cho ${row.sku}`}>Xem gợi ý tồn kho →</Button> : null}
       subtitle={`Số bán mỗi ngày trên các kênh online mà AI đã nhìn vào, và ngày đang được dự báo (cột cuối).`}>
+      {notesOf(row).length > 0 ? <p className="text-body-sm text-channel-accent-ink">{notesOf(row).join(' · ')}</p> : null}
       <Legend items={[
         { label: 'Đã bán', shape: 'bar', color: viz.actual },
         { label: 'AI dự báo', shape: 'dot', color: viz.forecast },
@@ -323,7 +351,7 @@ function SkuHistoryCard({ row, date, mainMethod }: { row: AiSkuForecastRow; date
       {error ? (
         <div className="grid gap-2">
           <p role="alert" className="font-body text-body-sm text-badge-blocked-text">{error}</p>
-          <div><Button size="sm" variant="secondary" onClick={() => setAttempt((n) => n + 1)}>Thử lại</Button></div>
+          <div><Button size="sm" variant="secondary" onClick={reload}>Thử lại</Button></div>
         </div>
       ) : !shown ? (
         <p className="font-body text-caption text-graphite" role="status">Đang tải lịch sử bán…</p>

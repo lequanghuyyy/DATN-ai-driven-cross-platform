@@ -1,13 +1,13 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiStockModeItem, AiStockModeReport } from '../../../api/ai';
 import { ApiRequestError } from '../../../core/api-error';
 import { StockModePanel, delayText, reasonSentence } from './StockModePanel';
 
-const { getAiStockModes, refreshAiStockModes, applyAiStockMode, applyAllAiStockModes } = vi.hoisted(() => ({
-  getAiStockModes: vi.fn(), refreshAiStockModes: vi.fn(), applyAiStockMode: vi.fn(), applyAllAiStockModes: vi.fn(),
+const { getAiStockModes, refreshAiStockModes, applySelectedAiStockModes } = vi.hoisted(() => ({
+  getAiStockModes: vi.fn(), refreshAiStockModes: vi.fn(), applySelectedAiStockModes: vi.fn(),
 }));
-vi.mock('../../../api/ai', () => ({ getAiStockModes, refreshAiStockModes, applyAiStockMode, applyAllAiStockModes }));
+vi.mock('../../../api/ai', () => ({ getAiStockModes, refreshAiStockModes, applySelectedAiStockModes }));
 
 function item(overrides: Partial<AiStockModeItem> & Pick<AiStockModeItem, 'variant_id' | 'sku'>): AiStockModeItem {
   return {
@@ -49,7 +49,15 @@ function report(items: AiStockModeItem[], overrides: Partial<AiStockModeReport> 
   };
 }
 
-afterEach(() => { cleanup(); vi.clearAllMocks(); vi.useRealTimers(); });
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-19T10:00:00+07:00') });
+});
+afterEach(() => { cleanup(); vi.resetAllMocks(); vi.useRealTimers(); });
+const button = (name: string | RegExp) => screen.getByRole('button', { name });
+const confirm = () => fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Xác nhận/ }));
+const check = (sku: string) => fireEvent.click(screen.getByRole('checkbox', { name: 'Chọn ' + sku }));
+const approved = ({ id, variant_id, updated_at, current_mode, recommended_mode }: AiStockModeItem) =>
+  ({ decision_id: id, variant_id, updated_at, current_mode, recommended_mode });
 
 async function show(data: AiStockModeReport, canApply = true) {
   getAiStockModes.mockResolvedValue(data);
@@ -63,16 +71,16 @@ describe('StockModePanel', () => {
     await show(report([lastUnits, plenty, settled]));
     expect(getAiStockModes).toHaveBeenCalledWith(undefined, expect.anything());
     expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Tồn chung hay chia riêng');
-    // Both modes are explained once, each with an example, before any figure.
+    // Both modes are explained once, each with a concise example.
     const guide = screen.getByRole('group', { name: 'Hai chế độ tồn kho' });
     expect(guide).toHaveTextContent('Shopify hiện 10, Lazada cũng hiện 10');
     expect(guide).toHaveTextContent('Shopify giữ 7, Lazada giữ 3');
 
     const tiles = screen.getByRole('group', { name: 'Tóm tắt chế độ tồn kho' });
-    // (the icon name sits between a tile's label and its figure in the text content)
-    expect(tiles).toHaveTextContent(/Sản phẩm được xét.*3đang bán trên 2 đến 4 kênh/);
-    expect(tiles).toHaveTextContent(/AI gợi ý đổi\D+2/);
-    expect(tiles).toHaveTextContent('1 sang tồn chung · 1 sang chia riêng');
+    expect(tiles).toHaveTextContent('SKU được xét3');
+    expect(tiles).toHaveTextContent('2 SKU cần xem lại');
+    expect(tiles).toHaveTextContent('Sang tồn chung1');
+    expect(tiles).toHaveTextContent('Sang chia riêng1');
 
     const hot = rowOf('QJ-01-32');
     expect(hot).toHaveTextContent('Quần jean ống suông');
@@ -80,14 +88,14 @@ describe('StockModePanel', () => {
     expect(hot).toHaveTextContent('6,2 cái');
     expect(hot).toHaveTextContent('Tồn chung'); // in use
     expect(hot).toHaveTextContent('Chia riêng'); // recommended
-    expect(hot).toHaveTextContent('sắp hết, dễ bán trùng');
+    expect(hot).toHaveTextContent('giảm rủi ro bán trùng');
     expect(rowOf('AT-01-M')).toHaveTextContent('hàng còn nhiều');
     expect(rowOf('AK-02-L')).toHaveTextContent('Đã đúng');
     expect(rowOf('AK-02-L')).toHaveTextContent('AI tự đổi lúc 08:01');
 
     // The setting in force is stated in the seller's terms, not as parameter names.
     const setting = screen.getByLabelText('Cài đặt đang dùng');
-    expect(setting).toHaveTextContent('Chỉ gợi ý, bạn bấm áp dụng');
+    expect(setting).toHaveTextContent('Chỉ gợi ý · Quản trị viên duyệt');
     expect(setting).not.toHaveTextContent(/hệ số|tính nặng bằng/);
     expect(setting).toHaveTextContent('Đơn về hệ thống sau khoảng 5 phút');
   });
@@ -96,7 +104,7 @@ describe('StockModePanel', () => {
     await show(report([lastUnits, plenty]));
     fireEvent.click(screen.getByRole('button', { name: 'Vì sao QJ-01-32?' }));
     const detail = screen.getByRole('region', { name: 'Lý do cho QJ-01-32' });
-    expect(detail).toHaveTextContent('Chỉ còn 2 cái mà AI đoán bán khoảng 6,2 cái trong 24 giờ: khả năng bán hết là 93%');
+    expect(detail).toHaveTextContent('Chỉ còn 2 cái mà dự báo bán khoảng 6,2 cái trong 24 giờ. Khả năng bán hết là 93%');
     expect(detail).toHaveTextContent('Chia riêng để giảm rủi ro bán trùng');
     // 5 × 0.11 oversold units against 0.4 lost units: splitting is the cheaper side.
     const bars = within(detail).getByRole('list', { name: 'Điểm rủi ro của QJ-01-32 theo từng chế độ' });
@@ -108,78 +116,101 @@ describe('StockModePanel', () => {
     expect(within(channels).getByText('Shopify').closest('tr')).toHaveTextContent('60%');
     expect(within(channels).getByText('WooCommerce').closest('tr')).toHaveTextContent('40%');
     expect(detail).toHaveTextContent('Dự báo từ mô hình học máy LightGBM');
-    expect(detail).toHaveTextContent('Độ trễ 5 phút: đơn về hệ thống 5 phút, cộng 12 giây để đẩy tồn lên kênh chậm nhất');
+    expect(detail).toHaveTextContent('Độ trễ 5 phút gồm thời gian nhận đơn 5 phút, cộng 12 giây để đẩy tồn lên kênh chậm nhất');
 
     // A product with plenty of stock never shows a flat zero chance: the rule only says "almost".
     fireEvent.click(screen.getByRole('button', { name: 'Vì sao AT-01-M?' }));
-    expect(screen.getByRole('region', { name: 'Lý do cho AT-01-M' })).toHaveTextContent('khả năng bán hết là dưới 1%, nên rủi ro bán trùng thấp');
+    expect(screen.getByRole('region', { name: 'Lý do cho AT-01-M' })).toHaveTextContent('Khả năng bán hết là dưới 1%, nên rủi ro bán trùng thấp');
     fireEvent.click(screen.getByRole('button', { name: 'Vì sao QJ-01-32?' }));
     expect(screen.queryByRole('region', { name: 'Lý do cho QJ-01-32' })).toBeNull();
   });
 
   it('lets staff read everything but shows no apply button to them', async () => {
     await show(report([lastUnits, plenty]), false);
-    expect(screen.queryByRole('button', { name: /Đổi sang|Áp dụng tất cả|Thử lại/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Duyệt riêng|Chọn .*SKU|Thử lại/ })).toBeNull();
     expect(screen.getByText(/Chỉ quản trị viên được bấm áp dụng/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Tính lại' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /Tính lại|Duyệt riêng/ })).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
   });
 
   it('an administrator applies one recommendation and sees it being carried out', async () => {
     await show(report([lastUnits, plenty]));
     const applying = { ...lastUnits, status: 'applying' as const, applied_by: 'seller' as const, plan_id: 'p-1', plan_status: 'executing' };
-    applyAiStockMode.mockResolvedValue(applying);
+    applySelectedAiStockModes.mockResolvedValue({ requested: 1, submitted: 1, failed: [], report: report([applying]) });
     getAiStockModes.mockResolvedValue(report([applying, plenty]));
-    fireEvent.click(screen.getByRole('button', { name: 'Đổi sang chia riêng cho QJ-01-32' }));
-    await waitFor(() => expect(applyAiStockMode).toHaveBeenCalledWith('v-2'));
+    fireEvent.click(screen.getByRole('button', { name: 'Duyệt riêng QJ-01-32' }));
+    expect(applySelectedAiStockModes).not.toHaveBeenCalled();
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('QJ-01-32');
+    expect(dialog).not.toHaveTextContent('AT-01-M');
+    expect(dialog).toHaveTextContent(/08:00 .*19.*12.*26.*08:00 .*20.*12.*26/);
+    const table = within(dialog).getByRole('table');
+    expect(table).toHaveTextContent('TrướcSau');
+    expect(within(table).getByText('Shopify').closest('tr')).toHaveTextContent(/2\s*1$/);
+    confirm();
+    expect(applySelectedAiStockModes).toHaveBeenCalledWith({ period_start: report([]).period_start, items: [approved(lastUnits)] });
     await waitFor(() => expect(rowOf('QJ-01-32')).toHaveTextContent('Đang cập nhật kênh'));
     expect(rowOf('QJ-01-32')).toHaveTextContent('Đang đổi sang chia riêng');
-    expect(screen.queryByRole('button', { name: 'Đổi sang chia riêng cho QJ-01-32' })).toBeNull();
+    expect(rowOf('QJ-01-32')).toHaveTextContent('Vừa duyệt');
+    expect(getAiStockModes).toHaveBeenLastCalledWith('2026-12-19', expect.anything());
+    expect(screen.queryByRole('button', { name: 'Duyệt riêng QJ-01-32' })).toBeNull();
     // The other product is untouched and still offers its own change.
-    expect(screen.getByRole('button', { name: 'Đổi sang tồn chung cho AT-01-M' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Duyệt riêng AT-01-M' })).toBeInTheDocument();
   });
 
   it('re-reads the list by itself while a change is running, until it has landed', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: Date.parse('2026-12-19T10:00:00+07:00') });
     const running = { ...lastUnits, status: 'applying' as const };
     getAiStockModes.mockResolvedValueOnce(report([running]));
     getAiStockModes.mockResolvedValue(report([{ ...lastUnits, current_mode: 'split', status: 'in_effect', applied_by: 'seller', applied_at: '2026-12-19T09:30:00+07:00' }]));
     render(<StockModePanel canApply />);
     await waitFor(() => expect(rowOf('QJ-01-32')).toHaveTextContent('Đang cập nhật kênh'));
-    await vi.advanceTimersByTimeAsync(3100);
+    await act(() => vi.advanceTimersByTimeAsync(3100));
     await waitFor(() => expect(rowOf('QJ-01-32')).toHaveTextContent('Đã áp dụng lúc 09:30'));
     const calls = getAiStockModes.mock.calls.length;
     await vi.advanceTimersByTimeAsync(10000);
     expect(getAiStockModes.mock.calls.length).toBe(calls); // nothing is running any more, so nothing is polled
   });
 
-  it('asks before applying everything, then says how many went through and which did not', async () => {
-    await show(report([lastUnits, plenty, settled]));
-    fireEvent.click(screen.getByRole('button', { name: 'Áp dụng tất cả (2)' }));
-    expect(applyAllAiStockModes).not.toHaveBeenCalled();
-    const confirm = screen.getByRole('alertdialog', { name: 'Xác nhận áp dụng tất cả' });
-    expect(confirm).toHaveTextContent('Đổi chế độ cho 2 sản phẩm?');
-    fireEvent.click(within(confirm).getByRole('button', { name: 'Huỷ' }));
-    expect(screen.queryByRole('alertdialog')).toBeNull();
-    expect(applyAllAiStockModes).not.toHaveBeenCalled();
-
-    const failed = { ...plenty, status: 'failed' as const, last_error: 'plan_blocked' };
-    applyAllAiStockModes.mockResolvedValue({ requested: 2, submitted: 1, failed: [{ variant_id: 'v-1', error: 'plan_blocked' }], report: report([{ ...lastUnits, status: 'applying' }, failed, settled]) });
-    fireEvent.click(screen.getByRole('button', { name: 'Áp dụng tất cả (2)' }));
-    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Xác nhận' }));
-    await waitFor(() => expect(applyAllAiStockModes).toHaveBeenCalledTimes(1));
-    expect(await screen.findByText(/Đã gửi 1\/2 thay đổi\. 1 sản phẩm chưa đổi được/)).toBeInTheDocument();
-    // The one that failed says why in words, and can be tried again.
-    expect(rowOf('AT-01-M')).toHaveTextContent('Chưa đổi được');
-    expect(rowOf('AT-01-M')).toHaveTextContent('Kế hoạch bị chặn');
-    expect(within(rowOf('AT-01-M')).getByRole('button', { name: 'Thử lại cho AT-01-M' })).toBeInTheDocument();
+  it('confirms exactly the checked subset, keeps timestamp precision, and attributes each failure', async () => {
+    const exact = { ...plenty, updated_at: '2026-12-19T01:00:05.123456Z' };
+    const other = item({ variant_id: 'v-4', sku: 'OTHER' });
+    await show(report([lastUnits, exact, settled, other]));
+    check(exact.sku);
+    check(lastUnits.sku);
+    fireEvent.click(button('Duyệt 2 SKU'));
+    expect(applySelectedAiStockModes).not.toHaveBeenCalled();
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).not.toHaveTextContent('OTHER');
+    expect(dialog).not.toHaveTextContent(settled.sku);
+    expect(within(dialog).getAllByRole('table')).toHaveLength(2);
+    const shared = within(dialog).getByRole('table', { name: /AT-01-M/ });
+    expect(within(shared).getByText('Shopify').closest('tr')).toHaveTextContent(/20\s*40$/);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(applySelectedAiStockModes).not.toHaveBeenCalled();
+    fireEvent.click(button('Duyệt 2 SKU'));
+    const failed = { ...exact, status: 'failed' as const, plan_status: 'blocked' };
+    getAiStockModes.mockResolvedValue(report([{ ...lastUnits, status: 'applying' }, failed, settled, other]));
+    applySelectedAiStockModes.mockResolvedValue({ requested: 2, submitted: 1, failed: [{ variant_id: 'v-1', error: 'plan_blocked' }], report: report([]) });
+    confirm();
+    expect(applySelectedAiStockModes).toHaveBeenCalledExactlyOnceWith({
+      period_start: report([]).period_start, items: [approved(exact), approved(lastUnits)],
+    });
+    expect(await screen.findByText(/Đã gửi 1\/2 thay đổi/)).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('AT-01-M · Kế hoạch bị chặn');
+    await waitFor(() => expect(rowOf('AT-01-M')).toHaveTextContent('Kế hoạch bị chặn'));
+    expect(rowOf('OTHER')).toBeInTheDocument();
+    expect(within(rowOf('AT-01-M')).getByRole('button', { name: 'Duyệt riêng AT-01-M' })).toHaveTextContent('Duyệt lại');
   });
 
   it('shows the server reason when a change is refused, and keeps the list', async () => {
     await show(report([lastUnits]));
-    applyAiStockMode.mockRejectedValue(new ApiRequestError({ code: 'STOCK_MODE_STALE', message: 'stale', detail: 'Tồn kho vừa thay đổi. Hãy tính lại.' } as never, 409));
-    fireEvent.click(screen.getByRole('button', { name: 'Đổi sang chia riêng cho QJ-01-32' }));
-    expect(await screen.findByRole('alert')).toBeInTheDocument();
-    expect(rowOf('QJ-01-32')).toHaveTextContent('Nên đổi');
+    applySelectedAiStockModes.mockRejectedValue(new ApiRequestError({ code: 'STOCK_MODE_STALE', message: 'stale', detail: 'Tồn kho vừa thay đổi. Hãy tính lại.' } as never, 409));
+    fireEvent.click(screen.getByRole('button', { name: 'Duyệt riêng QJ-01-32' }));
+    confirm();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Hãy tính lại');
+    await waitFor(() => expect(rowOf('QJ-01-32')).toHaveTextContent('Nên đổi'));
   });
 
   it('recomputes on request and filters the list', async () => {
@@ -190,17 +221,18 @@ describe('StockModePanel', () => {
     fireEvent.click(screen.getByRole('button', { name: /Nên đổi/ }));
     expect(screen.queryByText('AK-02-L', { exact: false, selector: 'p.font-mono' })).toBeNull();
 
-    refreshAiStockModes.mockResolvedValue(report([settled]));
+    refreshAiStockModes.mockResolvedValue(report([]));
+    getAiStockModes.mockResolvedValue(report([settled]));
     fireEvent.click(screen.getByRole('button', { name: 'Tính lại' }));
     await waitFor(() => expect(refreshAiStockModes).toHaveBeenCalledTimes(1));
     expect(await screen.findByText('Đã tính lại theo tồn kho và số bán hiện tại.')).toBeInTheDocument();
-    expect(screen.getByText('Không có sản phẩm nào trong nhóm này.')).toBeInTheDocument();
+    expect(await screen.findByText('Không có sản phẩm nào trong nhóm này.')).toBeInTheDocument();
   });
 
   it('a past day is read-only, and the day buttons ask for the neighbouring period', async () => {
     await show(report([lastUnits], { current: false, date: '2026-12-18', next_date: '2026-12-19', previous_date: '2026-12-17' }));
     expect(screen.getByText(/Đây là gợi ý của một ngày đã qua/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Đổi sang|Áp dụng tất cả|Tính lại/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Duyệt riêng|Chọn .*SKU|Tính lại/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '← Hôm trước' }));
     await waitFor(() => expect(getAiStockModes).toHaveBeenCalledWith('2026-12-17', expect.anything()));
     fireEvent.click(screen.getByRole('button', { name: 'Về hôm nay' }));
@@ -210,13 +242,13 @@ describe('StockModePanel', () => {
   it('says so when the feature is off, when this server cannot apply, and when there is nothing yet', async () => {
     await show(report([lastUnits], { setting: { selected: 'off', coefficient: 20, delay_seconds: 300, can_apply: true } }));
     expect(screen.getByText('Tính năng đang tắt.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Đổi sang|Áp dụng tất cả|Tính lại/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Duyệt riêng|Chọn .*SKU|Tính lại/ })).toBeNull();
     cleanup();
 
     await show(report([lastUnits], { setting: { selected: 'suggest', coefficient: 20, delay_seconds: 3600, can_apply: false } }));
     expect(screen.getByLabelText('Cài đặt đang dùng')).toHaveTextContent('Đơn về hệ thống sau khoảng 60 phút');
     expect(screen.getByText(/Máy chủ này chưa nối bộ phân bổ với gợi ý/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Đổi sang/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Duyệt riêng/ })).toBeNull();
     cleanup();
 
     getAiStockModes.mockResolvedValue(report([]));
@@ -231,7 +263,7 @@ describe('StockModePanel', () => {
     render(<StockModePanel />);
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(screen.queryByRole('table')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tải lại' }));
     expect(await screen.findByRole('table', { name: 'Gợi ý chế độ tồn kho theo sản phẩm' })).toBeInTheDocument();
   });
 
@@ -240,9 +272,123 @@ describe('StockModePanel', () => {
       item({ variant_id: 'v-blocked-' + index, sku: 'HOLD-' + index, status: 'suggested', reason }));
     await show(report(unscored));
     expect(screen.getAllByText('Giữ nguyên')).toHaveLength(4);
-    expect(screen.queryByRole('button', { name: /Áp dụng tất cả|Đổi sang|Thử lại/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Duyệt riêng|Chọn .*SKU|Thử lại/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Vì sao HOLD-1?' }));
     expect(screen.getByRole('region', { name: 'Lý do cho HOLD-1' })).toHaveTextContent('Giữ nguyên chế độ đang dùng');
+  });
+
+  it.each(['filter', 'search', 'date', 'reload'])('discards an open review and checked SKUs on %s', async (change) => {
+    await show(report([lastUnits, plenty]));
+    check(lastUnits.sku);
+    fireEvent.click(button('Duyệt 1 SKU'));
+    const oldConfirm = button('Xác nhận 1 SKU');
+    if (change === 'date') {
+      getAiStockModes.mockResolvedValue(report([lastUnits], { current: false, date: '2026-12-18' }));
+      fireEvent.click(button('← Hôm trước'));
+      await screen.findByText(/Đây là gợi ý của một ngày đã qua/);
+    } else if (change === 'search') {
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'QJ' } });
+    } else if (change === 'filter') fireEvent.click(button(/Gợi ý chia riêng/));
+    else {
+      fireEvent.click(button('Tải lại'));
+      await screen.findByRole('table');
+    }
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('checkbox', { checked: true })).toBeNull();
+    fireEvent.click(oldConfirm);
+    expect(applySelectedAiStockModes).not.toHaveBeenCalled();
+  });
+
+  it('invalidates approval on a permission change or when the 08:00 boundary passes', async () => {
+    getAiStockModes.mockResolvedValue(report([lastUnits]));
+    const view = render(<StockModePanel canApply />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Duyệt riêng QJ-01-32' }));
+    view.rerender(<StockModePanel canApply={false} />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    view.rerender(<StockModePanel canApply />);
+    fireEvent.click(button('Duyệt riêng QJ-01-32'));
+    vi.setSystemTime(new Date('2026-12-20T08:00:00+07:00'));
+    confirm();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(applySelectedAiStockModes).not.toHaveBeenCalled();
+  });
+
+  it('disables sending during a poll and discards a review if quantities change', async () => {
+    const running = { ...lastUnits, status: 'applying' as const };
+    await show(report([plenty, running]));
+    fireEvent.click(button('Duyệt riêng AT-01-M'));
+    let finish!: (value: AiStockModeReport) => void;
+    getAiStockModes.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    fireEvent(window, new Event('online'));
+    const pending = button('Đang kiểm tra…');
+    expect(pending).toBeDisabled();
+    fireEvent.click(pending);
+    expect(applySelectedAiStockModes).not.toHaveBeenCalled();
+    await act(async () => finish(report([{ ...plenty, stock: 39 }, running])));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText(/Hãy kiểm tra và chọn lại SKU/)).toBeInTheDocument();
+  });
+
+  it('recovers from a dropped poll, rereads the same day and never replays the POST', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: Date.parse('2026-12-19T10:00:00+07:00') });
+    const running = { ...lastUnits, status: 'applying' as const };
+    getAiStockModes.mockResolvedValueOnce(report([lastUnits]))
+      .mockResolvedValueOnce(report([running]))
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue(report([{ ...lastUnits, status: 'in_effect', current_mode: 'split' }]));
+    applySelectedAiStockModes.mockResolvedValue({ requested: 1, submitted: 1, failed: [], report: report([]) });
+    render(<StockModePanel canApply initial={{ date: '2026-12-19' }} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Duyệt riêng QJ-01-32' }));
+    confirm();
+    await screen.findByText('Đang cập nhật kênh');
+    await act(() => vi.advanceTimersByTimeAsync(3100));
+    expect(await screen.findByRole('alert')).toHaveTextContent('tự thử lại');
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(3100));
+    expect(await screen.findByText('Đã đúng')).toBeInTheDocument();
+    expect(getAiStockModes).toHaveBeenLastCalledWith('2026-12-19', expect.anything());
+    expect(applySelectedAiStockModes).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores an aborted response after a date switch and never offers an expired confirmation', async () => {
+    await show(report([lastUnits]));
+    let finish!: (value: AiStockModeReport) => void;
+    getAiStockModes.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    fireEvent(window, new Event('online'));
+    getAiStockModes.mockResolvedValue(report([plenty], { date: '2026-12-18', current: false }));
+    fireEvent.click(button('← Hôm trước'));
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    await screen.findByText(/Đây là gợi ý của một ngày đã qua/);
+    await act(async () => finish(report([lastUnits])));
+    expect(rowOf(plenty.sku)).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByText(lastUnits.product_name)).toBeNull();
+  });
+
+  it('shows late advice and prevents approval with a missing or inconsistent channel preview', async () => {
+    const invalid = { ...lastUnits, stock: 3 };
+    await show(report([invalid, { ...plenty, catch_up: true }]));
+    expect(rowOf(plenty.sku)).toHaveTextContent('Tính muộn · Không tự áp dụng');
+    expect(rowOf(lastUnits.sku)).toHaveTextContent('Cần tính lại');
+    expect(within(rowOf(lastUnits.sku)).queryByRole('checkbox')).toBeNull();
+    fireEvent.click(button('Chọn 1 SKU đang hiện'));
+    fireEvent.click(button('Duyệt 1 SKU'));
+    expect(screen.getByRole('dialog')).toHaveTextContent('Tính muộn');
+    expect(screen.getByRole('dialog')).not.toHaveTextContent(lastUnits.sku);
+  });
+
+  it('selects only the filtered visible rows, with no implicit approval of the next page', async () => {
+    const rows = Array.from({ length: 21 }, (_, i) => item({ variant_id: `v-new-${i}`, sku: `NEW-${i}` }));
+    await show(report([lastUnits, ...rows]));
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'NEW-' } });
+    fireEvent.click(button('Chọn 20 SKU đang hiện'));
+    fireEvent.click(button(/Xem thêm SKU/));
+    expect(screen.getByRole('checkbox', { name: 'Chọn NEW-20' })).not.toBeChecked();
+    fireEvent.click(button('Duyệt 20 SKU'));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).not.toHaveTextContent(lastUnits.sku);
+    expect(dialog).not.toHaveTextContent('NEW-20');
+    expect(within(dialog).getAllByRole('table')).toHaveLength(20);
   });
 
   it('opens the settings tab from the setting bar', async () => {

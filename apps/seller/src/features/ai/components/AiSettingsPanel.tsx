@@ -232,7 +232,7 @@ function FeatureCard({ feature, canChange, onSaved }: { feature: AiFeatureSettin
           <div className="grid gap-3 rounded-card bg-surface-container-low px-3 py-2.5">
             {draft.option === 'auto' ? (
               <p role="note" className="rounded-card bg-badge-blocked-bg px-3 py-2 font-body text-caption text-badge-blocked-text">
-                Khi bật, AI tự đổi chế độ cho sản phẩm đủ điều kiện sau 8 giờ sáng. Số lượng hiển thị trên các kênh bán có thể thay đổi. Sản phẩm thiếu dữ liệu sẽ giữ nguyên chế độ. Mọi lần đổi đều được ghi lại ở tab "Tồn chung / chia riêng".
+                Khi bật, AI có thể đổi tồn hiển thị trên các kênh từ 08:00 đến trước 09:00 nếu đủ dữ liệu, chưa phát sinh đơn và các kênh sẵn sàng. SKU thiếu dữ liệu giữ nguyên chế độ. Gợi ý tính muộn cần duyệt thủ công. Xem kết quả trong “Tồn chung / chia riêng”.
               </p>
             ) : null}
             <div className="grid gap-1">

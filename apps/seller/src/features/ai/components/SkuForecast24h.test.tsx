@@ -107,7 +107,7 @@ describe('SkuForecast24h', () => {
     showTable();
     const table = screen.getByRole('table', { name: 'Dự báo 24 giờ tới theo sản phẩm' });
     const cells = within(within(table).getAllByRole('row')[1] as HTMLElement).getAllByRole('cell').map((c) => c.textContent);
-    expect(cells.slice(0, 5)).toEqual(['A', '2,3 cái', '0–4', 'Mô hình học máy (Poisson)', 'Trung bình 7 ngày 4,8']);
+    expect(cells.slice(0, 5)).toEqual(['A', 'Dự báo 2,3 cái', 'Khoảng 0–4', 'Cách tính · Mô hình học máy (Poisson)', 'So sánh · Trung bình 7 ngày 4,8']);
   });
 
   it('shows the days a forecast read for the chosen product and warns about a sudden run of empty days', async () => {
@@ -178,7 +178,7 @@ describe('SkuForecast24h', () => {
     expect(screen.getByLabelText('Độ chính xác kỳ này')).toHaveTextContent('trung bình 7 ngày 1 cái, mô hình học máy 0,5 cái');
     showTable();
     const table = screen.getByRole('table', { name: 'Dự báo 24 giờ tới theo sản phẩm' });
-    expect(within(table).getAllByText('Mô hình học máy (LightGBM)')).toHaveLength(2);
-    expect(within(table).getByText('Trung bình 7 ngày 6')).toBeInTheDocument();
+    expect(within(table).getAllByText('Cách tính · Mô hình học máy (LightGBM)')).toHaveLength(2);
+    expect(within(table).getByText('So sánh · Trung bình 7 ngày 6')).toBeInTheDocument();
   });
 });

@@ -1,3 +1,4 @@
+import type { SkuContext } from './usePeriodReport';
 import { lazy, Suspense, useState } from 'react';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { Button } from '../../components/ui/Button';
@@ -294,6 +295,12 @@ export function AIPage({ mode, canChange = false }: { mode: DemoMode; canChange?
   // AI-01: the tab opens on the 24-hour period. The 7/14/30-day forecast stays one click away and keeps loading
   // underneath, because the Allocation tab lists its SKUs from that response.
   const [show24h, setShow24h] = useState(true);
+  const [skuContext, setSkuContext] = useState<SkuContext>({});
+  function openSku(section: 'recommendations' | 'stock-mode', context: SkuContext) {
+    setSkuContext(context);
+    setShow24h(true);
+    selectTab(section);
+  }
   const [category, setCategory] = useState<string>('all');
 
   // Wrapped for the same reason as Reports: two shapes, one slot, discriminated by a key
@@ -337,13 +344,13 @@ export function AIPage({ mode, canChange = false }: { mode: DemoMode; canChange?
         <div className="flex flex-col gap-5">
           <div className="flex flex-wrap items-center gap-3">
             <span className="font-body text-body-sm font-semibold text-graphite">Dự báo cho</span>
-            <div className="flex rounded-control border border-outline-variant bg-surface-container-low p-0.5 font-body text-body-sm font-semibold" role="group" aria-label="Tầm nhìn dự báo">
+            <div className="flex max-w-full flex-wrap rounded-control border border-outline-variant bg-surface-container-low p-0.5 font-body text-body-sm font-semibold" role="group" aria-label="Tầm nhìn dự báo">
               {horizonOptions.map((option) => {
                 const active = option.key === '24h' ? show24h : !show24h && String(horizon) === option.key;
                 return (
                   <button key={option.key} type="button" aria-pressed={active} disabled={option.key !== '24h' && !isApi && option.key !== '7'}
                     onClick={() => { if (option.key === '24h') setShow24h(true); else { setShow24h(false); setHorizon(Number(option.key)); } }}
-                    className={`min-h-9 rounded-md px-4 font-body text-body-sm font-semibold disabled:cursor-not-allowed disabled:opacity-40 ${active ? 'bg-carbon text-pure-white shadow-sm' : 'text-graphite hover:text-on-surface'}`}>
+                    className={`min-h-10 rounded-md px-2 font-body text-body-sm font-semibold sm:px-4 disabled:cursor-not-allowed disabled:opacity-40 ${active ? 'bg-carbon text-pure-white shadow-sm' : 'text-graphite hover:text-on-surface'}`}>
                     {option.label}
                   </button>
                 );
@@ -367,7 +374,8 @@ export function AIPage({ mode, canChange = false }: { mode: DemoMode; canChange?
             ) : null}
           </div>
 
-          {show24h ? <SkuForecast24h /> : null}
+          {show24h ? <SkuForecast24h initial={skuContext} onContextChange={setSkuContext}
+            onOpenStock={(context) => openSku('stock-mode', context)} /> : null}
 
           {!show24h ? (<>
           {/* The notice sits above the history on purpose. A reader who sees only the table
@@ -425,7 +433,8 @@ export function AIPage({ mode, canChange = false }: { mode: DemoMode; canChange?
           </>) : null}
         </div>
       ) : null}
-      {tab === 'stock-mode' ? <StockModePanel canApply={canChange} onOpenSettings={() => selectTab('models')} /> : null}
+      {tab === 'stock-mode' ? <StockModePanel canApply={canChange} onOpenSettings={() => selectTab('models')}
+        initial={skuContext} onContextChange={setSkuContext} onOpenForecast={(context) => openSku('recommendations', context)} /> : null}
       {tab === 'allocation' ? <AllocationProposalPanel variants={live?.observations ?? []} /> : null}
       {tab === 'models' ? (
         <div className="flex flex-col gap-8">

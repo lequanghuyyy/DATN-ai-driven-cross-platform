@@ -218,7 +218,8 @@ describe('AiSettingsPanel', () => {
     // Letting the AI act by itself is said plainly before it is saved.
     expect(screen.queryByRole('note')).toBeNull();
     fireEvent.click(screen.getByRole('radio', { name: /Tự áp dụng mỗi sáng/ }));
-    expect(screen.getByRole('note')).toHaveTextContent('AI tự đổi chế độ');
+    expect(screen.getByRole('note')).toHaveTextContent('từ 08:00 đến trước 09:00');
+    expect(screen.getByRole('note')).toHaveTextContent('Gợi ý tính muộn cần duyệt thủ công');
     fireEvent.click(screen.getByRole('button', { name: 'Lưu lựa chọn' }));
     await waitFor(() => expect(setAiSetting).toHaveBeenCalledWith('stock_mode', 'auto', { delay_seconds: 3600 }));
   });

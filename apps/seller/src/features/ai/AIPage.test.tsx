@@ -3,12 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiRequestError } from '../../core/api-error';
 import { AIPage } from './AIPage';
 
-const { getAiRecommendations, getAiFeatures, getAiSettings, setAiSetting, getAiSettingHistory, proposeAiAllocation, getAiSkuForecasts, getAiStockModes, refreshAiStockModes, applyAiStockMode, applyAllAiStockModes } = vi.hoisted(() => ({
+const { getAiRecommendations, getAiFeatures, getAiSettings, setAiSetting, getAiSettingHistory, proposeAiAllocation, getAiSkuForecasts, getAiStockModes, refreshAiStockModes, getAiSkuForecastHistory, applySelectedAiStockModes } = vi.hoisted(() => ({
   getAiSkuForecasts: vi.fn(),
   getAiStockModes: vi.fn(),
   refreshAiStockModes: vi.fn(),
-  applyAiStockMode: vi.fn(),
-  applyAllAiStockModes: vi.fn(),
+  getAiSkuForecastHistory: vi.fn(),
+  applySelectedAiStockModes: vi.fn(),
   getAiRecommendations: vi.fn(),
   getAiFeatures: vi.fn(),
   getAiSettings: vi.fn(),
@@ -16,7 +16,7 @@ const { getAiRecommendations, getAiFeatures, getAiSettings, setAiSetting, getAiS
   getAiSettingHistory: vi.fn(),
   proposeAiAllocation: vi.fn(),
 }));
-vi.mock('../../api/ai', () => ({ getAiRecommendations, getAiFeatures, getAiSettings, setAiSetting, getAiSettingHistory, proposeAiAllocation, getAiSkuForecasts, getAiStockModes, refreshAiStockModes, applyAiStockMode, applyAllAiStockModes }));
+vi.mock('../../api/ai', () => ({ getAiRecommendations, getAiFeatures, getAiSettings, setAiSetting, getAiSettingHistory, proposeAiAllocation, getAiSkuForecasts, getAiStockModes, refreshAiStockModes, getAiSkuForecastHistory, applySelectedAiStockModes }));
 
 // The Forecast tab opens on the 24-hour period (AI-01). Tests about the 7/14/30-day view switch to it first.
 function showLongTerm() {
@@ -26,6 +26,7 @@ function showLongTerm() {
 // Default is the unreachable API. A bare vi.fn() RESOLVES undefined, which would look to
 // the hook like a successful live response and blank the screen instead of falling back.
 beforeEach(() => {
+  getAiStockModes.mockRejectedValue(new Error('offline'));
   getAiSkuForecasts.mockResolvedValue({ date: '2026-12-14', period_start: '2026-12-14T08:00:00+07:00', period_end: '2026-12-15T08:00:00+07:00', current: true, previous_date: '2026-12-13', items: [] });
   getAiSettings.mockResolvedValue({ features: [] });
   getAiRecommendations.mockRejectedValue(new Error('Không kết nối được dịch vụ dự báo (HTTP 0).'));
@@ -43,6 +44,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   window.history.replaceState({}, '', '/ai');
 });
 
@@ -422,6 +424,7 @@ describe('AIPage · per-feature model registry', () => {
   });
 
   it('has a tab for shared or split stock, where only an administrator is offered the apply button', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-19T10:00:00+07:00') });
     const report = {
       date: '2026-12-19', period_start: '2026-12-19T08:00:00+07:00', period_end: '2026-12-20T08:00:00+07:00', current: true, previous_date: '2026-12-18',
       setting: { selected: 'suggest', coefficient: 20, delay_seconds: 300, can_apply: true },
@@ -440,15 +443,46 @@ describe('AIPage · per-feature model registry', () => {
     expect(new URLSearchParams(window.location.search).get('section')).toBe('stock-mode');
     const table = await screen.findByRole('table', { name: 'Gợi ý chế độ tồn kho theo sản phẩm' });
     expect(within(table).getByText('Quần jean')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Đổi sang chia riêng/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Duyệt riêng/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Xem cài đặt' })).toBeInTheDocument();
     staff.unmount();
 
     render(<AIPage mode="default" canChange />);
     expect(screen.getByRole('tab', { name: 'Tồn chung / chia riêng' })).toHaveAttribute('aria-selected', 'true');
-    expect(await screen.findByRole('button', { name: 'Đổi sang chia riêng cho QJ-01-32' })).toBeInTheDocument();
-    // "Đổi cài đặt" leads to the tab where the mode and its two numbers are chosen.
+    expect(await screen.findByRole('button', { name: 'Duyệt riêng QJ-01-32' })).toBeInTheDocument();
+    // "Đổi cài đặt" leads to the tab where an administrator can choose the mode.
     fireEvent.click(screen.getByRole('button', { name: 'Đổi cài đặt' }));
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Cài đặt AI' })).toHaveAttribute('aria-selected', 'true'));
     expect(new URLSearchParams(window.location.search).get('section')).toBe('models');
+  });
+
+  it('keeps the exact historical SKU and period between forecast, advice and history', async () => {
+    const day = { current: false, date: '2026-12-13', previous_date: '2026-12-12', next_date: '2026-12-14',
+      period_start: '2026-12-13T08:00:00+07:00', period_end: '2026-12-14T08:00:00+07:00' };
+    const base = { status: 'ok', method: 'mean7', p10: 1, p90: 3, shadow: {} };
+    getAiSkuForecasts.mockResolvedValueOnce({ ...day, current: true, date: '2026-12-14', previous_date: day.date, items: [] })
+      .mockResolvedValue({ ...day, items: [
+        { ...base, sku: 'OTHER', variant_id: 'v1', expected: 2 },
+        { ...base, sku: 'TARGET', variant_id: 'v2', expected: 1 },
+      ] });
+    getAiSkuForecastHistory.mockImplementation(async (variant_id: string) => ({ ...day, variant_id, points: [] }));
+    getAiStockModes.mockResolvedValue({ ...day, setting: { selected: 'suggest', can_apply: true, delay_seconds: 30 },
+      summary: { total: 1, shared_now: 1, split_now: 0, applying: 0 },
+      items: [{ id: 'item', sku: 'TARGET', variant_id: 'v2', reason: 'insufficient_history', current_mode: 'shared',
+        recommended_mode: 'shared', status: 'in_effect', channels: [], stock: 2, delay_seconds: 30, order_delay_seconds: 30 }] });
+    render(<AIPage mode="default" canChange />);
+    await screen.findByText(/Chưa có dự báo nào/);
+    fireEvent.click(screen.getByRole('button', { name: '← Hôm trước' }));
+    await screen.findByRole('list', { name: 'Dự báo từng sản phẩm' });
+    fireEvent.click(screen.getByRole('button', { name: 'Bảng' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xem lịch sử TARGET' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xem gợi ý tồn kho cho TARGET' }));
+    expect(await screen.findByRole('region', { name: 'Lý do cho TARGET' })).toHaveTextContent('Giữ nguyên');
+    expect(getAiStockModes).toHaveBeenLastCalledWith(day.date, expect.anything());
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Xem dự báo và lịch sử bán/ }));
+    await screen.findByRole('region', { name: 'Lịch sử bán của TARGET' });
+    expect(getAiSkuForecasts).toHaveBeenLastCalledWith(day.date, expect.anything());
+    expect(getAiSkuForecastHistory).toHaveBeenLastCalledWith('v2', day.date, expect.anything());
   });
 });
