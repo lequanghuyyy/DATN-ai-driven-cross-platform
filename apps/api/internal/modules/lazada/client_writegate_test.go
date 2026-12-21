@@ -46,3 +46,27 @@ func TestOnboardingGateBeforeEveryLazadaMutation(t *testing.T) {
 		})
 	}
 }
+
+func TestNewSKURequiresCompleteLazadaResult(t *testing.T) {
+	for _, tc := range []struct {
+		body  string
+		valid bool
+	}{
+		{`{"products":[],"total_products":0}`, true},
+		{`{"products":[],"total_products":1}`, false},
+		{`{"products":[]}`, false},
+		{`{"total_products":0}`, false},
+	} {
+		c := NewClient(config.LazadaConfig{AppKey: "fixture", AppSecret: "fixture"})
+		c.http.Transport = gateTransport(func(r *http.Request) (*http.Response, error) {
+			if r.Method != "GET" || !strings.Contains(r.URL.Query().Get("sku_seller_list"), "WHITE") {
+				t.Fatal("unexpected request")
+			}
+			return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"code":"0","data":` + tc.body + `}`))}, nil
+		})
+		_, err := c.ProductBySellerSKUs(context.Background(), "fixture", []string{"WHITE", "GREEN"})
+		if (err == nil) != tc.valid {
+			t.Errorf("%s: %v", tc.body, err)
+		}
+	}
+}

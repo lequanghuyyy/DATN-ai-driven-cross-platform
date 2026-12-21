@@ -312,9 +312,9 @@ func (s *Service) loadPreviewChannels(ctx context.Context, productID string, pro
 		if channel.status != "connected" {
 			add("CHANNEL_NOT_CONNECTED", "Kênh chưa kết nối hoặc chưa được xác minh.")
 		}
-		if channel.code == "shopify" || channel.code == "woocommerce" {
+		if channel.code == "shopify" || channel.code == "woocommerce" || channel.code == "lazada" || channel.code == "tiki" {
 			var allowed bool
-			if err := s.pool.QueryRow(ctx, `SELECT onboarding_product_write_allowed($1::uuid,$2::uuid)`, channel.id, productID).Scan(&allowed); err != nil {
+			if err := s.pool.QueryRow(ctx, `SELECT onboarding_product_write_allowed($1::uuid,$2::uuid) OR onboarding_first_draft($1,$2)`, channel.id, productID).Scan(&allowed); err != nil {
 				return nil, nil, err
 			}
 			if !allowed {

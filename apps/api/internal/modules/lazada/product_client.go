@@ -73,7 +73,7 @@ func (c *Client) ProductBySellerSKUs(ctx context.Context, token string, sellerSK
 	}, &response); err != nil {
 		return nil, err
 	}
-	if response.Data == nil {
+	if response.Data == nil || response.Data.Products == nil || response.Data.Total == nil || *response.Data.Total != len(response.Data.Products) {
 		return nil, &APIError{Code: "INVALID_RESPONSE"}
 	}
 	return response.Data.Products, nil

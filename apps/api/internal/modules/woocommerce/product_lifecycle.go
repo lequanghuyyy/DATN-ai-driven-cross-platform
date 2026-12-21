@@ -130,7 +130,7 @@ func (s *WooProductLifecycle) State(ctx context.Context, productID string) (WooP
 		JOIN woocommerce_connections w ON w.channel_id=c.id AND w.shop_id=c.shop_id
 		WHERE c.code='woocommerce' AND c.type='website' AND c.environment='development' AND c.status='connected'
 		AND w.connection_status='connected' AND w.store_origin=$2 AND w.currency='VND' AND sh.currency='VND'),
-        EXISTS(SELECT 1 FROM channels wc WHERE wc.code='woocommerce' AND wc.environment='development' AND wc.type='website' AND NOT onboarding_product_write_allowed(wc.id,p.id))
+        EXISTS(SELECT 1 FROM channels wc WHERE wc.code='woocommerce' AND wc.environment='development' AND wc.type='website' AND NOT (onboarding_product_write_allowed(wc.id,p.id) OR onboarding_first_draft(wc.id,p.id)))
 		FROM products p LEFT JOIN woocommerce_product_publications pub ON pub.product_id=p.id AND pub.channel_id=(
 			SELECT id FROM channels WHERE code='woocommerce' AND type='website' AND environment='development' LIMIT 1)
 		WHERE p.id=$1::uuid`, productID, strings.TrimRight(s.Config.BaseURL, "/")).Scan(&state.ProductVersion, &state.RemoteProductID, &state.PublicationState,
@@ -235,7 +235,7 @@ func (s *WooProductLifecycle) Queue(ctx context.Context, productID, idempotencyK
 		return WooProductSyncJob{}, err
 	}
 	var allowed bool
-	if err := tx.QueryRow(ctx, `SELECT onboarding_product_write_allowed($1::uuid,$2::uuid)`, channelID, productID).Scan(&allowed); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT onboarding_product_write_allowed($1::uuid,$2::uuid) OR ($3::bool AND onboarding_first_draft($1,$2))`, channelID, productID, input.Operation == WooProductDraft).Scan(&allowed); err != nil {
 		return WooProductSyncJob{}, err
 	}
 	if !allowed {

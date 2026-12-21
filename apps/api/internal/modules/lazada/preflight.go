@@ -542,6 +542,13 @@ func (r *Repository) PreflightProduct(ctx context.Context, channelID, productID 
 	if err != nil {
 		return ProductPreflight{}, err
 	}
+	var allowed bool
+	if err := r.pool.QueryRow(ctx, `SELECT onboarding_product_write_allowed($1,$2) OR onboarding_first_draft($1,$2)`, channelID, productID).Scan(&allowed); err != nil {
+		return ProductPreflight{}, err
+	}
+	if !allowed {
+		listingIssues = append(listingIssues, PreflightIssue{Code: "ONBOARDING_WRITE_BLOCKED", Field: "listing"})
+	}
 	if hasRemoteListing {
 		listingIssues = append(listingIssues, PreflightIssue{Code: "LAZADA_LISTING_EXISTS", Field: "listing"})
 	}

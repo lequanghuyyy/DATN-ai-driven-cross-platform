@@ -3,7 +3,10 @@ package shopify
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"strings"
+
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 const shopifyProductIDNamespace = "octoflow"
@@ -130,8 +133,18 @@ func (c *APIClient) SetProductObserved(ctx context.Context, product coreProductE
 	if err != nil {
 		return ProductPushResult{}, preflight, err
 	}
+	if existingResponse.Product == nil {
+		for _, v := range product.Variants {
+			if err := c.checkNewSKU(ctx, v.SKU); err != nil {
+				return ProductPushResult{}, preflight, err
+			}
+		}
+	}
 	shopifyStatus := "DRAFT"
 	if existing := existingResponse.Product; existing != nil {
+		if writegate.FirstDraft(ctx) {
+			return ProductPushResult{}, preflight, &ClientError{Code: "MAPPING_CONFLICT"}
+		}
 		if !productGIDPattern.MatchString(existing.ID) || !validShopifyProductStatus(existing.Status) {
 			return ProductPushResult{}, preflight, &ClientError{Code: "PRODUCT_READBACK_INVALID"}
 		}
@@ -158,9 +171,8 @@ func (c *APIClient) SetProductObserved(ctx context.Context, product coreProductE
 		} `json:"productSet"`
 	}
 	variables := map[string]any{"input": productSetInputWithStatus(product, shopifyStatus), "identifier": identifier}
-	// productSet is an idempotent upsert under a unique Core UUID. Retrying after a lost
-	// response updates the same product rather than creating a duplicate.
-	observation, err := c.mutationObserved(ctx, productSetMutation, variables, true, &result)
+	// A first-draft retry must run the duplicate checks again, even for an upsert.
+	observation, err := c.mutationObserved(ctx, productSetMutation, variables, !writegate.FirstDraft(ctx), &result)
 	if err != nil {
 		return ProductPushResult{}, observation, err
 	}
@@ -343,4 +355,28 @@ func mergeAPIObservations(first, second APIObservation) APIObservation {
 		first.RateLimit = second.RateLimit
 	}
 	return first
+}
+
+func (c *APIClient) checkNewSKU(ctx context.Context, sku string) error {
+	const query = `query OctoFlowFirstDraftSKU($search: String!) { productVariants(first: 1, query: $search) { nodes { id } pageInfo { hasNextPage } } }`
+	var result struct {
+		ProductVariants struct {
+			Nodes    []struct{ ID string }
+			PageInfo struct{ HasNextPage *bool }
+		}
+	}
+	if strings.TrimSpace(sku) == "" {
+		return &ClientError{Code: "MAPPING_CONFLICT"}
+	}
+	if err := c.query(ctx, query, map[string]any{"search": "sku:" + strconv.Quote(sku)}, &result); err != nil {
+		return err
+	}
+	v := result.ProductVariants
+	if v.Nodes == nil || v.PageInfo.HasNextPage == nil {
+		return &ClientError{Code: "PRODUCT_VARIANTS_UNVERIFIED"}
+	}
+	if len(v.Nodes) > 0 || *v.PageInfo.HasNextPage {
+		return &ClientError{Code: "MAPPING_CONFLICT"}
+	}
+	return nil
 }

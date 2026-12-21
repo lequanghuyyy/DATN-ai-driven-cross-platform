@@ -274,6 +274,13 @@ func (p *ProductPublisher) claim(ctx context.Context) (PublishJob, error) {
 
 func (p *ProductPublisher) process(ctx context.Context, job PublishJob) error {
 	ctx = writegate.Bind(ctx, p.Pool, writegate.Target{ChannelID: job.ChannelID, ProductID: job.ProductID})
+	if job.Operation == publishOperationCreate {
+		var bindErr error
+		ctx, bindErr = writegate.BindDraft(ctx, job.ID)
+		if bindErr != nil {
+			return bindErr
+		}
+	}
 	if e := listingidentity.CatalogRewriteAllowed(ctx, p.Pool, job.ChannelID, job.ProductID); e != nil {
 		if errors.Is(e, listingidentity.ErrUnverified) {
 			return p.failJob(ctx, job, "blocked", "IMPORTED_ALIAS_CATALOG_REWRITE_BLOCKED", "IMPORTED_ALIAS_CATALOG_REWRITE_BLOCKED")
@@ -576,6 +583,9 @@ func (p *ProductPublisher) preCreateOwnershipCheck(ctx context.Context, token st
 		return false, err
 	}
 	if publication.RemoteItemID != "" {
+		if writegate.FirstDraft(ctx) {
+			return false, ErrListingConflict
+		}
 		return true, p.adoptRemote(ctx, job, publication.RemoteItemID, "LOCAL_PUBLICATION")
 	}
 	var listingItem string
@@ -601,38 +611,9 @@ func (p *ProductPublisher) preCreateOwnershipCheck(ctx context.Context, token st
 	if err != nil {
 		return false, err
 	}
-	expected := map[string]bool{}
-	for _, sku := range skus {
-		expected[sku] = true
-	}
-	for _, product := range products {
-		found := map[string]bool{}
-		for _, sku := range product.SKUs {
-			if expected[sku.sellerSKU()] {
-				found[sku.sellerSKU()] = true
-			}
-		}
-		if len(found) == 0 {
-			continue
-		}
-		if len(found) != len(expected) {
-			return false, fmt.Errorf("%w: PARTIAL_REMOTE_SKU_MATCH", ErrListingConflict)
-		}
-		itemID := product.itemID()
-		if !validRemoteItemID(itemID) {
-			return false, ErrListingConflict
-		}
-		var ownedByOther bool
-		if err := p.Pool.QueryRow(ctx, `SELECT EXISTS(
-			SELECT 1 FROM channel_listings cl JOIN product_variants v ON v.id=cl.variant_id
-			WHERE cl.channel_id=$1::uuid AND cl.external_product_id=$2 AND v.product_id<>$3::uuid
-		)`, job.ChannelID, itemID, job.ProductID).Scan(&ownedByOther); err != nil {
-			return false, err
-		}
-		if ownedByOther {
-			return false, ErrListingConflict
-		}
-		return true, p.adoptRemote(ctx, job, itemID, "REMOTE_CATALOG")
+	// A matching SKU, even a complete family, is not proof that this job owns the item.
+	if len(products) > 0 {
+		return false, ErrListingConflict
 	}
 	return false, nil
 }
@@ -777,6 +758,9 @@ func (p *ProductPublisher) processReadback(ctx context.Context, job PublishJob) 
 	}
 	sort.Strings(missing)
 	stored := publicationSKUsFromRemote(matchedSKUs)
+	if writegate.FirstDraft(ctx) && (len(missing) > 0 || len(product.SKUs) != len(expected) || len(remoteBySKU) != len(expected) || job.RemoteItemID != product.itemID()) {
+		return p.retryJob(ctx, job, "needs_reconciliation", "PARTIAL_SKU_MAPPING", publishReadbackDelay, "PARTIAL_SKU_MAPPING")
+	}
 	if err := p.persistMapping(ctx, job, product, expected, matchedSKUs, stored); err != nil {
 		return p.retryJob(ctx, job, "needs_reconciliation", "SKU_MAPPING_CONFLICT", publishReconcileDelay, "SKU_MAPPING_CONFLICT")
 	}
@@ -814,12 +798,15 @@ func (p *ProductPublisher) persistMapping(ctx context.Context, job PublishJob, p
 		return err
 	}
 	defer tx.Rollback(context.Background())
+	if err := writegate.BeginVerification(ctx, tx); err != nil {
+		return err
+	}
 	for _, sku := range matched {
 		variant, ok := expected[sku.sellerSKU()]
 		if !ok || sku.id() == "" {
 			continue
 		}
-		listed := strings.EqualFold(product.Status, "active") && strings.EqualFold(sku.status(), "active")
+		listed := !writegate.FirstDraft(ctx) && strings.EqualFold(product.Status, "active") && strings.EqualFold(sku.status(), "active")
 		if _, err := tx.Exec(ctx, `INSERT INTO channel_listings(channel_id,variant_id,external_sku,external_product_id,
 			external_variant_id,listed,quantity_basis,external_verified_at)
 			VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,'ats',clock_timestamp())
@@ -847,6 +834,9 @@ func (p *ProductPublisher) persistMapping(ctx context.Context, job PublishJob, p
 			listingID, job.ChannelID, product.Status, sku.status(), sku.shopSKU()); err != nil {
 			return err
 		}
+	}
+	if err := writegate.FinishVerification(ctx, tx); err != nil {
+		return err
 	}
 	encoded, _ := json.Marshal(stored)
 	if _, err := tx.Exec(ctx, `UPDATE lazada_product_publications SET remote_skus=$3::jsonb,
@@ -1242,6 +1232,9 @@ func (p *ProductPublisher) processReconcile(ctx context.Context, job PublishJob)
 		job.RemoteItemID = publication.RemoteItemID
 		job.State = "mapping_verification_pending"
 		return p.processReadback(ctx, job)
+	}
+	if job.Operation == publishOperationCreate {
+		return p.failJob(ctx, job, "blocked", "CREATE_OUTCOME_UNKNOWN", "CREATE_OUTCOME_UNKNOWN")
 	}
 	core, _, _, _, err := p.loadPublishState(ctx, job)
 	if err != nil {

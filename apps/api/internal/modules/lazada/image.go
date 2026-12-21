@@ -292,7 +292,7 @@ func (r *Repository) PrepareProductImages(ctx context.Context, channelID, produc
 	if r == nil || r.pool == nil {
 		return ProductImageState{}, ErrNotConnected
 	}
-	ctx = writegate.Bind(ctx, r.pool, writegate.Target{ChannelID: channelID, ProductID: productID})
+	ctx = writegate.BindImageUpload(ctx, r.pool, channelID, productID)
 	if e := writegate.CheckContext(ctx); e != nil {
 		return ProductImageState{}, e
 	}

@@ -214,6 +214,13 @@ func (w *WooProductSyncWorker) claim(ctx context.Context) (wooProductJob, error)
 
 func (w *WooProductSyncWorker) process(ctx context.Context, job wooProductJob) error {
 	ctx = writegate.Bind(ctx, w.Pool, writegate.Target{ChannelID: job.ChannelID, ProductID: job.ProductID})
+	if job.Operation == string(WooProductDraft) {
+		var bindErr error
+		ctx, bindErr = writegate.BindDraft(ctx, job.ID)
+		if bindErr != nil {
+			return bindErr
+		}
+	}
 	if e := listingidentity.CatalogRewriteAllowed(ctx, w.Pool, job.ChannelID, job.ProductID); e != nil {
 		if errors.Is(e, listingidentity.ErrUnverified) {
 			return w.finishError(ctx, job, &ClientError{Code: "IMPORTED_ALIAS_CATALOG_REWRITE_BLOCKED"}, "blocked")
@@ -523,6 +530,16 @@ func (w *WooProductSyncWorker) syncRemoteProduct(ctx context.Context, job wooPro
 	parent, found, err := w.findOwnedProduct(ctx, job, product)
 	if err != nil {
 		return wooProductSyncResult{}, err
+	}
+	if found && writegate.FirstDraft(ctx) {
+		return wooProductSyncResult{}, &ClientError{Code: "PRODUCT_OWNERSHIP_CONFLICT"}
+	}
+	if !found {
+		for _, variant := range product.Variants {
+			if err := w.Client.checkNewSKU(ctx, variant.SKU); err != nil {
+				return wooProductSyncResult{}, err
+			}
+		}
 	}
 	if !found && job.Operation == string(WooProductSync) {
 		var published bool
@@ -1354,9 +1371,18 @@ func (w *WooProductSyncWorker) finishSuccess(ctx context.Context, job wooProduct
 		result.MappingState = "conflict"
 	}
 	listed := publicationState == "published" && activationState == "active" && result.InventoryOn
+	if writegate.FirstDraft(ctx) && (publicationState != "draft" || result.MappingState != "mapped") {
+		return writegate.ErrBlocked
+	}
+	if err := writegate.BeginVerification(ctx, tx); err != nil {
+		return err
+	}
 	if err := persistWooListings(ctx, tx, job, product, result, listed); err != nil {
 		_ = tx.Rollback(ctx)
 		return w.finishError(ctx, job, err, "conflict")
+	}
+	if err := writegate.FinishVerification(ctx, tx); err != nil {
+		return err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO woocommerce_product_publications(
 		channel_id,product_id,remote_product_id,product_version,publication_state,mapping_state,catalog_sync_state,
@@ -1476,7 +1502,7 @@ func (w *WooProductSyncWorker) finishError(ctx context.Context, job wooProductJo
 	priceBlocked := code == "CORE_PRICE_MISSING" || code == "CORE_PRICE_INVALID" || code == "CURRENCY_MISMATCH"
 	state := forcedState
 	if state == "" {
-		if priceBlocked {
+		if priceBlocked || writegate.IsBlocked(cause) {
 			state = "blocked"
 		} else if wooProductErrorIsTransient(cause, code) && job.Attempt < wooProductSyncMaxAttempts {
 			state = "retrying"

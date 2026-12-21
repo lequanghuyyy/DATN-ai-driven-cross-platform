@@ -339,6 +339,15 @@ func (s *Service) preflight(ctx context.Context, q queryer, productID string, in
 	if input.RetryRequestID != "" && channelCode != "tiki" {
 		return Preview{}, ErrInvalid
 	}
+	if (channelCode == "tiki" || channelCode == "shopify") && input.Operation != OperationUnpublish {
+		var allowed bool
+		if err := q.QueryRow(ctx, `SELECT onboarding_product_write_allowed($1::uuid,$2::uuid) OR ($3::bool AND onboarding_first_draft($1,$2))`, input.ChannelID, productID, input.Operation == OperationDraft).Scan(&allowed); err != nil {
+			return Preview{}, err
+		}
+		if !allowed {
+			result.addIssue("ONBOARDING_WRITE_BLOCKED", "Channel write approval is required for the linked SKUs.", "channel_id")
+		}
+	}
 	if channelCode == "tiki" {
 		if productStatus != "active" || !productActive {
 			result.addIssue("PRODUCT_NOT_PUBLISHABLE", "Sản phẩm Core phải đang kinh doanh.", "product_id")
@@ -361,15 +370,6 @@ func (s *Service) preflight(ctx context.Context, q queryer, productID string, in
 	}
 	if channelStatus != "connected" {
 		result.addIssue("CHANNEL_NOT_CONNECTED", "Connect and verify this channel before sending product data.", "channel_id")
-	}
-	if channelCode == "shopify" && input.Operation != OperationUnpublish {
-		var allowed bool
-		if err := q.QueryRow(ctx, `SELECT onboarding_product_write_allowed($1::uuid,$2::uuid)`, input.ChannelID, productID).Scan(&allowed); err != nil {
-			return Preview{}, err
-		}
-		if !allowed {
-			result.addIssue("ONBOARDING_WRITE_BLOCKED", "Channel write approval is required for the linked SKUs.", "channel_id")
-		}
 	}
 	if channelCode == "shopify" && (!hasConnection || environment != "sandbox") {
 		result.addIssue("SHOPIFY_CONNECTION_NOT_VERIFIED", "Verify the Shopify development store and its channel identity before sending product data.", "channel_id")
@@ -1008,7 +1008,7 @@ func (s *Service) Retry(ctx context.Context, productID, channelID, requestKey st
 		}
 		return result, nil
 	}
-	if _, err := tx.Exec(ctx, `UPDATE shopify_product_sync_jobs SET state='pending',attempt_count=0,safe_error_code=NULL,
+	if _, err := tx.Exec(ctx, `UPDATE shopify_product_sync_jobs SET first_draft=true,state='pending',attempt_count=0,safe_error_code=NULL,
 		next_attempt_at=clock_timestamp(),lease_until=NULL,finished_at=NULL,verified_at=NULL,updated_at=clock_timestamp()
 		WHERE id=$1::uuid`, jobID); err != nil {
 		return RequestResult{}, err
@@ -1123,8 +1123,10 @@ func findByOperationVersion(ctx context.Context, q queryer, productID string, in
 }
 
 func ensureShopifyDraftJob(ctx context.Context, tx pgx.Tx, channelID, productID string, version int64) (string, string, int, error) {
-	if _, err := tx.Exec(ctx, `INSERT INTO shopify_product_sync_jobs(channel_id,product_id,product_version)
-		VALUES($1::uuid,$2::uuid,$3) ON CONFLICT(channel_id,product_id,product_version) DO NOTHING`, channelID, productID, version); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO shopify_product_sync_jobs(channel_id,product_id,product_version,first_draft)
+		SELECT $1::uuid,$2::uuid,$3::bigint,true WHERE NOT EXISTS(
+			SELECT FROM shopify_product_sync_jobs WHERE channel_id=$1::uuid AND product_id=$2::uuid AND product_version=$3)
+		ON CONFLICT(channel_id,product_id,product_version) DO NOTHING`, channelID, productID, version); err != nil {
 		return "", "", 0, err
 	}
 	var id, state string
@@ -1136,7 +1138,7 @@ func ensureShopifyDraftJob(ctx context.Context, tx pgx.Tx, channelID, productID 
 		return "", "", 0, err
 	}
 	if state == "failed" || state == "blocked" || state == "conflict" || state == "superseded" {
-		if _, err := tx.Exec(ctx, `UPDATE shopify_product_sync_jobs SET state='pending',attempt_count=0,safe_error_code=NULL,
+		if _, err := tx.Exec(ctx, `UPDATE shopify_product_sync_jobs SET first_draft=true,state='pending',attempt_count=0,safe_error_code=NULL,
 			lease_until=NULL,next_attempt_at=clock_timestamp(),finished_at=NULL,verified_at=NULL,updated_at=clock_timestamp()
 			WHERE id=$1::uuid`, id); err != nil {
 			return "", "", 0, err
@@ -1161,7 +1163,7 @@ func ensureShopifyCatalogJob(ctx context.Context, tx pgx.Tx, channelID, productI
 		return "", "", 0, err
 	}
 	if state != "pending" && state != "processing" && state != "retrying" {
-		if _, err := tx.Exec(ctx, `UPDATE shopify_product_sync_jobs SET state='pending',attempt_count=0,safe_error_code=NULL,
+		if _, err := tx.Exec(ctx, `UPDATE shopify_product_sync_jobs SET first_draft=false,state='pending',attempt_count=0,safe_error_code=NULL,
 			lease_until=NULL,next_attempt_at=clock_timestamp(),finished_at=NULL,verified_at=NULL,updated_at=clock_timestamp()
 			WHERE id=$1::uuid`, id); err != nil {
 			return "", "", 0, err

@@ -28,6 +28,8 @@ type binding struct {
 	db      Queryer
 	target  Target
 	blocked bool
+	draft   string
+	images  bool
 }
 type contextKey struct{}
 
@@ -35,9 +37,11 @@ type contextKey struct{}
 // including retries performed inside a client. It does not authorize a write.
 func Bind(ctx context.Context, db Queryer, target Target) context.Context {
 	target.WholeProduct = target.WholeProduct || target.ProductID != "" && target.VariantID == "" && target.ListingID == ""
+	var draft string
 	blocked := false
 	if previous, ok := ctx.Value(contextKey{}).(binding); ok {
-		blocked = previous.blocked
+		blocked = previous.blocked || previous.images
+		draft = previous.draft
 		db = previous.db
 		pairs := [][2]*string{{&previous.target.ChannelID, &target.ChannelID}, {&previous.target.ProductID, &target.ProductID}, {&previous.target.VariantID, &target.VariantID}, {&previous.target.ListingID, &target.ListingID}}
 		for _, pair := range pairs {
@@ -51,7 +55,7 @@ func Bind(ctx context.Context, db Queryer, target Target) context.Context {
 		}
 		target.WholeProduct = target.WholeProduct || previous.target.WholeProduct
 	}
-	return context.WithValue(ctx, contextKey{}, binding{db: db, target: target, blocked: blocked})
+	return context.WithValue(ctx, contextKey{}, binding{db: db, target: target, blocked: blocked, draft: draft})
 }
 func CheckContext(ctx context.Context) error {
 	b, ok := ctx.Value(contextKey{}).(binding)
@@ -60,6 +64,9 @@ func CheckContext(ctx context.Context) error {
 	} // callers outside onboarding retain their existing gates
 	if b.blocked {
 		return ErrBlocked
+	}
+	if b.draft != "" || b.images {
+		return checkDraft(ctx, b)
 	}
 	return Check(ctx, b.db, b.target)
 }

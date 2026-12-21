@@ -129,6 +129,8 @@ func TestOnboardingR2R3SandboxCoreIdentityAndProductContexts(t *testing.T) {
 				switch {
 				case strings.Contains(b.Query, "OctoFlowProductIDDefinition"):
 					data = map[string]any{"metafieldDefinitions": map[string]any{"nodes": []any{map[string]any{"namespace": "octoflow", "key": "core_product_id", "type": map[string]string{"name": "id"}}}}}
+				case strings.Contains(b.Query, "OctoFlowFirstDraftSKU"):
+					data = map[string]any{"productVariants": map[string]any{"nodes": []any{}, "pageInfo": map[string]any{"hasNextPage": false}}}
 				case strings.Contains(b.Query, "OctoFlowProductSet"):
 					writes++
 					var id struct {

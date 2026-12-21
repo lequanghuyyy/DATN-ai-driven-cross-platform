@@ -115,7 +115,7 @@ const publicationIssueMessages: Record<string, string> = {
   SHOPIFY_CONNECTION_NOT_VERIFIED: 'Chưa xác minh được cửa hàng Shopify. Hãy kiểm tra kết nối và thông tin shop rồi thử lại.',
   SHOPIFY_PRODUCT_WRITE_SCOPE_MISSING: 'Cửa hàng chưa cấp đủ quyền để gửi thông tin sản phẩm. Hãy cập nhật quyền kết nối Shopify.',
   SHOPIFY_PUBLICATION_SCOPE_MISSING: 'OctoFlow chưa có bằng chứng mới nhất về quyền write_publications của cửa hàng này. Sau khi cấp quyền trong Shopify Admin, vào Cài đặt kênh Shopify, chạy “Xác minh quyền (chỉ đọc)” rồi thử lại.',
-  ONBOARDING_WRITE_BLOCKED: 'AI03 chưa cho phép ghi tất cả SKU của sản phẩm. Kiểm tra phê duyệt liên kết kênh trước khi gửi.',
+  ONBOARDING_WRITE_BLOCKED: 'AI-03 đang chặn ít nhất một SKU. Kiểm tra liên kết và quyền ghi của từng SKU trên kênh này.',
   SHOPIFY_OTHER_DESTINATION: 'Sản phẩm đang bán tại một nơi khác. Hãy ẩn tại đó trước khi chuyển nơi bán.',
   SHOPIFY_PUBLICATION_REQUIRED: 'Hãy chọn nơi khách mua hàng đang có trong cửa hàng Shopify.',
   SHOPIFY_INVENTORY_SCOPE_MISSING: 'Cửa hàng chưa cấp đủ quyền đọc và cập nhật tồn kho. Hãy kiểm tra quyền kết nối và địa điểm quản lý hàng.',
@@ -623,7 +623,7 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, o
                   </div>
                   {!selectedPreview.supported && selectedPreview.issues.length === 0 ? <p className="text-body-sm text-graphite">Kênh này chưa hỗ trợ thao tác đã chọn.</p> : null}
                   {selectedPreview.issues.map((issue, index) => <p key={`${issue.code}-${index}`} className={issue === hidden || issue.code.endsWith('_WRITE_DISABLED') ? 'text-body-sm leading-5 text-graphite' : 'text-body-sm leading-5 text-error'}>{publicationIssueMessage(issue)}</p>)}
-                  {selectedPreview.ready && selectedOperation === 'draft' ? <p className="text-caption leading-5 text-graphite">Dữ liệu hiện tại đủ điều kiện để gửi. Kết quả kiểm tra này chưa xóa lỗi lần gửi trước; sau khi bạn xác nhận, OctoFlow sẽ gửi hoặc thử lại yêu cầu tạo bản nháp.</p> : null}
+                  {selectedPreview.ready && selectedOperation === 'draft' ? <p className="text-caption leading-5 text-graphite">Khi bạn xác nhận tạo mới, OctoFlow sẽ kiểm tra SKU trên kênh và dừng nếu phát hiện mã trùng hoặc không xác minh được. Liên kết chỉ được lưu sau khi xác minh bản nháp.</p> : null}
                   {selectedPreview.ready && !wizardMode && !inspectOnly ? <div className="flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant/50 pt-3">
                     <p className="text-caption text-graphite">{canWrite ? 'Xác nhận để gửi thao tác lên kênh.' : 'Bạn không có quyền thay đổi sản phẩm trên kênh này.'}</p>
                     <Button size="sm" disabled={!canConfirm} onClick={() => setConfirmation({ kind: 'action', channel, operation: selectedOperation })}>Xác nhận {actionLabel.toLocaleLowerCase('vi')}</Button>

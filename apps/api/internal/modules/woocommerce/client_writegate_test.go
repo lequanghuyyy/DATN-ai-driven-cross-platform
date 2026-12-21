@@ -46,3 +46,25 @@ func TestOnboardingGateBeforeEveryWooMutation(t *testing.T) {
 		})
 	}
 }
+
+func TestNewSKURequiresCompleteEmptyWooResult(t *testing.T) {
+	for _, tc := range []struct {
+		body, total string
+		ok          bool
+	}{
+		{"[]", "0", true}, {`[{"id":1}]`, "1", false}, {"[]", "1", false}, {"[]", "", false}, {"null", "0", false},
+	} {
+		origin, _ := url.Parse("https://fixture.invalid")
+		client := &APIClient{origin: origin, networkOrigin: origin, doer: gateHTTP(func(r *http.Request) (*http.Response, error) {
+			if r.Method != "GET" || r.URL.Query().Get("sku") != "HM-634426-WHITE" || r.URL.Query().Get("status") != "any" {
+				t.Fatal("not a SKU read")
+			}
+			h := http.Header{"Content-Type": {"application/json"}}
+			h.Set("X-WP-Total", tc.total)
+			return &http.Response{StatusCode: 200, Header: h, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
+		})}
+		if err := client.checkNewSKU(context.Background(), "HM-634426-WHITE"); (err == nil) != tc.ok {
+			t.Errorf("%s total %s: %v", tc.body, tc.total, err)
+		}
+	}
+}

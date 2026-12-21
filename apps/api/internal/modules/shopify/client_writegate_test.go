@@ -48,3 +48,27 @@ func TestOnboardingGateBeforeEveryGraphQLMutation(t *testing.T) {
 		})
 	}
 }
+
+func TestNewSKURequiresCompleteEmptyShopifyResult(t *testing.T) {
+	for _, tc := range []struct {
+		body string
+		ok   bool
+	}{
+		{`{"nodes":[],"pageInfo":{"hasNextPage":false}}`, true},
+		{`{"nodes":[{"id":"gid://shopify/ProductVariant/1"}],"pageInfo":{"hasNextPage":false}}`, false},
+		{`{"nodes":[],"pageInfo":{"hasNextPage":true}}`, false},
+		{`{"nodes":[]}`, false},
+		{`null`, false},
+	} {
+		client := authorityClient(gateHTTP(func(r *http.Request) (*http.Response, error) {
+			raw, _ := io.ReadAll(r.Body)
+			if !strings.Contains(string(raw), "OctoFlowFirstDraftSKU") || !strings.Contains(string(raw), "HM-634426-WHITE") || strings.Contains(string(raw), "mutation ") {
+				t.Fatal("not a SKU read")
+			}
+			return authorityResponse(200, `{"data":{"productVariants":`+tc.body+`}}`), nil
+		}))
+		if err := client.checkNewSKU(context.Background(), "HM-634426-WHITE"); (err == nil) != tc.ok {
+			t.Errorf("%s: %v", tc.body, err)
+		}
+	}
+}

@@ -203,6 +203,11 @@ func (w *ShopifyProductSyncWorker) claim(ctx context.Context) (shopifyProductSyn
 
 func (w *ShopifyProductSyncWorker) process(ctx context.Context, job shopifyProductSyncJob) error {
 	ctx = writegate.Bind(ctx, w.Pool, writegate.Target{ChannelID: job.ChannelID, ProductID: job.ProductID})
+	var bindErr error
+	ctx, bindErr = writegate.BindDraft(ctx, job.ID)
+	if bindErr != nil {
+		return bindErr
+	}
 	if err := writegate.CheckContext(ctx); err != nil {
 		if !writegate.IsBlocked(err) {
 			return err
@@ -475,6 +480,12 @@ func persistProductExportMappings(ctx context.Context, tx pgx.Tx, job shopifyPro
 		return "", err
 	}
 	defer func() { _ = mappingTx.Rollback(context.Background()) }()
+	if writegate.FirstDraft(ctx) && result.Status != "DRAFT" {
+		return "", writegate.ErrBlocked
+	}
+	if err := writegate.BeginVerification(ctx, mappingTx); err != nil {
+		return "", err
+	}
 	rows, err := mappingTx.Query(ctx, `SELECT id::text,sku FROM product_variants WHERE product_id=$1::uuid ORDER BY sku,id`, job.ProductID)
 	if err != nil {
 		return "", err
@@ -579,6 +590,9 @@ func persistProductExportMappings(ctx context.Context, tx pgx.Tx, job shopifyPro
 	}
 	if len(seenSKU) != len(coreBySKU) {
 		return "conflict", &ClientError{Code: "MAPPING_CONFLICT"}
+	}
+	if err := writegate.FinishVerification(ctx, mappingTx); err != nil {
+		return "", err
 	}
 	if err := mappingTx.Commit(ctx); err != nil {
 		return "", err

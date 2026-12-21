@@ -63,6 +63,11 @@ func (w *PublicationWorker) Step(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	ctx = writegate.Bind(ctx, w.Repo.pool, writegate.Target{ChannelID: channel, ProductID: product})
+	var bindErr error
+	ctx, bindErr = writegate.BindDraft(ctx, id)
+	if bindErr != nil {
+		return true, bindErr
+	}
 	if e := listingidentity.CatalogRewriteAllowed(ctx, w.Repo.pool, channel, product); e != nil {
 		if !errors.Is(e, listingidentity.ErrUnverified) {
 			return true, e
@@ -311,10 +316,16 @@ func (w *PublicationWorker) Step(ctx context.Context) (bool, error) {
 				}
 				verified = append(verified, p)
 			}
+			if err = writegate.BeginVerification(ctx, tx); err != nil {
+				return err
+			}
 			for _, p := range verified {
 				if err = w.Repo.attachCreatedProduct(ctx, tx, channel, product, p, payload.Spec.WarehouseIDs[0], generation); err != nil {
 					return err
 				}
+			}
+			if err = writegate.FinishVerification(ctx, tx); err != nil {
+				return err
 			}
 			payload.RemoteVariants = ordered
 			metadata, _ := json.Marshal(map[string]any{"remote_variants": ordered})

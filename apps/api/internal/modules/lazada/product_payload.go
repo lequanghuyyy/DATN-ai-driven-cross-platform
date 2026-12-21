@@ -639,7 +639,7 @@ func (product remoteProductDetail) subStatus() string {
 type remoteProductPage struct {
 	Data *struct {
 		Products []remoteProductDetail `json:"products"`
-		Total    int                   `json:"total_products"`
+		Total    *int                  `json:"total_products"`
 	} `json:"data"`
 }
 

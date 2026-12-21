@@ -55,3 +55,15 @@ it('keeps writes disabled during preview', async () => {
   expect(screen.queryByRole('button', { name: /Xác nhận/ })).not.toBeInTheDocument();
   expect(api.queue).not.toHaveBeenCalled();
 });
+
+it.each([false, true])('checks a new draft without submitting it (blocked=%s)', async blocked => {
+  api.state.mockResolvedValueOnce({ publication_state: 'not_exported', mapping_state: 'unmapped',
+    channel_connected: true, product_write_enabled: true, inventory_write_enabled: false, write_blocked: blocked });
+  showProduct('not_exported');
+  const button = await screen.findByRole('button', { name: 'Kiểm tra điều kiện' });
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
+  expect(await screen.findByText(blocked ? /AI-03 đang chặn/ : /kiểm tra từng SKU trên WooCommerce/)).toBeInTheDocument();
+  expect(Boolean(screen.queryByRole('button', { name: /Xác nhận tạo bản nháp/i }))).toBe(!blocked);
+  expect(api.queue).not.toHaveBeenCalled();
+});
