@@ -8,6 +8,9 @@
 
 Cả nhóm chỉnh sửa chung bản Word trên nhánh `hm-ai01-merged`. Các bản Chương 1 và đề cương ở cuối trang chỉ dùng để đối chiếu.
 
+- [Hướng dẫn nộp đồ án và danh sách cần kiểm tra](HUONG_DAN_NOP_DATN.md) theo thông báo của khoa.
+- [Poster phản biện dạng PowerPoint](poster/Poster_DATN_52300024_52300029.pptx) dùng để nộp trên ELIT.
+
 ## Tình trạng bản báo cáo
 
 Bản `bdd06e94` đã cập nhật tên đề tài, tóm tắt tiếng Việt và tiếng Anh, phương pháp đánh giá cuốn chiếu, kết quả so sánh bốn mô hình và Phụ lục H. Bản xuất kiểm tra bằng Microsoft Word có **181 trang** gồm 16 trang đầu, 79 trang từ Chương 1 đến hết Chương 6, 6 trang tài liệu tham khảo và 80 trang phụ lục.
@@ -41,6 +44,9 @@ Nhóm dùng 31.788.324 dòng giao dịch H&M trong 734 ngày. Sau 62 ngày khở
 
 ## Việc còn lại trước khi nộp
 
+- [ ] **Hạn cuối ngày 27/12/2026, không gia hạn.** Nộp bản cứng tại Văn phòng Khoa và nộp đủ trên KLTN và ELIT theo [hướng dẫn nộp đồ án](HUONG_DAN_NOP_DATN.md).
+- [ ] In hai mặt, 3 quyển, bìa giấy cứng trắng theo email của khoa. Trước khi in, đặt lề đối xứng với lề trong 3,5 cm và lề ngoài 2 cm.
+- [ ] Rà soát tên đề tài và số liệu trên poster. Mã QR trỏ đến kho mã nguồn của nhóm. Kiểm tra quyền truy cập công khai bằng cách quét mã khi chưa đăng nhập trước buổi phản biện.
 - [ ] Rút gọn và kiểm tra lại độ dài phụ lục trên bản xuất cuối.
 - [ ] **Huy** chạy lại các thí nghiệm đồng bộ. Các mục 5.1–5.2 vẫn dùng hồ sơ thử nghiệm ngày 20/10/2026.
 - [ ] **Huy** đọc `NOI_DUNG_DA_CAT.md` để xem lại các phần đã cắt.

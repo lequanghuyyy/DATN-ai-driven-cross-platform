@@ -1,3 +1,4 @@
 # Báo cáo là file Word/PDF: không gộp dòng, không đổi kiểu xuống dòng.
 *.docx binary
 *.pdf binary
+*.pptx binary
