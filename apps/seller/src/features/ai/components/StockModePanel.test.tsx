@@ -13,7 +13,7 @@ function item(overrides: Partial<AiStockModeItem> & Pick<AiStockModeItem, 'varia
   return {
     id: `d-${overrides.variant_id}`, product_name: 'Áo thun trơn', color: 'Đen', size: 'M', current_mode: 'split', recommended_mode: 'shared', reason: 'cost_rule',
     status: 'suggested', updated_at: '2026-12-19T08:00:05+07:00', stock: 40, expected: 3.4, dispersion: 0.5, forecast_source: 'lgbm_nb',
-    delay_seconds: 312, order_delay_seconds: 300, push_delay_seconds: 12, push_delay_measured: true, coefficient: 20,
+    delay_seconds: 312, order_delay_seconds: 300, push_delay_seconds: 12, push_delay_measured: true, coefficient: 5,
     gap: -0.9, expected_oversold: 0.0000004, expected_lost: 0.9, sell_out_chance: 0.0001, previous_split: false, catch_up: false,
     channels: [
       { listing_id: 'l1', channel: 'shopify', share: 0.7, quota_now: 20, quota_if_split: 28 },
@@ -26,7 +26,7 @@ function item(overrides: Partial<AiStockModeItem> & Pick<AiStockModeItem, 'varia
 // A hot product down to its last units: the rule wants it split.
 const lastUnits = item({
   variant_id: 'v-2', sku: 'QJ-01-32', product_name: 'Quần jean ống suông', current_mode: 'shared', recommended_mode: 'split', stock: 2, expected: 6.2,
-  gap: 1.8, expected_oversold: 0.11, expected_lost: 0.4, sell_out_chance: 0.93,
+  gap: 0.15, expected_oversold: 0.11, expected_lost: 0.4, sell_out_chance: 0.93,
   channels: [
     { listing_id: 'l3', channel: 'shopify', share: 0.6, quota_now: 2, quota_if_split: 1 },
     { listing_id: 'l4', channel: 'woocommerce', share: 0.4, quota_now: 2, quota_if_split: 1 },
@@ -39,7 +39,7 @@ function report(items: AiStockModeItem[], overrides: Partial<AiStockModeReport> 
   const changing = items.filter((row) => row.status === 'suggested' || row.status === 'failed');
   return {
     date: '2026-12-19', period_start: '2026-12-19T08:00:00+07:00', period_end: '2026-12-20T08:00:00+07:00', current: true, previous_date: '2026-12-18',
-    setting: { selected: 'suggest', coefficient: 20, delay_seconds: 300, can_apply: true },
+    setting: { selected: 'suggest', coefficient: 5, delay_seconds: 300, can_apply: true },
     summary: {
       total: items.length, shared_now: items.filter((row) => row.current_mode === 'shared').length, split_now: items.filter((row) => row.current_mode === 'split').length,
       to_shared: changing.filter((row) => row.recommended_mode === 'shared').length, to_split: changing.filter((row) => row.recommended_mode === 'split').length,
@@ -88,7 +88,7 @@ describe('StockModePanel', () => {
     // The setting in force is stated in the seller's terms, not as parameter names.
     const setting = screen.getByLabelText('Cài đặt đang dùng');
     expect(setting).toHaveTextContent('Chỉ gợi ý, bạn bấm áp dụng');
-    expect(setting).toHaveTextContent('Một cái bán trùng tính nặng bằng 20 cái mất bán');
+    expect(setting).not.toHaveTextContent(/hệ số|tính nặng bằng/);
     expect(setting).toHaveTextContent('Đơn về hệ thống sau khoảng 5 phút');
   });
 
@@ -97,12 +97,12 @@ describe('StockModePanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Vì sao QJ-01-32?' }));
     const detail = screen.getByRole('region', { name: 'Lý do cho QJ-01-32' });
     expect(detail).toHaveTextContent('Chỉ còn 2 cái mà AI đoán bán khoảng 6,2 cái trong 24 giờ: khả năng bán hết là 93%');
-    expect(detail).toHaveTextContent('Chia riêng để không bán trùng');
-    // 20 × 0.11 oversold units against 0.4 lost units: splitting is the cheaper side.
-    const bars = within(detail).getByRole('list', { name: 'Thiệt hại dự kiến của QJ-01-32 theo từng chế độ' });
+    expect(detail).toHaveTextContent('Chia riêng để giảm rủi ro bán trùng');
+    // 5 × 0.11 oversold units against 0.4 lost units: splitting is the cheaper side.
+    const bars = within(detail).getByRole('list', { name: 'Điểm rủi ro của QJ-01-32 theo từng chế độ' });
     expect(within(bars).getAllByRole('listitem').map((row) => row.getAttribute('aria-label'))).toEqual([
-      'Tồn chung: thiệt hại dự kiến 2,2 điểm',
-      'Chia riêng: thiệt hại dự kiến 0,4 điểm',
+      'Tồn chung: điểm rủi ro 0,55 điểm',
+      'Chia riêng: điểm rủi ro 0,4 điểm',
     ]);
     const channels = within(detail).getByRole('table', { name: 'Số lượng của QJ-01-32 trên từng kênh' });
     expect(within(channels).getByText('Shopify').closest('tr')).toHaveTextContent('60%');
@@ -112,7 +112,7 @@ describe('StockModePanel', () => {
 
     // A product with plenty of stock never shows a flat zero chance: the rule only says "almost".
     fireEvent.click(screen.getByRole('button', { name: 'Vì sao AT-01-M?' }));
-    expect(screen.getByRole('region', { name: 'Lý do cho AT-01-M' })).toHaveTextContent('khả năng bán hết là dưới 1%, nên gần như không thể bán trùng');
+    expect(screen.getByRole('region', { name: 'Lý do cho AT-01-M' })).toHaveTextContent('khả năng bán hết là dưới 1%, nên rủi ro bán trùng thấp');
     fireEvent.click(screen.getByRole('button', { name: 'Vì sao QJ-01-32?' }));
     expect(screen.queryByRole('region', { name: 'Lý do cho QJ-01-32' })).toBeNull();
   });
@@ -235,6 +235,16 @@ describe('StockModePanel', () => {
     expect(await screen.findByRole('table', { name: 'Gợi ý chế độ tồn kho theo sản phẩm' })).toBeInTheDocument();
   });
 
+  it('excludes incomplete and legacy unscored recommendations from both apply paths', async () => {
+    const unscored = ['no_sales_evidence', 'insufficient_history', 'forecast_unavailable', 'duplicate_channel'].map((reason, index) =>
+      item({ variant_id: 'v-blocked-' + index, sku: 'HOLD-' + index, status: 'suggested', reason }));
+    await show(report(unscored));
+    expect(screen.getAllByText('Giữ nguyên')).toHaveLength(4);
+    expect(screen.queryByRole('button', { name: /Áp dụng tất cả|Đổi sang|Thử lại/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Vì sao HOLD-1?' }));
+    expect(screen.getByRole('region', { name: 'Lý do cho HOLD-1' })).toHaveTextContent('Giữ nguyên chế độ đang dùng');
+  });
+
   it('opens the settings tab from the setting bar', async () => {
     const onOpenSettings = vi.fn();
     getAiStockModes.mockResolvedValue(report([plenty], { setting: { selected: 'auto', coefficient: 40, delay_seconds: 30, can_apply: true } }));
@@ -260,7 +270,7 @@ describe('stock mode wording', () => {
     expect(reasonSentence(shared)).toContain('kênh bán chạy sẽ hết phần sớm và mất khoảng 1,26 cái');
     const unknown = { expected: null, dispersion: null, gap: null, expected_oversold: null, expected_lost: null, sell_out_chance: null, forecast_source: '' };
     expect(reasonSentence(item({ variant_id: 'v', sku: 'S', reason: 'insufficient_history', ...unknown }))).toContain('chưa đủ 7 ngày dữ liệu');
-    expect(reasonSentence(item({ variant_id: 'v', sku: 'S', reason: 'no_sales_evidence' }))).toContain('Chưa kênh nào có đơn trong 28 ngày qua');
+    expect(reasonSentence(item({ variant_id: 'v', sku: 'S', reason: 'no_sales_evidence' }))).toContain('Chưa ghi nhận đơn trên các kênh tham gia');
     expect(reasonSentence(item({ variant_id: 'v', sku: 'S', reason: 'no_stock', stock: 0 }))).toContain('Không còn hàng để mở bán online');
     expect(reasonSentence(item({ variant_id: 'v', sku: 'S', reason: 'forecast_scope_mismatch' }))).toContain('Danh sách kênh của sản phẩm vừa thay đổi');
   });

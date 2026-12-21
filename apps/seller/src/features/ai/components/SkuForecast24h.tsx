@@ -70,6 +70,7 @@ function notesOf(row: AiSkuForecastRow): string[] {
   const ok = row.status === 'ok';
   return [
     !ok ? `Mới có ${row.periods_usable}/${row.needed ?? 7} ngày dữ liệu, chưa đoán` : null,
+    ok && row.fallback_reason ? 'Dùng dự báo dự phòng vì phương pháp đã chọn không khả dụng' : null,
     ok && row.low_confidence ? 'Sản phẩm mới, số đoán chưa chắc' : null,
     row.catch_up ? 'Tạo muộn (sau 9:00), chỉ để tham khảo' : null,
   ].filter((note): note is string => note !== null);
@@ -106,6 +107,7 @@ export function SkuForecast24h() {
   const missing = rows.length - okRows.length;
   // Normally every row of a day uses the saved method; a row differs only when the service fell back to the average.
   const methods = Array.from(new Set(okRows.filter((row) => row.method).map((row) => row.method as string)));
+  const fallbackCount = okRows.filter((row) => row.fallback_reason).length;
   const mainMethod = methods.length === 1 ? methods[0] : undefined;
   const score = scored(rows);
   const selected = rows.find((row) => row.variant_id === picked) ?? okRows[0] ?? rows[0];
@@ -168,6 +170,11 @@ export function SkuForecast24h() {
                 ? `mỗi sản phẩm, trên ${score.count} sản phẩm${otherMae !== undefined ? ` · cách kia lệch ${fmt1(otherMae)}` : ''}`
                 : 'có sau khi ngày bán kết thúc'} />
           </StatRow>
+          {fallbackCount > 0 ? (
+            <p role="status" className="font-body text-body-sm text-on-surface-variant">
+              {fallbackCount} sản phẩm dùng trung bình 7 ngày dự phòng. Xem cột “Cách tính” trong bảng để biết nguồn dự báo của từng sản phẩm.
+            </p>
+          ) : null}
 
           {score.count > 0 ? (
             <p className="rounded-card bg-surface-container-low px-4 py-3 font-body text-body-sm text-on-surface" aria-label="Độ chính xác kỳ này">
@@ -217,10 +224,10 @@ export function SkuForecast24h() {
             <div className="mt-3 grid gap-2 font-body text-body-sm text-on-surface-variant">
               <p>
                 {mainMethod ? <>Số chính của ngày này tính bằng <strong>{methodLabel[mainMethod] ?? mainMethod}</strong>. </> : <>Ngày này có sản phẩm tính bằng cách khác nhau (xem cột "Cách tính" ở dạng bảng). </>}
-                Mô hình học máy (Poisson hoặc LightGBM) học từ dữ liệu bán H&amp;M: nó nhìn số bán 7 và 28 ngày gần nhất, số bán hôm trước, cùng thứ tuần trước và thứ trong tuần.
-                Trung bình 7 ngày là cách đơn giản: cộng số bán 7 ngày gần nhất rồi chia 7. Các cách được tính cùng lúc để so sánh.
+                LightGBM dùng 22 đặc trưng từ lịch sử bán tối đa 28 ngày và thứ trong tuần. Dự báo chính cũng là đầu vào để gợi ý chế độ tồn kho.
+                Nếu mô hình đã chọn không khả dụng, hệ thống dùng trung bình 7 ngày đã hiệu chỉnh bằng cách cộng 0,5 vào tổng số bán trước khi chia cho 7.
               </p>
-              <p>AI chỉ dùng số bán trước 8:00 sáng, và không tính những ngày trước khi sản phẩm có đơn đầu tiên. Đổi cách tính ở tab "Cài đặt AI"; thay đổi áp dụng từ ngày bán sau, vì dự báo đã chốt thì không sửa.</p>
+              <p>AI chỉ dùng số bán trước 8:00 sáng, và không tính những ngày trước khi sản phẩm có đơn đầu tiên. Bạn có thể đổi cách tính ở tab "Cài đặt AI". Thay đổi có hiệu lực từ kỳ dự báo tiếp theo.</p>
               <p>Cột "Đã bán" cho thấy số thật sau khi ngày kết thúc: "tạm tính" trong 24 giờ đầu, "đã chốt" sau đó và không đổi nữa.</p>
             </div>
           </details>

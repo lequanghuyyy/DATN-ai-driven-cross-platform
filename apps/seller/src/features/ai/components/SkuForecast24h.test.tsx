@@ -20,7 +20,10 @@ function period(extra: Partial<AiSkuForecastPeriod> = {}): AiSkuForecastPeriod {
 
 /** Seven past days, then the forecast day. */
 function history(variantId: string, date: string, sold: number[], target: Partial<AiSkuHistoryPoint> = {}): AiSkuForecastHistory {
-  const points: AiSkuHistoryPoint[] = sold.map((units, i) => ({ date: `2026-12-${String(7 + i).padStart(2, '0')}`, sold: units }));
+  const points: AiSkuHistoryPoint[] = sold.map((units, i) => ({
+    date: new Date(Date.parse(date) - (sold.length - i) * 86400000).toISOString().slice(0, 10),
+    sold: units,
+  }));
   points.push({ date, sold: 0, partial: true, target: true, ...target });
   return { variant_id: variantId, sku: variantId.slice(2), date, period_start: `${date}T08:00:00+07:00`, period_end: '', current: true, points };
 }
@@ -80,6 +83,18 @@ describe('SkuForecast24h', () => {
     const table = screen.getByRole('table', { name: 'Dự báo 24 giờ tới theo sản phẩm' });
     expect(table).toHaveTextContent('6 (đã chốt)');
     expect(table).toHaveTextContent('5 (tạm tính)');
+  });
+
+  it('identifies a fallback without labeling an intentional Mean7 forecast as degraded', async () => {
+    getAiSkuForecasts.mockResolvedValue(period({ items: [
+      row('A', 2, { method: 'mean7', requested_method: 'lgbm_nb', fallback_reason: 'lgbm_unavailable' }),
+      row('B', 3, { method: 'mean7', requested_method: 'mean7' }),
+    ] }));
+    render(<SkuForecast24h />);
+    expect(await screen.findByText(/1 sản phẩm dùng trung bình 7 ngày dự phòng/)).toBeInTheDocument();
+    showTable();
+    const table = screen.getByRole('table', { name: 'Dự báo 24 giờ tới theo sản phẩm' });
+    expect(within(table).getAllByText(/Dùng dự báo dự phòng/)).toHaveLength(1);
   });
 
   it('names the method a day was published with and compares it against the other one', async () => {

@@ -1,6 +1,6 @@
 # AI-01: tồn chung hay chia riêng cho từng sản phẩm
 
-Cập nhật 2026-12-19. Tài liệu này mô tả phần đã gắn vào sản phẩm. Phần nghiên cứu (chọn dữ liệu, huấn luyện, kết quả test) nằm ngoài repo, trong thư mục `ml-forecasting/ai01` và hai tệp `AI01_NGHIEN_CUU_KET_QUA.md`, `AI01_KET_QUA_TEST_DAY_DU.md`.
+Bản tích hợp ngày 21/12/2026 dùng LightGBM 22 đặc trưng của nhánh `ai01-hm-lightgbm-walk-forward` tại commit `e10b47a1`. Có thể xem bản bàn giao bằng lệnh `git show e10b47a1:docs/ai/forecast/hm_full/final/HANDOFF.md` trong kho có nhánh nghiên cứu.
 
 ## 1. Tính năng làm gì
 
@@ -14,10 +14,10 @@ Một sản phẩm bán trên nhiều kênh có hai cách hiện số tồn:
 Mỗi sáng lúc 8:00 (giờ Việt Nam), với từng sản phẩm đang bán trên **2 đến 4 kênh**, hệ thống dùng dự báo 24 giờ của sản phẩm đó để chọn chế độ ít thiệt hơn cho ngày hôm đó, rồi:
 
 - **Chỉ gợi ý** (mặc định): hiện gợi ý kèm lý do ở tab **Tồn chung / chia riêng**; quản trị viên bấm áp dụng.
-- **Tự áp dụng mỗi sáng**: hệ thống tự tạo và chạy kế hoạch phân bổ theo gợi ý.
+- **Tự áp dụng mỗi sáng** chỉ xét gợi ý đủ điều kiện từ 8 giờ đến trước 9 giờ, khi kỳ chưa phát sinh giao dịch. Hệ thống bỏ qua gợi ý tính muộn.
 - **Tắt**: không tính.
 
-Đây là đúng hướng đề tài đã chốt: *dùng dự báo nhu cầu từng SKU để quyết định khi nào đẩy toàn bộ tồn, khi nào chia riêng, nhằm giảm bán trùng mà gần như không làm giảm số lượng bán ra.* Không có ngưỡng tồn cố định do người đặt; ngưỡng thay đổi theo sức bán dự báo của từng sản phẩm.
+Mục tiêu là giảm bán vượt tồn đồng thời hạn chế mất đơn do hàng nằm sai kênh. Dự báo cho biết nhu cầu 24 giờ. Luật quyết định tính rủi ro bán vượt tồn trong khoảng trễ đồng bộ. Không dùng số liệu ngày để khẳng định khả năng dự báo chính xác giờ cao điểm hoặc flash sale.
 
 ## 2. Luật quyết định
 
@@ -30,19 +30,19 @@ chênh > 0  → chia riêng        chênh ≤ 0 → tồn chung
 
 | Đầu vào | Lấy từ đâu |
 |---|---|
-| Tồn bán online `S` | Ngân sách online của bộ phân bổ (tồn bán được trừ phần giữ cho quầy) |
-| Dự báo 24 giờ `μ` và độ phân tán `α` | Bản dự báo đã chốt của kỳ: `lgbm_nb` nếu đã cài mô hình, nếu không thì `mean7_nb` (trung bình 7 ngày + phân tán NB), cuối cùng là `mean7` với phân tán mặc định |
+| Tồn bán online `S` | Tồn thực trừ hàng đã giữ chỗ, tồn an toàn, phần dành cho quầy và hàng online giữ lại (`held_online`), tối thiểu bằng 0 |
+| Dự báo 24 giờ `μ` và độ phân tán `α` | Cùng kết quả đã công bố ở màn hình dự báo. Mặc định là `lgbm_nb`. Các nguồn trong `shadow` phục vụ so sánh |
 | Tỉ lệ bán của từng kênh | Số bán 28 ngày, ưu tiên ngày gần (chu kỳ bán rã 7 ngày) |
 | Độ trễ | Thời gian đơn về hệ thống (cài đặt, mặc định 300 giây) + p95 thời gian đẩy tồn của kênh chậm nhất trong 7 ngày (đo được, cần ít nhất 20 lần đẩy) |
-| Hệ số | Cài đặt, mặc định 20 |
+| Hệ số `k` | Backend dùng 5 cho bản LightGBM đã xác minh. Nguồn khác dùng hệ số trước đây của shop hoặc 20 khi chưa có cấu hình |
 
 - "Bán trùng dự kiến" tính trên lượng bán trong khoảng độ trễ quanh thời điểm hết hàng (hệ số giờ cao điểm 2,0); "mất bán dự kiến" tính trên phần chia cho từng kênh so với nhu cầu của kênh đó. Phân phối nhu cầu là nhị thức âm (NB2), hoặc Poisson khi `α = 0`.
 - Phần chia khi chia riêng: mỗi kênh ít nhất 1 cái khi đủ hàng, phần còn lại theo tỉ lệ bán. Ví dụ 10 cái, tỉ lệ 0,8/0,2 → 7 và 3.
 - Chống đổi qua đổi lại: nếu hôm trước luật đã gợi ý chia riêng thì khi hai bên gần bằng nhau vẫn giữ chia riêng.
-- Không có dự báo (sản phẩm chưa đủ 7 ngày dữ liệu) hoặc chưa kênh nào có đơn → **tồn chung**, không đoán bừa. Hết hàng, hoặc danh sách kênh vừa đổi sau khi dự báo → **giữ nguyên** chế độ đang dùng.
+- Giữ nguyên chế độ khi chưa đủ 7 ngày, chưa có đơn trên các kênh đang xét, thiếu dự báo hợp lệ, hết hàng, trùng mã kênh hoặc danh sách kênh đã đổi. Chỉ gợi ý có lý do `cost_rule` mới đủ điều kiện đổi.
 - Bản Go (`apps/api/internal/modules/ai/stock_mode.go`) được kiểm với 369 trường hợp sinh từ bộ mô phỏng nghiên cứu (`testdata/stock_mode_golden.json`), sai lệch dưới 1e-9.
 
-Mặc định hệ số 20 là giá trị được chọn trên tập validation cho dạng luật **không tự chuyển hàng trong ngày**, vì sản phẩm hiện không có bước tự chuyển đó.
+`k = 5` được chọn trên dữ liệu kiểm định cho bản LightGBM bàn giao. `r = 3` là giả định chi phí để chấm kết quả trong nghiên cứu. Hai giá trị có vai trò khác nhau và chủ shop không phải nhập chúng. Không suy rộng kết quả mô phỏng hai kênh, trễ 300 giây, sang tất cả shop.
 
 ## 3. Áp dụng thật như thế nào
 
@@ -55,7 +55,9 @@ gợi ý ─► xem trước phân bổ (stock_mode = shared, hoặc split + tr�
 ```
 
 - Chỉ **quản trị viên** được áp dụng (cùng quyền với thực thi phân bổ). Nhân viên xem được gợi ý và lý do.
-- Chế độ tự động thử tối đa 3 lần cho mỗi sản phẩm mỗi kỳ; lần hỏng hiện rõ trên màn hình, không âm thầm thử mãi.
+- Khi áp dụng, backend kiểm tra lại chế độ bật/tắt, tồn khả dụng, dự báo, tỷ trọng, trạng thái và phạm vi kênh. Nếu dữ liệu đã thay đổi làm gợi ý cũ không còn hợp lệ, người bán cần bấm **Tính lại**. Dự báo đã công bố vẫn được giữ nguyên trong kỳ.
+- Migration `00154` lưu `preview_source` cho kế hoạch. Hai nguồn `ai_auto` và `ai_seller` đều phải qua kiểm tra lần lấy đơn Lazada gần nhất trước khi tăng tồn. Chỉ thao tác xác nhận trong màn hình phân bổ thủ công mới được xem là `manual`.
+- Chế độ tự động thử tối đa 3 lần cho mỗi sản phẩm mỗi kỳ.
 - Sản phẩm đang tồn chung thì gợi ý **chuyển hàng giữa kênh trong 24 giờ** (AI-02) báo "không có phần riêng để chuyển" thay vì đưa số.
 - Mỗi gợi ý lưu một dòng trong `ai_sku_mode_decisions` (migration `00153`) kèm mọi con số đã dùng, nên sau này đọc lại được vì sao hôm đó gợi ý như vậy.
 
@@ -85,10 +87,9 @@ Cài đặt ở tab **Cài đặt AI**, mục "Chế độ tồn kho từng sả
 | Tham số | Ý nghĩa | Khoảng | Mặc định |
 |---|---|---|---|
 | lựa chọn | `suggest` / `auto` / `off` | | `suggest` |
-| `coefficient` | Một cái bán trùng nặng bằng mấy cái mất bán | 1 đến 1000 | 20 |
 | `delay_seconds` | Đơn trên kênh mất bao lâu mới về hệ thống (giao diện nhập theo phút) | 0 đến 86400 | 300 |
 
-Mục "Dự báo 24 giờ" có thêm lựa chọn **LightGBM** (`lgbm_nb`), chỉ chọn được khi dịch vụ dự báo đã nạp mô hình.
+Mục **Dự báo 24 giờ** mặc định chọn LightGBM. Một shop đã chọn rõ Poisson hoặc Mean7 giữ lựa chọn đã lưu. Muốn chuyển shop này sang LightGBM, chọn lại tại đây trước kỳ kế tiếp. Lịch sử đã công bố giữ nguyên nguồn, kể cả khi nâng cấp giữa kỳ.
 
 | API | Ai gọi được | Làm gì |
 |---|---|---|
@@ -99,21 +100,14 @@ Mục "Dự báo 24 giờ" có thêm lựa chọn **LightGBM** (`lgbm_nb`), ch�
 
 Giao diện: trang **Trợ lý AI**, tab **Tồn chung / chia riêng** (`apps/seller/src/features/ai/components/StockModePanel.tsx`). Mỗi dòng là một sản phẩm: còn bao nhiêu, AI đoán bán bao nhiêu, đang dùng chế độ nào, AI gợi ý chế độ nào, trạng thái. Bấm "Vì sao?" để xem lý do bằng câu thường, hai mức thiệt hại đã so và số lượng từng kênh.
 
-## 5. Cài mô hình LightGBM
+## 5. Nạp và kiểm tra mô hình
 
-Mô hình đã nằm sẵn trong git: `apps/ai/models/sku24h_lgbm_hm.txt` (khoảng 7 MB) và `sku24h_lgbm_hm.json` (cột, sha256, độ phân tán), cạnh mô hình Poisson 24 giờ `sku24h_hm.json`. Pull về rồi chạy dịch vụ dự báo là có; `GET /health` phải liệt kê `"lgbm_nb"` trong `sku24h_methods`. Các tệp khác trong `apps/ai/models/` không được commit.
+Hai tệp `apps/ai/models/sku24h_lgbm_hm.txt` và `sku24h_lgbm_hm.json` đi cùng nhau. Phiên bản `hm_x22_last_walk_f0` có 240 cây và độ phân tán NB2 cố định 0,24253659839174654. SHA-256 tệp cây phải bằng `730fc26c9c1357ed34653c1a870802236ccae3e551b0830ac37f9b4507c23e10`.
 
-Chỉ cần lệnh cài khi thay bằng một mô hình huấn luyện lại (nguồn: `ml-forecasting/ai01/out/hm_models/lgbm.txt` và `phan_tan.json`):
-
-```bash
-cd apps/ai
-python -m forecast.sku24h.install_lgbm --booster <đường dẫn>/lgbm.txt --dispersion <đường dẫn>/phan_tan.json
-# rồi khởi động lại dịch vụ dự báo
-```
-
-Lệnh cài từ chối mô hình sai cột hoặc sai mục tiêu.
-
-**Không cài thì vẫn chạy được:** luật dùng trung bình 7 ngày với độ phân tán NB (`dispersion_hm.json`, có trong git), và lựa chọn LightGBM trong cài đặt bị khoá kèm lý do. Theo kết quả test (mục 7), hai cách cho kết quả gần như nhau.
+- Bản Docker của dịch vụ dự báo nằm trong `compose.ai03.yaml` và dùng cùng `compose.yaml`. Dịch vụ sẵn sàng khi có thể phục vụ Mean7. Kiểm tra riêng `GET /health` để xác nhận có `lgbm_nb` trong `sku24h_methods`.
+- Nếu LightGBM không nạp được hoặc phản hồi dịch vụ không hợp lệ, dự báo chuyển sang Mean7 đã làm trơn. API trả về `method`, `requested_method`, `model_version`, `model_sha256` nếu có, và `fallback_reason` nếu phải dùng dự phòng.
+- Kiểm tra một kỳ mới với mô hình thật trên PostgreSQL dành riêng cho test. Cấu hình `APP_ENV=test`, các biến kết nối DB, `goose` và `AI01_TEST_FORECAST_URL` trỏ tới dịch vụ Python thử nghiệm. Tại `apps/api`, chạy `go test -tags=integration -count=1 -v ./internal/modules/ai -run '^TestStockModeReleaseWithPython$'`. Ca này yêu cầu nguồn công bố và nguồn của luật đều là `lgbm_nb`, cùng phiên bản, cùng dự báo và hệ số của luật bằng 5.
+- Kiểm thử hàng giữ lại và nguồn xác nhận bằng `go test -tags=integration -count=1 ./internal/modules/syncing -run '^TestStockAdvicePreservesHeldOnlineAndIdentifiesApproval$'`.
 
 ## 6. Bơm dữ liệu giả để thử
 
@@ -143,7 +137,7 @@ SMOKE_AUTH_EMAIL=admin@demo.test SMOKE_AUTH_PASSWORD='...' node scripts/ai01-sto
 
 Kịch bản chỉ chạy với địa chỉ máy cục bộ (trừ khi thêm `--allow-remote`). Số tồn nó tạo ra là dữ liệu giả lập cho buổi demo; mọi thay đổi nằm trong sổ điều chỉnh tồn kho với lý do "AI-01 demo".
 
-**Bước 3. Xem kết quả** ở Trợ lý AI → tab "Tồn chung / chia riêng". Kết quả đã chạy thật trên máy ngày 19/12/2026 (8 sản phẩm, 3 kênh mô phỏng, cài đặt mặc định, dự báo bằng LightGBM):
+**Bước 3. Xem kết quả** ở Trợ lý AI → tab “Tồn chung / chia riêng”. Bảng dưới là ví dụ lưu từ ngày 19/12/2026, dùng mô hình cũ và k = 20. Bản mới có thể cho gợi ý khác.
 
 | Sản phẩm | Còn | AI đoán 24 giờ | AI gợi ý |
 |---|---|---|---|
@@ -153,9 +147,9 @@ Kịch bản chỉ chạy với địa chỉ máy cục bộ (trừ khi thêm `-
 
 Lưu ý: khi dự báo thấp (dưới khoảng 2 cái/ngày) thì dù chỉ còn 2 cái, luật vẫn chọn tồn chung, vì trong 5 đến 7 phút trễ gần như không thể có hai đơn cùng lúc. Muốn thấy nhiều sản phẩm cần chia riêng hơn mà không đổi tồn: tăng độ trễ trong cài đặt (ví dụ 60 phút).
 
-## 7. Căn cứ nghiên cứu, và những điều phải nói đúng
+## 7. Kết quả lịch sử cho phiên bản cũ dùng k = 20
 
-Kết quả trên **tập test** (đã khoá 2026-12-19, mỗi tập test chỉ dùng một lần), cho đúng dạng luật sản phẩm đang dùng (không tự chuyển hàng trong ngày, hệ số 20). Đơn vị: điểm thiệt hại trên 1.000 cái nhu cầu, trung bình các kịch bản độ trễ, một cái bán trùng tính 3 điểm, một cái mất bán tính 1 điểm. Thấp hơn là tốt hơn.
+Các con số sau thuộc thử nghiệm đã khóa ngày 19/12/2026 với k = 20. Không dùng bảng này để báo cáo kết quả của bản 240 cây, k = 5. Điểm thiệt hại được tính trên 1.000 chiếc nhu cầu, lấy trung bình các mức trễ, với mỗi chiếc bán vượt tính 3 điểm và mỗi chiếc mất bán tính 1 điểm.
 
 | Cách làm | H&M | M5 CA | M5 TX | M5 WI |
 |---|---|---|---|---|

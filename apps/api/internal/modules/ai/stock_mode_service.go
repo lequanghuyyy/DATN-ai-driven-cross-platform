@@ -159,7 +159,7 @@ type StockModeFailed struct {
 	Error     string `json:"error"`
 }
 
-const stockModeAdvisory = "Lời khuyên dựa trên dự báo 24 giờ và độ trễ đồng bộ đo được. Xem không làm đổi gì; chỉ khi bấm áp dụng (hoặc bật tự áp dụng) thì hệ thống mới tạo kế hoạch phân bổ và đẩy số tồn mới lên kênh."
+const stockModeAdvisory = "Gợi ý dựa trên dự báo 24 giờ và độ trễ đơn hàng đã cấu hình. Hệ thống cộng thêm thời gian cập nhật trên kênh khi có đủ số đo. Chỉ khi áp dụng thủ công hoặc tự động, hệ thống mới lập kế hoạch thay đổi tồn kho."
 
 // stockModeEnv is what one pass needs to know once: the saved choice, its two numbers and each channel's delay.
 type stockModeEnv struct {

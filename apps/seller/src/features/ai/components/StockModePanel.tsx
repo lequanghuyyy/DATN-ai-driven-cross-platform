@@ -37,6 +37,7 @@ const modeIcon: Record<AiStockMode, string> = { shared: 'layers', split: 'call_s
 const selectedLabel: Record<string, string> = { suggest: 'Chỉ gợi ý, bạn bấm áp dụng', auto: 'AI tự áp dụng mỗi sáng', off: 'Đang tắt' };
 const sourceLabel: Record<string, string> = {
   lgbm_nb: 'mô hình học máy LightGBM',
+  poisson: 'mô hình Poisson',
   mean7_nb: 'trung bình 7 ngày',
   mean7: 'trung bình 7 ngày',
 };
@@ -57,11 +58,13 @@ function shortReason(item: AiStockModeItem): string {
     case 'cost_rule':
       if (item.recommended_mode === 'split') return 'sắp hết, dễ bán trùng';
       return (item.sell_out_chance ?? 0) < 0.05 ? 'hàng còn nhiều' : 'chia ra mất đơn nhiều hơn';
-    case 'insufficient_history': return 'chưa đủ dữ liệu để đoán';
+    case 'insufficient_history': return 'chưa đủ lịch sử bán';
+    case 'forecast_unavailable': return 'chưa có dự báo tin cậy';
+    case 'duplicate_channel': return 'trùng kênh bán';
     case 'no_sales_evidence': return 'chưa có đơn gần đây';
     case 'no_stock': return 'hết hàng, giữ nguyên';
     case 'forecast_scope_mismatch': return 'kênh vừa đổi, giữ nguyên';
-    default: return item.reason;
+    default: return 'chưa đủ cơ sở để đổi';
   }
 }
 
@@ -73,23 +76,27 @@ export function reasonSentence(item: AiStockModeItem): string {
     case 'cost_rule': {
       const sellOut = chance(item.sell_out_chance ?? 0);
       if (item.recommended_mode === 'split') {
-        return `Chỉ còn ${stock} mà AI đoán bán khoảng ${expected} trong 24 giờ: khả năng bán hết là ${sellOut}. Một đơn mất khoảng ${delayText(item.delay_seconds)} mới tới được các kênh khác, nên hai kênh dễ cùng bán cái cuối. Chia riêng để không bán trùng.`;
+        return `Chỉ còn ${stock} mà AI đoán bán khoảng ${expected} trong 24 giờ: khả năng bán hết là ${sellOut}. Một đơn mất khoảng ${delayText(item.delay_seconds)} mới tới được các kênh khác, nên hai kênh dễ cùng bán cái cuối. Chia riêng để giảm rủi ro bán trùng.`;
       }
       if ((item.sell_out_chance ?? 0) < 0.05) {
-        return `Còn ${stock}, AI đoán bán khoảng ${expected} trong 24 giờ: khả năng bán hết là ${sellOut}, nên gần như không thể bán trùng. Để chung thì kênh nào cũng bán được đến cái cuối.`;
+        return `Còn ${stock}, AI đoán bán khoảng ${expected} trong 24 giờ: khả năng bán hết là ${sellOut}, nên rủi ro bán trùng thấp. Để chung thì kênh nào cũng bán được đến cái cuối.`;
       }
       return `Còn ${stock}, AI đoán bán khoảng ${expected} trong 24 giờ (khả năng bán hết ${sellOut}). Nếu chia riêng, kênh bán chạy sẽ hết phần sớm và mất khoảng ${small(item.expected_lost ?? 0)} cái; rủi ro bán trùng khi để chung nhỏ hơn thế.`;
     }
     case 'insufficient_history':
-      return 'Sản phẩm chưa đủ 7 ngày dữ liệu nên AI chưa đoán được sức bán. Khi chưa biết thì để tồn chung, không chia bừa.';
+      return 'Sản phẩm chưa đủ 7 ngày dữ liệu bán hàng. Giữ nguyên chế độ đang dùng cho đến khi có đủ lịch sử.';
     case 'no_sales_evidence':
-      return 'Chưa kênh nào có đơn trong 28 ngày qua, nên chưa có căn cứ để chia mỗi kênh bao nhiêu. Để tồn chung.';
+      return 'Chưa ghi nhận đơn trên các kênh tham gia trong khoảng thời gian được xét. Giữ nguyên chế độ đang dùng.';
+    case 'forecast_unavailable':
+      return 'Chưa có dự báo hợp lệ cho kỳ này. Giữ nguyên chế độ đang dùng.';
+    case 'duplicate_channel':
+      return 'Có nhiều gian hàng cùng kênh nên chưa xác định được tỷ trọng của từng gian hàng. Giữ nguyên chế độ đang dùng.';
     case 'no_stock':
       return 'Không còn hàng để mở bán online, nên không có gì để chia hay để chung. Giữ nguyên chế độ đang dùng.';
     case 'forecast_scope_mismatch':
       return 'Danh sách kênh của sản phẩm vừa thay đổi sau khi AI dự báo, nên con số dự báo không còn đúng cho các kênh hiện tại. Giữ nguyên đến 8:00 sáng mai.';
     default:
-      return item.reason;
+      return 'Chưa đủ cơ sở để đổi. Giữ nguyên chế độ đang dùng.';
   }
 }
 
@@ -125,7 +132,8 @@ function ModeGuide() {
 
 type Filter = 'all' | 'change' | 'shared' | 'split';
 const preview = 20;
-const needsChange = (item: AiStockModeItem) => item.status === 'suggested' || item.status === 'failed';
+const needsChange = (item: AiStockModeItem) =>
+  item.reason === 'cost_rule' && (item.status === 'suggested' || item.status === 'failed');
 
 /**
  * AI-01: for every product sold on two to four channels, should each channel show the whole stock (shared) or hold its
@@ -214,13 +222,15 @@ export function StockModePanel({ canApply = false, onOpenSettings }: { canApply?
 
   const items = data?.items ?? [];
   const pending = items.filter(needsChange);
+  const toShared = pending.filter((item) => item.recommended_mode === 'shared').length;
+  const unscored = items.filter((item) => item.reason !== 'cost_rule').length;
   const counts: Record<Filter, number> = {
     all: items.length,
     change: pending.length,
-    shared: items.filter((item) => item.recommended_mode === 'shared').length,
-    split: items.filter((item) => item.recommended_mode === 'split').length,
+    shared: items.filter((item) => item.reason === 'cost_rule' && item.recommended_mode === 'shared').length,
+    split: items.filter((item) => item.reason === 'cost_rule' && item.recommended_mode === 'split').length,
   };
-  const filtered = items.filter((item) => filter === 'all' || (filter === 'change' ? needsChange(item) : item.recommended_mode === filter));
+  const filtered = items.filter((item) => filter === 'all' || (filter === 'change' ? needsChange(item) : item.reason === 'cost_rule' && item.recommended_mode === filter));
   const shown = all ? filtered : filtered.slice(0, preview);
   const setting = data?.setting;
   const off = setting?.selected === 'off';
@@ -272,10 +282,7 @@ export function StockModePanel({ canApply = false, onOpenSettings }: { canApply?
               {selectedLabel[setting.selected] ?? setting.selected}
             </span>
             {!off ? (
-              <>
-                <span className="text-on-surface-variant">Một cái bán trùng tính nặng bằng <strong className="text-on-surface">{fmt1(setting.coefficient)}</strong> cái mất bán</span>
-                <span className="text-on-surface-variant">Đơn về hệ thống sau khoảng <strong className="text-on-surface">{delayText(setting.delay_seconds)}</strong></span>
-              </>
+              <span className="text-on-surface-variant">Đơn về hệ thống sau khoảng <strong className="text-on-surface">{delayText(setting.delay_seconds)}</strong></span>
             ) : null}
             {onOpenSettings ? <Button size="sm" variant="ghost" className="ml-auto" onClick={onOpenSettings}>Đổi cài đặt</Button> : null}
           </div>
@@ -307,10 +314,15 @@ export function StockModePanel({ canApply = false, onOpenSettings }: { canApply?
                 <StatTile icon="inventory_2" label="Sản phẩm được xét" value={fmt0(data.summary.total)} detail="đang bán trên 2 đến 4 kênh" />
                 <StatTile icon="layers" label="Đang tồn chung" value={fmt0(data.summary.shared_now)} detail={`${fmt0(data.summary.split_now)} sản phẩm đang chia riêng`} />
                 <StatTile icon="swap_horiz" label="AI gợi ý đổi" value={fmt0(pending.length)} tone={pending.length > 0 ? 'warn' : 'good'}
-                  detail={pending.length > 0 ? `${fmt0(data.summary.to_shared)} sang tồn chung · ${fmt0(data.summary.to_split)} sang chia riêng` : 'không có gì cần đổi'} />
-                <StatTile icon="task_alt" label="Đã đúng gợi ý" value={fmt0(data.summary.in_effect)}
+                  detail={pending.length > 0 ? `${fmt0(toShared)} sang tồn chung · ${fmt0(pending.length - toShared)} sang chia riêng` : 'không có gì cần đổi'} />
+                <StatTile icon="task_alt" label="Đã đúng gợi ý" value={fmt0(items.filter((item) => item.reason === 'cost_rule' && item.status === 'in_effect').length)}
                   detail={data.summary.applying > 0 ? `${fmt0(data.summary.applying)} sản phẩm đang được cập nhật` : 'chế độ đang dùng trùng với gợi ý'} />
               </StatRow>
+              {unscored > 0 ? (
+                <p className="font-body text-body-sm text-on-surface-variant">
+                  Giữ nguyên chế độ của {fmt0(unscored)} sản phẩm chưa đủ điều kiện so sánh. Các sản phẩm này được loại khỏi danh sách áp dụng.
+                </p>
+              ) : null}
 
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap rounded-control border border-outline-variant bg-surface-container-low p-0.5" role="group" aria-label="Lọc sản phẩm">
@@ -379,7 +391,9 @@ export function StockModePanel({ canApply = false, onOpenSettings }: { canApply?
                           <td className="hidden px-3 py-3 tabular-nums sm:table-cell">{item.expected !== null && item.expected !== undefined ? `${fmt1(item.expected)} cái` : '—'}</td>
                           <td className="hidden px-3 py-3 sm:table-cell"><ModeChip mode={item.current_mode} /></td>
                           <td className="px-3 py-3">
-                            <ModeChip mode={item.recommended_mode} strong={item.recommended_mode !== item.current_mode} />
+                            {item.reason === 'cost_rule' ? (
+                              <ModeChip mode={item.recommended_mode} strong={item.recommended_mode !== item.current_mode} />
+                            ) : <span className="font-medium">Giữ nguyên</span>}
                             <p className="mt-1 font-body text-caption text-graphite">{shortReason(item)}</p>
                           </td>
                           <td className="px-3 py-3"><RowStatus item={item} mayApply={mayApply} busy={busy} onApply={() => void applyOne(item)} /></td>
@@ -410,13 +424,12 @@ export function StockModePanel({ canApply = false, onOpenSettings }: { canApply?
             <summary className="cursor-pointer font-body text-body-sm font-semibold text-on-surface">AI quyết định thế nào, và tin được đến đâu?</summary>
             <div className="mt-3 grid gap-2 font-body text-body-sm text-on-surface-variant">
               <p>
-                Với mỗi sản phẩm, AI ước lượng hai con số cho 24 giờ tới: nếu để <strong>tồn chung</strong> thì dự kiến bán trùng bao nhiêu cái (vì một đơn cần thời gian mới tới được các kênh khác),
-                và nếu <strong>chia riêng</strong> thì dự kiến mất bán bao nhiêu cái (vì kênh bán chạy hết phần sớm). Bán trùng được tính nặng hơn mất bán theo hệ số ở trên. Bên nào thiệt ít hơn thì AI gợi ý bên đó.
+                Dự báo 24 giờ cho biết số lượng có thể bán. Khi dùng <strong>tồn chung</strong>, hệ thống ước tính số chiếc có thể bán trùng trong lúc các kênh cập nhật.
+                Khi <strong>chia riêng</strong>, hệ thống ước tính số chiếc có thể mất bán vì một kênh hết hàng trước các kênh khác. Hai ước tính được quy đổi thành điểm rủi ro.
               </p>
-              <p>Vì vậy phần lớn sản phẩm còn nhiều hàng sẽ được gợi ý tồn chung; chỉ sản phẩm sắp hết mà bán chạy mới được gợi ý chia riêng. Độ trễ càng dài thì càng nhiều sản phẩm cần chia.</p>
+              <p>Khi hàng sắp hết, độ trễ đồng bộ càng dài thì rủi ro bán trùng càng cao. Nếu chưa đủ lịch sử hoặc chưa có đơn gần đây, hệ thống giữ nguyên chế độ tồn.</p>
               <p>
-                Cách tính này được chọn và thử trên dữ liệu bán lẻ công khai (H&amp;M và M5), với tồn kho, giờ đặt đơn và độ trễ là mô phỏng. Trong thử nghiệm đó nó giảm mạnh số cái bán trùng so với luôn để tồn chung.
-                Nó chưa được kiểm chứng trên đơn thật của shop, nên hãy xem đây là gợi ý có căn cứ, không phải cam kết.
+                Nhóm đã thử nghiệm mô hình LightGBM với dữ liệu bán hàng H&amp;M và mô phỏng tồn kho, giờ đặt đơn cùng độ trễ. Hiệu quả trên đơn thực tế của shop cần được kiểm chứng riêng.
               </p>
               <p>{data.advisory}</p>
             </div>
@@ -433,6 +446,9 @@ function RowStatus({ item, mayApply, busy, onApply }: { item: AiStockModeItem; m
     <Button size="sm" variant="secondary" disabled={busy !== null} loading={busy === item.variant_id} loadingLabel="Đang gửi…"
       aria-label={`${label} cho ${item.sku}`} onClick={onApply}>{label}</Button>
   );
+  if (item.reason !== 'cost_rule' && item.status !== 'applying') {
+    return <span className="font-body text-caption text-graphite">Chưa đủ điều kiện</span>;
+  }
   if (item.status === 'in_effect') {
     return (
       <div className="grid justify-items-start gap-1">
@@ -472,24 +488,24 @@ function Detail({ item }: { item: AiStockModeItem }) {
     && item.expected_lost !== null && item.expected_lost !== undefined;
   const sharedCost = ruled ? item.coefficient * (item.expected_oversold as number) : 0;
   const splitCost = ruled ? (item.expected_lost as number) : 0;
-  const pick = (mode: AiStockMode) => (item.recommended_mode === mode ? <span className="text-badge-progress-text">AI chọn</span> : <span className="text-graphite">thiệt hơn</span>);
+  const pick = (mode: AiStockMode) => (item.recommended_mode === mode ? <span className="text-badge-progress-text">AI chọn</span> : <span className="text-graphite">Phương án khác</span>);
   return (
     <div className="grid gap-4" role="region" aria-label={`Lý do cho ${item.sku}`}>
-      <p className="max-w-4xl font-body text-body-sm text-on-surface"><strong>{modeLabel[item.recommended_mode]}.</strong> {reasonSentence(item)}</p>
+      <p className="max-w-4xl font-body text-body-sm text-on-surface"><strong>{ruled ? modeLabel[item.recommended_mode] : 'Giữ nguyên'}.</strong> {reasonSentence(item)}</p>
       <div className="grid gap-4 lg:grid-cols-2">
         {ruled ? (
           <div className="grid content-start gap-2 rounded-card border border-outline-variant bg-pure-white p-4">
-            <h4 className="font-body text-body-sm font-semibold text-on-surface">Hai cái giá AI đã so</h4>
-            <BarRows ariaLabel={`Thiệt hại dự kiến của ${item.sku} theo từng chế độ`} format={small} axisUnit="điểm"
+            <h4 className="font-body text-body-sm font-semibold text-on-surface">So sánh rủi ro của hai chế độ</h4>
+            <BarRows ariaLabel={`Điểm rủi ro của ${item.sku} theo từng chế độ`} format={small} axisUnit="điểm"
               rows={[
-                { key: 'shared', label: 'Tồn chung', bars: [{ value: sharedCost, color: viz.forecast, name: 'thiệt hại dự kiến', text: `${small(sharedCost)} điểm` }], end: pick('shared'),
-                  note: `Bán trùng khoảng ${small(item.expected_oversold as number)} cái × hệ số ${fmt1(item.coefficient)}.` },
-                { key: 'split', label: 'Chia riêng', bars: [{ value: splitCost, color: viz.forecast, name: 'thiệt hại dự kiến', text: `${small(splitCost)} điểm` }], end: pick('split'),
+                { key: 'shared', label: 'Tồn chung', bars: [{ value: sharedCost, color: viz.forecast, name: 'điểm rủi ro', text: `${small(sharedCost)} điểm` }], end: pick('shared'),
+                  note: `Bán trùng khoảng ${small(item.expected_oversold as number)} cái.` },
+                { key: 'split', label: 'Chia riêng', bars: [{ value: splitCost, color: viz.forecast, name: 'điểm rủi ro', text: `${small(splitCost)} điểm` }], end: pick('split'),
                   note: `Mất bán khoảng ${small(item.expected_lost as number)} cái.` },
               ]} />
             <p className="font-body text-caption text-graphite">
-              Tồn chung: dự kiến bán trùng {small(item.expected_oversold as number)} cái, mỗi cái tính {fmt1(item.coefficient)} điểm. Chia riêng: dự kiến mất bán {small(item.expected_lost as number)} cái, mỗi cái 1 điểm. Thanh ngắn hơn là bên thiệt ít hơn.
-              {item.previous_split ? ' Hôm trước AI đã gợi ý chia riêng; khi hai bên gần bằng nhau thì giữ nguyên để khỏi đổi qua đổi lại.' : ''}
+              Điểm thấp hơn cho biết phương án có ít rủi ro hơn theo dự báo. Điểm này không thể hiện số tiền thiệt hại.
+              {item.previous_split ? ' Khi hai điểm gần bằng nhau, hệ thống ưu tiên giữ gợi ý chia riêng của kỳ trước.' : ''}
             </p>
           </div>
         ) : null}
@@ -516,9 +532,10 @@ function Detail({ item }: { item: AiStockModeItem }) {
       </div>
       <p className="font-body text-caption text-graphite">
         {item.forecast_source ? <>Dự báo từ {sourceLabel[item.forecast_source] ?? item.forecast_source}. </> : null}
+        {item.fallback_reason ? 'Đây là dự báo dự phòng do phương pháp đã chọn không khả dụng. ' : ''}
         Độ trễ {delayText(item.delay_seconds)}: đơn về hệ thống {delayText(item.order_delay_seconds)}
-        {item.push_delay_measured ? <>, cộng {delayText(item.push_delay_seconds)} để đẩy tồn lên kênh chậm nhất (đo trong 7 ngày qua)</> : <>; thời gian đẩy tồn lên kênh chưa đủ số đo nên chưa cộng</>}.
-        {item.catch_up ? ' Gợi ý này được tính muộn (sau 9:00 sáng).' : ''}
+        {item.push_delay_measured ? <>, cộng {delayText(item.push_delay_seconds)} để đẩy tồn lên kênh chậm nhất (đo trong 7 ngày qua)</> : <>. Chưa đủ số đo để cộng thêm thời gian cập nhật trên kênh</>}.
+        {item.catch_up ? ' Gợi ý được tính sau 9 giờ sáng nên không tự động áp dụng.' : ''}
       </p>
     </div>
   );

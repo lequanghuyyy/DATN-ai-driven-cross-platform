@@ -355,7 +355,9 @@ export type AiSkuForecastDistribution = { expected: number; p10: number; p50: nu
 export type AiSkuForecastMethod = 'mean7' | 'poisson' | 'lgbm_nb';
 
 /** One stored 24-hour forecast, exactly as published before its period, with the units sold once known. */
-export type AiSkuForecastRow = {
+export type AiSkuForecastRow = Pick<components['schemas']['AISkuForecastRow'],
+  'requested_method' | 'model_version' | 'model_sha256' | 'schema_version' | 'fallback_reason' | 'distribution' | 'dispersion'
+> & {
   id?: string;
   variant_id: string;
   sku: string;
@@ -369,7 +371,7 @@ export type AiSkuForecastRow = {
   needed?: number;
   low_confidence: boolean;
   catch_up?: boolean;
-  /** Every method's figure for the same period. `mean7_nb` and `lgbm_nb` carry the spread the stock-mode rule reads. */
+  /** Alternative forecasts for comparison. The stock rule uses the published forecast. */
   shadow: {
     mean7?: AiSkuForecastDistribution | null; poisson?: AiSkuForecastDistribution | null;
     mean7_nb?: AiSkuForecastDistribution | null; lgbm_nb?: AiSkuForecastDistribution | null;

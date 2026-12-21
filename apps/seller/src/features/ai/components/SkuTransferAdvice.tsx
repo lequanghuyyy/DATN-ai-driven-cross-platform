@@ -20,6 +20,7 @@ const reasons: Record<string, string> = {
   channel_alarm: 'Có kênh đang lỗi hoặc mất kết nối. AI không tự bỏ kênh đó ra để dồn hàng cho kênh khác.',
   new_sku_reference_only: 'Sản phẩm còn mới (có dữ liệu dưới 28 ngày): dự báo chỉ để tham khảo, chưa dùng để chuyển hàng.',
   forecast_unavailable: 'Dịch vụ dự báo đang tạm ngừng, thử lại sau ít phút.',
+  duplicate_channel: 'Có nhiều gian hàng cùng kênh. Giữ nguyên phân bổ vì chưa xác định được tỷ trọng cho từng gian hàng.',
   scope_too_large: 'Sản phẩm đang bán trên hơn 4 kênh. Gợi ý này chỉ xử lý từ 2 đến 4 kênh.',
   quota_unknown: 'Chưa biết một kênh đang mở bán bao nhiêu hàng, nên chưa thể gợi ý.',
   shared_stock_mode: 'Sản phẩm đang ở chế độ tồn chung: kênh nào cũng hiện toàn bộ hàng, nên không có phần riêng để chuyển giữa các kênh.',

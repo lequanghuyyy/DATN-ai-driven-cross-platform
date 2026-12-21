@@ -2165,7 +2165,7 @@ export interface paths {
         get?: never;
         /**
          * Choose the method one AI feature uses (administrators only)
-         * @description Saves the choice and appends a history row in one statement. The option must exist in the feature's catalogue and be available in this deployment (otherwise 409). Parameters accepted: penalty_ratio (1-1000) for buffer/dynamic; coefficient (1-1000) and delay_seconds (0-86400) for stock_mode/suggest and stock_mode/auto. A choice decides which advisory method is asked and writes no stock, with one exception an administrator must pick on purpose: stock_mode/auto lets the morning pass start the allocation plans its advice calls for.
+         * @description Saves the choice and appends a history row in one statement. The option must exist in the feature's catalogue and be available in this deployment (otherwise 409). Parameters accepted: penalty_ratio (1-1000) for buffer/dynamic; delay_seconds (0-86400) for stock_mode/suggest and stock_mode/auto. A choice decides which advisory method is asked and writes no stock, with one exception an administrator must pick on purpose: stock_mode/auto lets the morning pass start the allocation plans its advice calls for.
          */
         put: operations["setAiSetting"];
         post?: never;
@@ -2184,7 +2184,7 @@ export interface paths {
         };
         /**
          * List the stored 24-hour SKU forecasts of one period
-         * @description Read-only. A period runs from 08:00 to 08:00 Asia/Ho_Chi_Minh; date names the day it opens, and an omitted date means the period running now. Each row is the forecast exactly as it was published before the period (expected and P10/P50/P90 from the method saved for daily_sku_forecast, Poisson by default), the other method's figure kept beside it in shadow for comparison, and the units sold: actual_provisional while the period is closing, actual_units once frozen at period end + 24 hours. Nothing is forecast on request, so a past day without stored forecasts stays empty.
+         * @description Read-only. A period runs from 08:00 to 08:00 Asia/Ho_Chi_Minh; date names the day it opens, and an omitted date means the period running now. Each row is the forecast exactly as it was published before the period (expected and P10/P50/P90 from the method saved for daily_sku_forecast, LightGBM + NB2 by default with a Mean7 fallback), other predictions kept in shadow for comparison, and the units sold: actual_provisional while the period is closing, actual_units once frozen at period end + 24 hours. Nothing is forecast on request, so a past day without stored forecasts stays empty.
          */
         get: operations["listAiSkuForecasts"];
         put?: never;
@@ -2227,7 +2227,7 @@ export interface paths {
         put?: never;
         /**
          * Advise whether one pair of listings should exchange quota for the next 24 hours
-         * @description Advice only. Forecasts the SKU's online total for the 24-hour period that starts at 08:00 Asia/Ho_Chi_Minh (the method saved for the daily_sku_forecast setting: Poisson by default, Mean7 on request), splits it by recency-weighted channel shares, and returns one outcome: transfer (exactly one source, one destination, at most 2 units), keep_current, or blocked with a reason code. A SKU with fewer than 7 usable periods is blocked as insufficient_history; with 7 to 27 it gets a forecast but never a transfer (new_sku_reference_only). reference_only is true once the period has sold anything or the approval window has closed. Writes one audit row (ai_allocation_proposals, strategy sku_rw_24h_v1) and nothing else; it changes no stock and no channel quantity.
+         * @description Advice only. Forecasts the SKU's online total for the 24-hour period that starts at 08:00 Asia/Ho_Chi_Minh (the method saved for the daily_sku_forecast setting: LightGBM + NB2 by default, Mean7 fallback), splits it by recency-weighted channel shares, and returns one outcome: transfer (exactly one source, one destination, at most 2 units), keep_current, or blocked with a reason code. A SKU with fewer than 7 usable periods is blocked as insufficient_history; with 7 to 27 it gets a forecast but never a transfer (new_sku_reference_only). reference_only is true once the period has sold anything or the approval window has closed. Writes one audit row (ai_allocation_proposals, strategy sku_rw_24h_v1) and nothing else; it changes no stock and no channel quantity.
          */
         post: operations["proposeAiSkuTransfer"];
         delete?: never;
@@ -2322,7 +2322,7 @@ export interface paths {
         };
         /**
          * List the shared-or-split stock advice of one period, per SKU
-         * @description Read-only (AI-01). Once per 08:00 Asia/Ho_Chi_Minh period, for every SKU listed on two to four channels, the morning pass compares the expected cost of shared stock (units sold twice while a sale travels to the other channels) with the expected cost of split stock (units stranded on a slower channel) and stores the cheaper mode with the figures it used: online stock, the 24-hour forecast with its spread (LightGBM when installed, otherwise the 7-day mean), each channel's share of recent sales and the sync delay. current_mode and status are read live. Nothing is computed on request, and reading changes nothing.
+         * @description Read-only (AI-01). Once per 08:00 Asia/Ho_Chi_Minh period, for every SKU listed on two to four channels, the morning pass compares the expected cost of shared stock (units sold twice while a sale travels to the other channels) with the expected cost of split stock (units stranded on a slower channel) and stores the cheaper mode with the figures it used: online stock, the published 24-hour forecast and its spread, each channel's share of recent sales and the sync delay. current_mode and status are read live. Nothing is computed on request, and reading changes nothing.
          */
         get: operations["listAiStockModes"];
         put?: never;
@@ -2363,8 +2363,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Apply every stock mode recommendation that differs from the current mode (administrators only)
-         * @description For each such SKU, creates the allocation plan for the recommended mode and starts it, exactly as apply does for one. A SKU that cannot change does not stop the others; it is listed in failed.
+         * Apply eligible stock mode recommendations that differ from the current mode (administrators only)
+         * @description Only cost_rule decisions can be submitted. Each is rechecked against current stock and channel inputs before starting a plan. A SKU that cannot change does not stop the others; it is listed in failed.
          */
         post: operations["applyAllAiStockModes"];
         delete?: never;
@@ -2384,7 +2384,7 @@ export interface paths {
         put?: never;
         /**
          * Put one SKU in its recommended stock mode (administrators only)
-         * @description Creates an allocation plan through the same preview as a manual one (stock_mode shared, or split with the parts the rule compared as weights) and starts it on the allocation orchestrator, which lowers before it raises and reads every channel back. The advice turns to applying, then in_effect when the plan completes. Applying advice that is already in effect is a no-op.
+         * @description Rechecks the current decision and creates an allocation plan that preserves held online units (stock_mode shared, or split with the parts the rule compared as weights) and starts it on the allocation orchestrator, which lowers before it raises and reads every channel back. The advice turns to applying, then in_effect when the plan completes. Applying advice that is already in effect is a no-op.
          */
         post: operations["applyAiStockMode"];
         delete?: never;
@@ -8442,7 +8442,7 @@ export interface components {
             current_mode: "shared" | "split";
             /** @enum {string} */
             recommended_mode: "shared" | "split";
-            /** @description cost_rule when the rule compared the two costs. Otherwise why it did not: insufficient_history or no_sales_evidence (shared, demand unknown), no_stock or forecast_scope_mismatch (keeps the current mode). */
+            /** @description Only cost_rule can recommend a change. Keep the current mode for insufficient_history, no_sales_evidence, no_stock, forecast_scope_mismatch, duplicate_channel or forecast_unavailable. */
             reason: string;
             /**
              * @description in_effect: already in the recommended mode. suggested: differs and nothing is running. applying: an allocation plan is running. failed: the last attempt did not go through.
@@ -8469,7 +8469,16 @@ export interface components {
             expected: number | null;
             /** @description NB2 alpha of that forecast. */
             dispersion: number | null;
-            /** @description lgbm_nb, mean7_nb or mean7; empty without a usable forecast. */
+            /** @description The method originally requested for this period. */
+            requested_method?: string;
+            /** @description Version of the method actually used. */
+            model_version?: string;
+            /** @description SHA-256 of the loaded model file, if applicable. */
+            model_sha256?: string;
+            schema_version?: string;
+            /** @description Present when the requested method was unavailable. */
+            fallback_reason?: string;
+            /** @description Published method (lgbm_nb, mean7 or poisson). Historic snapshots may have mean7_nb. Empty without a usable forecast. */
             forecast_source: string;
             /** @description order_delay_seconds + push_delay_seconds: how long one channel's sale takes to show on the others. */
             delay_seconds: number;
@@ -8478,7 +8487,7 @@ export interface components {
             /** @description Measured p95 of the slowest of this SKU's channels over 7 days; 0 when not measured. */
             push_delay_seconds: number;
             push_delay_measured: boolean;
-            /** @description How many lost sales one oversold unit weighs. */
+            /** @description Decision weight used for this recommendation. Fixed at 5 for the validated hm_x22_last_walk_f0 release. This is not a monetary loss ratio. */
             coefficient: number;
             /** @description coefficient * expected_oversold - expected_lost. Above zero means split. Null when the rule did not run. */
             gap: number | null;
@@ -8560,6 +8569,17 @@ export interface components {
             status: "ok" | "insufficient_history";
             /** @enum {string} */
             method?: "mean7" | "poisson" | "lgbm_nb";
+            /** @description The method originally requested for this period. */
+            requested_method?: string;
+            /** @description Version of the method actually used. */
+            model_version?: string;
+            /** @description SHA-256 of the loaded model file, if applicable. */
+            model_sha256?: string;
+            schema_version?: string;
+            /** @description Present when the requested method was unavailable. */
+            fallback_reason?: string;
+            distribution?: string;
+            dispersion?: number;
             /** @description Meaningful only when status is ok. */
             expected: number;
             p10: number;
@@ -8617,6 +8637,17 @@ export interface components {
             status: "ok" | "insufficient_history";
             /** @enum {string} */
             method?: "mean7" | "poisson" | "lgbm_nb";
+            /** @description The method originally requested for this period. */
+            requested_method?: string;
+            /** @description Version of the method actually used. */
+            model_version?: string;
+            /** @description SHA-256 of the loaded model file, if applicable. */
+            model_sha256?: string;
+            schema_version?: string;
+            /** @description Present when the requested method was unavailable. */
+            fallback_reason?: string;
+            distribution?: string;
+            dispersion?: number;
             /** @description Meaningful only when status is ok. */
             expected: number;
             p10: number;
@@ -8701,7 +8732,7 @@ export interface components {
             online_budget: number;
             /** Format: int64 */
             quota_total: number;
-            /** @description Forecast of the SKU's online total: status, method, expected, p10, p50, p90, periods_usable, low_confidence and the Mean7 and Poisson shadows. */
+            /** @description Forecast of the SKU's online total: status, method, expected, p10, p50, p90, periods_usable, low_confidence and the method trace and comparison forecasts. */
             forecast?: {
                 [key: string]: unknown;
             };

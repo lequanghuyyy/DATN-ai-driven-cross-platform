@@ -37,21 +37,18 @@ const featureIcons: Record<string, string> = {
 };
 
 const penaltyDefault = 3;
-// The server's defaults for the stock-mode rule: the coefficient chosen on validation data, and a five-minute order delay.
-const coefficientDefault = 20;
 const delayDefaultSeconds = 300;
 
 const numberOr = (value: unknown, fallback: number) => (typeof value === 'number' && Number.isFinite(value) ? value : fallback);
 const within = (text: string, min: number, max: number) => text.trim() !== '' && Number.isFinite(Number(text)) && Number(text) >= min && Number(text) <= max;
 
 /** `delayMinutes` is what the reader types; the server stores seconds. */
-type Draft = { option: string; penalty: string; coefficient: string; delayMinutes: string };
+type Draft = { option: string; penalty: string; delayMinutes: string };
 
 function initialDraft(feature: AiFeatureSetting): Draft {
   return {
     option: feature.selected,
     penalty: String(numberOr(feature.params.penalty_ratio, penaltyDefault)),
-    coefficient: String(numberOr(feature.params.coefficient, coefficientDefault)),
     delayMinutes: String(Number((numberOr(feature.params.delay_seconds, delayDefaultSeconds) / 60).toFixed(2))),
   };
 }
@@ -153,14 +150,13 @@ function FeatureCard({ feature, canChange, onSaved }: { feature: AiFeatureSettin
   const penalty = Number(draft.penalty);
   const penaltyInvalid = feature.key === 'buffer' && draft.option === 'dynamic' && !(Number.isFinite(penalty) && penalty >= 1 && penalty <= 1000);
   const stockRule = feature.key === 'stock_mode' && draft.option !== 'off';
-  const coefficientInvalid = stockRule && !within(draft.coefficient, 1, 1000);
   const delayInvalid = stockRule && !within(draft.delayMinutes, 0, 1440);
   const delaySeconds = Math.round(Number(draft.delayMinutes) * 60);
   const dirty = draft.option !== feature.selected
     || (feature.key === 'buffer' && draft.option === 'dynamic' && Number(feature.params.penalty_ratio ?? penaltyDefault) !== penalty)
-    || (stockRule && (numberOr(feature.params.coefficient, coefficientDefault) !== Number(draft.coefficient) || numberOr(feature.params.delay_seconds, delayDefaultSeconds) !== delaySeconds));
+    || (stockRule && numberOr(feature.params.delay_seconds, delayDefaultSeconds) !== delaySeconds);
   const params = feature.key === 'buffer' && draft.option === 'dynamic' ? { penalty_ratio: penalty }
-    : stockRule ? { coefficient: Number(draft.coefficient), delay_seconds: delaySeconds }
+    : stockRule ? { delay_seconds: delaySeconds }
       : undefined;
 
   const save = async () => {
@@ -236,28 +232,21 @@ function FeatureCard({ feature, canChange, onSaved }: { feature: AiFeatureSettin
           <div className="grid gap-3 rounded-card bg-surface-container-low px-3 py-2.5">
             {draft.option === 'auto' ? (
               <p role="note" className="rounded-card bg-badge-blocked-bg px-3 py-2 font-body text-caption text-badge-blocked-text">
-                Khi bật, mỗi sáng sau 8:00 AI tự đổi chế độ của những sản phẩm nó gợi ý, và số lượng hiển thị trên các kênh bán sẽ thay đổi theo. Mọi lần đổi đều được ghi lại ở tab "Tồn chung / chia riêng".
+                Khi bật, AI tự đổi chế độ cho sản phẩm đủ điều kiện sau 8 giờ sáng. Số lượng hiển thị trên các kênh bán có thể thay đổi. Sản phẩm thiếu dữ liệu sẽ giữ nguyên chế độ. Mọi lần đổi đều được ghi lại ở tab "Tồn chung / chia riêng".
               </p>
             ) : null}
-            <div className="grid gap-1">
-              <label className="font-body text-body-sm text-on-surface" htmlFor="ai-stock-coefficient">Bán trùng một cái thì thiệt gấp mấy lần so với mất một cái bán?</label>
-              <input id="ai-stock-coefficient" type="number" min={1} max={1000} step="any" className="w-32 rounded-control border border-outline-variant bg-pure-white px-3 py-2 font-body text-body-sm"
-                value={draft.coefficient} disabled={!canChange} onChange={(event) => setDraft((current) => ({ ...current, coefficient: event.target.value }))} />
-              <p className="font-body text-caption text-graphite">Mặc định 20, là mức được chọn trên dữ liệu thử nghiệm. Số càng lớn thì AI càng hay gợi ý chia riêng.</p>
-              {coefficientInvalid ? <p role="alert" className="font-body text-caption text-badge-blocked-text">Nhập số từ 1 đến 1000.</p> : null}
-            </div>
             <div className="grid gap-1">
               <label className="font-body text-body-sm text-on-surface" htmlFor="ai-stock-delay">Một đơn trên kênh mất khoảng bao nhiêu phút mới về tới hệ thống?</label>
               <input id="ai-stock-delay" type="number" min={0} max={1440} step="any" className="w-32 rounded-control border border-outline-variant bg-pure-white px-3 py-2 font-body text-body-sm"
                 value={draft.delayMinutes} disabled={!canChange} onChange={(event) => setDraft((current) => ({ ...current, delayMinutes: event.target.value }))} />
-              <p className="font-body text-caption text-graphite">Mặc định 5 phút. Thời gian đẩy tồn lên kênh được đo riêng và tự cộng thêm. Độ trễ càng dài thì càng nhiều sản phẩm cần chia riêng.</p>
+              <p className="font-body text-caption text-graphite">Mặc định 5 phút. Khi có số đo, hệ thống cộng thêm thời gian cập nhật tồn trên các kênh.</p>
               {delayInvalid ? <p role="alert" className="font-body text-caption text-badge-blocked-text">Nhập số phút từ 0 đến 1440 (một ngày).</p> : null}
             </div>
           </div>
         ) : null}
         {error ? <p role="alert" className="font-body text-caption text-badge-blocked-text">{error}</p> : null}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <Button size="sm" onClick={() => void save()} disabled={!canChange || !dirty || penaltyInvalid || coefficientInvalid || delayInvalid} loading={saving} loadingLabel="Đang lưu…">Lưu lựa chọn</Button>
+          <Button size="sm" onClick={() => void save()} disabled={!canChange || !dirty || penaltyInvalid || delayInvalid} loading={saving} loadingLabel="Đang lưu…">Lưu lựa chọn</Button>
           <Button size="sm" variant="ghost" onClick={() => void loadHistory()}>Xem lịch sử thay đổi</Button>
           {feature.updated_at ? <span className="font-body text-caption text-graphite">Lần đổi gần nhất: {feature.updated_at.slice(0, 16).replace('T', ' ')}</span> : null}
         </div>
