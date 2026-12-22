@@ -403,7 +403,7 @@ describe('AI03-16 isolated review UI', () => {
     render(<ListingReviewPanel port={port} />);
     await screen.findByRole('tab', { name: 'Lịch sử quét' });
     fireEvent.click(screen.getByRole('checkbox', { name: /Lazada B/ }));
-    expect(screen.getByRole('button', { name: 'Quét lại và đối chiếu' })).toBeEnabled();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Quét lại và đối chiếu' })).toBeEnabled());
     expect(port.start).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: /Xem sản phẩm đã quét/ }));
     await screen.findByRole('region', { name: 'Nhóm biến thể' });
