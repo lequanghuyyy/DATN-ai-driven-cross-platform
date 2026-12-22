@@ -2,6 +2,7 @@ package tiki
 
 import (
 	"encoding/json"
+	"math"
 	"net"
 	"net/url"
 	"regexp"
@@ -238,7 +239,7 @@ func PublicationIssues(spec *PublicationSpec, core PublicationProjection, operat
 		return issues
 	}
 	if spec.CategoryID == "" {
-		add("TIKI_CATEGORY_REQUIRED", "Chọn category ID Tiki, không dùng category Core làm ID Tiki.", "category_id")
+		add("TIKI_CATEGORY_REQUIRED", "Tìm loại sản phẩm bằng tiếng Việt và chọn một danh mục từ danh sách Tiki.", "category_id")
 	}
 	add("TIKI_CATEGORY_SCHEMA_UNVERIFIED", "Chưa có bằng chứng danh mục lá được phép đăng và schema/giá trị thuộc tính hiện hành.", "attributes")
 	add("TIKI_DOCUMENT_REQUIREMENTS_UNVERIFIED", "Chưa đối chiếu requiredDocs theo category/brand và quyền sử dụng chứng từ.", "certificates")
@@ -269,8 +270,36 @@ func PublicationIssues(spec *PublicationSpec, core PublicationProjection, operat
 
 // CreateIssues covers local eligibility. The queued worker validates live taxonomy,
 // documents, media and warehouse ownership before it may commit a send intent.
+// Tiki rejected shipments outside 0.001–10 kg for category 67159.
+// Other categories must not inherit that limit.
+func shippingWeightIssue(spec *PublicationSpec, core PublicationProjection) *PublicationIssue {
+	if spec == nil || spec.CategoryID != "67159" {
+		return nil
+	}
+	var values [4]float64
+	for i, key := range []string{"product_length", "product_width", "product_height", "product_weight_kg"} {
+		raw, owned := core.attributeValue(key)
+		if !owned {
+			raw = spec.Attributes[key]
+		}
+		v, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
+		if err != nil || v <= 0 || math.IsNaN(v) || math.IsInf(v, 0) {
+			return &PublicationIssue{"TIKI_MEASURE_REQUIRED", "Nhập đủ dài, rộng, cao theo cm và trọng lượng theo kg. Mỗi số đo phải lớn hơn 0.", key}
+		}
+		values[i] = v
+	}
+	kg := math.Max(values[3], values[0]*values[1]*values[2]/6000)
+	if kg < 0.001 || kg > 10 {
+		return &PublicationIssue{"TIKI_SHIPPING_WEIGHT_OUT_OF_RANGE", "Trọng lượng vận chuyển phải từ 0,001 đến 10 kg. Kiểm tra cân nặng và kích thước sau đóng gói (dài × rộng × cao / 6.000).", "product_weight_kg"}
+	}
+	return nil
+}
+
 func CreateIssues(spec *PublicationSpec, core PublicationProjection) []PublicationIssue {
 	issues := PublicationIssues(spec, core, "draft")
+	if issue := shippingWeightIssue(spec, core); issue != nil {
+		issues = append(issues, *issue)
+	}
 	result := []PublicationIssue{}
 	for _, issue := range issues {
 		switch issue.Code {

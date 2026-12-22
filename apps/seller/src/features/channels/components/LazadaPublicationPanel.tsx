@@ -250,6 +250,8 @@ export function LazadaPublicationPanel({
   if (!publication) return null;
 
   const qc = qcLabel(publication.qc_status);
+  const lookupFailed = publication.state === 'needs_reconciliation' && job?.operation === 'create' &&
+    !job.submitted_at && !publication.remote_item_id && publication.last_error_code === 'INVALID_RESPONSE';
   const canRetry = canWrite && publication.can_retry;
   const canUpdate = canWrite && !changing && !visibilityFailed && publication.can_update && !publication.can_retry;
   const visibility: Visibility | null = canWrite && visibilityEnabled && !changing && publication.remote_item_id && publication.mapping_state === 'mapped'
@@ -293,9 +295,9 @@ export function LazadaPublicationPanel({
       </ProductChannelNotice> : null}
 
       {['failed', 'blocked', 'needs_reconciliation', 'superseded'].includes(publication.state) ? <ProductChannelNotice kind="warning">
-        <strong className="block">{publication.state === 'needs_reconciliation' ? 'Cần đối soát với Lazada' : 'Chưa thể hoàn tất đăng Lazada'}</strong>
-        <span className="mt-1 block">{lazadaErrorText(publication.last_error_code || publication.qc_reason_code)}</span>
-        {publication.state === 'needs_reconciliation' ? <span className="mt-1 block">Hệ thống sẽ đọc lại catalog Lazada trước khi gửi lại; không tự tạo sản phẩm trùng.</span> : null}
+        <strong className="block">{lookupFailed ? 'Chưa kiểm tra được SKU trên Lazada' : publication.state === 'needs_reconciliation' ? 'Cần đối soát với Lazada' : 'Chưa thể hoàn tất đăng Lazada'}</strong>
+        <span className="mt-1 block">{lazadaErrorText(lookupFailed ? 'SKU_LOOKUP_INCOMPLETE' : publication.last_error_code || publication.qc_reason_code)}</span>
+        {!lookupFailed && publication.state === 'needs_reconciliation' ? <span className="mt-1 block">Hệ thống sẽ đọc lại catalog Lazada trước khi gửi lại; không tự tạo sản phẩm trùng.</span> : null}
       </ProductChannelNotice> : null}
 
       {visibilityFailed ? <ProductChannelNotice kind="warning">

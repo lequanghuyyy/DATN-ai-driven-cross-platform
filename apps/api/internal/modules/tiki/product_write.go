@@ -80,6 +80,9 @@ func (c *Client) validateCreate(ctx context.Context, token string, p *DeliveryPa
 		!supportedCreateModel(spec.OperationModel) || spec.InitialState != "inactive" || len(spec.ImageURLs) == 0 || p.Core.Currency != "VND" {
 		return nil, ErrInvalid
 	}
+	if issue := shippingWeightIssue(spec, p.Core); issue != nil {
+		return nil, fmt.Errorf("%s", issue.Code)
+	}
 	options, issue := publicationVariantOptions(spec, p.Core.Variants)
 	if issue != nil {
 		return nil, fmt.Errorf("%s", issue.Code)

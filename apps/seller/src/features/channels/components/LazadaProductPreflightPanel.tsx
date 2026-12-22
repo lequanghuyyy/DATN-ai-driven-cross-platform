@@ -64,21 +64,17 @@ function emptySpec(product: ProductApiDetail): LazadaProductSpec {
   };
 }
 
-function scaled(value: number | null, divisor: number, places: number): string {
-  if (value === null || !Number.isSafeInteger(value) || value <= 0) return '';
-  const whole = Math.floor(value / divisor);
-  const part = String(value % divisor).padStart(places, '0').replace(/0+$/, '');
-  return part ? `${whole}.${part}` : String(whole);
-}
+const samplePackage = { package_length: '30', package_width: '20', package_height: '5', package_weight: '0.3' };
+const packageFields = Object.keys(samplePackage) as Array<keyof typeof samplePackage>;
 
-/** Mirrors the backend's Core package fallback: centimetres and kilograms rounded up to 0.01. */
-function corePackage(product: ProductApiDetail) {
-  const weightGrams = product.weightGrams && product.weightGrams > 0 ? Math.ceil(product.weightGrams / 10) / 100 : null;
+function corePackage(product: ProductApiDetail, variant: ProductApiDetail['variants'][number]) {
+  const cm = (mm: number | null) => mm && mm > 0 ? String(mm / 10) : '';
+  const grams = variant.package?.weight_kg ? Math.round(Number(variant.package.weight_kg) * 1000) : product.weightGrams;
   return {
-    package_length: scaled(product.lengthMM, 10, 2),
-    package_width: scaled(product.widthMM, 10, 2),
-    package_height: scaled(product.heightMM, 10, 2),
-    package_weight: weightGrams === null ? '' : String(weightGrams),
+    package_length: variant.package?.length_cm || cm(product.lengthMM),
+    package_width: variant.package?.width_cm || cm(product.widthMM),
+    package_height: variant.package?.height_cm || cm(product.heightMM),
+    package_weight: grams && grams > 0 ? String(Math.ceil(grams / 10) / 100) : '',
   };
 }
 
@@ -318,7 +314,7 @@ export function LazadaProductPreflightPanel({
   const summary = useMemo<LazadaSetupSummary>(() => {
     const issues = result?.issues ?? [];
     const packageReady = Boolean(result) && !issues.some((issue) => issue.code === 'PACKAGE_MEASURE_REQUIRED' || issue.field === 'package');
-    const attributesReady = Boolean(result) && !issues.some((issue) => /^(CATEGORY_|BRAND_|CATEGORY_ATTRIBUTE_|SKU_ATTRIBUTE_|SALE_PROP_)/.test(issue.code));
+    const attributesReady = Boolean(result) && !issues.some((issue) => /^(CATEGORY_|BRAND_|SIZE_CHART_|CATEGORY_ATTRIBUTE_|SKU_ATTRIBUTE_|SALE_PROP_)/.test(issue.code));
     return {
       categoryPath: spec.category_path ?? '',
       brandName: spec.brand_name ?? '',
@@ -457,6 +453,28 @@ export function LazadaProductPreflightPanel({
     }
   };
 
+  const coreByVariant = new Map(product.variants.map((variant) => [variant.id, corePackage(product, variant)]));
+  const needsPackage = (sku: LazadaProductSpec['skus'][number]) => {
+    const core = coreByVariant.get(sku.variant_id);
+    return core && packageFields.some((field) => !sku[field]?.trim() && (!core[field] || sku.package_source === 'manual'));
+  };
+  const missingPackages = spec.skus.filter(needsPackage).length;
+  const fillSamplePackages = () => {
+    if (!loaded || !canWrite || busy || publishing || !missingPackages) return;
+    update({
+      ...spec,
+      skus: spec.skus.map((sku) => {
+        const core = coreByVariant.get(sku.variant_id);
+        if (!core || !needsPackage(sku)) return sku;
+        const next = { ...sku, package_source: 'manual' as const };
+        for (const field of packageFields) {
+          if (!next[field]?.trim()) next[field] = core[field] || samplePackage[field];
+        }
+        return next;
+      }),
+    });
+  };
+
   const applyCorePackage = (variantId: string) => updateSKU(variantId, {
     package_length: '', package_width: '', package_height: '', package_weight: '', package_content: '', package_source: undefined,
   });
@@ -538,7 +556,7 @@ export function LazadaProductPreflightPanel({
       </div>
 
       {normalFields.length ? <div className="grid gap-3 sm:grid-cols-2">
-        {normalFields.map((attribute) => <AttributeField key={attribute.name} attribute={attribute} value={effective.attributes[attribute.name] ?? ''} source={spec.attributes[attribute.name] === undefined ? 'Core' : 'Lazada'} disabled={!canWrite} onChange={(value) => update({ ...specRef.current, attributes: { ...specRef.current.attributes, [attribute.name]: value } })} />)}
+        {normalFields.map((attribute) => <AttributeField key={attribute.name} attribute={attribute} value={effective.attributes[attribute.name] ?? ''} source={spec.attributes[attribute.name] === undefined ? 'Core' : 'Lazada'} disabled={!canWrite || busy || publishing || !loaded || Boolean(loadError)} onChange={(value) => update({ ...specRef.current, attributes: { ...specRef.current.attributes, [attribute.name]: value } })} />)}
       </div> : <p className="text-xs text-graphite">Chọn ngành hàng cuối để xem thuộc tính bắt buộc.</p>}
     </Card>
 
@@ -548,7 +566,8 @@ export function LazadaProductPreflightPanel({
           <ChannelProductImage productId={product.id} className="size-16" />
           <div className="min-w-0">
             <h3 className="font-display text-base font-bold text-on-surface">Ảnh sản phẩm từ Core</h3>
-            <p className="mt-1 text-sm leading-5 text-graphite">{images ? `${images.accepted}/${images.items.length} ảnh đã được Lazada chấp nhận · ${images.product_images} ảnh sản phẩm · ${images.variant_images} ảnh SKU` : 'Đang đọc trạng thái ảnh…'}</p>
+            <p className="mt-1 text-sm leading-5 text-graphite">{images ? `${images.accepted}/${images.items.length} liên kết ảnh đã được Lazada chấp nhận · ${images.product_images} ảnh hiển thị trên sản phẩm` : 'Đang đọc trạng thái ảnh…'}</p>
+            {images?.items.length && !images.items.some((item) => !item.variant_id) ? <p className="text-sm text-graphite">Tự dùng tối đa 8 ảnh theo màu hoặc SKU, ưu tiên ảnh đại diện. Các size cùng màu dùng chung ảnh.</p> : null}
             {imageReady ? <StatusBadge tone="success">Ảnh chính đã sẵn sàng</StatusBadge> : <StatusBadge tone={images ? 'warning' : 'neutral'}>{images ? 'Cần chuẩn bị ảnh' : 'Chưa kiểm tra ảnh'}</StatusBadge>}
           </div>
         </div>
@@ -573,7 +592,7 @@ export function LazadaProductPreflightPanel({
           <thead className="bg-surface-container-low text-xs text-graphite"><tr><th className="p-3">SKU Core</th><th className="p-3">Biến thể</th><th className="p-3">Giá dự kiến</th><th className="p-3">Ảnh</th><th className="p-3">Trạng thái</th></tr></thead>
           <tbody className="divide-y divide-outline-variant/40">{product.variants.map((variant) => {
             const sku = spec.skus.find((item) => item.variant_id === variant.id);
-            const core = corePackage(product);
+            const core = corePackage(product, variant);
             const packaging = sku?.package_source === 'manual' || sku?.package_source === 'core_confirmed' ? 'Đã override kiện hàng' : core.package_length && core.package_width && core.package_height && core.package_weight ? 'Kiện hàng tự lấy từ Core' : 'Thiếu số đo kiện hàng';
             const price = result?.prices?.find((item) => item.variant_id === variant.id);
             const issue = rowIssues(variant.id);
@@ -610,11 +629,25 @@ export function LazadaProductPreflightPanel({
     </Card> : null}
 
     <Card className="grid gap-4 p-4 sm:p-5">
-      <div><h3 className="font-display text-base font-bold text-on-surface">Kiện hàng Lazada</h3><p className="mt-1 text-sm text-graphite">Trọng lượng, dài, rộng và cao của kiện hàng là bắt buộc cho từng SKU.</p></div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-64">
+          <h3 className="font-display text-base font-bold text-on-surface">Kiện hàng Lazada</h3>
+          <p className="mt-1 text-sm text-graphite">Giữ số đã nhập, ưu tiên số đo từ Core. Ô còn thiếu dùng mẫu 30 × 20 × 5 cm, 0,3 kg.</p>
+          <p className="mt-1 text-xs font-semibold text-graphite">Chỉ dùng để thử nghiệm. Kiểm tra số đo thực tế trước khi đăng bán.</p>
+        </div>
+        {canWrite && !missingPackages && spec.skus.some((sku) => sku.package_source === 'manual' && packageFields.some((field) => sku[field] !== samplePackage[field])) &&
+          <Button size="sm" variant="secondary" disabled={!loaded || busy || publishing} onClick={() => {
+            if (!window.confirm('Thay số đo nhập tay của tất cả SKU bằng mẫu thử 30 × 20 × 5 cm, 0,3 kg? Thay đổi chỉ được lưu khi bạn lưu cấu hình.')) return;
+            update({ ...spec, skus: spec.skus.map((sku) => sku.package_source === 'manual' ? { ...sku, ...samplePackage } : sku) });
+          }}>Thay số đo nhập tay bằng mẫu thử</Button>}
+        {canWrite && <Button size="sm" variant="secondary" disabled={!loaded || busy || publishing || !missingPackages} onClick={fillSamplePackages}>
+          Điền thông số mẫu{missingPackages ? ` · ${missingPackages} SKU` : ''}
+        </Button>}
+      </div>
       <div className="grid gap-4">
         {product.variants.map((variant) => {
           const sku = spec.skus.find((item) => item.variant_id === variant.id);
-          const core = corePackage(product);
+          const core = corePackage(product, variant);
           const overridden = sku?.package_source === 'manual' || sku?.package_source === 'core_confirmed';
           if (!sku) return null;
           return <div key={variant.id} className="grid gap-3 rounded-lg border border-outline-variant/60 p-3">
@@ -624,7 +657,7 @@ export function LazadaProductPreflightPanel({
             </div>
             <p className="text-xs text-graphite">Gợi ý từ Core: {core.package_length || '—'} × {core.package_width || '—'} × {core.package_height || '—'} cm · {core.package_weight || '—'} kg.</p>
             <div className="grid gap-3 sm:grid-cols-2">
-              {(['package_length', 'package_width', 'package_height', 'package_weight'] as const).map((field) => <Input key={field} label={`${field === 'package_weight' ? 'Trọng lượng (kg)' : field === 'package_length' ? 'Dài (cm)' : field === 'package_width' ? 'Rộng (cm)' : 'Cao (cm)'}`} value={sku[field]} placeholder={core[field] || ''} disabled={!canWrite} onChange={(event) => updateSKU(variant.id, { [field]: event.target.value, package_source: 'manual' })} />)}
+              {packageFields.map((field) => <Input key={field} label={`${field === 'package_weight' ? 'Trọng lượng (kg)' : field === 'package_length' ? 'Dài (cm)' : field === 'package_width' ? 'Rộng (cm)' : 'Cao (cm)'}`} value={sku[field]} placeholder={core[field] || ''} disabled={!canWrite} onChange={(event) => updateSKU(variant.id, { [field]: event.target.value, package_source: 'manual' })} />)}
               <Input label="Nội dung kiện hàng" value={sku.package_content} placeholder={`${product.name}${variant.color ? ` · ${variant.color}` : ''}${variant.size ? ` · ${variant.size}` : ''}`} disabled={!canWrite} onChange={(event) => updateSKU(variant.id, { package_content: event.target.value, package_source: 'manual' })} />
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -680,6 +713,34 @@ function AttributeField({ attribute, value, source, disabled, onChange }: { attr
   const label = `${attributeName(attribute)}${required(attribute.is_mandatory) ? ' *' : ''} · ${source}`;
   const kind = attribute.input_type.toLowerCase();
   const options = attribute.options?.filter((option) => option.en_name) ?? [];
+  if (attribute.name === 'size_chart') {
+    const charts = attribute.sizeCharts;
+    const selected = charts?.find((chart) => chart.sizeChartId === value);
+    const invalid = value && !selected && (!/^https:\/\//i.test(value) && (charts !== undefined || !/^\d+$/.test(value)));
+    return <div className="grid min-w-0 content-start gap-2 sm:col-span-2">
+      <Select label={`Bảng kích cỡ Lazada · Size Chart${required(attribute.is_mandatory) ? ' *' : ''}`}
+        value={selected?.sizeChartId ?? ''} disabled={disabled || !charts?.length}
+        onChange={(event) => onChange(event.target.value)}>
+        <option value="">{charts === undefined ? 'Chưa tải được mẫu' : charts.length ? 'Chọn mẫu của gian hàng' : 'Gian hàng chưa có mẫu'}</option>
+        {charts?.map((chart) => <option key={chart.sizeChartId} value={chart.sizeChartId}>{chart.sizeChartName || 'Bảng kích cỡ'} · {chart.sizeChartId}</option>)}
+      </Select>
+      {charts?.length && charts.length <= 4 ? <div className="flex flex-wrap gap-2" aria-label="Chọn nhanh bảng kích cỡ">
+        {charts.map((chart) => <button key={chart.sizeChartId} type="button" disabled={disabled}
+          aria-pressed={selected?.sizeChartId === chart.sizeChartId}
+          className="min-h-11 min-w-0 break-words rounded-control border border-outline-variant px-3 py-2 text-left text-sm aria-pressed:border-carbon aria-pressed:bg-surface-container-low aria-pressed:font-semibold"
+          onClick={() => onChange(chart.sizeChartId)}>
+          {selected?.sizeChartId === chart.sizeChartId ? '✓ ' : ''}{chart.sizeChartName || 'Mẫu'} · {chart.sizeChartId}
+        </button>)}
+      </div> : null}
+      {invalid ? <p role="alert" className="break-words text-sm text-error">“{value}” không phải mẫu hợp lệ. Hãy chọn lại bảng kích cỡ.</p> : null}
+      {!charts?.length && <p className="text-xs text-graphite">{charts ? 'Tạo mẫu trong Lazada Seller Center hoặc dùng ảnh đã tải lên Lazada.' : 'Tải lại trang để đọc mẫu từ Lazada Seller Center.'}</p>}
+      <details className="text-sm text-graphite">
+        <summary className="cursor-pointer">{selected ? 'Dùng ảnh bảng kích cỡ thay cho mẫu' : 'Dùng ảnh bảng kích cỡ từ Lazada'}</summary>
+        <Input label="Liên kết ảnh bảng kích cỡ Lazada" value={/^\d+$/.test(value) ? '' : value} disabled={disabled} onChange={(event) => onChange(event.target.value.trim())} />
+      </details>
+      {!selected && /^https:\/\//i.test(value) && <p className="break-all text-xs text-graphite">Ảnh đã chọn · {value}</p>}
+    </div>;
+  }
   if (kind === 'singleselect' && options.length) return <label className="grid gap-1 text-sm text-on-surface">{label}<select className="min-h-11 rounded-control border border-outline-variant bg-pure-white px-3 text-sm" value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}><option value="">Chọn giá trị Lazada</option>{options.map((option) => <option key={option.en_name} value={option.en_name}>{option.name || option.en_name}</option>)}</select></label>;
   if (kind === 'multiselect' && options.length) return <fieldset className="grid gap-1 text-sm text-on-surface"><legend>{label}</legend><div className="max-h-36 overflow-y-auto rounded-control border border-outline-variant p-2">{options.map((option) => <label key={option.en_name} className="flex items-center gap-2 py-1"><input type="checkbox" disabled={disabled} checked={value.split(',').map((part) => part.trim()).includes(option.en_name!)} onChange={(event) => { const parts = value.split(',').map((part) => part.trim()).filter(Boolean); onChange(event.target.checked ? [...parts, option.en_name!].join(',') : parts.filter((part) => part !== option.en_name).join(',')); }} />{option.name || option.en_name}</label>)}</div></fieldset>;
   if (kind === 'enuminput' && options.length) return <div><Input label={label} list={optionsId} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)} placeholder="Chọn hoặc nhập giá trị riêng" /><datalist id={optionsId}>{options.map((option) => <option key={option.en_name} value={option.en_name}>{option.name}</option>)}</datalist></div>;

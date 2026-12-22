@@ -70,3 +70,34 @@ func TestNewSKURequiresCompleteLazadaResult(t *testing.T) {
 		}
 	}
 }
+
+func TestSellerSKUScanWhenFilterIsEmptyObject(t *testing.T) {
+	for _, tc := range []struct {
+		body         string
+		ok, conflict bool
+	}{
+		{`{"products":[{"item_id":123,"skus":[{"SellerSku":"other"}]}],"total_products":1}`, true, false},
+		{`{"products":[{"item_id":123,"skus":[{"SellerSku":"white"}]}],"total_products":1}`, false, true},
+		{`{"products":[],"total_products":1}`, false, false},
+		{`{"products":[{"item_id":123}],"total_products":1}`, false, false},
+		{`{}`, false, false},
+	} {
+		c := NewClient(config.LazadaConfig{AppKey: "fixture", AppSecret: "fixture"})
+		calls := 0
+		c.http.Transport = gateTransport(func(r *http.Request) (*http.Response, error) {
+			calls++
+			if r.Method != "GET" || calls > 2 {
+				t.Fatal("unexpected request")
+			}
+			data := tc.body
+			if r.URL.Query().Get("sku_seller_list") != "" {
+				data = "{}"
+			}
+			return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"code":"0","data":` + data + `}`))}, nil
+		})
+		err := c.checkSellerSKUs(context.Background(), "fixture", []string{"WHITE"})
+		if calls != 2 || (err == nil) != tc.ok || (err == ErrListingConflict) != tc.conflict {
+			t.Fatalf("calls %d err %v", calls, err)
+		}
+	}
+}

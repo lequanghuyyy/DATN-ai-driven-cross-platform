@@ -56,6 +56,19 @@ export function lazadaPublicationIsSettled(state: string): boolean {
 }
 
 export const lazadaIssueText: Record<string, string> = {
+  '500': 'Lazada đã từ chối dữ liệu sản phẩm (mã 500). Lần gửi này thiếu chi tiết lỗi. Mở cấu hình, kiểm tra bảng kích cỡ và số đo kiện hàng rồi kiểm tra lại trước khi gửi.',
+  SIZE_CHART_REQUIRED: 'Ngành hàng yêu cầu bảng kích cỡ. Chọn mẫu của gian hàng hoặc nhập liên kết ảnh bảng kích cỡ từ Lazada.',
+  SIZE_CHART_INVALID: 'Bảng kích cỡ không hợp lệ. Chọn mẫu hiện có của gian hàng hoặc nhập liên kết ảnh đã tải lên Lazada.',
+  SIZE_CHART_UNAVAILABLE: 'Chưa đọc được bảng kích cỡ của gian hàng. Kiểm tra kết nối và quyền đọc mẫu trên Lazada rồi thử lại.',
+  SIZE_CHART_REJECTED: 'Lazada từ chối bảng kích cỡ. Kiểm tra mẫu hoặc ảnh bảng kích cỡ theo ngành hàng.',
+  PACKAGE_MEASURE_INVALID: 'Lazada từ chối số đo kiện hàng. Kiểm tra dài, rộng, cao theo cm và trọng lượng theo kg của từng SKU.',
+  PRODUCT_BRAND_REJECTED: 'Kiểm tra thương hiệu và quyền sử dụng thương hiệu trên Lazada.',
+  PRODUCT_IMAGE_REJECTED: 'Lazada báo lỗi ảnh. Kiểm tra ảnh sản phẩm và ảnh theo từng màu.',
+  PRODUCT_SKU_REJECTED: 'Lazada báo lỗi mã SKU. Kiểm tra mã trùng trong gian hàng trước khi gửi lại.',
+  PRODUCT_PRICE_REJECTED: 'Kiểm tra giá bán của từng SKU trên Lazada.',
+  PRODUCT_VARIANT_REJECTED: 'Lazada báo lỗi phân loại. Kiểm tra tổ hợp màu và kích cỡ của từng SKU.',
+  SKU_LOOKUP_INCOMPLETE: 'Chưa đọc đủ danh mục để kiểm tra trùng SKU. Yêu cầu tạo sản phẩm chưa được gửi. Chọn “Thử lại an toàn” để kiểm tra lại.',
+  INVALID_RESPONSE: 'Phản hồi Lazada thiếu thông tin cần thiết. Kiểm tra lịch sử xử lý trước khi gửi lại.',
   '1001': 'Lazada từ chối cấu trúc dữ liệu sản phẩm. Hãy tải lại trạng thái và kiểm tra thông tin Lazada trước khi thử lại.',
   CORE_PRODUCT_NOT_READY: 'Sản phẩm Core phải đang bán, có tên và dùng VND.',
   CORE_VARIANT_NOT_READY: 'SKU Core cần mã và đang hoạt động.',
@@ -82,7 +95,7 @@ export const lazadaIssueText: Record<string, string> = {
   LAZADA_IMAGE_STALE: 'Ảnh Core đã thay đổi sau lần tải lên Lazada.',
   LAZADA_IMAGE_UPLOAD_FAILED: 'Tải ảnh lên Lazada thất bại; kiểm tra ảnh Core và thử lại.',
   LAZADA_IMAGE_INVALID: 'Ảnh Core không đáp ứng định dạng hoặc kích thước Lazada.',
-  CORE_IMAGE_REQUIRED: 'Sản phẩm Core chưa có ảnh sản phẩm.',
+  CORE_IMAGE_REQUIRED: 'Chưa có ảnh để đăng Lazada. Hãy thêm ảnh theo màu trong thư viện ảnh sản phẩm.',
   LAZADA_IMAGE_LIMIT: 'Chỉ được dùng tối đa 8 ảnh sản phẩm cho Lazada.',
   LAZADA_SKU_IMAGE_NOT_PREPARED: 'Ảnh SKU chưa được tải lên Lazada.',
   LAZADA_SKU_IMAGE_STALE: 'Ảnh SKU đã thay đổi sau lần tải lên Lazada.',

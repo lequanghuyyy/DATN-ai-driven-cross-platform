@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
+	"time"
 )
 
 // productWrite posts once. Product creation is not safe to retry inside the client because a
@@ -79,6 +81,69 @@ func (c *Client) ProductBySellerSKUs(ctx context.Context, token string, sellerSK
 	return response.Data.Products, nil
 }
 
+// Some stores return an empty data object for an unmatched SKU filter.
+// It is not evidence of absence. Only a complete independent scan can clear
+// the ownership check, and never use this path to adopt a remote product.
+func (c *Client) checkSellerSKUs(ctx context.Context, token string, skus []string) error {
+	if len(skus) == 0 {
+		return ErrPublishNotReady
+	}
+	products, err := c.ProductBySellerSKUs(ctx, token, skus)
+	if err == nil {
+		if len(products) > 0 {
+			return ErrListingConflict
+		}
+		return nil
+	}
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.Code != "INVALID_RESPONSE" {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	wanted := map[string]bool{}
+	for _, sku := range skus {
+		wanted[strings.ToUpper(strings.TrimSpace(sku))] = true
+	}
+	seen := map[string]bool{}
+	total := -1
+	for offset := 0; offset <= 5000; offset += 50 {
+		var page remoteProductPage
+		if e := c.Get(ctx, "/products/get", token, url.Values{"filter": {"all"}, "offset": {strconv.Itoa(offset)}, "limit": {"50"}}, &page); e != nil {
+			return e
+		}
+		data := page.Data
+		if data == nil || data.Total == nil || data.Products == nil {
+			return err
+		}
+		if total < 0 {
+			total = *data.Total
+		}
+		if total < 0 || total > 5050 || total != *data.Total || len(data.Products) != min(50, total-offset) {
+			return err
+		}
+		for _, product := range data.Products {
+			id := product.itemID()
+			if !validRemoteItemID(id) || seen[id] || len(product.SKUs) == 0 {
+				return err
+			}
+			seen[id] = true
+			for _, sku := range product.SKUs {
+				if sku.sellerSKU() == "" {
+					return err
+				}
+				if wanted[strings.ToUpper(sku.sellerSKU())] {
+					return ErrListingConflict
+				}
+			}
+		}
+		if len(seen) == total {
+			return nil
+		}
+	}
+	return err
+}
+
 func (c *Client) GetQCStatus(ctx context.Context, token string, sellerSKUs []string) ([]qcEntry, error) {
 	if len(sellerSKUs) == 0 || len(sellerSKUs) > 100 {
 		return nil, &APIError{Code: "QC_SKU_LIST_INVALID"}
@@ -137,4 +202,24 @@ func productWriteRejected(err error) bool {
 		return false
 	}
 	return true
+}
+
+// Classify validation failures without persisting remote messages or request values.
+func productRejectionCode(detail json.RawMessage, message string) string {
+	var issues []struct{ Field, FieldName, Message, ErrorMessage, Code string }
+	_ = json.Unmarshal(detail, &issues)
+	var words strings.Builder
+	for _, issue := range issues {
+		words.WriteString(strings.Join([]string{issue.Field, issue.FieldName, issue.Message, issue.ErrorMessage, issue.Code, ""}, " "))
+	}
+	words.WriteString(message)
+	text := strings.NewReplacer("_", "", "-", "", " ", "").Replace(strings.ToLower(words.String()))
+	for _, rule := range []struct{ key, code string }{
+		{"sizechart", "SIZE_CHART_REJECTED"}, {"packageweight", "PACKAGE_MEASURE_INVALID"}, {"packagelength", "PACKAGE_MEASURE_INVALID"}, {"packageheight", "PACKAGE_MEASURE_INVALID"}, {"packagewidth", "PACKAGE_MEASURE_INVALID"}, {"brand", "PRODUCT_BRAND_REJECTED"}, {"image", "PRODUCT_IMAGE_REJECTED"}, {"saleprop", "PRODUCT_VARIANT_REJECTED"}, {"sellersku", "PRODUCT_SKU_REJECTED"}, {"price", "PRODUCT_PRICE_REJECTED"},
+	} {
+		if strings.Contains(text, rule.key) {
+			return rule.code
+		}
+	}
+	return "500"
 }

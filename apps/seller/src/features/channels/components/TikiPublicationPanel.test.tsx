@@ -256,3 +256,20 @@ it('keeps the same key when the local create response is lost', async () => {
   }
   expect(api.create.mock.calls[0]![2]).toBe(api.create.mock.calls[1]![2]);
 });
+
+it('drops the queued notice when the same request has already been rejected', async () => {
+  api.list.mockResolvedValueOnce({ channels: [{ channel_id: 'channel', connection_state: 'connected', tiki_spec: spec, can_create_draft: true }] });
+  api.preview.mockResolvedValue({ ...preflight, ready: true, supported: true, issues: [] });
+  api.create.mockResolvedValue({ id: 'remote-request', state: 'queued' });
+  api.list.mockResolvedValue({ channels: [{ channel_id: 'channel', tiki_spec: spec, tiki_delivery: {
+    request_id: 'remote-request', state: 'failed', tracking_state: 'rejected', safe_error_code: 'TIKI_REQUEST_REJECTED',
+    updated_at: '2026-12-22T09:04:27Z' } }] });
+  render(<TikiPublicationPanel productId="product" productVersion={1} channelId="channel" canWrite />);
+  await screen.findByDisplayValue('9007199254740993');
+  fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra điều kiện' }));
+  await screen.findByText(/Thông tin đã sẵn sàng/);
+  fireEvent.click(screen.getByRole('checkbox', { name: /Tôi xác nhận/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo bản nháp Tiki' }));
+  await screen.findByText('Cần chỉnh sửa trước khi gửi lại');
+  expect(screen.queryByText(/Đã xếp hàng/)).toBeNull();
+});

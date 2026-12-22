@@ -205,7 +205,7 @@ func (r *Repository) QueueProductPublish(ctx context.Context, input PublishQueue
 		return PublishJob{}, ErrStaleSpec
 	}
 	if operation != "deactivate" && operation != publishOperationReconcile {
-		if issue, err := hmcatalog.Check(ctx, tx, input.ProductID); err != nil {
+		if issue, err := hmcatalog.CheckWithPackages(ctx, tx, input.ProductID, validatedPackages(core, persisted)); err != nil {
 			return PublishJob{}, err
 		} else if issue.Code != "" {
 			return PublishJob{}, ErrPublishNotReady

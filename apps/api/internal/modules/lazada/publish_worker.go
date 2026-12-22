@@ -242,7 +242,9 @@ func (p *ProductPublisher) claim(ctx context.Context) (PublishJob, error) {
 		FROM lazada_product_publish_jobs j
 		WHERE j.state IN ('queued','creating','create_submitted','mapping_verification_pending',
 			'qc_pending','qc_approved','needs_reconciliation')
-		AND j.retry_after<=clock_timestamp()
+		AND (j.retry_after<=clock_timestamp() OR
+			(j.state='needs_reconciliation' AND j.operation='create' AND j.submitted_at IS NULL
+			AND j.remote_item_id IS NULL AND j.last_error_code='INVALID_RESPONSE'))
 		AND (j.lease_until IS NULL OR j.lease_until<clock_timestamp())
 		ORDER BY j.retry_after,j.created_at
 		FOR UPDATE OF j SKIP LOCKED LIMIT 1`).
@@ -294,9 +296,25 @@ func (p *ProductPublisher) process(ctx context.Context, job PublishJob) error {
 		return err
 	}
 	if job.Operation != "deactivate" && job.Operation != publishOperationReconcile {
-		if issue, err := hmcatalog.Check(ctx, p.Pool, job.ProductID); err != nil {
+		issue, err := hmcatalog.Check(ctx, p.Pool, job.ProductID)
+		if err != nil {
 			return err
-		} else if issue.Code != "" {
+		}
+		if issue.Code == "HM_PACKAGE" {
+			core, err := p.Repo.corePublicationProduct(ctx, job.ProductID)
+			if err != nil {
+				return err
+			}
+			spec, err := p.Repo.loadSpecification(ctx, job.ChannelID, job.ProductID)
+			if err != nil {
+				return err
+			}
+			issue, err = hmcatalog.CheckWithPackages(ctx, p.Pool, job.ProductID, validatedPackages(core, spec))
+			if err != nil {
+				return err
+			}
+		}
+		if issue.Code != "" {
 			return p.failJob(ctx, job, "blocked", issue.Code, issue.Code)
 		}
 	}
@@ -403,7 +421,7 @@ func (p *ProductPublisher) processSubmit(ctx context.Context, job PublishJob) er
 			return p.failJob(ctx, job, "blocked", "LISTING_CONFLICT", "LISTING_CONFLICT")
 		}
 		if err != nil {
-			return p.retryJob(ctx, job, "needs_reconciliation", publishAPIErrorCode(err), publishReconcileDelay, "CREATE_OUTCOME_UNKNOWN")
+			return p.failJob(ctx, job, "failed", "SKU_LOOKUP_INCOMPLETE", publishAPIErrorCode(err))
 		}
 		if adopted {
 			return p.processReadback(ctx, job)
@@ -479,6 +497,8 @@ func (p *ProductPublisher) processSubmit(ctx context.Context, job PublishJob) er
 	}
 	if automaticVariant {
 		payload = variantOnlyUpdatePayload(payload)
+	} else if code := p.Client.sizeChartIssue(ctx, token, payload.Request.Product.Attributes["size_chart"]); code != "" {
+		return p.failJob(ctx, job, "failed", code, code)
 	}
 	if _, err := p.Pool.Exec(ctx, `UPDATE lazada_product_publish_jobs SET submitted_at=clock_timestamp(),
 		updated_at=clock_timestamp() WHERE id=$1::uuid`, job.ID); err != nil {
@@ -607,15 +627,7 @@ func (p *ProductPublisher) preCreateOwnershipCheck(ctx context.Context, token st
 	if len(skus) == 0 {
 		return false, ErrPublishNotReady
 	}
-	products, err := p.Client.ProductBySellerSKUs(ctx, token, skus)
-	if err != nil {
-		return false, err
-	}
-	// A matching SKU, even a complete family, is not proof that this job owns the item.
-	if len(products) > 0 {
-		return false, ErrListingConflict
-	}
-	return false, nil
+	return false, p.Client.checkSellerSKUs(ctx, token, skus)
 }
 
 func (p *ProductPublisher) adoptRemote(ctx context.Context, job PublishJob, remoteItemID, source string) error {
@@ -1234,6 +1246,9 @@ func (p *ProductPublisher) processReconcile(ctx context.Context, job PublishJob)
 		return p.processReadback(ctx, job)
 	}
 	if job.Operation == publishOperationCreate {
+		if job.SubmittedAt == nil && job.LastErrorCode == "INVALID_RESPONSE" {
+			return p.failJob(ctx, job, "failed", "SKU_LOOKUP_INCOMPLETE", "SKU_LOOKUP_INCOMPLETE")
+		}
 		return p.failJob(ctx, job, "blocked", "CREATE_OUTCOME_UNKNOWN", "CREATE_OUTCOME_UNKNOWN")
 	}
 	core, _, _, _, err := p.loadPublishState(ctx, job)

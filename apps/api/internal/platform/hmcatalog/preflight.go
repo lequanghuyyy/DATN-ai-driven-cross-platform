@@ -17,6 +17,12 @@ type Issue struct{ Code, Message, Field, VariantID string }
 // variants, including those not selected in a workflow. Return the first action
 // the seller can take, with the offending SKU. No network I/O.
 func Check(ctx context.Context, q queryer, productID string) (Issue, error) {
+	return CheckWithPackages(ctx, q, productID, []string{})
+}
+
+// CheckWithPackages accepts only variant IDs whose channel package was validated
+// against the current catalog version. All other H&M checks still apply.
+func CheckWithPackages(ctx context.Context, q queryer, productID string, variantIDs []string) (Issue, error) {
 	var issue Issue
 	var sku string
 	err := q.QueryRow(ctx, `WITH reviewed AS (
@@ -27,14 +33,14 @@ func Check(ctx context.Context, q queryer, productID string) (Issue, error) {
         WHEN p.currency<>'VND' OR COALESCE(v.price_minor,0)<=0 THEN 'HM_PRICE'
         WHEN NOT EXISTS(SELECT FROM product_media m WHERE m.product_id=p.id AND
           (m.variant_id=v.id OR (m.variant_id IS NULL AND m.color_code=v.color))) THEN 'HM_COLOR_IMAGE'
-        WHEN NOT (COALESCE(p.catalog_metadata->>'weight_grams','') ~ '^[1-9][0-9]*$'
+        WHEN NOT (v.id::text=ANY(COALESCE($2::text[],ARRAY[]::text[]))) AND NOT (COALESCE(p.catalog_metadata->>'weight_grams','') ~ '^[1-9][0-9]*$'
           AND COALESCE(p.catalog_metadata->>'length_mm','') ~ '^[1-9][0-9]*$'
           AND COALESCE(p.catalog_metadata->>'width_mm','') ~ '^[1-9][0-9]*$'
           AND COALESCE(p.catalog_metadata->>'height_mm','') ~ '^[1-9][0-9]*$') THEN 'HM_PACKAGE'
         END issue
         FROM hm_catalog_items h JOIN products p ON p.id=h.product_id JOIN product_variants v ON v.id=h.variant_id
         WHERE h.product_id=$1::uuid OR v.product_id=$1::uuid
-    ) SELECT variant_id::text,sku,issue FROM reviewed WHERE issue IS NOT NULL ORDER BY sku LIMIT 1`, productID).Scan(&issue.VariantID, &sku, &issue.Code)
+    ) SELECT variant_id::text,sku,issue FROM reviewed WHERE issue IS NOT NULL ORDER BY sku LIMIT 1`, productID, variantIDs).Scan(&issue.VariantID, &sku, &issue.Code)
 	if err == pgx.ErrNoRows {
 		return Issue{}, nil
 	}

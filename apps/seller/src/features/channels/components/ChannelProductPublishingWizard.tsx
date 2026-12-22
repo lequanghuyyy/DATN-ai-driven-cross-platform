@@ -341,9 +341,9 @@ export function ChannelProductPublishingWizard({
     if (!channelId) return;
     setWorkflowConfigs((current) => ({ ...current, [channelId]: { ...current[channelId], ebay_spec: spec, ready, reason } }));
   }, []);
-  const receiveTikiWorkflowConfig = useCallback((channelId: string, spec: TikiPublicationSpec) => {
+  const receiveTikiWorkflowConfig = useCallback((channelId: string, spec: TikiPublicationSpec, ready: boolean) => {
     setWorkflowPreview(null);
-    setWorkflowConfigs((current) => ({ ...current, [channelId]: { tiki_spec: spec, ready: true } }));
+    setWorkflowConfigs((current) => ({ ...current, [channelId]: { tiki_spec: spec, ready, reason: ready ? undefined : 'Hoàn tất thông tin danh mục, số đo và chứng từ Tiki.' } }));
   }, []);
   const receiveWooWorkflowReadiness = useCallback((ready: boolean, reason?: string) => {
     const woo = chosenChannels.find((item) => item.code === 'woocommerce');

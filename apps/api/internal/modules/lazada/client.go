@@ -143,10 +143,14 @@ func (c *Client) call(ctx context.Context, base, method, path, token string, bus
 		return &APIError{Code: "TRANSPORT_ERROR", Retryable: true}
 	}
 	defer resp.Body.Close()
-	return c.readResponse(resp, target)
+	return c.readAPIResponse(resp, target, path)
 }
 
 func (c *Client) readResponse(resp *http.Response, target any) error {
+	return c.readAPIResponse(resp, target, "")
+}
+
+func (c *Client) readAPIResponse(resp *http.Response, target any, path string) error {
 	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
 		return &APIError{Code: "THROTTLED_OR_UNAVAILABLE", Retryable: true, HTTPStatus: resp.StatusCode}
 	}
@@ -164,6 +168,7 @@ func (c *Client) readResponse(resp *http.Response, target any) error {
 	var envelope struct {
 		Code    json.RawMessage `json:"code"`
 		Message string          `json:"message"`
+		Detail  json.RawMessage `json:"detail"`
 	}
 	if err := json.Unmarshal(data, &envelope); err != nil {
 		return &APIError{Code: "INVALID_RESPONSE"}
@@ -178,6 +183,9 @@ func (c *Client) readResponse(resp *http.Response, target any) error {
 			return !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_')
 		}) >= 0 {
 			code = "API_REJECTED"
+		}
+		if code == "500" && (path == "/product/create" || path == "/product/update") {
+			code = productRejectionCode(envelope.Detail, envelope.Message)
 		}
 		apiErr := &APIError{Code: code, Retryable: code == "ApiCallLimit" || code == "SellerCallLimit" || code == "E1002" || code == "901" || code == "1000"}
 		if code == "AppCallLimit" {

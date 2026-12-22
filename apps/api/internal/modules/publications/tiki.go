@@ -119,7 +119,7 @@ func (s *Service) tikiPreflight(ctx context.Context, q queryer, productID string
 	issues := tiki.PublicationIssues(spec, core, string(input.Operation))
 	if input.Operation == OperationDraft && spec != nil && len(spec.ImageURLs) == 0 && len(core.Media) > 0 {
 		if err := tiki.CheckCoreMediaGateway(ctx, s.tikiMediaPublicURL); err != nil {
-			result.addIssue("TIKI_CORE_MEDIA_GATEWAY_UNREACHABLE", "Ảnh sản phẩm đã có trong OctoFlow, nhưng cổng HTTPS phục vụ ảnh chưa được cấu hình hoặc không truy cập được. Cần cập nhật địa chỉ máy chủ; không cần tải lại ảnh.", "image_urls")
+			result.addIssue("TIKI_CORE_MEDIA_GATEWAY_UNREACHABLE", "Ảnh sản phẩm đã có trong OctoFlow, nhưng cổng HTTPS phục vụ ảnh chưa được cấu hình hoặc không truy cập được. Cập nhật cổng ảnh hoặc mở mục Ảnh Tiki và nhập liên kết HTTPS thay thế.", "image_urls")
 		}
 	}
 	if s.tikiProductWrite && input.Operation == OperationDraft {

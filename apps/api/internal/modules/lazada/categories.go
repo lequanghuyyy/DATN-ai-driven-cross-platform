@@ -130,5 +130,15 @@ func (h Handler) categoryRead(w http.ResponseWriter, req *http.Request, path str
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	h.write(w, map[string]any{"data": result.Data, "source": "lazada_live", "country": "vn"})
+	response := map[string]any{"data": result.Data, "source": "lazada_live", "country": "vn"}
+	if path == "/category/attributes/get" {
+		var attributes []categoryAttribute
+		if json.Unmarshal(data, &attributes) == nil && supportsSizeChart(attributes) {
+			// An unavailable template service must not hide unrelated category fields.
+			if charts, err := h.Client.sizeCharts(ctx, token); err == nil {
+				response["size_charts"] = charts
+			}
+		}
+	}
+	h.write(w, response)
 }

@@ -10,7 +10,7 @@ import { tikiPublicationFailureMessage, tikiRejectionMessage } from './tiki-publ
 
 export function TikiPublicationPanel({ productId, productVersion, channelId, canWrite, onConfigurationChange, showPrices = true }: {
   productId: string; productVersion: number; channelId: string; canWrite: boolean;
-  onConfigurationChange?: (channelId: string, spec: TikiPublicationSpec) => void;
+  onConfigurationChange?: (channelId: string, spec: TikiPublicationSpec, ready: boolean) => void;
   showPrices?: boolean;
 }) {
   const state = useTikiPublication(productId, productVersion, channelId);
@@ -19,7 +19,7 @@ export function TikiPublicationPanel({ productId, productVersion, channelId, can
   const [confirmed, setConfirmed] = useState(false);
   const [requirementsReady, setRequirementsReady] = useState(false);
   useLayoutEffect(() => setConfirmed(false), [spec, state.preview, productVersion, channelId, state.retryRequestId]);
-  useEffect(() => { if (state.loaded) onConfigurationChange?.(channelId, spec); }, [channelId, spec, state.loaded, onConfigurationChange]);
+  useEffect(() => { if (state.loaded) onConfigurationChange?.(channelId, spec, requirementsReady); }, [channelId, spec, state.loaded, requirementsReady, onConfigurationChange]);
   if (state.loading) return <LoadingState label="Đang tải thiết lập đăng bán Tiki…" />;
   if (!state.loaded) return <ErrorState error={state.error} retry={state.reload} />;
   const disabled = !canWrite || state.busy;

@@ -485,6 +485,7 @@ type preflightInput struct {
 	ListingIssues       []PreflightIssue
 	ConnectionReady     bool
 	ConnectionIssues    []PreflightIssue
+	SizeChartIssue      string
 	ProductWriteEnabled bool
 }
 
@@ -531,7 +532,7 @@ func (r *Repository) PreflightProduct(ctx context.Context, channelID, productID 
 	if err != nil {
 		return ProductPreflight{}, err
 	}
-	issue, err := hmcatalog.Check(ctx, r.pool, productID)
+	issue, err := hmcatalog.CheckWithPackages(ctx, r.pool, productID, validatedPackages(core, persisted))
 	if err != nil {
 		return ProductPreflight{}, err
 	}
@@ -611,6 +612,9 @@ func (r *Repository) PreflightProduct(ctx context.Context, channelID, productID 
 						} else {
 							input.Category.AttributesChecked = true
 							input.Category.Attributes = attributes.Data
+							if supportsSizeChart(attributes.Data) {
+								input.SizeChartIssue = client.sizeChartIssue(ctx, token, effectiveNormalValue(core, persisted.Spec, "size_chart"))
+							}
 						}
 					}
 				}
@@ -759,8 +763,12 @@ func evaluatePreflight(input preflightInput) ProductPreflight {
 					continue // The selected brand_id is validated above and sent without a deprecated brand name.
 				}
 				value := normalizeAttributeOption(attribute, effectiveNormalValue(core, spec, attribute.Name))
-				if value == "" && requiredFlag(attribute.Mandatory) {
-					if attribute.Name == "brand_id" || attribute.Name == "brand" {
+				if attribute.Name == "size_chart" && input.SizeChartIssue != "" {
+					add(input.SizeChartIssue, attribute.Name, "")
+				} else if value == "" && requiredFlag(attribute.Mandatory) {
+					if attribute.Name == "size_chart" {
+						add("SIZE_CHART_REQUIRED", attribute.Name, "")
+					} else if attribute.Name == "brand_id" || attribute.Name == "brand" {
 						add("BRAND_REQUIRED", "brand_id", "")
 					} else {
 						add("CATEGORY_ATTRIBUTE_REQUIRED", attribute.Name, "")
