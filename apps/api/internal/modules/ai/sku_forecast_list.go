@@ -96,6 +96,9 @@ func (s *Service) SKUForecastHistory(ctx context.Context, variantID, date string
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return SKUForecastHistory{}, err
 	}
+	if s.operationalScope && err == nil && (!sameStrings(row.ListingIds, in.listingIDs) || !sameStrings(row.ChannelCodes, in.channelCodes)) {
+		return SKUForecastHistory{}, ErrSKUStale
+	}
 	if err == nil && len(row.ChannelCodes) > 0 && !sameStrings(row.ChannelCodes, in.channelCodes) {
 		in = &skuInputs{variant: in.variant, variantID: in.variantID, sku: in.sku, cutoff: start, channelCodes: row.ChannelCodes, perChannel: map[string][]float64{}}
 		if err := s.loadSKUHistory(ctx, in); err != nil {
@@ -111,7 +114,7 @@ func (s *Service) SKUForecastHistory(ctx context.Context, variantID, date string
 	}
 	stored := make(map[string]*SKUForecastResult, len(rows))
 	for _, r := range rows {
-		if !r.PeriodStart.Valid {
+		if !r.PeriodStart.Valid || s.operationalScope && (!sameStrings(r.ListingIds, in.listingIDs) || !sameStrings(r.ChannelCodes, in.channelCodes)) {
 			continue
 		}
 		stored[r.PeriodStart.Time.In(vnZone).Format("2006-01-02")] = forecastView(dbgen.GetSKUForecastByPeriodRow{
@@ -179,9 +182,31 @@ func (s *Service) ListSKUForecasts(ctx context.Context, date string, limit, offs
 	if err := period.Scan(start.UTC()); err != nil {
 		return SKUForecastPeriod{}, err
 	}
-	rows, err := s.repo.queries.ListSKUForecasts(ctx, dbgen.ListSKUForecastsParams{PeriodStart: period, RowLimit: int32(limit), RowOffset: int32(offset)})
+	scope, err := s.operational(ctx)
 	if err != nil {
 		return SKUForecastPeriod{}, err
+	}
+	valid := scope.ids(false, true)
+	count, skip := limit, offset
+	if scope != nil {
+		count, skip = len(valid), 0
+	}
+	rows, err := s.repo.queries.ListSKUForecasts(ctx, dbgen.ListSKUForecastsParams{ScopeIds: valid, PeriodStart: period, RowLimit: int32(count), RowOffset: int32(skip)})
+	if err != nil {
+		return SKUForecastPeriod{}, err
+	}
+	if scope != nil {
+		if current {
+			rows = scope.currentForecasts(rows, offset, limit)
+		} else {
+			filtered := rows[:0]
+			for _, r := range rows {
+				if scope[r.VariantID].matches(r.ListingIds, r.ChannelCodes, start) {
+					filtered = append(filtered, r)
+				}
+			}
+			rows = filtered[min(offset, len(filtered)):min(offset+limit, len(filtered))]
+		}
 	}
 	out := SKUForecastPeriod{
 		Date:         start.Format("2006-01-02"),
@@ -200,6 +225,12 @@ func (s *Service) ListSKUForecasts(ctx context.Context, date string, limit, offs
 			Expected: r.Expected, P10: r.P10, P50: r.P50, P90: r.P90, PeriodsUsable: r.PeriodsUsable, LowConfidence: r.LowConfidence,
 			Shadow: r.Shadow, CatchUp: r.CatchUp, ActualProvisional: r.ActualProvisional, ActualUnits: r.ActualUnits, LabeledAt: r.LabeledAt,
 		})
+		if scope != nil && r.ID == "" {
+			view.Error = scope[r.VariantID].reason
+			if view.Error == "" {
+				view.Error = SKUBlockScopeChange
+			}
+		}
 		out.Items = append(out.Items, SKUForecastRow{VariantID: r.VariantID, SKU: r.SKU, SKUForecastResult: view})
 	}
 	return out, nil

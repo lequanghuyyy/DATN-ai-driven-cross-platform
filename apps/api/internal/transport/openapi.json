@@ -6346,6 +6346,115 @@
         ]
       }
     },
+    "/api/v1/ai/scenarios/variants": {
+      "get": {
+        "summary": "Read active SKUs with linked or simulated channels for scenario previews",
+        "operationId": "listAiScenarioVariants",
+        "tags": [
+          "ai"
+        ],
+        "responses": {
+          "200": {
+            "description": "Read-only. Never eligible for stock approval.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AIScenarioCatalog"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "description": "Storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/scenarios/preview": {
+      "post": {
+        "summary": "Preview a read-only simulated scenario",
+        "operationId": "previewAiScenario",
+        "tags": [
+          "ai"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AIScenarioInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Read-only. Never eligible for stock approval.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AIScenarioPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid scenario",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Stock or listing snapshot changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "description": "Storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/ai/sku-forecasts": {
       "get": {
         "summary": "List the stored 24-hour SKU forecasts of one period",
@@ -23274,7 +23383,7 @@
           "reason": {
             "type": "string",
             "enum": [
-              "no_ai_provider_configured"
+              "no_ai_provider_configured", "unverified_sales", "selected_method_not_supported_by_provider"
             ],
             "description": "Present only when ready is false."
           },
@@ -23299,6 +23408,11 @@
             "items": {
               "$ref": "#/components/schemas/AIObservation"
             }
+          },
+          "allocation_variants": {
+            "description": "Linked SKU picker. Only stock fields are populated.",
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/AIObservation" }
           },
           "forecasts": {
             "type": "array",
@@ -24156,6 +24270,521 @@
           }
         }
       },
+      "AIScenarioVariant": {
+        "type": "object",
+        "required": [
+          "variant_id",
+          "sku",
+          "mode",
+          "budget",
+          "held",
+          "pos",
+          "snapshot_version",
+          "channels",
+          "product_name",
+          "color",
+          "size",
+          "virtual"
+        ],
+        "properties": {
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "budget": {
+            "type": "integer"
+          },
+          "held": {
+            "type": "integer"
+          },
+          "pos": {
+            "type": "integer"
+          },
+          "snapshot_version": {
+            "type": "string"
+          },
+          "blocked": {
+            "type": "string"
+          },
+          "channels": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "channel_id",
+                "listing_id",
+                "code",
+                "environment",
+                "quota"
+              ],
+              "properties": {
+                "channel_id": {
+                  "type": "string",
+                  "description": "Linked UUID or a simulation-only key starting with virtual:."
+                },
+                "listing_id": {
+                  "type": "string",
+                  "description": "Linked UUID or a simulation-only key starting with virtual:."
+                },
+                "code": {
+                  "type": "string"
+                },
+                "environment": {
+                  "type": "string"
+                },
+                "quota": {
+                  "type": "integer"
+                }
+              }
+            },
+            "minItems": 0,
+            "maxItems": 4
+          },
+          "product_name": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string"
+          },
+          "size": {
+            "type": "string"
+          },
+          "virtual": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AIScenarioCatalog": {
+        "type": "object",
+        "required": [
+          "read_at",
+          "items"
+        ],
+        "properties": {
+          "read_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AIScenarioVariant"
+            },
+            "minItems": 0
+          }
+        }
+      },
+      "AIScenarioInput": {
+        "type": "object",
+        "required": [
+          "variant_id",
+          "snapshot_version",
+          "sku",
+          "target_date",
+          "source",
+          "seed",
+          "days",
+          "channels"
+        ],
+        "properties": {
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "snapshot_version": {
+            "type": "string"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "target_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "synthetic",
+              "hm_user",
+              "manual"
+            ]
+          },
+          "dataset_version": {
+            "type": "string",
+            "maxLength": 96
+          },
+          "seed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483646
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "date",
+                "quantity"
+              ],
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "quantity": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 10000
+                }
+              }
+            },
+            "minItems": 1,
+            "maxItems": 28
+          },
+          "channels": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "channel_id"
+              ],
+              "properties": {
+                "channel_id": {
+                  "type": "string",
+                  "description": "Linked UUID or a simulation-only key starting with virtual:."
+                },
+                "percent": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "after_day_14": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "daily": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000
+                  },
+                  "minItems": 1,
+                  "maxItems": 28
+                }
+              }
+            },
+            "minItems": 1,
+            "maxItems": 4
+          }
+        },
+        "additionalProperties": false
+      },
+      "AIScenarioPreview": {
+        "type": "object",
+        "required": [
+          "source",
+          "can_apply",
+          "read_at",
+          "variant",
+          "input",
+          "generator",
+          "history_by_channel_id",
+          "missing_delay",
+          "forecast",
+          "recommendation",
+          "reason",
+          "detail",
+          "sparse"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "SIMULATED"
+            ]
+          },
+          "can_apply": {
+            "type": "boolean",
+            "enum": [
+              false
+            ]
+          },
+          "read_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "variant": {
+            "$ref": "#/components/schemas/AIScenarioVariant"
+          },
+          "input": {
+            "$ref": "#/components/schemas/AIScenarioInput"
+          },
+          "generator": {
+            "type": "string"
+          },
+          "history_by_channel_id": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              "minItems": 0
+            }
+          },
+          "missing_delay": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 0
+          },
+          "forecast": {
+            "type": "object",
+            "required": [
+              "key",
+              "status",
+              "expected",
+              "p10",
+              "p50",
+              "p90",
+              "periods_usable",
+              "low_confidence"
+            ],
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "ok",
+                  "insufficient_history"
+                ]
+              },
+              "method": {
+                "type": "string",
+                "enum": [
+                  "mean7",
+                  "poisson",
+                  "lgbm_nb"
+                ]
+              },
+              "requested_method": {
+                "type": "string",
+                "description": "The method originally requested for this period."
+              },
+              "fallback_reason": {
+                "type": "string",
+                "description": "Present when the requested method was unavailable."
+              },
+              "model_version": {
+                "type": "string",
+                "description": "Version of the method actually used."
+              },
+              "model_sha256": {
+                "type": "string",
+                "description": "SHA-256 of the loaded model file, if applicable."
+              },
+              "expected": {
+                "type": "number",
+                "description": "Meaningful only when status is ok."
+              },
+              "p10": {
+                "type": "number"
+              },
+              "p50": {
+                "type": "number"
+              },
+              "p90": {
+                "type": "number"
+              },
+              "dispersion": {
+                "type": "number"
+              },
+              "distribution": {
+                "type": "string"
+              },
+              "periods_usable": {
+                "type": "integer"
+              },
+              "low_confidence": {
+                "type": "boolean"
+              }
+            },
+            "nullable": true
+          },
+          "recommendation": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "object",
+            "required": [
+              "stock",
+              "expected",
+              "dispersion",
+              "forecast_source",
+              "delay_seconds",
+              "order_delay_seconds",
+              "push_delay_seconds",
+              "push_delay_measured",
+              "coefficient",
+              "gap",
+              "expected_oversold",
+              "expected_lost",
+              "sell_out_chance",
+              "previous_split",
+              "catch_up",
+              "resplit",
+              "channels"
+            ],
+            "properties": {
+              "stock": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Units the online channels may sell in total when the advice was computed."
+              },
+              "expected": {
+                "type": "number",
+                "nullable": true,
+                "description": "Forecast of the SKU's demand over the 24 hours. Null without a usable forecast."
+              },
+              "dispersion": {
+                "type": "number",
+                "nullable": true,
+                "description": "NB2 alpha of that forecast."
+              },
+              "requested_method": {
+                "type": "string",
+                "description": "The method originally requested for this period."
+              },
+              "model_version": {
+                "type": "string",
+                "description": "Version of the method actually used."
+              },
+              "model_sha256": {
+                "type": "string",
+                "description": "SHA-256 of the loaded model file, if applicable."
+              },
+              "schema_version": {
+                "type": "string"
+              },
+              "fallback_reason": {
+                "type": "string",
+                "description": "Present when the requested method was unavailable."
+              },
+              "forecast_source": {
+                "type": "string",
+                "description": "Published method (lgbm_nb, mean7 or poisson). Historic snapshots may have mean7_nb. Empty without a usable forecast."
+              },
+              "delay_seconds": {
+                "type": "number",
+                "description": "order_delay_seconds + push_delay_seconds: how long one channel's sale takes to show on the others."
+              },
+              "order_delay_seconds": {
+                "type": "number",
+                "description": "The configured time for an order to reach this system."
+              },
+              "push_delay_seconds": {
+                "type": "number",
+                "description": "Measured p95 of the slowest of this SKU's channels over 7 days; 0 when not measured."
+              },
+              "push_delay_measured": {
+                "type": "boolean"
+              },
+              "coefficient": {
+                "type": "number",
+                "description": "Decision weight used for this recommendation. Fixed at 5 for the validated hm_x22_last_walk_f0 release. This is not a monetary loss ratio."
+              },
+              "gap": {
+                "type": "number",
+                "nullable": true,
+                "description": "coefficient * expected_oversold - expected_lost. Above zero means split. Null when the rule did not run."
+              },
+              "expected_oversold": {
+                "type": "number",
+                "nullable": true,
+                "description": "Units expected to be sold twice in the period if stock is shared."
+              },
+              "expected_lost": {
+                "type": "number",
+                "nullable": true,
+                "description": "Units expected to go unsold in the period if stock is split."
+              },
+              "sell_out_chance": {
+                "type": "number",
+                "nullable": true,
+                "description": "Probability that demand reaches the stock in the period."
+              },
+              "previous_split": {
+                "type": "boolean",
+                "description": "The rule's previous answer for this SKU was split; ties then stay split."
+              },
+              "catch_up": {
+                "type": "boolean",
+                "description": "Computed after the first hour of the period."
+              },
+              "resplit": {
+                "type": "boolean",
+                "description": "The SKU was split, stays split, and the parts its listings hold differ from today's parts (quota_if_split, divided by the forecast). Applying divides the stock again."
+              },
+              "channels": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "listing_id",
+                    "channel",
+                    "share",
+                    "quota_now",
+                    "quota_if_split"
+                  ],
+                  "properties": {
+                    "listing_id": {
+                      "type": "string",
+                      "description": "Linked UUID or a simulation-only key starting with virtual:."
+                    },
+                    "channel": {
+                      "type": "string"
+                    },
+                    "share": {
+                      "type": "number",
+                      "description": "This channel's share of the SKU's recent sales (recency-weighted, half-life 7 days). 0 when unknown."
+                    },
+                    "quota_now": {
+                      "type": "integer",
+                      "format": "int64",
+                      "description": "What the listing shows now."
+                    },
+                    "quota_if_split": {
+                      "type": "integer",
+                      "format": "int64",
+                      "nullable": true,
+                      "description": "The part this listing would hold if stock were split today: one unit per channel first, then each unit to the channel most likely to sell it (forecast split, AI-02). Null when the rule did not run."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "sparse": {
+            "type": "boolean"
+          }
+        }
+      },
       "AISkuForecastRow": {
         "type": "object",
         "required": [
@@ -24186,6 +24815,7 @@
           "key": {
             "type": "string"
           },
+          "error": { "type": "string" },
           "status": {
             "type": "string",
             "enum": [

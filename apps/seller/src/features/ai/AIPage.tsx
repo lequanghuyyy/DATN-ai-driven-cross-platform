@@ -8,6 +8,7 @@ import { href, navigate } from '../../app/routes';
 import { categoryLabel } from '../../lib/category';
 import { useApiResource } from '../shared/useApiResource';
 import { AIFailureStates } from './components/AIFailureStates';
+import { ScenarioLink } from './scenarios';
 import { AIHeader } from './components/AIHeader';
 import { HMDemoPanel } from './components/HMDemoPanel';
 import { isHMDemo } from '../../api/hm-demo';
@@ -340,6 +341,9 @@ export function AIPage({ mode, canChange = false }: { mode: DemoMode; canChange?
     <section className="mx-auto flex w-full max-w-[1240px] flex-col gap-6 py-8">
       <AIHeader catalog={tab === 'listing-review'} />
       <AISectionTabs value={tab} onChange={selectTab} />
+      {!isHMDemo && canChange && (tab === 'stock-mode' || (tab === 'recommendations' && show24h)) && (
+        <ScenarioLink variantId={skuContext.variantId} />
+      )}
       {isHMDemo && canChange && (tab === 'recommendations' || tab === 'stock-mode') && (
         <HMDemoPanel selected={skuContext.variantId} onResult={(result, sku) => {
           setDemoBatch(result.batch);
@@ -401,7 +405,7 @@ export function AIPage({ mode, canChange = false }: { mode: DemoMode; canChange?
           ) : (
             <p aria-label="Trạng thái dự báo" className="rounded-card bg-badge-blocked-bg px-5 py-4 font-body text-body-sm text-badge-blocked-text">
               <strong>Không có dự báo.</strong>
-              <span> Chưa có mô hình dự báo nào được kết nối, nên các con số bên dưới không phải dự đoán. Bảng bên dưới là nhu cầu đã ghi nhận trong {live?.window_days} ngày qua.</span>
+              {live?.reason === 'unverified_sales' ? <span> Chưa có SKU với lịch sử bán đã xác minh đủ trên các kênh vận hành.</span> : <span> Chưa có mô hình dự báo nào được kết nối, nên các con số bên dưới không phải dự đoán. Bảng bên dưới là nhu cầu đã ghi nhận trong {live?.window_days} ngày qua.</span>}
             </p>
           )) : null}
 
@@ -445,7 +449,7 @@ export function AIPage({ mode, canChange = false }: { mode: DemoMode; canChange?
       ) : null}
       {tab === 'stock-mode' ? <StockModePanel key={demoBatch} canApply={canChange} onOpenSettings={() => selectTab('models')}
         initial={skuContext} onContextChange={setSkuContext} onOpenForecast={(context) => openSku('recommendations', context)} /> : null}
-      {tab === 'allocation' ? <AllocationProposalPanel variants={live?.observations ?? []} /> : null}
+      {tab === 'allocation' ? <AllocationProposalPanel variants={live?.allocation_variants ?? live?.observations ?? []} /> : null}
       {tab === 'models' ? (
         <div className="flex flex-col gap-8">
           <AiSettingsPanel mode={mode} canChange={canChange} onChanged={forecast.refresh} />

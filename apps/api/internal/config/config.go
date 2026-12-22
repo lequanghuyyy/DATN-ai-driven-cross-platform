@@ -17,18 +17,20 @@ import (
 const DefaultOrderPollInterval = 10 * time.Second
 
 type Config struct {
-	Env           string
-	HTTPAddr      string
-	DBHost        string
-	DBPort        uint16
-	DBName        string
-	DBUser        string
-	DBPassword    string
-	DBSSLMode     string
-	DBMaxConns    int32
-	DBTimeout     time.Duration
-	SweepInterval time.Duration
-	SweepBatch    int32
+	Env                string
+	AIScenarioPreview  bool
+	AIOperationalScope bool
+	HTTPAddr           string
+	DBHost             string
+	DBPort             uint16
+	DBName             string
+	DBUser             string
+	DBPassword         string
+	DBSSLMode          string
+	DBMaxConns         int32
+	DBTimeout          time.Duration
+	SweepInterval      time.Duration
+	SweepBatch         int32
 	// SyncInterval is how often the outbox dispatcher looks for work, and SyncBatch bounds
 	// one pass. A zero interval disables the dispatcher, which is a one-shot tool's setting
 	// rather than a server's.
@@ -158,6 +160,8 @@ func From(get func(string) string) (Config, error) {
 	if c.Env != "development" && c.Env != "test" && c.Env != "production" {
 		return c, fmt.Errorf("APP_ENV must be development, test or production")
 	}
+	c.AIScenarioPreview = c.Env == "development" && get("AI_SCENARIO_PREVIEW_ENABLED") == "true"
+	c.AIOperationalScope = get("AI_OPERATIONAL_SCOPE_ENABLED") == "true"
 	if key := strings.TrimSpace(get("LLM_ENCRYPTION_KEY")); key != "" {
 		decoded, err := base64.RawURLEncoding.DecodeString(key)
 		if err != nil || len(decoded) != 32 {

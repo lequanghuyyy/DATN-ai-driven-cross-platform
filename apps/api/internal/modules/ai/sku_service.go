@@ -117,6 +117,8 @@ func (s *Service) skuLocal() *LocalProvider {
 // WithHMDemo is wired only after the server verifies the isolated database.
 func (s *Service) WithHMDemo() *Service { s.hmDemo = true; return s }
 
+func (s *Service) WithOperationalScope() *Service { s.operationalScope = true; return s }
+
 type skuInputs struct {
 	demoDelay     *float64
 	demoBatch     string
@@ -143,6 +145,9 @@ type skuInputs struct {
 }
 
 func (s *Service) gatherSKUInputs(ctx context.Context, variantID string, cutoff time.Time) (*skuInputs, error) {
+	if err := s.checkOperational(ctx, variantID, cutoff, false); err != nil {
+		return nil, err
+	}
 	in := &skuInputs{variantID: variantID, cutoff: cutoff, listingIDs: []string{}, channelCodes: []string{}, perChannel: map[string][]float64{}}
 	if err := in.variant.Scan(variantID); err != nil {
 		return nil, ErrValidation

@@ -52,7 +52,11 @@ func (s *Service) Recommend(ctx context.Context, filter Filter) (Recommendation,
 	}
 	now := s.now().UTC()
 	option, _ := s.selection(ctx, FeatureDemandForecast)
-	rows, err := s.repo.queries.ReportDemandHistory(ctx, dbgen.ReportDemandHistoryParams{
+	scope, err := s.operational(ctx)
+	if err != nil {
+		return Recommendation{}, err
+	}
+	rows, err := s.repo.queries.ReportDemandHistory(ctx, dbgen.ReportDemandHistoryParams{ScopeIds: scope.ids(false, false),
 		Since:    pgtype.Timestamptz{Time: now.AddDate(0, 0, -windowDays), Valid: true},
 		RowLimit: historyVariantLimit,
 	})
@@ -62,7 +66,14 @@ func (s *Service) Recommend(ctx context.Context, filter Filter) (Recommendation,
 	all := make([]Observation, 0, len(rows))
 	categories := make([]string, 0, 8)
 	seen := make(map[string]bool, 8)
+	var picker []Observation
 	for _, row := range rows {
+		if scope != nil {
+			picker = append(picker, Observation{VariantID: row.VariantID, SKU: row.SKU, Category: row.Category, OnHand: row.OnHand, Reserved: row.Reserved, SafetyBuffer: row.SafetyBuffer})
+			if scope[row.VariantID].reason != "" {
+				continue
+			}
+		}
 		all = append(all, Observation{
 			VariantID: row.VariantID, SKU: row.SKU, Category: row.Category,
 			OnHand: row.OnHand, Reserved: row.Reserved, SafetyBuffer: row.SafetyBuffer,
@@ -91,19 +102,24 @@ func (s *Service) Recommend(ctx context.Context, filter Filter) (Recommendation,
 	}
 	asOf := now.Truncate(24*time.Hour).AddDate(0, 0, -1) // last complete UTC day
 	recommendation := Recommendation{
-		HorizonDays:     horizon,
-		WindowDays:      windowDays,
-		GeneratedAt:     now,
-		Source:          "core-database",
-		CategoryOptions: categories,
-		Observations:    shown,
-		Forecasts:       []Forecast{},
-		Rejected:        []Rejection{},
-		Omitted:         []Omission{},
-		AsOf:            asOf.Format("2006-01-02"),
-		RequestedMethod: option,
+		HorizonDays:        horizon,
+		WindowDays:         windowDays,
+		GeneratedAt:        now,
+		Source:             "core-database",
+		CategoryOptions:    categories,
+		Observations:       shown,
+		AllocationVariants: picker,
+		Forecasts:          []Forecast{},
+		Rejected:           []Rejection{},
+		Omitted:            []Omission{},
+		AsOf:               asOf.Format("2006-01-02"),
+		RequestedMethod:    option,
 	}
 
+	if scope != nil && len(all) == 0 {
+		recommendation.Reason = "unverified_sales"
+		return recommendation, nil
+	}
 	// No provider attached: the observed history is still returned, and `ready` stays false.
 	// The alternative — running a local heuristic and labelling it a forecast — is the exact
 	// thing this package was written to stop.
@@ -201,7 +217,14 @@ func (s *Service) callPrimary(ctx context.Context, all, shown []Observation, asO
 		return SeriesResult{Forecasts: forecasts}, 0, err
 	}
 	days := history.HistoryDays()
-	rows, err := s.repo.queries.ReportDailyUnits(ctx, dbgen.ReportDailyUnitsParams{
+	var ids []string
+	if s.operationalScope {
+		ids = []string{}
+		for _, item := range all {
+			ids = append(ids, item.VariantID)
+		}
+	}
+	rows, err := s.repo.queries.ReportDailyUnits(ctx, dbgen.ReportDailyUnitsParams{ScopeIds: ids,
 		Since: pgtype.Timestamptz{Time: asOf.AddDate(0, 0, -(days - 1)), Valid: true},
 		Until: pgtype.Timestamptz{Time: asOf.AddDate(0, 0, 1), Valid: true},
 	})

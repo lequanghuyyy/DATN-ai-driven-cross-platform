@@ -74,7 +74,11 @@ const approved = ({ id, variant_id, updated_at, current_mode, recommended_mode }
 async function show(data: AiStockModeReport, canApply = true) {
   getAiStockModes.mockResolvedValue(data);
   render(<StockModePanel canApply={canApply} />);
-  await screen.findByRole('table', { name: 'Gợi ý chế độ tồn kho theo sản phẩm' });
+  const frame = await screen.findByRole('region', { name: 'Danh sách sản phẩm' });
+  expect(within(frame).getByRole('searchbox', { name: 'Tìm SKU hoặc tên sản phẩm' })).toBeInTheDocument();
+  const list = within(frame).getByRole('region', { name: 'Gợi ý theo SKU' });
+  expect(list).toHaveClass('overflow-y-auto');
+  expect(within(list).getByRole('table', { name: 'Gợi ý chế độ tồn kho theo sản phẩm' })).toBeInTheDocument();
 }
 const rowOf = (sku: string) => screen.getByText(sku, { exact: false, selector: 'p.font-mono' }).closest('tr') as HTMLElement;
 

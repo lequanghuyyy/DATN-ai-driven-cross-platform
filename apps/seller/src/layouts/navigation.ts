@@ -37,6 +37,7 @@ const parentRoutes: Partial<Record<Route['name'], NavigationRouteName>> = {
   'order-detail': 'orders',
   'channel-detail': 'channels',
   'ai-detail': 'ai',
+  'ai-scenarios': 'ai',
 };
 
 export function isNavigationActive(route: Route, name: NavigationRouteName): boolean {

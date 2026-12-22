@@ -41,7 +41,7 @@ func (s *Service) RunSKUForecastPass(ctx context.Context) (SKUWorkerReport, erro
 	// not as of the moment it ran, and nobody should read it as an on-time forecast.
 	catchUp := !now.Before(cutoff.Add(skuApprovalWindow))
 	modes := s.loadStockModeEnv(ctx, now)
-	ids, err := s.repo.queries.SKUForecastCandidates(ctx)
+	ids, scope, err := s.candidates(ctx, false)
 	if err != nil {
 		return report, err
 	}
@@ -65,7 +65,7 @@ func (s *Service) RunSKUForecastPass(ctx context.Context) (SKUWorkerReport, erro
 			continue
 		}
 		report.Published++
-		if modes.selected == StockModeOff {
+		if modes.selected == StockModeOff || scope != nil && (len(in.listings) < 2 || len(in.listings) > SKUMaxListings || !scope[id].matches(forecast.ListingIds, forecast.ChannelCodes, cutoff)) {
 			continue
 		}
 		if created, err := s.ensureStockModeAdvice(ctx, in, forecast, modes, false); err != nil {
@@ -82,11 +82,14 @@ func (s *Service) RunSKUForecastPass(ctx context.Context) (SKUWorkerReport, erro
 			slog.Warn("stock mode auto apply failed", "error", err.Error())
 		}
 	}
-	pending, err := s.repo.queries.SKUForecastsToLabel(ctx, dbgen.SKUForecastsToLabelParams{Now: pgtype.Timestamptz{Time: now, Valid: true}, RowLimit: 500})
+	pending, err := s.repo.queries.SKUForecastsToLabel(ctx, dbgen.SKUForecastsToLabelParams{ScopeIds: scope.ids(false, true), Now: pgtype.Timestamptz{Time: now, Valid: true}, RowLimit: 500})
 	if err != nil {
 		return report, err
 	}
 	for _, f := range pending {
+		if scope != nil && !scope[f.VariantID].matches(f.ListingIds, f.ChannelCodes, f.PeriodStart.Time) {
+			continue
+		}
 		var variant, row pgtype.UUID
 		if variant.Scan(f.VariantID) != nil || row.Scan(f.ID) != nil {
 			continue

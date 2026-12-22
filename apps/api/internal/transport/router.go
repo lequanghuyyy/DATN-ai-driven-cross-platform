@@ -119,6 +119,7 @@ type Dependencies struct {
 	OrderLoad           *orderload.Service
 	AI                  *ai.Service
 	HMDemo              *ai.HMDemoHandler
+	Scenarios           *ai.ScenarioHandler
 	LLM                 *ai.LLMService
 	Reports             *reports.Service
 	Onboarding          onboarding.Sessions
@@ -541,6 +542,10 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 	}
 	if deps.AI != nil {
 		handler := ai.Handler{Service: deps.AI, Timeout: h.Timeout}
+		if deps.Scenarios != nil {
+			r.With(security.Authenticate, adminOnly).Get("/api/v1/ai/scenarios/variants", deps.Scenarios.Variants)
+			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/ai/scenarios/preview", deps.Scenarios.Preview)
+		}
 		if deps.HMDemo != nil {
 			r.With(security.Authenticate, adminOnly).Get("/api/v1/ai/hm-demo", deps.HMDemo.Catalog)
 			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/ai/hm-demo", deps.HMDemo.Run)

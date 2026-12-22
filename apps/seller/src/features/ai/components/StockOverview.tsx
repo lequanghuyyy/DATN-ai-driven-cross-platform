@@ -31,7 +31,7 @@ export function StockOverview({ report, onOpen }: { report: AiStockModeReport; o
   const resplits = pending.filter(isResplit).length;
   const shared = pending.filter((item) => item.recommended_mode === 'shared').length;
   const missing = items.filter((item) => [
-    'insufficient_history', 'no_sales_evidence', 'forecast_unavailable', 'forecast_scope_mismatch', 'quota_unknown',
+    'test_channels', 'unverified_sales', 'insufficient_history', 'no_sales_evidence', 'forecast_unavailable', 'forecast_scope_mismatch', 'quota_unknown',
   ].includes(item.reason)).length;
   const unlisted = items.filter((item) => !item.channels.length).length;
   const sharedNow = items.filter((item) => item.channels.length && item.current_mode === 'shared').length;

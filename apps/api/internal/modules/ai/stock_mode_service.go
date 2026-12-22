@@ -214,26 +214,37 @@ func isStockModeRelease(f *SKUForecastResult) bool {
 // Only the published forecast drives stock decisions. A shadow is an observation for comparison.
 func stockModeForecast(row dbgen.GetSKUForecastByPeriodRow) (*SKUForecastResult, bool) {
 	f := forecastView(row)
+	return f, usableStockForecast(f)
+}
+
+func usableStockForecast(f *SKUForecastResult) bool {
 	if f.Status != "ok" || !(f.Expected > 0) || math.IsInf(f.Expected, 0) {
-		return f, false
+		return false
 	}
 	switch f.Method {
 	case SKUForecastLGBM:
-		return f, f.Distribution == "nb2" && f.Dispersion > 0 && !math.IsInf(f.Dispersion, 0)
+		return f.Distribution == "nb2" && f.Dispersion > 0 && !math.IsInf(f.Dispersion, 0)
 	case SKUForecastMean7, SKUForecastPoisson:
-		return f, f.Dispersion == 0
+		return f.Dispersion == 0
 	}
-	return f, false
+	return false
 }
 
 // buildStockModeAdvice is the decision for one SKU. It reads only its arguments.
 func buildStockModeAdvice(in *skuInputs, row dbgen.GetSKUForecastByPeriodRow, env stockModeEnv, previousSplit bool) (recommended, reason string, detail StockModeDetail) {
+	env.catchUp = env.catchUp || row.CatchUp
+	sameScope := sameStrings(row.ListingIds, in.listingIDs) && sameStrings(row.ChannelCodes, in.channelCodes)
+	return calculateStockMode(in, forecastView(row), env, previousSplit, sameScope)
+}
+
+// A scenario uses the same decision rule without publishing a forecast or reading a previous decision.
+func calculateStockMode(in *skuInputs, f *SKUForecastResult, env stockModeEnv, previousSplit, sameScope bool) (recommended, reason string, detail StockModeDetail) {
 	current := in.stockMode
 	if current != StockModeShared {
 		current = StockModeSplit
 	}
 	detail = StockModeDetail{Stock: in.budget, Coefficient: env.coefficient, OrderDelay: env.orderDelay, PreviousSplit: previousSplit,
-		CatchUp: env.catchUp || row.CatchUp, Channels: make([]StockModeChannel, 0, len(in.listings))}
+		CatchUp: env.catchUp, Channels: make([]StockModeChannel, 0, len(in.listings))}
 	// The other channels learn about a sale only after the slowest of them has been updated.
 	for _, l := range in.listings {
 		if p, ok := env.profiles[l.ChannelCode]; ok && p.Measured() {
@@ -251,7 +262,7 @@ func buildStockModeAdvice(in *skuInputs, row dbgen.GetSKUForecastByPeriodRow, en
 		channels = append(channels, SKUChannel{ID: l.ListingID, Quota: l.Quota, Daily: in.perChannel[l.ChannelCode]})
 		detail.Channels = append(detail.Channels, StockModeChannel{ListingID: l.ListingID, Channel: l.ChannelCode, QuotaNow: l.Quota})
 	}
-	f, ok := stockModeForecast(row)
+	ok := usableStockForecast(f)
 	if ok {
 		detail.SKUForecastTrace = f.SKUForecastTrace
 		detail.Expected, detail.Dispersion, detail.ForecastSource = &f.Expected, &f.Dispersion, f.Method
@@ -282,10 +293,10 @@ func buildStockModeAdvice(in *skuInputs, row dbgen.GetSKUForecastByPeriodRow, en
 		detail.Channels[i].Share = shares[detail.Channels[i].ListingID]
 	}
 	switch {
-	case !sameStrings(row.ListingIds, in.listingIDs) || !sameStrings(row.ChannelCodes, in.channelCodes):
+	case !sameScope:
 		// The listings changed after the forecast was published; the total describes another set of channels.
 		return current, SKUBlockScopeChange, detail
-	case row.Status == "insufficient_history":
+	case f.Status == "insufficient_history":
 		return current, StockModeReasonNoHistory, detail
 	case !ok:
 		return current, StockModeReasonNoForecast, detail
@@ -330,7 +341,12 @@ func uniqueStrings(values []string) bool {
 // nobody has applied; without, existing advice is left exactly as it was first shown.
 func (s *Service) ensureStockModeAdvice(ctx context.Context, in *skuInputs, row dbgen.GetSKUForecastByPeriodRow, env stockModeEnv, recompute bool) (created bool, err error) {
 	period := pgtype.Timestamptz{Time: in.cutoff, Valid: true}
-	previous, err := s.repo.queries.PreviousSKUModeRecommendation(ctx, dbgen.PreviousSKUModeRecommendationParams{VariantID: in.variant, PeriodStart: period})
+	prior := dbgen.PreviousSKUModeRecommendationParams{VariantID: in.variant, PeriodStart: period}
+	if s.operationalScope {
+		prior.ScopeListings = in.listingIDs
+		prior.ScopeChannels = in.channelCodes
+	}
+	previous, err := s.repo.queries.PreviousSKUModeRecommendation(ctx, prior)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return false, err
 	}
@@ -402,10 +418,32 @@ func (s *Service) ListStockModes(ctx context.Context, date string, limit, offset
 	if err != nil {
 		return StockModeReport{}, err
 	}
-	rows, err := s.repo.queries.ListSKUModeDecisions(ctx, dbgen.ListSKUModeDecisionsParams{PeriodStart: pgtype.Timestamptz{Time: start.UTC(), Valid: true},
-		RowLimit: int32(limit), RowOffset: int32(offset)})
+	scope, err := s.operational(ctx)
 	if err != nil {
 		return StockModeReport{}, err
+	}
+	valid := scope.ids(true, true)
+	count, skip := limit, offset
+	if scope != nil {
+		count, skip = len(valid), 0
+	}
+	rows, err := s.repo.queries.ListSKUModeDecisions(ctx, dbgen.ListSKUModeDecisionsParams{ScopeIds: valid, PeriodStart: pgtype.Timestamptz{Time: start.UTC(), Valid: true},
+		RowLimit: int32(count), RowOffset: int32(skip)})
+	if err != nil {
+		return StockModeReport{}, err
+	}
+	if scope != nil {
+		if current {
+			rows = scope.currentModes(rows, offset, limit)
+		} else {
+			filtered := rows[:0]
+			for _, r := range rows {
+				if scope[r.VariantID].matches(r.ListingIds, r.ChannelCodes, start) {
+					filtered = append(filtered, r)
+				}
+			}
+			rows = filtered[min(offset, len(filtered)):min(offset+limit, len(filtered))]
+		}
 	}
 	selected, params := s.selection(ctx, FeatureStockMode)
 	out := StockModeReport{Date: start.Format("2006-01-02"), PeriodStart: start.Format(time.RFC3339), PeriodEnd: start.Add(24 * time.Hour).Format(time.RFC3339),
@@ -417,6 +455,19 @@ func (s *Service) ListStockModes(ctx context.Context, date string, limit, offset
 	}
 	for _, r := range rows {
 		item := stockModeItem(r)
+		if scope != nil && item.ID == "" {
+			item.Channels = scope[item.VariantID].channels
+			item.UpdatedAt = ""
+			var variant pgtype.UUID
+			if err := variant.Scan(item.VariantID); err != nil {
+				return StockModeReport{}, err
+			}
+			stock, err := s.repo.queries.VariantAllocationInputs(ctx, variant)
+			if err != nil {
+				return StockModeReport{}, err
+			}
+			item.Stock = max(0, stock.OnHand-stock.Reserved-stock.SafetyBuffer-stock.PosPlanningRemaining-stock.HeldOnline)
+		}
 		// Pre-upgrade rows could say "switch to shared" without a rule result. Never present those
 		// as pending changes in the live list. Past periods and submitted plans keep their audit trail.
 		if current && item.PlanID == "" && item.Reason != StockModeReasonRule {
@@ -458,7 +509,7 @@ func (s *Service) RefreshStockModes(ctx context.Context) (StockModeReport, error
 		return StockModeReport{}, ErrStockModeOff
 	}
 	env.catchUp = !now.Before(cutoff.Add(skuApprovalWindow))
-	ids, err := s.repo.queries.SKUForecastCandidates(ctx)
+	ids, scope, err := s.candidates(ctx, true)
 	if err != nil {
 		return StockModeReport{}, err
 	}
@@ -472,6 +523,9 @@ func (s *Service) RefreshStockModes(ctx context.Context) (StockModeReport, error
 		}
 		row, err := s.ensureSKUForecast(ctx, in, env.catchUp)
 		if err != nil {
+			continue
+		}
+		if scope != nil && !scope[id].matches(row.ListingIds, row.ChannelCodes, cutoff) {
 			continue
 		}
 		if _, err := s.ensureStockModeAdvice(ctx, in, row, env, true); err != nil {
@@ -550,6 +604,9 @@ func (s *Service) applyStockMode(ctx context.Context, variantID, actor string, c
 	now := s.now().UTC()
 	if !skuCutoff(now).Equal(cutoff) {
 		return StockModeItem{}, ErrSKUStale
+	}
+	if err := s.checkOperational(ctx, variantID, cutoff, true); err != nil {
+		return StockModeItem{}, err
 	}
 	by := stockModeAppliedBySeller
 	if reviewed == nil {
@@ -697,7 +754,11 @@ func (s *Service) applyStockMode(ctx context.Context, variantID, actor string, c
 // Only the automatic pass queries pending IDs. Manual approvals provide an explicit list.
 func (s *Service) applyPendingStockModes(ctx context.Context, cutoff time.Time) (StockModeApplyAll, error) {
 	out := StockModeApplyAll{Failed: []StockModeFailed{}}
-	ids, err := s.repo.queries.SKUModeDecisionsToApply(ctx, dbgen.SKUModeDecisionsToApplyParams{PeriodStart: pgtype.Timestamptz{Time: cutoff, Valid: true},
+	scope, err := s.operational(ctx)
+	if err != nil {
+		return out, err
+	}
+	ids, err := s.repo.queries.SKUModeDecisionsToApply(ctx, dbgen.SKUModeDecisionsToApplyParams{ScopeIds: scope.ids(true, true), PeriodStart: pgtype.Timestamptz{Time: cutoff, Valid: true},
 		MaxAttempts: stockModeAutoAttempts, RowLimit: stockModeApplyBatch})
 	if err != nil {
 		return out, err

@@ -67,6 +67,8 @@ function shortReason(item: AiStockModeItem): string {
       if (isResplit(item)) return 'giữ chia riêng, chia lại phần theo dự báo';
       if (item.recommended_mode === 'split') return 'giảm rủi ro bán trùng';
       return (item.sell_out_chance ?? 0) < 0.05 ? 'hàng còn nhiều' : 'chia ra mất đơn nhiều hơn';
+    case 'test_channels': return 'có kênh thử';
+    case 'unverified_sales': return 'chưa xác minh nguồn đơn';
     case 'insufficient_history': return 'chưa đủ lịch sử bán';
     case 'forecast_unavailable': return 'chưa có dự báo tin cậy';
     case 'duplicate_channel': return 'trùng kênh bán';
@@ -105,6 +107,10 @@ export function reasonSentence(item: AiStockModeItem): string {
       }
       return `Còn ${stock}, dự báo bán khoảng ${expected} trong 24 giờ (khả năng bán hết ${sellOut}). Nếu chia riêng, kênh bán chạy sẽ hết phần sớm và mất khoảng ${fmtForecast(item.expected_lost ?? 0)} cái. Rủi ro bán trùng khi để chung nhỏ hơn thế.`;
     }
+    case 'test_channels':
+      return 'SKU có kênh thử. Giữ nguyên vì chưa thể xác minh nhu cầu thực trên tất cả các kênh.';
+    case 'unverified_sales':
+      return 'Chưa có đủ bằng chứng về nguồn đơn và thời gian quan sát để chia tồn.';
     case 'insufficient_history':
       return 'Sản phẩm chưa đủ 7 ngày dữ liệu bán hàng. Giữ nguyên chế độ đang dùng cho đến khi có đủ lịch sử.';
     case 'no_sales_evidence':
@@ -203,6 +209,7 @@ export function StockModePanel({ canApply = false, onOpenSettings, initial, onCo
   const [issues, setIssues] = useState<string[]>([]);
   const [pinned, setPinned] = useState(initial);
   const [reviewed, setReviewed] = useState<Set<string>>(new Set());
+  const list = useRef<HTMLDivElement>(null);
   const focus = useRef<HTMLTableRowElement>(null);
   const message = useRef<HTMLDivElement>(null);
   const hasReport = !!data;
@@ -222,6 +229,9 @@ export function StockModePanel({ canApply = false, onOpenSettings, initial, onCo
       setNotice('Dữ liệu hoặc quyền vừa thay đổi. Hãy kiểm tra và chọn lại SKU.');
     }
   }, [selection, review, data, mayApply]);
+  useEffect(() => {
+    if (list.current) list.current.scrollTop = 0;
+  }, [page, filter, query, date]);
   useEffect(() => {
     if (hasReport && pinned?.variantId) focus.current?.scrollIntoView?.({ block: 'nearest' });
   }, [hasReport, pinned]);
@@ -365,112 +375,123 @@ export function StockModePanel({ canApply = false, onOpenSettings, initial, onCo
               : 'Hệ thống không tính bù cho ngày đã qua.'}</p>
           ) : (
             <>
-              <div className="flex flex-wrap items-center gap-2">
-                <input type="search" aria-label="Tìm SKU hoặc tên sản phẩm" placeholder="Tìm SKU hoặc tên sản phẩm" value={query}
-                  className="min-h-10 w-full min-w-0 rounded-control border border-outline-variant bg-pure-white px-3 sm:w-64"
-                  onChange={(event) => { clearSelection(); setQuery(event.target.value); setPage(1); }} />
-                <div role="group" aria-label="Lọc sản phẩm" className="flex flex-wrap gap-1">
-                  {filters.map((option) => {
-                    const count = items.filter(option.matches).length;
-                    if (!count && option.key !== filter && (option.key === 'progress' || option.key === 'failed')) return null;
-                    return <button key={option.key} type="button" aria-pressed={filter === option.key}
-                      onClick={() => { clearSelection(); setFilter(option.key); setPage(1); }}
-                      className={cn('min-h-10 rounded-control px-2.5 text-caption font-semibold', filter === option.key ? 'bg-carbon text-pure-white' : 'text-on-surface-variant hover:bg-surface-container-low')}>
-                      {option.label} {fmt0(count)}
-                    </button>;
-                  })}
-                </div>
-              </div>
-              {picker}
-              {mayApply && (unselected.length > 0 || selected.length > 0) ? (
-                <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-card border border-outline-variant bg-pure-white p-2 shadow-sm">
-                  {unselected.length > 0 && (
-                    <Button size="sm" variant="ghost" disabled={disabled || selected.length + unselected.length > maxBatch}
-                      onClick={() => choose([...selected, ...unselected])}>
-                      {selected.length ? `Chọn thêm ${unselected.length} SKU trang này` : `Chọn ${unselected.length} SKU đang hiện`}
-                    </Button>
-                  )}
-                  {selected.length > 0 && (
-                    <div className="ml-auto flex flex-wrap items-center gap-2">
-                      <Button size="sm" variant="ghost" disabled={disabled} onClick={() => choose([])}>Bỏ chọn tất cả</Button>
-                      <Button size="sm" disabled={disabled} onClick={() => setReview(selection)}>Duyệt {selected.length} SKU</Button>
+              <section aria-label="Danh sách sản phẩm" className="min-w-0 rounded-card border border-outline-variant bg-pure-white shadow-sm">
+                <div className="grid gap-3 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-display text-lg font-semibold">Danh sách sản phẩm</h3>
+                    <span className="text-caption tabular-nums text-on-surface-variant">{fmt0(filtered.length)} / {fmt0(items.length)} SKU</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input type="search" aria-label="Tìm SKU hoặc tên sản phẩm" placeholder="Tìm SKU hoặc tên sản phẩm" value={query}
+                      className="min-h-10 w-full min-w-0 rounded-control border border-outline-variant bg-pure-white px-3 sm:w-64"
+                      onChange={(event) => { clearSelection(); setQuery(event.target.value); setPage(1); }} />
+                    <div role="group" aria-label="Lọc sản phẩm" className="flex flex-wrap gap-1">
+                      {filters.map((option) => {
+                        const count = items.filter(option.matches).length;
+                        if (!count && option.key !== filter && (option.key === 'progress' || option.key === 'failed')) return null;
+                        return <button key={option.key} type="button" aria-pressed={filter === option.key}
+                          onClick={() => { clearSelection(); setFilter(option.key); setPage(1); }}
+                          className={cn('min-h-10 rounded-control px-2.5 text-caption font-semibold', filter === option.key ? 'bg-carbon text-pure-white' : 'text-on-surface-variant hover:bg-surface-container-low')}>
+                          {option.label} {fmt0(count)}
+                        </button>;
+                      })}
                     </div>
-                  )}
-                  {filtered.length > maxBatch ? <span className="text-caption text-on-surface-variant">Tối đa 200 SKU mỗi lần</span> : null}
+                  </div>
+                  {picker}
+                  {mayApply && (unselected.length > 0 || selected.length > 0) ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-control bg-surface-container-low p-2">
+                      {unselected.length > 0 && (
+                        <Button size="sm" variant="ghost" disabled={disabled || selected.length + unselected.length > maxBatch}
+                          onClick={() => choose([...selected, ...unselected])}>
+                          {selected.length ? `Chọn thêm ${unselected.length} SKU trang này` : `Chọn ${unselected.length} SKU đang hiện`}
+                        </Button>
+                      )}
+                      {selected.length > 0 && (
+                        <div className="ml-auto flex flex-wrap items-center gap-2">
+                          <Button size="sm" variant="ghost" disabled={disabled} onClick={() => choose([])}>Bỏ chọn tất cả</Button>
+                          <Button size="sm" disabled={disabled} onClick={() => setReview(selection)}>Duyệt {selected.length} SKU</Button>
+                        </div>
+                      )}
+                      {filtered.length > maxBatch ? <span className="text-caption text-on-surface-variant">Tối đa 200 SKU mỗi lần</span> : null}
+                    </div>
+                  ) : null}
                 </div>
-              ) : null}
-              <table className="block w-full text-left">
-                <caption className="sr-only">Gợi ý chế độ tồn kho theo sản phẩm</caption>
-                <thead className="hidden xl:block">
-                  <tr className="grid grid-cols-[1.2fr_1fr_1fr_1fr] gap-4 px-4 pb-2 text-caption text-on-surface-variant">
-                    <th>Sản phẩm</th><th>Đang dùng → Gợi ý</th><th>Trạng thái</th><th>Xem và duyệt</th>
-                  </tr>
-                </thead>
-                <tbody className="grid gap-3">
-                  {shown.map((item) => {
-                    const id = item.variant_id;
-                    const expanded = open.has(id);
-                    const checked = selectedIds.has(id);
-                    const canSelect = mayApply && available(item);
-                    const context = { date: data.date, variantId: id, sku: item.sku };
-                    return (
-                      <tr key={id} ref={pinned?.variantId === id ? focus : undefined}
-                        className={cn('grid min-w-0 scroll-mt-24 gap-3 rounded-card border bg-pure-white p-4 [overflow-wrap:anywhere] sm:grid-cols-2 xl:grid-cols-[1.2fr_1fr_1fr_1fr] xl:items-center xl:gap-4',
-                          checked ? 'border-carbon ring-1 ring-carbon' : 'border-outline-variant')}>
-                        <td className="flex min-w-0 items-start gap-2">
-                          {canSelect ? (
-                            <label className="flex min-h-10 cursor-pointer items-center pr-1">
-                              <input type="checkbox" className="size-5 accent-carbon" aria-label={`Chọn ${item.sku}`} checked={checked}
-                                disabled={disabled || (!checked && selected.length >= maxBatch)}
-                                onChange={() => choose(checked ? selected.filter((row) => row !== item) : [...selected, item])} />
-                            </label>
-                          ) : null}
-                          <div className="min-w-0">
-                            {item.product_name ? <p className="font-semibold">{item.product_name}</p> : null}
-                            <p className="font-mono text-caption">{[item.sku, item.color, item.size].filter(Boolean).join(' · ')}</p>
-                            <p className="mt-1 text-caption text-on-surface-variant">Còn bán {fmt0(item.stock)} cái · Dự báo 24 giờ {item.expected == null ? '—' : `${fmtForecast(item.expected)} cái`}</p>
-                          </div>
-                        </td>
-                        <td>
-                          <div className="flex flex-wrap items-center gap-1">
-                            {!item.channels.length ? <span>Chưa phân bổ</span> : <ModeChip mode={item.current_mode} />} →
-                            {isResplit(item) ? <span className="font-semibold">Chia lại phần</span>
-                              : item.reason === 'cost_rule' ? <ModeChip mode={item.recommended_mode} strong={item.current_mode !== item.recommended_mode} /> : <span>Giữ nguyên</span>}
-                          </div>
-                          <p className="mt-1 text-caption text-on-surface-variant">{shortReason(item)}</p>
-                          {item.catch_up ? <p className="mt-1 text-caption font-semibold text-channel-accent-ink">Tính muộn · Không tự áp dụng</p> : null}
-                        </td>
-                        <td>
-                          {reviewed.has(id) ? <p className="mb-1 text-caption font-semibold text-channel-accent-ink">Vừa duyệt</p> : null}
-                          <RowStatus item={item} />
-                          {needsChange(item) && !available(item) ? <p className="text-caption text-error">Cần tính lại để kiểm tra số lượng trước khi duyệt.</p> : null}
-                        </td>
-                        <td className="flex flex-wrap items-center gap-1">
-                          <Button size="sm" variant="ghost" aria-expanded={expanded} aria-label={`Vì sao ${item.sku}?`}
-                            onClick={() => {
-                              const next = new Set(open);
-                              if (expanded) next.delete(id);
-                              else { next.add(id); onContextChange?.(context); }
-                              setOpen(next);
-                            }}>{expanded ? 'Ẩn chi tiết' : 'Vì sao?'}</Button>
-                          {canSelect && selected.length === 0 ? (
-                            <Button size="sm" variant="secondary" disabled={disabled} aria-label={`Duyệt riêng ${item.sku}`}
-                              onClick={() => setReview({ report: data, items: [item] })}>{item.status === 'failed' ? 'Duyệt lại' : 'Duyệt SKU'}</Button>
-                          ) : null}
-                        </td>
-                        {expanded ? (
-                          <td colSpan={4} className="col-span-full grid min-w-0 gap-3 border-t border-outline-variant pt-3">
-                            <Detail item={item} />
-                            {onOpenForecast ? <Button size="sm" variant="secondary" className="justify-self-start" onClick={() => onOpenForecast(context)}>Xem dự báo và lịch sử bán →</Button> : null}
-                          </td>
-                        ) : null}
+                <div ref={list} role="region" aria-label="Gợi ý theo SKU" tabIndex={0}
+                  className="max-h-[min(65vh,44rem)] overflow-y-auto overscroll-contain scroll-pt-12 border-t border-outline-variant focus-visible:outline-offset-[-2px]">
+                  <table className="block w-full text-left">
+                    <caption className="sr-only">Gợi ý chế độ tồn kho theo sản phẩm</caption>
+                    <thead className="sticky top-0 z-10 hidden border-b border-outline-variant bg-surface-container-low xl:block">
+                      <tr className="grid grid-cols-[1.2fr_1fr_1fr_1fr] gap-4 px-4 py-3 text-caption text-on-surface-variant">
+                        <th>Sản phẩm</th><th>Đang dùng → Gợi ý</th><th>Trạng thái</th><th>Xem và duyệt</th>
                       </tr>
-                    );
-                  })}
-                  {!shown.length ? <tr><td colSpan={4}>Không có sản phẩm nào trong nhóm này.</td></tr> : null}
-                </tbody>
-              </table>
-              {pages}
+                    </thead>
+                    <tbody className="grid divide-y divide-outline-variant">
+                      {shown.map((item) => {
+                        const id = item.variant_id;
+                        const expanded = open.has(id);
+                        const checked = selectedIds.has(id);
+                        const canSelect = mayApply && available(item);
+                        const context = { date: data.date, variantId: id, sku: item.sku };
+                        return (
+                          <tr key={id} ref={pinned?.variantId === id ? focus : undefined}
+                            className={cn('grid min-w-0 gap-3 p-4 [overflow-wrap:anywhere] sm:grid-cols-2 xl:grid-cols-[1.2fr_1fr_1fr_1fr] xl:items-center xl:gap-4',
+                              checked ? 'bg-surface-container-low ring-1 ring-inset ring-carbon' : 'hover:bg-surface-container-low')}>
+                            <td className="flex min-w-0 items-start gap-2">
+                              {canSelect ? (
+                                <label className="flex min-h-10 cursor-pointer items-center pr-1">
+                                  <input type="checkbox" className="size-5 accent-carbon" aria-label={`Chọn ${item.sku}`} checked={checked}
+                                    disabled={disabled || (!checked && selected.length >= maxBatch)}
+                                    onChange={() => choose(checked ? selected.filter((row) => row !== item) : [...selected, item])} />
+                                </label>
+                              ) : null}
+                              <div className="min-w-0">
+                                {item.product_name ? <p className="font-semibold">{item.product_name}</p> : null}
+                                <p className="font-mono text-caption">{[item.sku, item.color, item.size].filter(Boolean).join(' · ')}</p>
+                                <p className="mt-1 text-caption text-on-surface-variant">Còn bán {fmt0(item.stock)} cái · Dự báo 24 giờ {item.expected == null ? '—' : `${fmtForecast(item.expected)} cái`}</p>
+                              </div>
+                            </td>
+                            <td>
+                              <div className="flex flex-wrap items-center gap-1">
+                                {!item.channels.length ? <span>Chưa phân bổ</span> : <ModeChip mode={item.current_mode} />} →
+                                {isResplit(item) ? <span className="font-semibold">Chia lại phần</span>
+                                  : item.reason === 'cost_rule' ? <ModeChip mode={item.recommended_mode} strong={item.current_mode !== item.recommended_mode} /> : <span>Giữ nguyên</span>}
+                              </div>
+                              <p className="mt-1 text-caption text-on-surface-variant">{shortReason(item)}</p>
+                              {item.catch_up ? <p className="mt-1 text-caption font-semibold text-channel-accent-ink">Tính muộn · Không tự áp dụng</p> : null}
+                            </td>
+                            <td>
+                              {reviewed.has(id) ? <p className="mb-1 text-caption font-semibold text-channel-accent-ink">Vừa duyệt</p> : null}
+                              <RowStatus item={item} />
+                              {needsChange(item) && !available(item) ? <p className="text-caption text-error">Cần tính lại để kiểm tra số lượng trước khi duyệt.</p> : null}
+                            </td>
+                            <td className="flex flex-wrap items-center gap-1">
+                              <Button size="sm" variant="ghost" aria-expanded={expanded} aria-label={`Vì sao ${item.sku}?`}
+                                onClick={() => {
+                                  const next = new Set(open);
+                                  if (expanded) next.delete(id);
+                                  else { next.add(id); onContextChange?.(context); }
+                                  setOpen(next);
+                                }}>{expanded ? 'Ẩn chi tiết' : 'Vì sao?'}</Button>
+                              {canSelect && selected.length === 0 ? (
+                                <Button size="sm" variant="secondary" disabled={disabled} aria-label={`Duyệt riêng ${item.sku}`}
+                                  onClick={() => setReview({ report: data, items: [item] })}>{item.status === 'failed' ? 'Duyệt lại' : 'Duyệt SKU'}</Button>
+                              ) : null}
+                            </td>
+                            {expanded ? (
+                              <td colSpan={4} className="col-span-full grid min-w-0 gap-3 border-t border-outline-variant pt-3">
+                                <Detail item={item} />
+                                {onOpenForecast ? <Button size="sm" variant="secondary" className="justify-self-start" onClick={() => onOpenForecast(context)}>Xem dự báo và lịch sử bán →</Button> : null}
+                              </td>
+                            ) : null}
+                          </tr>
+                        );
+                      })}
+                      {!shown.length ? <tr className="p-4"><td colSpan={4}>Không có sản phẩm nào trong nhóm này.</td></tr> : null}
+                    </tbody>
+                  </table>
+                </div>
+                {pages && <div className="border-t border-outline-variant p-4">{pages}</div>}
+              </section>
               {mayApply && review?.report === data ? (
                 <StockModeReview review={review} checking={checking} cancel={() => setReview(null)} submit={() => void act('apply')} />
               ) : null}

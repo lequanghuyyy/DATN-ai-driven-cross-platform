@@ -252,6 +252,13 @@ func run(logger *slog.Logger) error {
 	deps.AI = aimod.NewService(pool, primary, 30*time.Second).WithBuffer(aimod.BufferConfigFromEnv()).WithSyncMonitor(aimod.NewSyncMonitorFromEnv())
 	if hmDemo {
 		deps.AI.WithHMDemo()
+	} else {
+		if cfg.AIScenarioPreview {
+			deps.Scenarios = aimod.NewScenarioHandler(pool, aimod.NewLocalProviderFromEnv())
+		}
+		if cfg.AIOperationalScope {
+			deps.AI.WithOperationalScope()
+		}
 	}
 	if fallback != nil {
 		deps.AI.WithFallback(fallback)

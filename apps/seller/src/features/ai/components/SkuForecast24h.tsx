@@ -69,6 +69,9 @@ function scored(items: AiSkuForecastRow[]) {
 }
 
 function notesOf(row: AiSkuForecastRow): string[] {
+  if (row.error === 'test_channels') return ['Có liên kết kênh thử. Chưa đủ dữ liệu bán thực cho toàn bộ kênh.'];
+  if (row.error === 'unverified_sales') return ['Chưa xác minh được nguồn đơn hoặc phạm vi quan sát.'];
+  if (row.error) return ['Phạm vi kênh đã đổi hoặc chưa đủ dữ liệu cho kỳ này.'];
   const ok = row.status === 'ok';
   return [
     !ok ? `Mới có ${row.periods_usable}/${row.needed ?? 7} ngày dữ liệu, chưa đoán` : null,
@@ -275,7 +278,7 @@ export function SkuForecast24h({ initial, onContextChange, onOpenStock }: SkuNav
               ) : null}
             </ChartCard>
             <div ref={historyRef} tabIndex={-1} className="min-w-0 scroll-mt-4 rounded-card [overflow-wrap:anywhere]">
-              {selected ? <SkuHistoryCard key={selected.variant_id} row={selected} date={data.date} mainMethod={mainMethod}
+              {selected?.error ? <p role="status" className="p-4 text-body-sm">{selected.sku} · {notesOf(selected).join(" ")}</p> : selected ? <SkuHistoryCard key={selected.variant_id} row={selected} date={data.date} mainMethod={mainMethod}
                 onOpenStock={onOpenStock ? () => onOpenStock({ date: data.date, variantId: selected.variant_id, sku: selected.sku }) : undefined} />
                 : picked ? <p role="status" className="p-4 text-body-sm">Chưa có dự báo cho {initial?.sku ?? 'SKU đã chọn'} trong kỳ này. Chọn SKU khác hoặc đổi ngày.</p> : null}
             </div>

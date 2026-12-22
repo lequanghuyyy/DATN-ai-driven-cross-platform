@@ -1,3 +1,122 @@
+-- name: ScenarioShopAccess :one
+SELECT EXISTS (SELECT 1 FROM onboarding_shop_memberships m
+    WHERE m.user_id=sqlc.arg(actor)::uuid AND m.revoked_at IS NULL AND (SELECT count(*) FROM shops)=1)::boolean AS allowed;
+
+-- name: AIOperationalListings :many
+-- Keep linked variants visible, but do not let a partial set or unclassified orders train a forecast.
+SELECT v.id::text AS variant_id,v.sku,v.color,v.size,p.name AS product_name,
+       COALESCE(a.stock_mode,'split')::text AS stock_mode,
+       l.id::text AS listing_id,c.code,c.environment,COALESCE(l.target_quantity,-1)::bigint AS quota,
+       COALESCE(l.listed AND l.allocation_state='participating' AND c.status='connected'
+                AND c.environment<>'simulated' AND l.external_verified_at IS NOT NULL, false)::boolean AS linked,
+       COALESCE(sm.eligible AND sm.shop_id=c.shop_id AND sm.channel_id=c.id AND sm.variant_id=v.id
+          AND sm.environment=c.environment AND sm.generation=onboarding_current_generation(c.id)
+          AND sm.external_sku=l.external_sku AND sm.external_product_id=l.external_product_id
+          AND sm.external_variant_id=l.external_variant_id AND sm.account_key<>'' AND listing_identity_verified(l.id),false)::boolean AS verified,
+       COALESCE(sm.recorded_at, 'epoch'::timestamptz)::timestamptz AS mapped_at,
+       -- Only treat a quiet day as zero if observation covered the entire input
+       -- window. A newly linked listing needs at least seven complete days.
+       COALESCE(sm.recorded_at<=sqlc.arg(cutoff)::timestamptz-interval '7 days'
+         AND (SELECT range_agg(tstzrange(w.covered_from,w.covered_to,'[)'))
+              FROM sales_observation_windows w
+              WHERE w.mapping_key=sm.id AND w.orders_complete AND w.source_separated
+                AND w.quota_state='available' AND w.recorded_at>=w.covered_to
+                AND w.recorded_at<=w.covered_to+interval '2 hours'
+                AND w.covered_to>sqlc.arg(cutoff)::timestamptz-interval '28 days'
+                AND w.covered_from<sqlc.arg(cutoff)::timestamptz)
+           @> tstzrange(LEAST(sqlc.arg(cutoff)::timestamptz,
+                        GREATEST(sm.recorded_at,sqlc.arg(cutoff)::timestamptz-interval '28 days')),
+                        sqlc.arg(cutoff)::timestamptz,'[)'),false)::boolean AS observed,
+       NOT EXISTS (
+         SELECT 1 FROM order_items oi JOIN orders o ON o.id=oi.order_id
+         WHERE oi.variant_id=v.id AND o.status<>'cancelled'
+           AND (o.channel_code=c.code OR o.channel_id=c.id)
+           AND NOT EXISTS (
+             SELECT 1 FROM external_order_registry er JOIN external_order_accounts ea ON ea.id=er.account_id
+             JOIN external_order_observations eo ON eo.id=er.latest_observation_id AND eo.registry_id=er.id
+             WHERE er.core_order_id=o.id AND ea.channel_id=c.id AND ea.shop_id=c.shop_id
+               AND o.channel_id=c.id AND o.channel_code=c.code AND o.shop_id=c.shop_id
+               AND ea.environment='production' AND ea.account_key=sm.account_key
+               AND eo.connection_generation=sm.generation AND eo.complete AND o.placed_at>=sm.recorded_at
+               AND eo.payload @> '{"sales_origin":"natural","test":false}'::jsonb
+               AND NOT EXISTS (SELECT 1 FROM external_order_intake_conflicts ic WHERE ic.registry_id=er.id)
+           )
+       )::boolean AS separated
+FROM product_variants v JOIN products p ON p.id=v.product_id
+JOIN channel_listings l ON l.variant_id=v.id JOIN channels c ON c.id=l.channel_id
+LEFT JOIN variant_allocation_state a ON a.variant_id=v.id
+LEFT JOIN LATERAL (
+    SELECT m.* FROM sales_mapping_versions m WHERE m.listing_id=l.id
+    ORDER BY m.recorded_at DESC,m.id DESC LIMIT 1
+) sm ON true
+WHERE v.is_active AND p.is_active AND (SELECT count(*) FROM shops)=1
+  AND (l.allocation_state<>'excluded' OR l.listed)
+ORDER BY v.sku,l.id;
+
+-- name: ScenarioStocks :many
+-- The preview uses the same physical pool and POS deductions as publication.
+-- A dormant simulated channel must never stand in for a shop listing.
+SELECT v.id::text AS variant_id, v.sku, p.name AS product_name, v.color, v.size,
+       st.available_online::bigint AS budget, st.stock_mode::text AS stock_mode,
+       COALESCE(a.held_online,0)::bigint AS held_online,
+       CASE WHEN pa.mode='dedicated' THEN pa.remaining_quota ELSE 0 END::bigint AS pos_remaining,
+       (pub.variant_id IS NOT NULL)::boolean AS published,
+       (pa.transition_state='pending' OR EXISTS (
+          SELECT FROM allocation_plans plan WHERE plan.variant_id=v.id
+               AND plan.status IN ('applying','paused','blocked')))::boolean AS transitioning,
+       (SELECT count(*) FROM (
+          SELECT DISTINCT ON (sm.listing_id) sm.eligible FROM sales_mapping_versions sm
+          WHERE sm.variant_id=v.id AND sm.environment<>'simulated'
+          ORDER BY sm.listing_id,sm.recorded_at DESC,sm.id DESC
+        ) pinned WHERE pinned.eligible)::bigint AS verified_links,
+       md5(jsonb_build_array(st.core_version,pa.revision,a.current_revision,
+           to_jsonb(pa)-'updated_at',pub.first_channel_id,
+           (SELECT count(*) FROM order_items oi WHERE oi.variant_id=v.id))::text)::text AS binding
+FROM products p JOIN product_variants v ON v.product_id=p.id
+JOIN variant_publication_stock st ON st.variant_id=v.id
+JOIN variant_pos_allocations pa ON pa.variant_id=v.id
+LEFT JOIN variant_allocation_state a ON a.variant_id=v.id
+LEFT JOIN verified_stock_publications pub ON pub.variant_id=v.id
+WHERE p.is_active AND v.is_active AND (SELECT count(*) FROM shops)=1
+  AND (sqlc.narg(variant_id)::uuid IS NULL OR v.id=sqlc.narg(variant_id)::uuid)
+ORDER BY p.name,v.sku;
+
+-- name: ScenarioLinks :many
+-- Include unhealthy members and transitions so we can reject partial previews.
+-- Listings predating version capture may use current verified identity for a
+-- read-only preview. A recorded mapping can never bypass its generation check.
+SELECT v.id::text AS variant_id, c.id::text AS channel_id, c.code, c.environment,
+       l.id::text AS listing_id, COALESCE(l.target_quantity,-1)::bigint AS quota,
+       COALESCE(c.status='connected' AND l.listed AND l.allocation_state='participating'
+          AND (pub.variant_id IS NULL OR c.shop_id=first_channel.shop_id)
+          AND ((sm.id IS NULL AND pub.variant_id IS NULL) OR (
+              sm.eligible AND sm.shop_id=c.shop_id AND sm.channel_id=c.id AND sm.variant_id=v.id
+              AND sm.environment=c.environment AND sm.generation=onboarding_current_generation(c.id)
+              AND sm.external_sku=l.external_sku AND sm.external_product_id=l.external_product_id
+              AND sm.external_variant_id=l.external_variant_id AND sm.account_key<>''))
+          AND listing_identity_verified(l.id)
+          AND l.external_product_id<>'' AND l.external_variant_id<>'' AND l.external_sku<>''
+          AND l.external_verified_at IS NOT NULL AND l.reported_at IS NOT NULL
+          AND l.target_quantity>=0 AND l.target_quantity=l.pushed_quantity AND l.target_quantity=l.reported_quantity
+          AND l.target_version=b.version AND l.pushed_version=b.version
+          AND l.target_allocation_revision=a.current_revision AND l.pushed_allocation_revision=a.current_revision,
+          false)::boolean AS ready,
+       md5(jsonb_build_array(c.shop_id,sm.id,sm.generation,l.external_product_id,l.external_variant_id,
+           l.external_sku,l.external_inventory_item_id,l.external_location_id,l.external_listing_id,
+           l.external_offer_id,l.inventory_tracking_enabled,l.woocommerce_stock_managed)::text)::text AS binding
+FROM product_variants v JOIN channel_listings l ON l.variant_id=v.id JOIN channels c ON c.id=l.channel_id
+LEFT JOIN LATERAL (
+    SELECT m.* FROM sales_mapping_versions m WHERE m.listing_id=l.id
+    ORDER BY m.recorded_at DESC,m.id DESC LIMIT 1
+) sm ON true
+LEFT JOIN verified_stock_publications pub ON pub.variant_id=v.id
+LEFT JOIN channels first_channel ON first_channel.id=pub.first_channel_id
+LEFT JOIN inventory_balances b ON b.variant_id=v.id
+LEFT JOIN variant_allocation_state a ON a.variant_id=v.id
+WHERE c.environment<>'simulated' AND l.allocation_state<>'excluded'
+  AND (sqlc.narg(variant_id)::uuid IS NULL OR v.id=sqlc.narg(variant_id)::uuid)
+ORDER BY v.id,l.id;
+
 -- name: ReportDemandHistory :many
 -- Observed daily demand per variant. This is NOT a forecast and is never returned as one:
 -- it is the core's own record of what moved, which is the only thing this database can state
@@ -11,14 +130,23 @@ SELECT pv.id::text AS variant_id,
        (SELECT COALESCE(sum(b.on_hand), 0) FROM inventory_balances b WHERE b.variant_id = pv.id)::bigint AS on_hand,
        (SELECT COALESCE(sum(b.reserved), 0) FROM inventory_balances b WHERE b.variant_id = pv.id)::bigint AS reserved,
        (SELECT COALESCE(sum(b.safety_buffer), 0) FROM inventory_balances b WHERE b.variant_id = pv.id)::bigint AS safety_buffer,
-       (SELECT COALESCE(sum(oi.quantity), 0) FROM order_items oi
-         WHERE oi.variant_id = pv.id AND oi.created_at >= sqlc.arg(since)::timestamptz)::bigint AS units_sold,
-       (SELECT count(*) FROM order_items oi
-         WHERE oi.variant_id = pv.id AND oi.created_at >= sqlc.arg(since)::timestamptz
+       (SELECT COALESCE(sum(oi.quantity), 0) FROM order_items oi JOIN orders o ON o.id=oi.order_id
+         WHERE (sqlc.narg(scope_ids)::text[] IS NULL OR EXISTS (
+          SELECT 1 FROM channel_listings sl JOIN channels sc ON sc.id=sl.channel_id
+          WHERE sl.variant_id=oi.variant_id AND sl.listed AND sl.allocation_state='participating'
+            AND sc.id=o.channel_id AND sc.code=o.channel_code AND sc.shop_id=o.shop_id
+            AND sc.environment='production' AND o.status<>'cancelled')) AND oi.variant_id = pv.id AND oi.created_at >= sqlc.arg(since)::timestamptz)::bigint AS units_sold,
+       (SELECT count(*) FROM order_items oi JOIN orders o ON o.id=oi.order_id
+         WHERE (sqlc.narg(scope_ids)::text[] IS NULL OR EXISTS (
+          SELECT 1 FROM channel_listings sl JOIN channels sc ON sc.id=sl.channel_id
+          WHERE sl.variant_id=oi.variant_id AND sl.listed AND sl.allocation_state='participating'
+            AND sc.id=o.channel_id AND sc.code=o.channel_code AND sc.shop_id=o.shop_id
+            AND sc.environment='production' AND o.status<>'cancelled')) AND oi.variant_id = pv.id AND oi.created_at >= sqlc.arg(since)::timestamptz
            AND oi.line_total_minor > 0)::bigint AS priced_lines
 FROM product_variants pv
 LEFT JOIN products p ON p.id = pv.product_id
 WHERE pv.is_active
+  AND (sqlc.narg(scope_ids)::text[] IS NULL OR pv.id::text = ANY(sqlc.narg(scope_ids)::text[]))
   AND (sqlc.narg(category_filter)::text IS NULL OR COALESCE(p.category, '') = sqlc.narg(category_filter)::text)
 ORDER BY units_sold DESC, pv.sku
 LIMIT sqlc.arg(row_limit)::int;
@@ -37,6 +165,12 @@ JOIN orders o ON o.id = oi.order_id
 WHERE o.placed_at >= sqlc.arg(since)::timestamptz
   AND o.placed_at < sqlc.arg(until)::timestamptz
   AND o.status <> 'cancelled'
+  AND (sqlc.narg(scope_ids)::text[] IS NULL OR oi.variant_id::text = ANY(sqlc.narg(scope_ids)::text[]))
+  AND (sqlc.narg(scope_ids)::text[] IS NULL OR EXISTS (
+          SELECT 1 FROM channel_listings sl JOIN channels sc ON sc.id=sl.channel_id
+          WHERE sl.variant_id=oi.variant_id AND sl.listed AND sl.allocation_state='participating'
+            AND sc.id=o.channel_id AND sc.code=o.channel_code AND sc.shop_id=o.shop_id
+            AND sc.environment='production' AND o.status<>'cancelled'))
 GROUP BY oi.variant_id, (o.placed_at AT TIME ZONE 'UTC')::date
 ORDER BY oi.variant_id, day;
 
@@ -314,11 +448,12 @@ WHERE id = sqlc.arg(id)::uuid;
 -- name: ListSKUForecasts :many
 SELECT f.id::text AS id, f.variant_id::text AS variant_id, v.sku, f.period_start, f.period_end, f.status, COALESCE(f.method, '')::text AS method,
        f.expected, f.p10, f.p50, f.p90, f.periods_usable, f.low_confidence, f.catch_up, f.actual_provisional, f.actual_units, f.labeled_at,
-       f.shadow
+       f.listing_ids, f.channel_codes, f.shadow
 FROM ai_sku_forecasts f
 JOIN product_variants v ON v.id = f.variant_id
 WHERE (sqlc.narg(variant_id)::uuid IS NULL OR f.variant_id = sqlc.narg(variant_id)::uuid)
   AND (sqlc.narg(period_start)::timestamptz IS NULL OR f.period_start = sqlc.narg(period_start)::timestamptz)
+  AND (sqlc.narg(scope_ids)::text[] IS NULL OR f.variant_id::text = ANY(sqlc.narg(scope_ids)::text[]))
 ORDER BY f.period_start DESC, v.sku
 LIMIT sqlc.arg(row_limit)::int OFFSET sqlc.arg(row_offset)::int;
 
@@ -326,7 +461,7 @@ LIMIT sqlc.arg(row_limit)::int OFFSET sqlc.arg(row_offset)::int;
 -- Every stored 24-hour forecast of one variant whose period opens in [since, until], oldest first.
 SELECT f.id::text AS id, f.variant_id::text AS variant_id, f.period_start, f.period_end, f.status, COALESCE(f.method, '')::text AS method,
        f.expected, f.p10, f.p50, f.p90, f.periods_usable, f.low_confidence, f.catch_up, f.actual_provisional, f.actual_units, f.labeled_at,
-       f.shadow
+       f.listing_ids, f.channel_codes, f.shadow
 FROM ai_sku_forecasts f
 WHERE f.variant_id = sqlc.arg(variant_id)::uuid
   AND f.period_start >= sqlc.arg(since)::timestamptz
@@ -347,9 +482,10 @@ ORDER BY variant_id;
 
 -- name: SKUForecastsToLabel :many
 -- Forecasts whose period ended: provisional until 48 hours after the period start + 24h... frozen exactly once.
-SELECT id::text AS id, variant_id::text AS variant_id, period_start, period_end, channel_codes, (period_end + interval '24 hours' <= sqlc.arg(now)::timestamptz)::boolean AS freeze
+SELECT id::text AS id, variant_id::text AS variant_id, period_start, period_end, listing_ids, channel_codes, (period_end + interval '24 hours' <= sqlc.arg(now)::timestamptz)::boolean AS freeze
 FROM ai_sku_forecasts
 WHERE labeled_at IS NULL AND period_end <= sqlc.arg(now)::timestamptz
+  AND (sqlc.narg(scope_ids)::text[] IS NULL OR variant_id::text = ANY(sqlc.narg(scope_ids)::text[]))
 ORDER BY period_start
 LIMIT sqlc.arg(row_limit)::int;
 
@@ -439,13 +575,16 @@ WHERE variant_id = sqlc.arg(variant_id)::uuid AND period_start = sqlc.arg(period
 -- name: PreviousSKUModeRecommendation :one
 -- What the rule said the last time it ran for this variant, within a week. The rule leans towards its own previous
 -- answer when the two costs are equal, so a SKU does not flip back and forth.
-SELECT recommended_mode
-FROM ai_sku_mode_decisions
-WHERE variant_id = sqlc.arg(variant_id)::uuid
-  AND period_start < sqlc.arg(period_start)::timestamptz
-  AND period_start >= sqlc.arg(period_start)::timestamptz - interval '7 days'
-  AND reason = 'cost_rule'
-ORDER BY period_start DESC
+SELECT d.recommended_mode
+FROM ai_sku_mode_decisions d
+WHERE d.variant_id = sqlc.arg(variant_id)::uuid
+  AND d.period_start < sqlc.arg(period_start)::timestamptz
+  AND d.period_start >= sqlc.arg(period_start)::timestamptz - interval '7 days'
+  AND d.reason = 'cost_rule'
+  AND (sqlc.narg(scope_listings)::text[] IS NULL OR EXISTS (
+       SELECT 1 FROM ai_sku_forecasts f WHERE f.id=d.forecast_id
+         AND f.listing_ids=sqlc.narg(scope_listings)::text[] AND f.channel_codes=sqlc.narg(scope_channels)::text[]))
+ORDER BY d.period_start DESC
 LIMIT 1;
 
 -- name: ListSKUModeDecisions :many
@@ -456,14 +595,16 @@ SELECT d.id::text AS id, d.variant_id::text AS variant_id, v.sku, p.name AS prod
        d.period_start, d.strategy, d.mode_at_decision, d.recommended_mode, d.reason, d.detail, d.status,
        COALESCE(d.applied_by, '')::text AS applied_by, d.applied_at, COALESCE(d.plan_id::text, '')::text AS plan_id,
        COALESCE(pl.status, '')::text AS plan_status, d.attempts, COALESCE(d.last_error, '')::text AS last_error,
-       COALESCE(vas.stock_mode, 'split')::text AS current_mode, d.created_at, d.updated_at
+       COALESCE(vas.stock_mode, 'split')::text AS current_mode, f.listing_ids, f.channel_codes, d.created_at, d.updated_at
 FROM ai_sku_mode_decisions d
 JOIN product_variants v ON v.id = d.variant_id
 JOIN products p ON p.id = v.product_id
+LEFT JOIN ai_sku_forecasts f ON f.id=d.forecast_id
 LEFT JOIN variant_allocation_state vas ON vas.variant_id = d.variant_id
 LEFT JOIN allocation_plans pl ON pl.id = d.plan_id
 WHERE d.period_start = sqlc.arg(period_start)::timestamptz
   AND (sqlc.narg(variant_id)::uuid IS NULL OR d.variant_id = sqlc.narg(variant_id)::uuid)
+  AND (sqlc.narg(scope_ids)::text[] IS NULL OR d.variant_id::text = ANY(sqlc.narg(scope_ids)::text[]))
 ORDER BY (d.recommended_mode <> COALESCE(vas.stock_mode, 'split')
          OR (d.recommended_mode = 'split' AND COALESCE(vas.stock_mode, 'split') = 'split' AND d.detail @> '{"resplit": true}'::jsonb
              AND COALESCE(pl.status, '') <> 'completed')) DESC, v.sku
@@ -499,6 +640,7 @@ WHERE d.period_start = sqlc.arg(period_start)::timestamptz
        OR (d.recommended_mode = 'split' AND COALESCE(vas.stock_mode, 'split') = 'split' AND d.detail @> '{"resplit": true}'::jsonb))
   AND COALESCE(pl.status, '') NOT IN ('applying', 'completed')
   AND d.attempts < sqlc.arg(max_attempts)::int
+  AND (sqlc.narg(scope_ids)::text[] IS NULL OR d.variant_id::text = ANY(sqlc.narg(scope_ids)::text[]))
 ORDER BY d.variant_id
 LIMIT sqlc.arg(row_limit)::int;
 

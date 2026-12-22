@@ -2199,6 +2199,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/scenarios/variants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read active SKUs with linked or simulated channels for scenario previews */
+        get: operations["listAiScenarioVariants"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/scenarios/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview a read-only simulated scenario */
+        post: operations["previewAiScenario"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai/sku-forecasts": {
         parameters: {
             query?: never;
@@ -8304,13 +8338,15 @@ export interface components {
              * @description Present only when ready is false.
              * @enum {string}
              */
-            reason?: "no_ai_provider_configured";
+            reason?: "no_ai_provider_configured" | "unverified_sales" | "selected_method_not_supported_by_provider";
             /** Format: date-time */
             generated_at: string;
             /** @enum {string} */
             source: "core-database";
             category_options: string[];
             observations: components["schemas"]["AIObservation"][];
+            /** @description Linked SKU picker. Only stock fields are populated. */
+            allocation_variants?: components["schemas"]["AIObservation"][];
             /** @description Empty whenever ready is false. */
             forecasts: components["schemas"]["AIForecast"][];
             /** @description The deployed model artifact version the provider reported. */
@@ -8624,6 +8660,163 @@ export interface components {
             /** @description NB2 alpha: variance = expected + dispersion * expected^2. 0 or absent for Poisson. */
             dispersion?: number;
         };
+        AIScenarioVariant: {
+            /** Format: uuid */
+            variant_id: string;
+            sku: string;
+            mode: string;
+            budget: number;
+            held: number;
+            pos: number;
+            snapshot_version: string;
+            blocked?: string;
+            channels: {
+                /** @description Linked UUID or a simulation-only key starting with virtual:. */
+                channel_id: string;
+                /** @description Linked UUID or a simulation-only key starting with virtual:. */
+                listing_id: string;
+                code: string;
+                environment: string;
+                quota: number;
+            }[];
+            product_name: string;
+            color: string;
+            size: string;
+            virtual: boolean;
+        };
+        AIScenarioCatalog: {
+            /** Format: date-time */
+            read_at: string;
+            items: components["schemas"]["AIScenarioVariant"][];
+        };
+        AIScenarioInput: {
+            /** Format: uuid */
+            variant_id: string;
+            snapshot_version: string;
+            sku: string;
+            /** Format: date */
+            target_date: string;
+            /** @enum {string} */
+            source: "synthetic" | "hm_user" | "manual";
+            dataset_version?: string;
+            seed: number;
+            days: {
+                /** Format: date */
+                date: string;
+                quantity: number;
+            }[];
+            channels: {
+                /** @description Linked UUID or a simulation-only key starting with virtual:. */
+                channel_id: string;
+                percent?: number;
+                after_day_14?: number;
+                daily?: number[];
+            }[];
+        };
+        AIScenarioPreview: {
+            /** @enum {string} */
+            source: "SIMULATED";
+            /** @enum {boolean} */
+            can_apply: false;
+            /** Format: date-time */
+            read_at: string;
+            variant: components["schemas"]["AIScenarioVariant"];
+            input: components["schemas"]["AIScenarioInput"];
+            generator: string;
+            history_by_channel_id: {
+                [key: string]: number[];
+            };
+            missing_delay: string[];
+            forecast: {
+                key: string;
+                /** @enum {string} */
+                status: "ok" | "insufficient_history";
+                /** @enum {string} */
+                method?: "mean7" | "poisson" | "lgbm_nb";
+                /** @description The method originally requested for this period. */
+                requested_method?: string;
+                /** @description Present when the requested method was unavailable. */
+                fallback_reason?: string;
+                /** @description Version of the method actually used. */
+                model_version?: string;
+                /** @description SHA-256 of the loaded model file, if applicable. */
+                model_sha256?: string;
+                /** @description Meaningful only when status is ok. */
+                expected: number;
+                p10: number;
+                p50: number;
+                p90: number;
+                dispersion?: number;
+                distribution?: string;
+                periods_usable: number;
+                low_confidence: boolean;
+            } | null;
+            recommendation: string;
+            reason: string;
+            detail: {
+                /**
+                 * Format: int64
+                 * @description Units the online channels may sell in total when the advice was computed.
+                 */
+                stock: number;
+                /** @description Forecast of the SKU's demand over the 24 hours. Null without a usable forecast. */
+                expected: number | null;
+                /** @description NB2 alpha of that forecast. */
+                dispersion: number | null;
+                /** @description The method originally requested for this period. */
+                requested_method?: string;
+                /** @description Version of the method actually used. */
+                model_version?: string;
+                /** @description SHA-256 of the loaded model file, if applicable. */
+                model_sha256?: string;
+                schema_version?: string;
+                /** @description Present when the requested method was unavailable. */
+                fallback_reason?: string;
+                /** @description Published method (lgbm_nb, mean7 or poisson). Historic snapshots may have mean7_nb. Empty without a usable forecast. */
+                forecast_source: string;
+                /** @description order_delay_seconds + push_delay_seconds: how long one channel's sale takes to show on the others. */
+                delay_seconds: number;
+                /** @description The configured time for an order to reach this system. */
+                order_delay_seconds: number;
+                /** @description Measured p95 of the slowest of this SKU's channels over 7 days; 0 when not measured. */
+                push_delay_seconds: number;
+                push_delay_measured: boolean;
+                /** @description Decision weight used for this recommendation. Fixed at 5 for the validated hm_x22_last_walk_f0 release. This is not a monetary loss ratio. */
+                coefficient: number;
+                /** @description coefficient * expected_oversold - expected_lost. Above zero means split. Null when the rule did not run. */
+                gap: number | null;
+                /** @description Units expected to be sold twice in the period if stock is shared. */
+                expected_oversold: number | null;
+                /** @description Units expected to go unsold in the period if stock is split. */
+                expected_lost: number | null;
+                /** @description Probability that demand reaches the stock in the period. */
+                sell_out_chance: number | null;
+                /** @description The rule's previous answer for this SKU was split; ties then stay split. */
+                previous_split: boolean;
+                /** @description Computed after the first hour of the period. */
+                catch_up: boolean;
+                /** @description The SKU was split, stays split, and the parts its listings hold differ from today's parts (quota_if_split, divided by the forecast). Applying divides the stock again. */
+                resplit: boolean;
+                channels: {
+                    /** @description Linked UUID or a simulation-only key starting with virtual:. */
+                    listing_id: string;
+                    channel: string;
+                    /** @description This channel's share of the SKU's recent sales (recency-weighted, half-life 7 days). 0 when unknown. */
+                    share: number;
+                    /**
+                     * Format: int64
+                     * @description What the listing shows now.
+                     */
+                    quota_now: number;
+                    /**
+                     * Format: int64
+                     * @description The part this listing would hold if stock were split today: one unit per channel first, then each unit to the channel most likely to sell it (forecast split, AI-02). Null when the rule did not run.
+                     */
+                    quota_if_split: number | null;
+                }[];
+            };
+            sparse: boolean;
+        };
         AISkuForecastRow: {
             /** Format: uuid */
             id?: string;
@@ -8631,6 +8824,7 @@ export interface components {
             variant_id: string;
             sku: string;
             key: string;
+            error?: string;
             /** @enum {string} */
             status: "ok" | "insufficient_history";
             /** @enum {string} */
@@ -17128,6 +17322,93 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    listAiScenarioVariants: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Read-only. Never eligible for stock approval. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIScenarioCatalog"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Storage is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    previewAiScenario: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AIScenarioInput"];
+            };
+        };
+        responses: {
+            /** @description Read-only. Never eligible for stock approval. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIScenarioPreview"];
+                };
+            };
+            /** @description Invalid scenario */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Stock or listing snapshot changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Storage is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
             };
         };
     };

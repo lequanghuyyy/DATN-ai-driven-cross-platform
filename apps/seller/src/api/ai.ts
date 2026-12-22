@@ -64,11 +64,12 @@ export type AiRecommendation = {
   model: string;
   /** True only when a provider answered this request. */
   ready: boolean;
-  reason?: 'no_ai_provider_configured';
+  reason?: 'no_ai_provider_configured' | 'unverified_sales' | 'selected_method_not_supported_by_provider';
   generated_at: string;
   source: 'core-database';
   category_options: string[];
   observations: AiObservation[];
+  allocation_variants?: AiObservation[];
   /** Empty whenever `ready` is false. */
   forecasts: AiForecast[];
   model_version?: string;
@@ -362,6 +363,7 @@ export type AiSkuForecastRow = Pick<components['schemas']['AISkuForecastRow'],
   variant_id: string;
   sku: string;
   status: 'ok' | 'insufficient_history';
+  error?: string;
   method?: AiSkuForecastMethod;
   expected: number;
   p10: number;
