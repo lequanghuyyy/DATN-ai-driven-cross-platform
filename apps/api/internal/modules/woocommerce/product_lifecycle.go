@@ -148,6 +148,14 @@ func (s *WooProductLifecycle) State(ctx context.Context, productID string) (WooP
 	}
 	if err == nil {
 		state.LatestJob = &job
+		// Older workers classified every HTTP 400 as a mapping conflict. Keep
+		// their original history, but do not infer an ID collision from that alone.
+		if state.LastErrorCode == "UPSTREAM_HTTP_ERROR" && job.SafeErrorCode == state.LastErrorCode &&
+			job.Operation == string(WooProductDraft) && state.RemoteProductID == 0 && len(state.AllocationStates) == 0 && state.MappingState == "conflict" {
+			state.MappingState = "unmapped"
+			state.CatalogSyncState = "sync_failed"
+			state.PublicationState = "sync_failed"
+		}
 	}
 	return state, nil
 }

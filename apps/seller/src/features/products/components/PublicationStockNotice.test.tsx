@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProductApiVariant } from '../product.detail.api';
 import { PublicationStockNotice, PublicationStockPreview, PublicationStockSummary } from './PublicationStockNotice';
@@ -19,12 +19,37 @@ describe('Tồn dự kiến khi đăng bán', () => {
     render(<PublicationStockNotice variants={[variant('NEW', 20), variant('OLD', 8, false)]} />);
     const [first, old] = screen.getAllByRole('listitem');
     if (!first || !old) throw new Error('Expected both SKU rows');
-    expect(within(first).getByText('Tồn chung · mặc định lần đầu')).toBeTruthy();
-    expect(within(first).getByText('20 mỗi kênh')).toBeTruthy();
+    expect(within(first).getByText('Tồn chung')).toBeVisible();
+    expect(within(first).getByText('Mặc định lần đầu')).toBeVisible();
+    expect(first).toHaveTextContent(/20\s*mỗi kênh/);
     expect(within(old).getByText('Giữ chính sách hiện tại')).toBeTruthy();
-    expect(within(old).getByText('8 khả dụng online')).toBeTruthy();
-    expect(screen.getByText(/bán trùng/)).toBeTruthy();
-    expect(screen.getByText(/AI chưa đủ lịch sử/)).toBeTruthy();
+    expect(old).toHaveTextContent(/8\s*khả dụng online/);
+    expect(screen.getByText(/bán trùng/)).toBeVisible();
+    const help = screen.getByRole('button', { name: 'Cách tính tồn' });
+    expect(screen.getByText(/AI chưa đủ lịch sử/)).not.toBeVisible();
+    fireEvent.click(help);
+    expect(help).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText(/AI chưa đủ lịch sử/)).toBeVisible();
+    expect(screen.getByText(/giữ chỗ.*POS.*giữ lại online/)).toBeVisible();
+    fireEvent.click(help);
+    expect(help).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('keeps the low-stock warning across pages and clamps a shorter list', () => {
+    const rows = Array.from({ length: 6 }, (_, index) => variant(`SKU-${index}`, index === 5 ? 0 : 1200, false));
+    const view = render(<PublicationStockNotice variants={rows} />);
+    expect(screen.getAllByRole('listitem')).toHaveLength(5);
+    expect(screen.getByRole('status')).toHaveTextContent('1 SKU còn tối đa 1 sản phẩm');
+    expect(screen.getAllByText('1.200')).toHaveLength(5);
+    expect(screen.queryByText(/bán trùng/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Trang trước' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Trang sau' }));
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.getByText('SKU-5')).toBeVisible();
+    expect(screen.getByText('Chưa có hàng online')).toBeVisible();
+    view.rerender(<PublicationStockNotice variants={rows.slice(0, 1)} />);
+    expect(screen.getByText('SKU-0')).toBeVisible();
+    expect(screen.queryByRole('navigation')).toBeNull();
   });
 
   it('distinguishes low stock, zero and missing balances', () => {
@@ -50,8 +75,9 @@ it('refreshes the single-channel confirmation without keeping the previous SKU a
     publication_shared: true, default_shared: true, available_online: 20 }] })
     .mockRejectedValueOnce(new Error('offline'));
   const view = render(<PublicationStockPreview productId="a" />);
-  expect(await screen.findByText('20 mỗi kênh')).toBeTruthy();
+  expect(screen.getByRole('status')).toHaveTextContent('Đang kiểm tra tồn dự kiến');
+  expect(await screen.findByRole('listitem')).toHaveTextContent(/20\s*mỗi kênh/);
   view.rerender(<PublicationStockPreview productId="b" />);
-  expect(screen.queryByText('20 mỗi kênh')).toBeNull();
+  expect(screen.queryByRole('listitem')).toBeNull();
   expect(await screen.findByRole('alert')).toBeTruthy();
 });

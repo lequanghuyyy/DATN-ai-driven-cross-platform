@@ -38,8 +38,9 @@ it.each([['published', 'Ẩn khỏi kênh', 'unpublish'], ['unpublished', 'Đăn
     await waitFor(() => expect(check).toBeEnabled());
     fireEvent.click(check);
     fireEvent.click(await screen.findByRole('button', { name: /Xác nhận / }));
-    if (operation === 'publish') expect(await screen.findByText('20 mỗi kênh')).toBeInTheDocument();
-    else expect(screen.queryByText('20 mỗi kênh')).toBeNull();
+    const stock = { name: 'Tồn dự kiến khi đăng bán' };
+    if (operation === 'publish') expect(await screen.findByRole('region', stock)).toHaveTextContent(/20\s*mỗi kênh/);
+    else expect(screen.queryByRole('region', stock)).toBeNull();
     expect(api.queue).not.toHaveBeenCalled();
     fireEvent.click(await screen.findByRole('button', { name: 'Xác nhận' }));
     await waitFor(() => expect(api.queue).toHaveBeenCalledWith('p', { operation, confirm: true, expected_product_version: 2 }, expect.any(String)));
@@ -65,5 +66,15 @@ it.each([false, true])('checks a new draft without submitting it (blocked=%s)', 
   fireEvent.click(button);
   expect(await screen.findByText(blocked ? /AI-03 đang chặn/ : /kiểm tra từng SKU trên WooCommerce/)).toBeInTheDocument();
   expect(Boolean(screen.queryByRole('button', { name: /Xác nhận tạo bản nháp/i }))).toBe(!blocked);
+  expect(api.queue).not.toHaveBeenCalled();
+});
+
+it('distinguishes a failed image fetch from an ID conflict', async () => {
+  api.state.mockResolvedValueOnce({ publication_state: 'sync_failed', mapping_state: 'unmapped',
+    catalog_sync_state: 'sync_failed', last_error_code: 'PRODUCT_IMAGE_DOWNLOAD_FAILED',
+    channel_connected: true, product_write_enabled: true });
+  showProduct('sync_failed');
+  await screen.findByText(/WooCommerce không tải được ảnh sản phẩm/);
+  expect(screen.queryByText('Xung đột ID')).not.toBeInTheDocument();
   expect(api.queue).not.toHaveBeenCalled();
 });

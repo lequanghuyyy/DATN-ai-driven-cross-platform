@@ -143,6 +143,10 @@ const publicationIssueMessages: Record<string, string> = {
 };
 
 const publicationFailureMessages: Record<string, string> = {
+  MAPPING_CONFLICT: 'Chưa xác minh được liên kết SKU. Nếu Shopify đã có bản nháp, hãy giữ nguyên bản đó và kiểm tra lịch sử xử lý ảnh. Khi bạn gửi lại, OctoFlow sẽ kiểm tra bản nháp trước khi ghi.',
+  PRODUCT_MEDIA_PROCESSING: 'Shopify đã nhận sản phẩm và đang xử lý ảnh. Giữ nguyên bản nháp để OctoFlow xác minh ảnh và liên kết SKU khi thử lại.',
+  PRODUCT_MEDIA_CONFLICT: 'Ảnh trên Shopify không khớp với bản nháp đã gửi. Hãy đối chiếu ảnh và SKU trước khi tiếp tục.',
+  PRODUCT_MEDIA_FAILED: 'Shopify không xử lý được ảnh. Hãy kiểm tra ảnh trên bản nháp trước khi tiếp tục.',
   API_REJECTED: 'Shopify đã từ chối yêu cầu. Kiểm tra điều kiện trước khi gửi lại.',
   ALLOCATION_REBALANCING_TIMEOUT: 'Chưa xác minh được tồn kho sau 30 phút. Kiểm tra phân bổ tồn rồi thử ẩn lại.',
   PRODUCT_SET_METAFIELD_MISMATCH: 'Shopify từ chối mã định danh sản phẩm trong dữ liệu gửi lên.',

@@ -154,7 +154,7 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
       </> : null,
       presence: <>
         <ChannelHeading label="Hiện diện trên kênh" title="Đăng và đồng bộ" />
-        <PublicationStockNotice variants={apiProduct.variants} />
+        <PublicationStockNotice key={apiProduct.id} variants={apiProduct.variants} />
         <OperationDisclosure title="Shopify" reveal={liveChannels.shopify}>
           <ProductPublicationPanel productId={id} productVersion={apiProduct.productVersion} canWrite={canManageCatalog} channelCodeFilter="shopify" onHistory={openHistory} />
         </OperationDisclosure>
@@ -194,7 +194,7 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
         })() : null}
         <ProductCatalogEditor product={apiProduct} canWrite={canWrite} disabledReason={disabledReason} onUpdated={() => { showSuccess('Cập nhật sản phẩm thành công.'); page.revalidate(); }} />
         <ProductPriceEditor product={apiProduct} canWrite={canWrite} disabledReason={disabledReason} onUpdated={page.revalidate} />
-        <ProductMediaManager product={apiProduct} canWrite={canWrite} disabledReason={disabledReason} onUpdated={page.revalidate} />
+        <ProductMediaManager key={apiProduct.id} product={apiProduct} canWrite={canWrite} disabledReason={disabledReason} onUpdated={page.revalidate} />
       </div></PortalVisibilityProvider> : null}
       {visitedApiTabs.includes('operations') ? <PortalVisibilityProvider active={activeApiTab === 'operations'}><div id="api-product-panel-operations" role="tabpanel" aria-labelledby="api-product-tab-operations" hidden={activeApiTab !== 'operations'} className={activeApiTab === 'operations' ? 'grid gap-4' : undefined}>
         <Tabs items={operationTabs} value={operationTab} onValueChange={selectOperationTab} ariaLabel="Kênh bán & quản lý" idPrefix="product-operations" className="w-full sm:w-fit flex-wrap max-sm:[&>button]:grow max-sm:[&>button]:px-2" />

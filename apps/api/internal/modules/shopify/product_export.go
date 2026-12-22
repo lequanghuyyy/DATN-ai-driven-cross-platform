@@ -24,6 +24,8 @@ const maxShopifyProductVariants = 2048
 var productUUIDPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 type coreProductExport struct {
+	resumeMedia     bool
+	expectedDraftID string
 	ID              string
 	CoreID          string // Database identity; sandbox ID is a separate remote custom identifier.
 	Title           string
@@ -229,6 +231,10 @@ func (a *ShopifyAdapter) PushProduct(ctx context.Context, productID string) (Pro
 // PushProductVersion refuses an outdated durable job before contacting Shopify and verifies
 // that Core did not advance while the remote mutation was in flight.
 func (a *ShopifyAdapter) PushProductVersion(ctx context.Context, productID string, expectedVersion int64) (ProductPushResult, error) {
+	return a.pushProductVersion(ctx, productID, expectedVersion, "")
+}
+
+func (a *ShopifyAdapter) pushProductVersion(ctx context.Context, productID string, expectedVersion int64, jobID string) (ProductPushResult, error) {
 	if a == nil || !a.config.Enabled || a.client == nil || a.repo == nil {
 		return ProductPushResult{}, ErrShopifyNotConnected
 	}
@@ -260,6 +266,26 @@ func (a *ShopifyAdapter) PushProductVersion(ctx context.Context, productID strin
 	}
 	if expectedVersion > 0 && product.SyncVersion != expectedVersion {
 		return ProductPushResult{}, ErrProductSyncSuperseded
+	}
+	if jobID != "" && writegate.FirstDraft(ctx) {
+		// Attempt evidence survives a manual retry (attempt_count resets).
+		// Legacy processing receipts lack a GID. Require the exact media markers too.
+		err = a.repo.pool.QueryRow(ctx, `SELECT count(*)>0, COALESCE(max(e.evidence->>'media_draft_id'),'')
+			FROM channel_publication_evidence e
+			JOIN channel_publication_attempts t ON t.id=e.attempt_id
+			JOIN channel_publication_requests r ON r.id=t.request_id
+			WHERE r.shopify_product_sync_job_id=$1::uuid AND r.channel_id=$2::uuid
+				AND r.product_id=$3::uuid AND r.product_version=$4 AND r.operation IN ('draft','retry')
+				AND e.evidence_type='catalog_sync' AND e.evidence->>'connector'='shopify'
+				AND e.evidence->>'safe_error_code'='PRODUCT_MEDIA_PROCESSING'
+			HAVING count(DISTINCT e.evidence->>'media_draft_id')<=1`,
+			jobID, connection.ChannelID, product.ID, product.SyncVersion).Scan(&product.resumeMedia, &product.expectedDraftID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ProductPushResult{}, &ClientError{Code: "MAPPING_CONFLICT"}
+		}
+		if err != nil {
+			return ProductPushResult{}, err
+		}
 	}
 	shop, err := a.client.Shop(ctx)
 	if err != nil {

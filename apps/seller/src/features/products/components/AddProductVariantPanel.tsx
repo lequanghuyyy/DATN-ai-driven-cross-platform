@@ -115,7 +115,7 @@ export function AddProductVariantPanel({ productId, canWrite, disabledReason, on
         <p className="font-body text-caption text-graphite">Trọng lượng theo từng SKU. Kích thước còn trống có thể dùng thông số đóng gói chung khi đăng lên kênh.</p>
         <label className="grid gap-2 rounded-control border border-dashed border-outline-variant bg-surface-container-low p-4 font-body text-body-sm">Ảnh màu áo (không bắt buộc)
           <input ref={fileInput} type="file" accept={PRODUCT_IMAGE_ACCEPT} disabled={busy || !canWrite} onChange={(event) => { setFile(event.target.files?.[0] ?? null); setError(null); }} className="min-h-11 max-w-full text-caption file:mr-3 file:rounded-control file:border-0 file:bg-pure-white file:px-3 file:py-2 file:font-semibold" />
-          <span className="text-caption text-graphite">Ảnh dùng chung cho mọi size cùng màu. Để trống để dùng bộ ảnh màu đã có hoặc ảnh chung sản phẩm. JPG, PNG, WebP hoặc AVIF.</span>
+          <span className="text-caption text-graphite">Ảnh dùng chung cho mọi size cùng màu. Nếu màu này đã có ảnh, bạn có thể để trống. JPG, PNG, WebP hoặc AVIF.</span>
         </label>
         {error ? <p role="alert" className="font-body text-body-sm text-error">{error}</p> : null}
         {saved ? <p role="status" className="font-body text-body-sm text-badge-progress-text">Đã thêm {saved}; tồn kho hiện bằng 0.</p> : null}

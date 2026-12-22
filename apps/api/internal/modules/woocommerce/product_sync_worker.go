@@ -810,7 +810,7 @@ func (w *WooProductSyncWorker) imagePayload(ctx context.Context, product wooCore
 		if old, ok := byID[media.ID]; ok && old.ID > 0 {
 			result = append(result, map[string]any{"id": old.ID, "alt": marker})
 		} else {
-			imageURL, err := wooSignedMediaURL(w.Config.CallbackURL, w.Config.WebhookSecret, product.ID, media.ID, media.MimeType, time.Now().UTC().Add(wooMediaURLTTL))
+			imageURL, err := wooSignedMediaURL(wooMediaCallback(w.Config), w.Config.WebhookSecret, product.ID, media.ID, media.MimeType, time.Now().UTC().Add(wooMediaURLTTL))
 			if err != nil {
 				return nil, err
 			}
@@ -832,6 +832,15 @@ func (w *WooProductSyncWorker) imagePayload(ctx context.Context, product wooCore
 		}
 	}
 	return result, nil
+}
+
+// The bundled WordPress store can fetch signed media directly through its
+// narrowly scoped mu-plugin. Webhooks may still use a separate public tunnel.
+func wooMediaCallback(cfg config.WooCommerceConfig) string {
+	if cfg.AppEnvironment != "production" && strings.TrimRight(cfg.DevelopmentInternalURL, "/") == "http://wordpress" {
+		return "http://api:8080/api/v1/webhooks/woocommerce"
+	}
+	return cfg.CallbackURL
 }
 
 func wooSignedMediaURL(callbackURL, secret, productID, mediaID, mimeType string, expires time.Time) (string, error) {
@@ -1497,6 +1506,14 @@ func persistWooListings(ctx context.Context, tx pgx.Tx, job wooProductJob, produ
 	return nil
 }
 
+func wooRequestRejected(code string) bool {
+	switch code {
+	case "UPSTREAM_HTTP_ERROR", "PRODUCT_IMAGE_DOWNLOAD_FAILED", "PRODUCT_IMAGE_ID_INVALID", "PRODUCT_FIELDS_INVALID", "MEDIA_URL_UNAVAILABLE":
+		return true
+	}
+	return false
+}
+
 func (w *WooProductSyncWorker) finishError(ctx context.Context, job wooProductJob, cause error, forcedState string) error {
 	code := wooProductErrorCode(cause)
 	priceBlocked := code == "CORE_PRICE_MISSING" || code == "CORE_PRICE_INVALID" || code == "CURRENCY_MISMATCH"
@@ -1504,6 +1521,8 @@ func (w *WooProductSyncWorker) finishError(ctx context.Context, job wooProductJo
 	if state == "" {
 		if priceBlocked || writegate.IsBlocked(cause) {
 			state = "blocked"
+		} else if wooRequestRejected(code) {
+			state = "failed"
 		} else if wooProductErrorIsTransient(cause, code) && job.Attempt < wooProductSyncMaxAttempts {
 			state = "retrying"
 		} else if wooProductErrorIsTransient(cause, code) {
@@ -1576,7 +1595,9 @@ func (w *WooProductSyncWorker) finishError(ctx context.Context, job wooProductJo
 				CASE WHEN $12 IN ('EXISTING_STOCK_REQUIRES_REVIEW','PUBLISHED_PRODUCT_REQUIRES_REVIEW','PUBLISHED_LISTING_REQUIRES_REVIEW','PUBLISHED_LISTING_MAPPING_INCOMPLETE','INVENTORY_TRACKING_DRIFT','PUBLISH_READBACK_MISMATCH') THEN 'conflict' ELSE 'not_synced' END,$9,clock_timestamp())
 			ON CONFLICT(channel_id,product_id) DO UPDATE SET
 			publication_state=CASE WHEN $10 AND $12<>'PUBLISHED_PRODUCT_REQUIRES_REVIEW' THEN woocommerce_product_publications.publication_state ELSE EXCLUDED.publication_state END,
-			mapping_state=CASE WHEN $10 OR ($13 AND woocommerce_product_publications.remote_product_id IS NULL)
+			mapping_state=CASE WHEN $14 AND woocommerce_product_publications.remote_product_id IS NOT NULL
+				THEN woocommerce_product_publications.mapping_state
+				WHEN $10 OR ($13 AND woocommerce_product_publications.remote_product_id IS NULL)
 				THEN EXCLUDED.mapping_state ELSE woocommerce_product_publications.mapping_state END,
 			catalog_sync_state=EXCLUDED.catalog_sync_state,
 			inventory_activation_state=CASE WHEN $11 THEN EXCLUDED.inventory_activation_state ELSE woocommerce_product_publications.inventory_activation_state END,
@@ -1584,7 +1605,7 @@ func (w *WooProductSyncWorker) finishError(ctx context.Context, job wooProductJo
 				THEN 'conflict' ELSE woocommerce_product_publications.inventory_sync_state END,
 			last_error_code=EXCLUDED.last_error_code,updated_at=clock_timestamp()`, job.ChannelID, job.ProductID, remoteID, job.Version,
 			pubState, mappingState, catalogState, activation, code, job.Operation == string(WooProductPublish) || job.Operation == string(WooProductDraft),
-			job.Operation == string(WooProductInventoryActivate), code, priceBlocked); err != nil {
+			job.Operation == string(WooProductInventoryActivate), code, priceBlocked, wooRequestRejected(code)); err != nil {
 			return errors.Join(cause, err)
 		}
 	}

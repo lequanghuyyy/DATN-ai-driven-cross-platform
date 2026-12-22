@@ -99,7 +99,7 @@ type shopifyProductMediaSnapshot struct {
 
 // syncProductMedia only adds or associates media owned by Core. It never deletes or
 // reorders Shopify media, and uses a stable alt marker to recover after a lost response.
-func (c *APIClient) syncProductMedia(ctx context.Context, coreProductID, productID string, coreMedia []coreProductMediaExport, coreVariants []coreVariantExport) error {
+func (c *APIClient) syncProductMedia(ctx context.Context, coreProductID, productID string, coreMedia []coreProductMediaExport, coreVariants []coreVariantExport, resumeOnly bool) error {
 	if len(coreMedia) == 0 {
 		return nil
 	}
@@ -141,6 +141,9 @@ func (c *APIClient) syncProductMedia(ctx context.Context, coreProductID, product
 		if _, exists := remoteByMarker[coreProductMediaMarker(media)]; !exists {
 			missing = append(missing, media)
 		}
+	}
+	if len(missing) > 0 && resumeOnly {
+		return &ClientError{Code: "PRODUCT_MEDIA_CONFLICT"}
 	}
 	if len(missing) > 0 {
 		targets, err := c.createProductMediaTargets(ctx, missing)

@@ -280,7 +280,11 @@ func (c *APIClient) requestJSONAt(ctx context.Context, method string, segments [
 		return nil, &ClientError{Code: "REDIRECT_REJECTED", HTTPStatus: response.StatusCode}
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return nil, classifyStatus(response)
+		failure := classifyStatus(response)
+		if response.StatusCode == http.StatusBadRequest && len(segments) > 0 && segments[0] == "products" && (method == http.MethodPost || method == http.MethodPut) {
+			failure.Code = wooProductRejection(body)
+		}
+		return nil, failure
 	}
 	contentType := strings.ToLower(strings.TrimSpace(strings.Split(response.Header.Get("Content-Type"), ";")[0]))
 	if contentType != "application/json" && !strings.HasSuffix(contentType, "+json") {
@@ -473,6 +477,26 @@ func isSpecialUseAddress(ip net.IP) bool {
 		}
 	}
 	return false
+}
+
+// Only expose known codes. Woo messages can contain signed image URLs.
+func wooProductRejection(body []byte) string {
+	var response struct {
+		Code string `json:"code"`
+	}
+	if json.Unmarshal(body, &response) == nil {
+		switch response.Code {
+		case "woocommerce_product_image_upload_error", "woocommerce_rest_product_image_upload_error":
+			return "PRODUCT_IMAGE_DOWNLOAD_FAILED"
+		case "woocommerce_product_invalid_image_id":
+			return "PRODUCT_IMAGE_ID_INVALID"
+		case "product_invalid_sku", "woocommerce_rest_product_invalid_sku", "woocommerce_rest_product_not_created_duplicate_sku":
+			return "PRODUCT_SKU_CONFLICT"
+		case "rest_invalid_param", "rest_missing_callback_param":
+			return "PRODUCT_FIELDS_INVALID"
+		}
+	}
+	return "UPSTREAM_HTTP_ERROR"
 }
 
 func classifyStatus(response *http.Response) *ClientError {

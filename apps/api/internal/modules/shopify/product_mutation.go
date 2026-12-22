@@ -133,6 +133,16 @@ func (c *APIClient) SetProductObserved(ctx context.Context, product coreProductE
 	if err != nil {
 		return ProductPushResult{}, preflight, err
 	}
+	if writegate.FirstDraft(ctx) && product.resumeMedia {
+		draft := existingResponse.Product
+		if draft == nil || len(product.Media) == 0 || draft.Variants.PageInfo.HasNextPage ||
+			(product.expectedDraftID != "" && draft.ID != product.expectedDraftID) ||
+			!sameExportedProduct(product, "DRAFT", *draft) {
+			return ProductPushResult{}, preflight, &ClientError{Code: "MAPPING_CONFLICT"}
+		}
+		// Resume only the pending media step. Never replay productSet on a first draft.
+		return c.finishProductExport(ctx, product, draft, false, preflight)
+	}
 	if existingResponse.Product == nil {
 		for _, v := range product.Variants {
 			if err := c.checkNewSKU(ctx, v.SKU); err != nil {
@@ -204,14 +214,28 @@ func (c *APIClient) SetProductObserved(ctx context.Context, product coreProductE
 		readback.Product.ID != created.ID || !sameExportedProduct(product, shopifyStatus, *readback.Product) {
 		return ProductPushResult{}, observation, &ClientError{Code: "PRODUCT_READBACK_MISMATCH"}
 	}
+	return c.finishProductExport(ctx, product, readback.Product, existingResponse.Product == nil, observation)
+}
+
+type pendingDraftMedia struct {
+	*ClientError
+	productID string
+}
+
+func (e *pendingDraftMedia) Unwrap() error { return e.ClientError }
+
+func (c *APIClient) finishProductExport(ctx context.Context, product coreProductExport, remote *sandboxShopProduct, created bool, observation APIObservation) (ProductPushResult, APIObservation, error) {
 	if len(product.Media) > 0 {
-		if err := c.syncProductMedia(ctx, product.ID, readback.Product.ID, product.Media, product.Variants); err != nil {
+		if err := c.syncProductMedia(ctx, product.ID, remote.ID, product.Media, product.Variants, product.resumeMedia); err != nil {
+			if ce, ok := err.(*ClientError); ok && ce.Code == "PRODUCT_MEDIA_PROCESSING" && writegate.FirstDraft(ctx) {
+				err = &pendingDraftMedia{ce, remote.ID}
+			}
 			return ProductPushResult{}, observation, err
 		}
 	}
-	pushResult := ProductPushResult{ProductID: readback.Product.ID, CreatedNew: existingResponse.Product == nil, Title: readback.Product.Title,
-		Status: strings.ToUpper(readback.Product.Status), Variants: make([]ProductPushVariant, 0, len(readback.Product.Variants.Nodes))}
-	for _, variant := range readback.Product.Variants.Nodes {
+	pushResult := ProductPushResult{ProductID: remote.ID, CreatedNew: created, Title: remote.Title,
+		Status: strings.ToUpper(remote.Status), Variants: make([]ProductPushVariant, 0, len(remote.Variants.Nodes))}
+	for _, variant := range remote.Variants.Nodes {
 		item := ProductPushVariant{SKU: variant.SKU, VariantID: variant.ID,
 			InventoryItemID: variant.InventoryItem.ID, InventoryTracked: variant.InventoryItem.Tracked}
 		for _, level := range variant.InventoryItem.InventoryLevels.Nodes {
