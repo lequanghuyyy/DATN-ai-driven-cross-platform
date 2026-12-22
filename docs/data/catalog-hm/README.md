@@ -68,6 +68,12 @@ LEFT JOIN simulated_channel_inventory s ON s.listing_id=l.id
 ORDER BY h.sku,c.code;
 ```
 
+## Chạy chung với lịch sử H&M cũ trên máy phát triển
+
+Với database đã có đơn H&M từ trước khi tách kho demo, đặt `HM_LEGACY_HISTORY=true` trong `.env` cục bộ rồi chạy Compose với `compose.yaml` và `compose.ai03.yaml`. Mặc định tùy chọn này tắt. API yêu cầu `APP_ENV=development`, không có dấu kho demo chuyên dụng và các quyền ghi hoặc kích hoạt tồn ngoài hệ thống đều tắt. Giữ nguyên nhãn nguồn đơn khi xem báo cáo. Các chỉ số doanh thu và dự báo trên môi trường này có thể bao gồm doanh số mô phỏng.
+
+API kiểm tra mã SKU trên từng đơn lịch sử với dòng đơn và biến thể. Các đơn này phải có tham chiếu dạng `hmhist:YYYYMMDD:HM-…`, không gắn ID đơn hay ID kênh bên ngoài. Các kênh H&M thử nghiệm chỉ được ở môi trường mô phỏng. Chế độ này không cấp quyền bơm lịch sử, không bật các thao tác kho demo và không thay đổi quy trình phê duyệt AI03. Tạo nháp lần đầu vẫn phải qua kiểm tra trùng SKU và tài khoản của từng kênh. Muốn dùng tồn thật trên sàn, thực hiện đối soát và di chuyển như hướng dẫn dưới đây.
+
 ## Di chuyển và quay lui
 
 1. Trước thay đổi, dùng kết nối PostgreSQL đã xác nhận đúng môi trường. Sao lưu cục bộ vào nơi bảo mật ngoài Git. Ví dụ sau dùng các dịch vụ kết nối PostgreSQL do người vận hành thiết lập, không đưa mật khẩu vào dòng lệnh. Khôi phục thử vào DB rỗng mới, tắt connector và worker trong lúc kiểm tra.

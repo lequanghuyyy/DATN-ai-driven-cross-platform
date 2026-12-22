@@ -77,7 +77,7 @@ func run(args []string) error {
 	if cfg.Env == "production" && (action == "seed" || action == "seed-hm" || action == "seed-hm-history" || action == "seed-hm-stock" || action == "seed-channels" || action == "seed-ai-demo" || action == "reset-demo-stock") {
 		return errors.New("demo " + action + " is disabled in production")
 	}
-	if action == "up" || action == "status" || action == "version" {
+	if action == "up" || action == "status" || action == "version" || action == "down" {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		return runGoose(ctx, cfg, action)
@@ -253,6 +253,9 @@ func run(args []string) error {
 		fmt.Println("  web is environment=sandbox: no adapter holds a credential for it, so the")
 		fmt.Println("  dispatcher refuses the push rather than claiming a delivery it did not make.")
 		return nil
+	}
+	if action != "reset-demo-stock" {
+		return errors.New("unhandled database action")
 	}
 	if err = seed.ResetDemoStock(ctx, pool, cfg.Env); err != nil {
 		return err

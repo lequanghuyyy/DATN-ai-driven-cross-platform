@@ -89,8 +89,11 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	if err := seed.ValidateRuntime(signals, pool, hmDemo); err != nil {
+	if err := seed.ValidateServerRuntime(signals, pool, cfg, hmDemo); err != nil {
 		return err
+	}
+	if os.Getenv("HM_LEGACY_HISTORY") == "true" {
+		logger.Warn("Development data includes legacy H&M history. Reports and forecasts can include simulated sales. External inventory writes are disabled.")
 	}
 	// This worker owns only session/staging/audit state. Register reviewed read-only
 	// adapters here; sources without an adapter retain ADAPTER_NOT_READY.

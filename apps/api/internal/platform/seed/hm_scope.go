@@ -23,6 +23,51 @@ func DemoEnabled(c config.Config) (bool, error) {
 	}
 }
 
+// ValidateServerRuntime accepts an explicitly selected, pre-isolation development
+// catalogue. This does not enable demo routes, seeding or any connector rights.
+func ValidateServerRuntime(ctx context.Context, pool *pgxpool.Pool, c config.Config, demo bool) error {
+	switch os.Getenv("HM_LEGACY_HISTORY") {
+	case "", "false":
+		return ValidateRuntime(ctx, pool, demo)
+	case "true":
+		if c.Env != "development" || demo || c.DBName == "hm_demo" {
+			return errors.New("HM_LEGACY_HISTORY requires development outside the dedicated H&M demo")
+		}
+		if c.Shopify.WriteEnabled || c.Shopify.InventoryActivationEnabled || c.Ebay.InventoryWriteEnabled ||
+			c.Lazada.InventoryWriteEnabled || c.Tiki.InventoryWriteEnabled || c.WooCommerce.InventoryWriteEnabled {
+			return errors.New("HM_LEGACY_HISTORY requires external inventory writes and activation to be disabled")
+		}
+	default:
+		return errors.New("invalid HM_LEGACY_HISTORY")
+	}
+	var valid bool
+	err := pool.QueryRow(ctx, `SELECT current_database() <> 'hm_demo'
+		AND NOT EXISTS (SELECT FROM hm_demo_scope)
+		AND NOT EXISTS (SELECT FROM hm_demo_batches)
+		AND NOT EXISTS (SELECT FROM hm_demo_order_batches)
+		AND NOT EXISTS (SELECT FROM channels WHERE code IN ('hm-history','hm-demo-a','hm-demo-b')
+			AND environment <> 'simulated')
+		AND NOT EXISTS (
+			SELECT FROM orders o
+			WHERE (o.reference LIKE 'hmhist:%' OR o.reference LIKE 'hmsim:%'
+				OR o.channel_code IN ('hm-history','hm-demo-a','hm-demo-b'))
+			AND (o.channel_id IS NULL AND o.external_id IS NULL
+				AND o.channel_code IN ('hm-history','hm-demo-a','hm-demo-b')
+				AND o.reference ~ '^hmhist:[0-9]{8}:HM-[^:]+$'
+				AND 1 = (SELECT count(*) FROM order_items i WHERE i.order_id=o.id)
+				AND EXISTS (SELECT FROM order_items i JOIN product_variants v ON v.id=i.variant_id
+					WHERE i.order_id=o.id AND i.sku=v.sku AND i.sku=split_part(o.reference,':',3))
+			) IS NOT TRUE
+		)`).Scan(&valid)
+	if err != nil {
+		return fmt.Errorf("check legacy H&M history: %w", err)
+	}
+	if !valid {
+		return errors.New("incompatible legacy H&M history or demo markers, check data origin before starting")
+	}
+	return nil
+}
+
 // Verify the marker even when HM_DEMO was omitted. A demo backup must never
 // silently become the data source for production workers, metrics or forecasts.
 func ValidateRuntime(ctx context.Context, pool *pgxpool.Pool, demo bool) error {

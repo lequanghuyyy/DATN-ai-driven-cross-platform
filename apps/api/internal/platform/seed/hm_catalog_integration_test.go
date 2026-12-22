@@ -4,11 +4,53 @@ package seed_test
 
 import (
 	"context"
+	"testing"
+
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/seed"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/testdb"
-	"testing"
 )
+
+func TestLegacyHistoryDevelopmentOnly(t *testing.T) {
+	d := testdb.New(t)
+	ctx := context.Background()
+	cfg := config.Config{Env: "development", DBName: "scratch"}
+	if _, _, err := seed.ApplyHM(ctx, d.Pool, "test"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := d.Pool.Exec(ctx, `
+		WITH v AS (SELECT id,sku FROM product_variants WHERE sku LIKE 'HM-%' LIMIT 1),
+		o AS (INSERT INTO orders(reference,channel_code,item_count,total_minor)
+			SELECT 'hmhist:20261201:'||sku,'hm-demo-a',1,100 FROM v RETURNING id)
+		INSERT INTO order_items(order_id,variant_id,reservation_id,sku,name,quantity,unit_price_minor)
+		SELECT o.id,v.id,gen_random_uuid(),v.sku,'Legacy',1,100 FROM o CROSS JOIN v`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(allowed bool, demo bool) {
+		t.Helper()
+		err := seed.ValidateServerRuntime(ctx, d.Pool, cfg, demo)
+		if (err == nil) != allowed {
+			t.Fatalf("want allowed=%v, got %v", allowed, err)
+		}
+	}
+	t.Setenv("HM_LEGACY_HISTORY", "false")
+	check(false, false)
+	t.Setenv("HM_LEGACY_HISTORY", "true")
+	check(true, false)
+	check(false, true)
+	cfg.Env = "production"
+	check(false, false)
+	cfg.Env = "development"
+	cfg.Lazada.InventoryWriteEnabled = true
+	check(false, false)
+	cfg.Lazada.InventoryWriteEnabled = false
+	if _, err = d.Pool.Exec(ctx, "UPDATE orders SET reference='hmhist:20261201:HM-WRONG'"); err != nil {
+		t.Fatal(err)
+	}
+	check(false, false)
+}
 
 func TestCanonicalHMAndLegacyIsolation(t *testing.T) {
 	d := testdb.New(t)
