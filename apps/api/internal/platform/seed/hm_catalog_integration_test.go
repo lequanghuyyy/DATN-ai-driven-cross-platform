@@ -45,6 +45,11 @@ func TestLegacyHistoryDevelopmentOnly(t *testing.T) {
 	cfg.Env = "development"
 	cfg.Lazada.InventoryWriteEnabled = true
 	check(false, false)
+	cfg.InventorySyncMode = "eda"
+	check(true, false)
+	cfg.OrderLoadEnabled = true
+	check(false, false)
+	cfg.OrderLoadEnabled = false
 	cfg.Lazada.InventoryWriteEnabled = false
 	if _, err = d.Pool.Exec(ctx, "UPDATE orders SET reference='hmhist:20261201:HM-WRONG'"); err != nil {
 		t.Fatal(err)

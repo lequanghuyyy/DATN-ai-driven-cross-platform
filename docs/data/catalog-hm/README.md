@@ -70,7 +70,11 @@ ORDER BY h.sku,c.code;
 
 ## Chạy chung với lịch sử H&M cũ trên máy phát triển
 
-Với database đã có đơn H&M từ trước khi tách kho demo, đặt `HM_LEGACY_HISTORY=true` trong `.env` cục bộ rồi chạy Compose với `compose.yaml` và `compose.ai03.yaml`. Mặc định tùy chọn này tắt. API yêu cầu `APP_ENV=development`, không có dấu kho demo chuyên dụng và các quyền ghi hoặc kích hoạt tồn ngoài hệ thống đều tắt. Giữ nguyên nhãn nguồn đơn khi xem báo cáo. Các chỉ số doanh thu và dự báo trên môi trường này có thể bao gồm doanh số mô phỏng.
+Với database đã có đơn H&M từ trước khi tách kho demo, đặt `HM_LEGACY_HISTORY=true` trong `.env` cục bộ rồi chạy Compose với `compose.yaml` và `compose.ai03.yaml`. Mặc định tùy chọn này tắt. API yêu cầu `APP_ENV=development` và không có dấu kho demo chuyên dụng. Các chỉ số doanh thu và dự báo có thể bao gồm doanh số mô phỏng.
+
+Để đẩy tồn khi đăng mới, đặt `INVENTORY_SYNC_MODE=eda`, `ORDER_LOAD_ENABLED=false` và bật quyền `*_INVENTORY_WRITE_ENABLED` cho từng kênh đã kết nối. Với Shopify Dev Store, cấu hình địa điểm, quyền ghi sản phẩm, tạo ấn phẩm, kích hoạt tồn và `SHOPIFY_SANDBOX_ALLOW_WRITES`. Có thể giữ `SHOPIFY_WRITE_ENABLED=false` khi chỉ cần ghi tồn bằng `SHOPIFY_INVENTORY_WRITE_ENABLED=true`. Kiểm tra số lượng bán được trước khi đăng, đặc biệt khi số dư ban đầu được tạo từ dữ liệu mẫu. Hệ thống không tự xác minh được tồn vật lý.
+
+Trong chế độ này, API khóa đường bơm đơn mô phỏng. Chỉ sau khi xác nhận đăng bán thành công, hệ thống mới ghi nhận SKU trong `verified_stock_publications` cùng phiên bản tồn. Tạo nháp và quét danh mục không mở quyền đồng bộ. Khi chuyển một SKU chỉ có trên hai kênh H&M thử nghiệm sang bán lần đầu, hệ thống ngừng phân bổ cho hai kênh này và giữ lịch sử. Tồn chung được tính sau khi trừ hàng giữ chỗ, mức dự phòng, phần dành riêng cho POS và phần giữ trực tuyến. Các lần đồng bộ sau vẫn tuân theo quyết định chia tồn đã được duyệt. SKU cũ chưa có lần đăng được xác nhận kể từ migration 158 không tự phát lại các yêu cầu ghi tồn trước đây.
 
 API kiểm tra mã SKU trên từng đơn lịch sử với dòng đơn và biến thể. Các đơn này phải có tham chiếu dạng `hmhist:YYYYMMDD:HM-…`, không gắn ID đơn hay ID kênh bên ngoài. Các kênh H&M thử nghiệm chỉ được ở môi trường mô phỏng. Chế độ này không cấp quyền bơm lịch sử, không bật các thao tác kho demo và không thay đổi quy trình phê duyệt AI03. Tạo nháp lần đầu vẫn phải qua kiểm tra trùng SKU và tài khoản của từng kênh. Muốn dùng tồn thật trên sàn, thực hiện đối soát và di chuyển như hướng dẫn dưới đây.
 

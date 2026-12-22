@@ -457,7 +457,10 @@ func (s *Service) loadVariantListings(ctx context.Context, variantID string) ([]
 		COALESCE(l.listed,false),COALESCE(l.allocation_state,'excluded'),COALESCE(l.quantity_basis,''),
 		COALESCE(l.external_product_id,''),COALESCE(l.external_offer_id,''),COALESCE(l.external_listing_id,''),
 		(l.external_verified_at IS NOT NULL),COALESCE(c.status,'')='connected',l.target_quantity
-		FROM channel_listings l JOIN channels c ON c.id=l.channel_id WHERE l.variant_id=$1::uuid ORDER BY c.code,l.id`, variantID)
+		FROM channel_listings l JOIN channels c ON c.id=l.channel_id WHERE l.variant_id=$1::uuid
+		AND NOT (c.environment='simulated' AND c.code IN ('hm-demo-a','hm-demo-b')
+			AND legacy_hm_first_publication(l.variant_id,NULL))
+		ORDER BY c.code,l.id`, variantID)
 	if err != nil {
 		return nil, err
 	}

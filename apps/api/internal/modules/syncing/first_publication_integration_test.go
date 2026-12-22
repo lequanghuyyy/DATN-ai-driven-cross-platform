@@ -7,7 +7,80 @@ import (
 	"testing"
 
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/seed"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/testdb"
 )
+
+func TestLegacyFirstExternalPublication(t *testing.T) {
+	f := &smFixture{db: testdb.New(t)}
+	ctx := context.Background()
+	db := f.db.Pool
+	const sku = "HM-EXAMPLE-BLUE"
+	if err := seed.Apply(ctx, db, "test"); err != nil {
+		t.Fatal(err)
+	}
+	smExec(t, f.db, "UPDATE product_variants SET sku=$2 WHERE id=$1", smVariant, sku)
+	smExec(t, f.db, "INSERT INTO shops (id,name,currency) VALUES ($1,'Legacy Shop','VND')", smShop)
+	smExec(t, f.db, `INSERT INTO channels(id,shop_id,code,name,type,environment,status) VALUES
+		($1,$3,'shopify','Shopify','marketplace','sandbox','connected'),
+		($2,$3,'hm-demo-a','H&M Demo A','marketplace','simulated','connected')`, smShopify, smEbay, smShop)
+	smExec(t, f.db, `INSERT INTO channel_listings (channel_id,variant_id,external_sku,external_product_id,external_variant_id,external_verified_at,quantity_basis,listed,allocation_state)
+		VALUES ($1,$3,$4,'p1','v1',clock_timestamp(),'ats',false,'excluded'),
+		($2,$3,$4,'p2','v2',clock_timestamp(),'ats',true,'participating')`, smShopify, smEbay, smVariant, sku)
+	var listing string
+	if err := db.QueryRow(ctx, "SELECT id::text FROM channel_listings WHERE channel_id=$1", smShopify).Scan(&listing); err != nil {
+		t.Fatal(err)
+	}
+	var def bool
+	var ver int64
+	if err := db.QueryRow(ctx, "SELECT default_shared,core_version FROM variant_publication_stock WHERE variant_id=$1", smVariant).Scan(&def, &ver); err != nil || !def {
+		t.Fatal("simulator suppressed first publication preview", err)
+	}
+	smExec(t, f.db, "UPDATE channel_listings SET listed=true,allocation_state='joining' WHERE channel_id=$1", smShopify)
+	router := NewAdapterRouter(db, nil, nil, nil)
+	router.RequireVerifiedPublication()
+	req := PushRequest{ChannelID: smShopify, ListingID: listing, VariantID: smVariant, Version: ver}
+	if router.checkPublication(ctx, req) == nil {
+		t.Fatal("old work became eligible")
+	}
+	publish := func(verified bool, id string) {
+		t.Helper()
+		tx, err := db.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(ctx)
+		if err := outbox.RecordMembershipChange(ctx, tx, outbox.MembershipChange{
+			Published: verified, ChannelID: smShopify, VariantID: smVariant, SKU: sku, Operation: outbox.OpListed,
+			Source: outbox.SourceChannel, CorrelationID: id}); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	publish(true, smShopify)
+	publish(true, smShopify)
+	if err := router.checkPublication(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	if f.mode(t) != StockModeShared {
+		t.Fatal("expected shared after simulator handoff")
+	}
+	var n int
+	if err := db.QueryRow(ctx, "SELECT count(*) FROM channel_listings WHERE variant_id=$1 AND listed", smVariant).Scan(&n); err != nil || n != 1 {
+		t.Fatal("unexpected active listings", n, err)
+	}
+	req.Version++
+	if router.checkPublication(ctx, req) == nil {
+		t.Fatal("mismatched stock version allowed")
+	}
+	req.Version--
+	smExec(t, f.db, "UPDATE channel_listings SET listed=true,allocation_state='participating' WHERE channel_id=$1", smEbay)
+	if router.checkPublication(ctx, req) == nil {
+		t.Fatal("simulated and external stock mixed")
+	}
+}
 
 // A real membership event must suffice. No manual preview, start or change of mode.
 func TestFirstPublicationAutomaticShared(t *testing.T) {

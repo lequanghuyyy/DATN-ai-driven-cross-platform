@@ -92,8 +92,9 @@ func run(logger *slog.Logger) error {
 	if err := seed.ValidateServerRuntime(signals, pool, cfg, hmDemo); err != nil {
 		return err
 	}
+	legacyStock := seed.LegacyStockWrites(cfg)
 	if os.Getenv("HM_LEGACY_HISTORY") == "true" {
-		logger.Warn("Development data includes legacy H&M history. Reports and forecasts can include simulated sales. External inventory writes are disabled.")
+		logger.Warn("Development reports and forecasts include legacy H&M history", "verified_publication_writes", legacyStock)
 	}
 	// This worker owns only session/staging/audit state. Register reviewed read-only
 	// adapters here; sources without an adapter retain ADAPTER_NOT_READY.
@@ -137,7 +138,7 @@ func run(logger *slog.Logger) error {
 		catalog := onboarding.NewCatalogService(pool, readers)
 		catalog.Images = safeimage.New(cfg.OnboardingImageHosts)
 		controller, controlErr := onboarding.NewCheckoutController(os.Getenv("ONBOARDING_CHECKOUT_ORIGIN"), os.Getenv("ONBOARDING_CHECKOUT_KEY"), map[string]bool{
-			"shopify":     cfg.Shopify.Enabled && cfg.Shopify.WriteEnabled && cfg.Shopify.InventoryActivationEnabled && (cfg.Shopify.Environment == "production" || cfg.Shopify.SandboxAllowWrites),
+			"shopify":     cfg.Shopify.Enabled && cfg.Shopify.CanWriteInventory() && cfg.Shopify.InventoryActivationEnabled && (cfg.Shopify.Environment == "production" || cfg.Shopify.SandboxAllowWrites),
 			"woocommerce": cfg.WooCommerce.Enabled && cfg.WooCommerce.InventoryWriteEnabled && cfg.WooCommerce.OrderImportEnabled,
 			"lazada":      cfg.Lazada.Enabled && cfg.Lazada.WriteEnabled && cfg.Lazada.InventoryWriteEnabled,
 		})
@@ -203,11 +204,11 @@ func run(logger *slog.Logger) error {
 	channelRepository := channels.NewRepository(pool).WithRuntimeFeatures(channels.RuntimeFeatures{
 		ShopifyProductWrite:       cfg.Shopify.Enabled && cfg.Shopify.ProductWriteEnabled,
 		ShopifyPublicationWrite:   cfg.Shopify.Enabled && cfg.Shopify.PublicationWriteEnabled,
-		ShopifyInventoryWrite:     cfg.Shopify.Enabled && cfg.Shopify.WriteEnabled,
+		ShopifyInventoryWrite:     cfg.Shopify.Enabled && cfg.Shopify.CanWriteInventory(),
 		ShopifyOrderPolling:       cfg.Shopify.Enabled,
 		ShopifyFulfillmentWrite:   cfg.Shopify.Enabled && cfg.Shopify.WriteEnabled && cfg.Env != "production",
 		ShopifyLocationGID:        cfg.Shopify.LocationGID,
-		SimulatorInventoryWrite:   cfg.InventorySyncMode == "eda" && cfg.SyncInterval > 0 && cfg.Env != "production",
+		SimulatorInventoryWrite:   !legacyStock && cfg.InventorySyncMode == "eda" && cfg.SyncInterval > 0 && cfg.Env != "production",
 		EbayProductWrite:          cfg.Ebay.Enabled && cfg.Ebay.ProductPublishEnabled && cfg.Env != "production",
 		EbayInventoryWrite:        cfg.Ebay.Enabled && cfg.Ebay.InventoryWriteEnabled && cfg.Env != "production",
 		EbayOrderPolling:          cfg.Ebay.Enabled && cfg.Env != "production",
@@ -564,7 +565,7 @@ func run(logger *slog.Logger) error {
 	// allocation policy; eBay writes remain disabled unless the Sandbox feature flag and all
 	// seller, scope, mapping, freshness, and read-back gates pass.
 	var simulator *syncing.Simulator
-	if cfg.InventorySyncMode != "disabled" || cfg.ReconciliationEnabled {
+	if !legacyStock && (cfg.InventorySyncMode != "disabled" || cfg.ReconciliationEnabled) {
 		simulator = syncing.NewSimulator(pool)
 		if cfg.Env != "production" {
 			deps.Simulator = simulator
@@ -576,7 +577,7 @@ func run(logger *slog.Logger) error {
 	channelAdapters := make(map[string]syncing.AdapterPair, 3)
 	if cfg.Shopify.Enabled {
 		channelAdapters["shopify"] = syncing.AdapterPair{Environment: "sandbox", Deliverer: shopifyAdapter, Reader: shopifyAdapter,
-			InventoryWriteEnabled: cfg.Shopify.WriteEnabled && cfg.Env != "production"}
+			InventoryWriteEnabled: cfg.Shopify.CanWriteInventory() && cfg.Env != "production"}
 	}
 	if cfg.Ebay.Enabled {
 		channelAdapters["ebay"] = syncing.AdapterPair{Environment: "sandbox", Deliverer: ebayInventoryAdapter, Reader: ebayInventoryAdapter,
@@ -600,8 +601,12 @@ func run(logger *slog.Logger) error {
 		if len(channelAdapters) == 0 && activeSimulator == nil {
 			return nil
 		}
-		return syncing.NewAdapterRouterWithInventoryWritePolicy(pool, activeSimulator, activeSimulator,
+		router := syncing.NewAdapterRouterWithInventoryWritePolicy(pool, activeSimulator, activeSimulator,
 			activeSimulator != nil && cfg.Env != "production", channelAdapters)
+		if legacyStock {
+			router.RequireVerifiedPublication()
+		}
+		return router
 	}
 	if resolver := newAdapterRouter(simulator); resolver != nil {
 		delivery, stockReader = resolver, resolver

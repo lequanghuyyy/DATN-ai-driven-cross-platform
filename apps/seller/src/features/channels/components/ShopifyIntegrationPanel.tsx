@@ -123,7 +123,7 @@ export function ShopifyIntegrationPanel({ canManage, channelId, onUpdated, statu
           {showMappingImport ? <Button size="sm" variant="secondary" loading={busy === 'import'} disabled={busy !== null || !status?.connected || !status.location_configured} onClick={() => void run('import')}>Đọc và ghép SKU</Button> : null}
           <Button size="sm" variant="secondary" loading={busy === 'orders'} disabled={busy !== null || !status?.connected || !status.order_polling_enabled} onClick={() => void run('orders')}>Đối soát đơn Shopify</Button>
         </> : <p className="font-body text-caption text-graphite">Thao tác kết nối và ghép SKU dành cho quản trị viên.</p>}
-        <span className="font-body text-caption text-graphite">Cờ ghi tồn kho backend: {status?.write_enabled ? 'được bật' : 'đang tắt'}</span>
+        <span className="font-body text-caption text-graphite">{(status?.inventory_write_configured ?? status?.write_enabled) ? 'Đã bật ghi tồn kho' : 'Đang tắt ghi tồn kho'}</span>
         <span className="font-body text-caption text-graphite">Cờ ghi sản phẩm backend: {status?.product_write_enabled ? 'được bật' : 'đang tắt'}</span>
       </div>
       {importIssues.length > 0 ? <div className="grid gap-2 rounded-control border border-outline-variant/60 p-3" aria-label="Kết quả cần xử lý">

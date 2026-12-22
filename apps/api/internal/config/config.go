@@ -95,6 +95,7 @@ type ShopifyConfig struct {
 	APIVersion                 string
 	RequestedScopes            []string
 	WriteEnabled               bool
+	InventoryWriteEnabled      bool
 	ProductWriteEnabled        bool
 	PublicationWriteEnabled    bool
 	InventoryActivationEnabled bool
@@ -587,6 +588,10 @@ func parseShopifyConfig(get func(string) string, appEnv string) (ShopifyConfig, 
 	if err != nil {
 		return c, fmt.Errorf("SHOPIFY_WRITE_ENABLED must be true or false")
 	}
+	c.InventoryWriteEnabled, err = parseBool(value("SHOPIFY_INVENTORY_WRITE_ENABLED", "false"))
+	if err != nil {
+		return c, fmt.Errorf("SHOPIFY_INVENTORY_WRITE_ENABLED must be true or false")
+	}
 	c.ProductWriteEnabled, err = parseBool(value("SHOPIFY_PRODUCT_WRITE_ENABLED", "false"))
 	if err != nil {
 		return c, fmt.Errorf("SHOPIFY_PRODUCT_WRITE_ENABLED must be true or false")
@@ -626,6 +631,9 @@ func parseShopifyConfig(get func(string) string, appEnv string) (ShopifyConfig, 
 	if c.WriteEnabled && !c.Enabled {
 		return c, fmt.Errorf("SHOPIFY_WRITE_ENABLED requires SHOPIFY_ENABLED=true")
 	}
+	if c.InventoryWriteEnabled && !c.Enabled {
+		return c, fmt.Errorf("SHOPIFY_INVENTORY_WRITE_ENABLED requires SHOPIFY_ENABLED=true")
+	}
 	if c.ProductWriteEnabled && !c.Enabled {
 		return c, fmt.Errorf("SHOPIFY_PRODUCT_WRITE_ENABLED requires SHOPIFY_ENABLED=true")
 	}
@@ -635,13 +643,13 @@ func parseShopifyConfig(get func(string) string, appEnv string) (ShopifyConfig, 
 	if c.InventoryActivationEnabled && (!c.Enabled || !c.ProductWriteEnabled) {
 		return c, fmt.Errorf("SHOPIFY_INVENTORY_ACTIVATION_ENABLED requires Shopify and product writes to be enabled")
 	}
-	if c.InventoryActivationEnabled && !c.WriteEnabled {
-		return c, fmt.Errorf("SHOPIFY_INVENTORY_ACTIVATION_ENABLED requires SHOPIFY_WRITE_ENABLED so published listings can receive allocated ATS")
+	if c.InventoryActivationEnabled && !c.CanWriteInventory() {
+		return c, fmt.Errorf("SHOPIFY_INVENTORY_ACTIVATION_ENABLED requires SHOPIFY_INVENTORY_WRITE_ENABLED or SHOPIFY_WRITE_ENABLED")
 	}
 	if c.SandboxAllowWrites && (!c.Enabled || (appEnv != "development" && appEnv != "test")) {
 		return c, fmt.Errorf("SHOPIFY_SANDBOX_ALLOW_WRITES requires Shopify enabled in a non-production environment")
 	}
-	if (c.WriteEnabled || c.InventoryActivationEnabled) && c.LocationGID == "" {
+	if c.CanWriteInventory() && c.LocationGID == "" {
 		return c, fmt.Errorf("SHOPIFY_LOCATION_GID is required when Shopify writes are enabled")
 	}
 	if c.Enabled {
@@ -653,6 +661,12 @@ func parseShopifyConfig(get func(string) string, appEnv string) (ShopifyConfig, 
 		}
 	}
 	return c, nil
+}
+
+// The original write switch also enables fulfillment. Inventory-only shops
+// must not start the order progress worker or gain fulfillment permissions.
+func (c ShopifyConfig) CanWriteInventory() bool {
+	return c.WriteEnabled || c.InventoryWriteEnabled
 }
 
 func parseScopeList(raw string) []string {

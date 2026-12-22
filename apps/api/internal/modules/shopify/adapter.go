@@ -67,7 +67,7 @@ func (a *ShopifyAdapter) verifyAndRegister(ctx context.Context, allowRegister bo
 		a.recordFailure(ctx, err)
 		return err
 	}
-	if a.config.WriteEnabled {
+	if a.config.CanWriteInventory() {
 		if err := a.client.requireScopes(ctx, "write_inventory"); err != nil {
 			a.recordFailure(ctx, err)
 			return err
@@ -374,8 +374,8 @@ func (a *ShopifyAdapter) Push(ctx context.Context, req syncing.PushRequest) (syn
 	if _, err := a.Channel(ctx, req.ChannelID); err != nil {
 		return blockedEvidenceResult("CHANNEL_UNAVAILABLE"), err
 	}
-	if !a.config.WriteEnabled {
-		return blockedEvidenceResult("WRITE_DISABLED"), &syncing.RefusedError{Channel: "shopify", Reason: "SHOPIFY_WRITE_ENABLED is false; inventory was not changed"}
+	if !a.config.CanWriteInventory() {
+		return blockedEvidenceResult("WRITE_DISABLED"), &syncing.RefusedError{Channel: "shopify", Reason: "Shopify inventory writes are disabled"}
 	}
 	record, err := a.repo.Listing(ctx, req.ListingID)
 	if err != nil {

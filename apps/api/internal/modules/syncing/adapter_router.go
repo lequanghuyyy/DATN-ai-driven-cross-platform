@@ -57,9 +57,45 @@ type RepairPolicyResolver interface {
 }
 
 type AdapterRouter struct {
-	lookup    AdapterIdentityLookup
-	simulator AdapterPair
-	adapters  map[string]AdapterPair
+	lookup             AdapterIdentityLookup
+	simulator          AdapterPair
+	adapters           map[string]AdapterPair
+	requirePublication bool
+}
+
+// RequireVerifiedPublication is set during wiring, before any worker starts.
+// A store with imported sales must not replay pre-existing jobs on startup.
+func (r *AdapterRouter) RequireVerifiedPublication() {
+	r.requirePublication = true
+	r.simulator = AdapterPair{}
+}
+
+func (r *AdapterRouter) checkPublication(ctx context.Context, req PushRequest) error {
+	lookup, ok := r.lookup.(databaseAdapterLookup)
+	if !ok || lookup.pool == nil {
+		return ErrUnavailable
+	}
+	var verified bool
+	err := lookup.pool.QueryRow(ctx, `SELECT EXISTS (
+		SELECT FROM verified_stock_publications p
+		JOIN channel_listings l ON l.variant_id=p.variant_id
+		JOIN channels c ON c.id=l.channel_id
+		JOIN inventory_balances b ON b.variant_id=p.variant_id
+		WHERE l.id=$1 AND l.channel_id=$2 AND l.variant_id=$3
+		  AND c.status='connected' AND c.environment<>'simulated'
+		  AND l.listed AND l.allocation_state IN ('joining','participating','leaving')
+		  AND p.core_version<=$4 AND b.version=$4
+		  AND NOT EXISTS (SELECT FROM channel_listings other JOIN channels sim ON sim.id=other.channel_id
+			WHERE other.variant_id=p.variant_id AND sim.environment='simulated'
+			  AND other.listed AND other.allocation_state<>'excluded')
+	)`, req.ListingID, req.ChannelID, req.VariantID, req.Version).Scan(&verified)
+	if err != nil {
+		return err
+	}
+	if !verified {
+		return &RefusedError{Reason: "inventory requires a verified publication and current stock outside simulation"}
+	}
+	return nil
 }
 
 func NewAdapterRouter(pool *pgxpool.Pool, simulator Deliverer, simulatedReader StockReader, adapters map[string]AdapterPair) *AdapterRouter {
@@ -125,6 +161,11 @@ func (r *AdapterRouter) Push(ctx context.Context, request PushRequest) (PushResu
 	pair, code, err := r.pair(ctx, request.ChannelID)
 	if err != nil {
 		return PushResult{}, err
+	}
+	if r.requirePublication {
+		if err := r.checkPublication(ctx, request); err != nil {
+			return PushResult{}, err
+		}
 	}
 	resolved, err := pair.Deliverer.Channel(ctx, request.ChannelID)
 	if err != nil {

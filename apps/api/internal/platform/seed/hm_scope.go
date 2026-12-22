@@ -33,9 +33,8 @@ func ValidateServerRuntime(ctx context.Context, pool *pgxpool.Pool, c config.Con
 		if c.Env != "development" || demo || c.DBName == "hm_demo" {
 			return errors.New("HM_LEGACY_HISTORY requires development outside the dedicated H&M demo")
 		}
-		if c.Shopify.WriteEnabled || c.Shopify.InventoryActivationEnabled || c.Ebay.InventoryWriteEnabled ||
-			c.Lazada.InventoryWriteEnabled || c.Tiki.InventoryWriteEnabled || c.WooCommerce.InventoryWriteEnabled {
-			return errors.New("HM_LEGACY_HISTORY requires external inventory writes and activation to be disabled")
+		if LegacyStockWrites(c) && (c.OrderLoadEnabled || c.InventorySyncMode != "eda") {
+			return errors.New("legacy stock publication requires ORDER_LOAD_ENABLED=false and INVENTORY_SYNC_MODE=eda")
 		}
 	default:
 		return errors.New("invalid HM_LEGACY_HISTORY")
@@ -66,6 +65,13 @@ func ValidateServerRuntime(ctx context.Context, pool *pgxpool.Pool, c config.Con
 		return errors.New("incompatible legacy H&M history or demo markers, check data origin before starting")
 	}
 	return nil
+}
+
+// LegacyStockWrites limits the mixed development stack to verified publications.
+func LegacyStockWrites(c config.Config) bool {
+	return os.Getenv("HM_LEGACY_HISTORY") == "true" && (c.Shopify.CanWriteInventory() ||
+		c.Ebay.InventoryWriteEnabled || c.Lazada.InventoryWriteEnabled || c.Tiki.InventoryWriteEnabled ||
+		c.WooCommerce.InventoryWriteEnabled)
 }
 
 // Verify the marker even when HM_DEMO was omitted. A demo backup must never

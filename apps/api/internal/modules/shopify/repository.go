@@ -275,7 +275,7 @@ func (r *Repository) Status(ctx context.Context, cfg config.ShopifyConfig) (Stat
 		ConnectorConfigured:      cfg.Enabled && strings.TrimSpace(cfg.ShopDomain) != "" && cfg.ClientID != "" && cfg.ClientSecret != "",
 		ProductWriteEnabled:      cfg.ProductWriteEnabled,
 		ProductSyncConfigured:    cfg.Enabled && cfg.ProductWriteEnabled && strings.TrimSpace(cfg.ShopDomain) != "" && cfg.ClientID != "" && cfg.ClientSecret != "",
-		InventoryWriteConfigured: cfg.Enabled && cfg.WriteEnabled && cfg.LocationGID != "",
+		InventoryWriteConfigured: cfg.Enabled && cfg.CanWriteInventory() && cfg.LocationGID != "",
 		OrderPollingConfigured:   cfg.Enabled && strings.TrimSpace(cfg.ShopDomain) != "" && cfg.ClientID != "" && cfg.ClientSecret != "",
 		LocationConfigured:       cfg.LocationGID != "",
 	}
