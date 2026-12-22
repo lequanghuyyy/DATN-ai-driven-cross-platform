@@ -667,6 +667,9 @@ func run(logger *slog.Logger) error {
 	if previewer, ok := deps.SyncInventoryResync.(syncing.AllocationPreviewer); ok && deps.AI != nil && allocationOrchestrator != nil {
 		// AI-01 stock mode advice becomes an ordinary allocation plan: previewed with the same checks as a manual
 		// one, then started on the same orchestrator, which pushes and reads back every channel.
+		if deps.Scenarios != nil {
+			deps.Scenarios.EnableApproval(cfg.AIScenarioSKUs, previewer, allocationOrchestrator)
+		}
 		deps.AI.WithStockModeApplier(func(ctx context.Context, change aimod.StockModeChange) (string, error) {
 			plan, err := previewer.PreviewAllocation(ctx, syncing.AllocationPreviewRequest{VariantID: change.VariantID, ListingIDs: change.ListingIDs,
 				StockMode: change.Mode, Weights: change.Weights, ActorUserID: change.Actor, Interactive: change.Actor != "", StockModeAdvice: true,

@@ -13,8 +13,9 @@ import (
 )
 
 type ScenarioHandler struct {
-	read  func(context.Context, string, bool) (scenarioSnapshot, error)
-	model scenarioForecaster
+	read     func(context.Context, string, bool) (scenarioSnapshot, error)
+	model    scenarioForecaster
+	approval *scenarioApproval
 }
 
 func NewScenarioHandler(pool *pgxpool.Pool, model *LocalProvider) *ScenarioHandler {
@@ -43,6 +44,9 @@ func (h *ScenarioHandler) Variants(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		readFailure(w, err)
 		return
+	}
+	for i := range snap.Variants {
+		snap.Variants[i].ExecutionEnabled = h.approval.allowed(snap.Variants[i])
 	}
 	_ = httpjson.Encode(w, snap)
 }
@@ -94,6 +98,9 @@ func (h *ScenarioHandler) Preview(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, current := load(false); current == nil {
 		return
+	}
+	if h.approval.allowed(*v) && snap.env.selected != StockModeOff && actionable(res) {
+		res.ReviewKey = reviewKey(res)
 	}
 	_ = httpjson.Encode(w, res)
 }

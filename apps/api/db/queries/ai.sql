@@ -61,6 +61,10 @@ SELECT v.id::text AS variant_id, v.sku, p.name AS product_name, v.color, v.size,
        COALESCE(a.held_online,0)::bigint AS held_online,
        CASE WHEN pa.mode='dedicated' THEN pa.remaining_quota ELSE 0 END::bigint AS pos_remaining,
        (pub.variant_id IS NOT NULL)::boolean AS published,
+       EXISTS(SELECT FROM allocation_plans last_plan
+          WHERE last_plan.variant_id=v.id AND last_plan.allocation_revision=a.current_revision
+            AND last_plan.status='completed' AND last_plan.scenario_review->>'mode'='split'
+            AND st.stock_mode='split')::boolean AS restorable,
        (pa.transition_state='pending' OR EXISTS (
           SELECT FROM allocation_plans plan WHERE plan.variant_id=v.id
                AND plan.status IN ('applying','paused','blocked')))::boolean AS transitioning,
@@ -69,7 +73,7 @@ SELECT v.id::text AS variant_id, v.sku, p.name AS product_name, v.color, v.size,
           WHERE sm.variant_id=v.id AND sm.environment<>'simulated'
           ORDER BY sm.listing_id,sm.recorded_at DESC,sm.id DESC
         ) pinned WHERE pinned.eligible)::bigint AS verified_links,
-       md5(jsonb_build_array(st.core_version,pa.revision,a.current_revision,
+       md5(jsonb_build_array(st.core_version,pa.revision,a.current_revision,a.membership_revision,
            to_jsonb(pa)-'updated_at',pub.first_channel_id,
            (SELECT count(*) FROM order_items oi WHERE oi.variant_id=v.id))::text)::text AS binding
 FROM products p JOIN product_variants v ON v.product_id=p.id

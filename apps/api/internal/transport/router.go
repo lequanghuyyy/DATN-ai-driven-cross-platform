@@ -545,6 +545,8 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		if deps.Scenarios != nil {
 			r.With(security.Authenticate, adminOnly).Get("/api/v1/ai/scenarios/variants", deps.Scenarios.Variants)
 			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/ai/scenarios/preview", deps.Scenarios.Preview)
+			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/ai/scenarios/plan", deps.Scenarios.Prepare)
+			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/ai/scenarios/approve", deps.Scenarios.Approve)
 		}
 		if deps.HMDemo != nil {
 			r.With(security.Authenticate, adminOnly).Get("/api/v1/ai/hm-demo", deps.HMDemo.Catalog)

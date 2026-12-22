@@ -3,6 +3,7 @@ import { href, navigate } from '../../../app/routes';
 import { Button } from '../../../components/ui/Button';
 import { type Scenario, type Variant } from './scenarioApi';
 import { changePreset, datedDays, dateLabel, manual, names, parseFile, presets, sample, sum, type Preset } from './scenarioData';
+import { ScenarioApproval } from './ScenarioApproval';
 import { ScenarioResult } from './ScenarioResult';
 import { useCatalog, useScenario } from './useScenario';
 
@@ -15,7 +16,7 @@ export function ScenarioLink({ variantId }: { variantId?: string }) {
   if (!catalog?.items?.length) return null;
   const selected = catalog.items.find(v => v.variant_id === variantId);
   return <div className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-outline-variant bg-pure-white px-5 py-3">
-    <p className="text-body-sm text-graphite">Chọn SKU để thử dự báo và chia tồn. Kho và kênh bán giữ nguyên.</p>
+    <p className="text-body-sm text-graphite">Chọn SKU để thử dự báo và chia tồn. Chạy thử giữ nguyên kho. Đẩy tồn cần duyệt riêng.</p>
     <Button variant="secondary" onClick={() => navigate(href({ name: 'ai-scenarios' }) + (selected ? '?variant=' + encodeURIComponent(selected.variant_id) : ''))}>Kiểm thử AI</Button>
   </div>;
 }
@@ -53,7 +54,7 @@ export function ScenarioPage() {
     </div>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h1 className="font-display text-3xl font-bold">Kiểm thử AI</h1>
-      <strong className="rounded-full bg-badge-progress-bg px-4 py-2 text-badge-progress-text">Mô phỏng · Không cập nhật kênh</strong>
+      <strong className="rounded-full bg-badge-progress-bg px-4 py-2 text-badge-progress-text">Chạy thử không thay đổi kho</strong>
     </div>
     {error ? <p role="alert">{error}</p> : !catalog ? <p role="status">Đang kiểm tra liên kết…</p> : !catalog.items.length ? <p>Chưa có SKU đang hoạt động trong cửa hàng.</p> : <>
       <div className={box}>
@@ -94,17 +95,18 @@ export function ScenarioPage() {
           </div>
           {v.blocked ? <p className="mt-3 text-error" role="alert">{v.blocked}</p> : <>
             {v.virtual && <p className="mt-3 rounded-control bg-badge-blocked-bg p-3 text-badge-blocked-text">SKU chưa có kênh tham gia phân bổ. Bốn kênh dưới đây chỉ dùng để mô phỏng với tồn online hiện tại.</p>}
+            {!v.virtual && !v.execution_enabled && v.channels.length > 1 && <p className="mt-3 text-graphite">SKU này chỉ hỗ trợ mô phỏng. Chỉ SKU được cấp quyền và xác minh đủ 4 kênh mới có thể đẩy tồn từ PA3.</p>}
             {v.channels.length === 1 && <p className="mt-3 text-graphite">Chỉ thử dự báo. Cần ít nhất 2 kênh để so sánh tồn chung và chia riêng.</p>}
             {!v.budget && <p className="mt-3 text-graphite">Chưa có tồn online để chia. Bạn vẫn có thể thử dự báo.</p>}
           </>}
         </>}
       </div>
-      {v && !v.blocked && <ScenarioEditor key={v.variant_id} variant={v} />}
+      {v && !v.blocked && <ScenarioEditor key={v.variant_id} variant={v} refresh={() => { setId(v.variant_id); setVirtual(v.virtual); refresh(); }} />}
     </>}
   </section>;
 }
 
-function ScenarioEditor({ variant }: { variant: Variant }) {
+function ScenarioEditor({ variant, refresh }: { variant: Variant; refresh: () => void }) {
   const [data, setData] = useState(() => sample(variant, 1));
   const [preset, setPreset] = useState<Preset>('even');
   const [reading, setReading] = useState(false);
@@ -221,6 +223,7 @@ function ScenarioEditor({ variant }: { variant: Variant }) {
     <div ref={output} aria-live="polite">
       {error && <p className="text-error" role="alert">{error}</p>}
       {result && <ScenarioResult report={result} />}
+      {!busy && <ScenarioApproval key={result?.read_at ?? 'restore'} variant={variant} report={result} refresh={refresh} />}
     </div>
   </>;
 }

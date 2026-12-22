@@ -102,6 +102,21 @@ func (o *AllocationOrchestrator) WithCoreSync(enabled bool) *AllocationOrchestra
 // activation against in-flight inventory writes; the transaction is short and never spans an
 // adapter call.
 func (o *AllocationOrchestrator) StartAllocation(ctx context.Context, planID string) (AllocationExecution, error) {
+	return o.startAllocation(ctx, planID, nil)
+}
+
+// A PA3 plan cannot be started through the generic inventory endpoint.
+// Recheck the actor and snapshot after locking the variant and plan.
+type ScenarioCheck func(context.Context, pgx.Tx, string, json.RawMessage) error
+
+func (o *AllocationOrchestrator) StartScenarioAllocation(ctx context.Context, planID string, check ScenarioCheck) (AllocationExecution, error) {
+	if check == nil {
+		return AllocationExecution{}, ErrAllocationPlanBlocked
+	}
+	return o.startAllocation(ctx, planID, check)
+}
+
+func (o *AllocationOrchestrator) startAllocation(ctx context.Context, planID string, check ScenarioCheck) (AllocationExecution, error) {
 	if o == nil || o.pool == nil || !uuidPattern.MatchString(planID) {
 		return AllocationExecution{}, ErrValidation
 	}
@@ -130,6 +145,8 @@ func (o *AllocationOrchestrator) StartAllocation(ctx context.Context, planID str
 		}
 		defer func() { _ = tx.Rollback(context.Background()) }()
 		var status, planKind, planPolicyType string
+		var review json.RawMessage
+		var fresh bool
 		var baseRevision, allocationRevision, currentRevision, planCoreVersion, liveCoreVersion int64
 		var planPOSRevision, planPOSExpectedRevision, planPOSRemaining, planOnlineBudget, planPOSTargetQuota int64
 		var planPOSTargetMode string
@@ -147,12 +164,18 @@ func (o *AllocationOrchestrator) StartAllocation(ctx context.Context, planID str
 		}
 		if err := tx.QueryRow(ctx, `SELECT status,base_allocation_revision,allocation_revision,can_execute,plan_kind,core_version,
 			pos_revision,pos_expected_revision,pos_remaining,online_budget,pos_target_mode,pos_target_quota,pos_target_explicit,pos_actor_user_id::text,
-			policy_type
+			policy_type,scenario_review,created_at>clock_timestamp()-interval '5 minutes'
 			FROM allocation_plans WHERE id=$1::uuid AND variant_id=$2::uuid FOR UPDATE`, planID, variantID).
 			Scan(&status, &baseRevision, &allocationRevision, &canExecute, &planKind, &planCoreVersion,
 				&planPOSRevision, &planPOSExpectedRevision, &planPOSRemaining, &planOnlineBudget,
-				&planPOSTargetMode, &planPOSTargetQuota, &planPOSTargetExplicit, &planPOSActor, &planPolicyType); err != nil {
+				&planPOSTargetMode, &planPOSTargetQuota, &planPOSTargetExplicit, &planPOSActor, &planPolicyType, &review, &fresh); err != nil {
 			return err
+		}
+		if (review != nil) != (check != nil) {
+			return ErrAllocationPlanBlocked
+		}
+		if check != nil && (!fresh || status != "projected") {
+			return ErrAllocationPlanConflict
 		}
 		if status == "applying" {
 			return tx.Commit(ctx)
@@ -169,6 +192,11 @@ func (o *AllocationOrchestrator) StartAllocation(ctx context.Context, planID str
 			currentRevision = 0
 		} else if err != nil {
 			return err
+		}
+		if check != nil {
+			if err := check(ctx, tx, variantID, review); err != nil {
+				return err
+			}
 		}
 		if currentRevision != baseRevision {
 			startErr = ErrAllocationPlanConflict
@@ -243,7 +271,7 @@ func (o *AllocationOrchestrator) StartAllocation(ctx context.Context, planID str
 			startErr = ErrAllocationPlanConflict
 			return nil
 		}
-		if planKind == "core_sync" || planKind == "core_reallocation" {
+		if check != nil || planKind == "core_sync" || planKind == "core_reallocation" {
 			var anotherOpen bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM allocation_plans
 				WHERE variant_id=$1::uuid AND id<>$2::uuid AND status IN ('applying','paused','blocked'))`, variantID, planID).Scan(&anotherOpen); err != nil {
@@ -491,6 +519,7 @@ func withAllocationVariantLease(ctx context.Context, pool *pgxpool.Pool, variant
 }
 
 type allocationPlanRun struct {
+	scenario                                                                                                                bool
 	id, variantID, status, phase, kind, policyType                                                                          string
 	coreVersion, membershipRevision, baseRevision, allocationRevision, ats, onHand, posRevision, posRemaining, onlineBudget int64
 }
@@ -583,11 +612,11 @@ func (o *AllocationOrchestrator) loadAllocationRun(ctx context.Context, planID s
 	var plan allocationPlanRun
 	err := o.pool.QueryRow(ctx, `SELECT p.id::text,p.variant_id::text,p.status,p.execution_phase,p.plan_kind,p.core_version,p.membership_revision,
 		p.base_allocation_revision,p.allocation_revision,p.available_to_sell,b.on_hand,
-		p.pos_revision,p.pos_remaining,p.online_budget,p.policy_type
+		p.pos_revision,p.pos_remaining,p.online_budget,p.policy_type,p.scenario_review IS NOT NULL
 		FROM allocation_plans p JOIN inventory_balances b ON b.variant_id=p.variant_id WHERE p.id=$1::uuid`, planID).
 		Scan(&plan.id, &plan.variantID, &plan.status, &plan.phase, &plan.kind, &plan.coreVersion,
 			&plan.membershipRevision, &plan.baseRevision, &plan.allocationRevision, &plan.ats, &plan.onHand,
-			&plan.posRevision, &plan.posRemaining, &plan.onlineBudget, &plan.policyType)
+			&plan.posRevision, &plan.posRemaining, &plan.onlineBudget, &plan.policyType, &plan.scenario)
 	return plan, err
 }
 
@@ -655,6 +684,9 @@ func (o *AllocationOrchestrator) preparePlan(ctx context.Context, verifyLease fu
 		}
 		if item.reported.Valid {
 			if snapshot.Quantity != item.reported.Int64 {
+				if plan.scenario {
+					return o.pauseAllocationPlan(ctx, plan.id, "REMOTE_CHANGED_AFTER_PREVIEW", "Channel quantity changed after PA3 approval")
+				}
 				// Recorded sales can precede a new allocation with a different replenishment target.
 				if snapshot.Quantity < item.reported.Int64 {
 					accounted, accountErr := o.coreSaleDecreaseMatches(ctx, plan, item, item.reported.Int64-snapshot.Quantity)
@@ -806,14 +838,14 @@ func (o *AllocationOrchestrator) coreCancellationIncreaseMatches(ctx context.Con
 }
 
 func (o *AllocationOrchestrator) validateAllocationPlan(ctx context.Context, plan allocationPlanRun) ([]allocationRunItem, error) {
-	var onHand, reserved, buffer, coreVersion, currentRevision int64
+	var onHand, reserved, buffer, coreVersion, currentRevision, membershipRevision int64
 	var variantActive, productActive bool
 	err := o.pool.QueryRow(ctx, `SELECT b.on_hand,b.reserved,b.safety_buffer,b.version,v.is_active,(p.status='active'),
-		COALESCE(s.current_revision,0)
+		COALESCE(s.current_revision,0), COALESCE(s.membership_revision,0)
 		FROM product_variants v JOIN products p ON p.id=v.product_id
 		JOIN inventory_balances b ON b.variant_id=v.id
 		LEFT JOIN variant_allocation_state s ON s.variant_id=v.id WHERE v.id=$1::uuid`, plan.variantID).
-		Scan(&onHand, &reserved, &buffer, &coreVersion, &variantActive, &productActive, &currentRevision)
+		Scan(&onHand, &reserved, &buffer, &coreVersion, &variantActive, &productActive, &currentRevision, &membershipRevision)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, o.pauseAllocationPlan(ctx, plan.id, "CORE_BALANCE_MISSING", "Core inventory or variant no longer exists")
 	}
@@ -824,7 +856,7 @@ func (o *AllocationOrchestrator) validateAllocationPlan(ctx context.Context, pla
 	if err != nil {
 		return nil, o.pauseAllocationPlan(ctx, plan.id, "CORE_BALANCE_INVALID", "Core inventory values are invalid")
 	}
-	if coreVersion != plan.coreVersion || currentRevision != plan.baseRevision || ats != plan.ats {
+	if coreVersion != plan.coreVersion || currentRevision != plan.baseRevision || ats != plan.ats || (plan.scenario && membershipRevision != plan.membershipRevision) {
 		return nil, o.pauseAllocationPlan(ctx, plan.id, "PLAN_STALE", "Core inventory or allocation revision changed; calculate a new plan")
 	}
 	quota, err := posquota.NewRepository(o.pool).Get(ctx, plan.variantID)

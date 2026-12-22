@@ -1,12 +1,36 @@
 # PA3 · Kiểm thử AI theo SKU
 
-Bản triển khai ngày 22/12/2026 dùng một dự án Compose `datt`. PA3 chỉ đọc số kho và tình trạng liên kết đã ghi trong OctoFlow. Trình duyệt giữ kịch bản và có thể tải báo cáo JSON. Không tạo đơn, dự báo vận hành, quyết định, kế hoạch hay sự kiện đồng bộ.
+PA3 dùng chung dự án Compose `datt` với OctoFlow. **Chạy thử** chỉ tính toán. **Tạo kế hoạch phân bổ thực tế** đọc tồn từ các kênh và lưu kế hoạch. **Duyệt và đẩy tồn lên 4 kênh** có thể thay đổi số lượng bán được trên sàn, kể cả Lazada và Tiki production.
 
-## PA3 có tác động lên kênh bán không?
+## Duyệt phân bổ thực tế
 
-**Tải lại kho và liên kết** đọc số liệu đã đồng bộ về OctoFlow. **Chạy thử** kiểm tra lại dữ liệu trước và sau khi tính. Cả hai thao tác đều không gọi API của Shopify, WooCommerce, Lazada hay Tiki. Nếu kho hoặc liên kết thay đổi trong lúc tính, hãy tải lại để chạy với dữ liệu mới.
+1. Chọn **Kênh đang liên kết**, tìm `HM-634426-WHITE` hoặc `HM-634426-DARK-GREEN`. Kiểm tra SKU và tồn online. Lịch sử bán chỉ dùng cho kịch bản, không tạo đơn, doanh thu, dự báo hay quyết định AI vận hành.
+2. Chọn **Nhu cầu cao · 40/ngày** rồi **Chạy thử**. AI-01 nhận tổng ngày, AI-02 dùng lịch sử thử theo từng kênh. Kết quả `SIMULATED` luôn có `can_apply=false`. Cột **Nếu chia** chỉ là phương án so sánh. Không duyệt cột này khi AI đề xuất giữ tồn chung.
+3. Khi có thay đổi được đề xuất, bấm **Tạo kế hoạch phân bổ thực tế**. Máy chủ tính lại bằng mô hình đã phát hành, kiểm tra phiên bản và đọc lại đúng bốn kênh. So sánh tồn hiện tại, hạn mức mới và mức thay đổi của từng kênh. Khi chuyển sang chia riêng, tổng các phần phải bằng tồn online. Khi về tồn chung, mỗi kênh hiển thị cùng một quỹ hàng.
+4. Chỉ khi muốn ghi thật, đánh dấu xác nhận và bấm **Duyệt và đẩy tồn lên 4 kênh** trong 5 phút. Chính quản trị viên đã tạo kế hoạch phải duyệt. Có thể dừng ở bước xem trước mà không thay đổi tồn trên kênh. Không có duyệt tự động từ kịch bản PA3.
+5. Theo dõi mã kế hoạch. OctoFlow kiểm tra lại tồn, xử lý các mức giảm và xác minh trước các mức tăng. Chỉ báo thành công khi kế hoạch hoàn tất và đã đọc lại đủ bốn hạn mức. Nếu kênh bị ngắt, tồn lệch hoặc phát sinh đơn, kiểm tra từng kênh trong phần phân bổ. Có thể đã ghi một phần. Không gửi lại lệnh khi chưa biết kết quả.
+6. Sau khi chia thành công, chọn **Tải lại kho và liên kết**, sau đó **Lập kế hoạch về tồn chung**. Kiểm tra và duyệt lại. Bước này tính theo tồn mới nhất, không khôi phục đè số tồn cũ. Nút khôi phục riêng chỉ hiện khi phiên bản phân bổ hiện tại là một kế hoạch chia PA3 đã hoàn tất.
 
-AI-01 gọi dịch vụ dự báo nội bộ với tổng số bán từng ngày của kịch bản. AI-02 dùng dự báo và lịch sử thử theo kênh để so sánh hai chế độ tồn. Kết quả mang nhãn `SIMULATED` và `can_apply=false`. Cột **Nếu chia** chỉ cho biết hạn mức dự kiến. Các tác vụ đồng bộ đơn và tồn của hệ thống vận hành vẫn chạy độc lập.
+### Cấu hình
+
+Chạy migration `00159_pa3_allocation_review.sql` trước khi nâng cấp API. Trong môi trường development ngoài HM_DEMO, đặt `AI_SCENARIO_PREVIEW_ENABLED=true` và `AI_OPERATIONAL_SCOPE_ENABLED=true`. Để cho phép chuẩn bị và duyệt riêng Samantha, cấu hình trong `.env` của dự án Compose
+
+```dotenv
+AI_SCENARIO_EXECUTION_SKUS=HM-634426-WHITE,HM-634426-DARK-GREEN
+```
+
+Mặc định danh sách trống. Xóa giá trị và cập nhật container API để ngừng nhận kế hoạch và phê duyệt mới, giữ chức năng mô phỏng. Việc này không hủy kế hoạch đã chạy. Cần bật tính năng chế độ tồn, có quyền ghi từng kênh, bản ghi đăng bán đã xác minh và đúng bốn liên kết. Chỉ cấu hình danh sách SKU không cấp thêm quyền ghi. Mọi biến thể giả lập đều bị chặn.
+
+`POST /api/v1/ai/scenarios/plan` tạo kế hoạch từ kịch bản đã tính lại hoặc yêu cầu về tồn chung. `POST /api/v1/ai/scenarios/approve` kiểm tra người tạo, quyền cửa hàng, xác nhận production, SKU, chế độ, thời hạn và phiên bản. Nhật ký `allocation_plans.scenario_review` lưu nguồn, người tạo, chế độ và mã đối chiếu. Đường dẫn thực thi thông thường từ chối kế hoạch PA3. Xem tiến trình qua `GET /api/v1/inventory/allocations/{planId}`.
+
+### Kiểm chứng riêng cho luồng duyệt
+
+Kiểm thử trên bản sao PostgreSQL cô lập với dịch vụ dự báo nội bộ, API lập kế hoạch, kiểm tra quyền, CSRF và bộ điều phối của OctoFlow. Bốn máy chủ HTTP cục bộ thay cho các API sàn. Thứ tự hạn mức là Shopify, WooCommerce, Lazada, Tiki.
+
+- **Áo thể thao TT-2** được bổ sung dữ liệu xác minh đăng bán và ánh xạ kênh riêng trên bản sao. Luồng kiểm thử đi từ chia 5/5/5/5 về tồn chung 20, chia lại và trở về tồn chung. Trên màn hình 390 px, với 40 chiếc/ngày và xác suất 35/25/22/18%, AI đề xuất 7/5/4/4. Cả 8 lượt PA3 hoàn tất, 32/32 kết quả đọc lại đúng hạn mức. Một kế hoạch phân bổ thông thường cũng hoàn tất.
+- **Samantha** dùng liên kết gốc trong bản sao. Với mẫu 40 chiếc/ngày chia đều xác suất, kế hoạch xem trước là 3/3/3/3 cho màu Trắng và 1/1/1/2 cho Xanh đậm. Cả hai dừng trước bước duyệt, với đường dẫn ghi bị khóa trong bài thử.
+- **Tình huống bị chặn** gồm thiếu xác nhận, sai SKU, tài khoản nhân viên, CSRF sai, hạn mức tự gửi từ trình duyệt, lệnh trùng, kế hoạch quá hạn, phiên bản liên kết thay đổi và lỗi đọc kênh.
+- Kiểm thử tích hợp này chưa xác minh khả năng ghi trực tiếp lên tài khoản sàn của người dùng.
 
 ## Chọn sản phẩm
 
@@ -54,12 +78,12 @@ AI-01 nhận tổng ngày. Xác suất do người thử đặt chỉ để lấ
 
 ## Phạm vi vận hành
 
-- `AI_SCENARIO_PREVIEW_ENABLED=true` chỉ đăng ký hai route trong development ngoài HM_DEMO. Cần tài khoản ADMIN và quyền tại cửa hàng. POST cần CSRF cho phiên web. Mỗi lần chạy kiểm tra phiên bản trước và sau suy luận trong hai giao dịch chỉ đọc ngắn.
+- `AI_SCENARIO_PREVIEW_ENABLED=true` đăng ký các API kịch bản trong development ngoài HM_DEMO. Cần tài khoản ADMIN và quyền tại cửa hàng. POST cần CSRF cho phiên web. Mỗi lần chạy kiểm tra phiên bản trước và sau suy luận trong hai giao dịch chỉ đọc ngắn.
 - `AI_OPERATIONAL_SCOPE_ENABLED=true` tách nguồn mô phỏng khỏi hai tab vận hành. Dự báo cần từ một liên kết và chia tồn cần hai đến bốn. Kênh thử, thiếu liên kết, lịch sử khác phạm vi hoặc nguồn đơn chưa xác minh sẽ chặn sử dụng các kết quả cũ. Giữ lịch sử cũ trong DB. Bộ lọc không áp dụng cho trang kho và báo cáo kinh doanh thông thường.
 - Trên bản sao, từ 53 bản ghi cũ ở mỗi tab, màn 24 giờ hiển thị 30 SKU có liên kết và màn chia tồn hiển thị 25 SKU có hai đến bốn liên kết. Chỉ hai SKU H&M của Samantha xuất hiện. Cả hai được đánh dấu có kênh thử. Không có khoảng quan sát doanh số đã xác minh trong `sales_observation_windows`. Kỳ 7/14/30 ngày báo thiếu bằng chứng. Danh sách chọn SKU phân bổ được cấp số kho riêng.
-- Shopify là sandbox, WooCommerce là development, Lazada và Tiki là production theo dữ liệu đang lưu. Không bật lại hai liên kết A/B cũ. Không thay đổi `HM_LEGACY_HISTORY`, các cờ connector, quyền người dùng, cấu hình tự động, volume hoặc schema.
+- Shopify là sandbox, WooCommerce là development, Lazada và Tiki là production theo dữ liệu đang lưu. Không bật lại hai liên kết A/B cũ. Giữ nguyên `HM_LEGACY_HISTORY`, các cờ kết nối kênh, quyền người dùng, cấu hình tự động và volume. Migration 159 bổ sung cột `scenario_review` cho kế hoạch phân bổ. Kế hoạch cũ giữ giá trị `NULL`.
 
-## Bằng chứng và giới hạn
+## Bằng chứng và giới hạn của lần kiểm thử chỉ đọc ban đầu
 
 - Khôi phục thử bản sao PostgreSQL trong mạng Docker nội bộ. So sánh 13 dòng trước và sau trên hệ đang chạy, gồm cả ảnh, giá, liên kết, tồn, phiên bản và sự kiện. Không có chênh lệch. Chỉ hai container web và API đổi ID.
 - Chạy kiểm thử Go toàn module API, TypeScript, kiểm tra OpenAPI và 354 kiểm thử giao diện AI/định tuyến. Dùng trình duyệt với phản hồi từ bản sao trên màn 1.340 px và 390 px để kiểm thử nạp tệp, chuyển màu, tải báo cáo và đường dẫn POST.

@@ -19,6 +19,7 @@ const DefaultOrderPollInterval = 10 * time.Second
 type Config struct {
 	Env                string
 	AIScenarioPreview  bool
+	AIScenarioSKUs     []string
 	AIOperationalScope bool
 	HTTPAddr           string
 	DBHost             string
@@ -162,6 +163,13 @@ func From(get func(string) string) (Config, error) {
 	}
 	c.AIScenarioPreview = c.Env == "development" && get("AI_SCENARIO_PREVIEW_ENABLED") == "true"
 	c.AIOperationalScope = get("AI_OPERATIONAL_SCOPE_ENABLED") == "true"
+	if c.AIScenarioPreview && c.AIOperationalScope {
+		for _, sku := range strings.Split(get("AI_SCENARIO_EXECUTION_SKUS"), ",") {
+			if sku = strings.TrimSpace(sku); sku != "" && sku != "*" {
+				c.AIScenarioSKUs = append(c.AIScenarioSKUs, sku)
+			}
+		}
+	}
 	if key := strings.TrimSpace(get("LLM_ENCRYPTION_KEY")); key != "" {
 		decoded, err := base64.RawURLEncoding.DecodeString(key)
 		if err != nil || len(decoded) != 32 {

@@ -30,6 +30,7 @@ type AllocationPreviewRequest struct {
 	DesiredPOSQuota *int64                `json:"desired_pos_quota,omitempty"`
 	ActorUserID     string                `json:"-"`
 	Interactive     bool                  `json:"-"`
+	ScenarioReview  json.RawMessage       `json:"-"`
 	StockModeAdvice bool                  `json:"-"`
 	automaticCore   bool
 	checkOnly       bool
@@ -665,6 +666,19 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 		plan.StockMode = StockModeShared
 	}
 	plan.Status = "projected"
+	if request.ScenarioReview != nil {
+		if request.previewSource() != "ai_seller" || len(plan.Items) != len(request.ReviewedAfter) || len(request.ReviewedBefore) != len(plan.Items) || len(plan.Items) != 4 || request.Adjustment != nil || request.DesiredPOSMode != nil {
+			return AllocationPlanPreview{}, ErrValidation
+		}
+		for _, l := range listings {
+			if requested[l.id] != (l.state == "participating") || l.state == "joining" || l.state == "leaving" {
+				return AllocationPlanPreview{}, ErrAllocationPlanConflict
+			}
+		}
+		if !plan.CanExecute {
+			return plan, nil
+		}
+	}
 	if request.checkOnly {
 		return plan, nil
 	}
@@ -692,12 +706,12 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 	err = tx.QueryRow(ctx, `INSERT INTO allocation_plans
 		(variant_id,core_version,membership_revision,base_allocation_revision,allocation_revision,available_to_sell,pos_revision,pos_expected_revision,
 		 pos_remaining,online_budget,pos_target_mode,pos_target_quota,pos_target_explicit,pos_actor_user_id,
-		 policy_type,policy_weights,status,can_execute,issues,publication_workflow_id,publication_workflow_generation,held_online,preview_source)
-		VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$7,$8,$9,$10,$11,$12,NULLIF($13,'')::uuid,$14,$15::jsonb,'projected',$16,$17::jsonb,NULLIF($18,'')::uuid,$19,$20,$21)
+		 policy_type,policy_weights,status,can_execute,issues,publication_workflow_id,publication_workflow_generation,held_online,preview_source,scenario_review)
+		VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$7,$8,$9,$10,$11,$12,NULLIF($13,'')::uuid,$14,$15::jsonb,'projected',$16,$17::jsonb,NULLIF($18,'')::uuid,$19,$20,$21,$22::jsonb)
 		RETURNING id::text,created_at`, request.VariantID, plan.CoreVersion, plan.MembershipRevision, baseRevision, allocationRevision,
 		plan.AvailableToSell, plan.POSRevision, plan.PlannedPOSRemaining, plan.OnlineBudget,
 		string(plan.DesiredPOSMode), plan.DesiredPOSQuota, request.DesiredPOSMode != nil, request.ActorUserID,
-		policyType, weightsJSON, plan.CanExecute, issuesJSON, request.WorkflowID, request.WorkflowGeneration, plan.HeldOnline, request.previewSource()).Scan(&plan.ID, &createdAt)
+		policyType, weightsJSON, plan.CanExecute, issuesJSON, request.WorkflowID, request.WorkflowGeneration, plan.HeldOnline, request.previewSource(), request.ScenarioReview).Scan(&plan.ID, &createdAt)
 	if err != nil {
 		return AllocationPlanPreview{}, err
 	}

@@ -6383,6 +6383,222 @@
         }
       }
     },
+    "/api/v1/ai/scenarios/plan": {
+      "post": {
+        "summary": "Recompute a PA3 scenario and read four channel stocks before explicit approval",
+        "operationId": "planAiScenario",
+        "tags": [
+          "ai"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "input"
+                ],
+                "properties": {
+                  "input": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/AIScenarioInput"
+                      },
+                      {
+                        "description": "For restore_shared only. Re-read the current online budget.",
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "variant_id",
+                          "sku",
+                          "snapshot_version"
+                        ],
+                        "properties": {
+                          "variant_id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "sku": {
+                            "type": "string"
+                          },
+                          "snapshot_version": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "review_key": {
+                    "type": "string"
+                  },
+                  "restore_shared": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "description": "Invalid scenario",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Stock or listing snapshot changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "description": "Storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Allocation plan with channel readings and issues",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/scenarios/approve": {
+      "post": {
+        "summary": "Approve a fresh PA3 plan for real inventory writes",
+        "operationId": "approveAiScenario",
+        "tags": [
+          "ai"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "plan_id",
+                  "confirm_sku",
+                  "confirm_mode",
+                  "confirm_production"
+                ],
+                "properties": {
+                  "plan_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "confirm_sku": {
+                    "type": "string"
+                  },
+                  "confirm_mode": {
+                    "type": "string",
+                    "enum": [
+                      "shared",
+                      "split"
+                    ]
+                  },
+                  "confirm_production": {
+                    "type": "boolean",
+                    "enum": [
+                      true
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "description": "Invalid scenario",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Stock or listing snapshot changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "description": "Storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Allocation execution queued. Poll inventory/allocations/{planId} for verification.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/ai/scenarios/preview": {
       "post": {
         "summary": "Preview a read-only simulated scenario",
@@ -24287,6 +24503,8 @@
           "virtual"
         ],
         "properties": {
+          "execution_enabled": { "type": "boolean" },
+          "restorable": { "type": "boolean" },
           "variant_id": {
             "type": "string",
             "format": "uuid"
@@ -24505,6 +24723,7 @@
           "sparse"
         ],
         "properties": {
+          "review_key": { "type": "string" },
           "source": {
             "type": "string",
             "enum": [

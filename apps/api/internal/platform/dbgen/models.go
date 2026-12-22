@@ -223,6 +223,7 @@ type AllocationPlan struct {
 	MembershipRevision int64       `json:"membership_revision"`
 	HeldOnline         int64       `json:"held_online"`
 	PreviewSource      string      `json:"preview_source"`
+	ScenarioReview     []byte      `json:"scenario_review"`
 }
 
 type AllocationPlanItem struct {

@@ -48,6 +48,7 @@ type scenarioInput struct {
 }
 
 type scenarioResult struct {
+	ReviewKey      string               `json:"review_key,omitempty"`
 	Source         string               `json:"source"`
 	CanApply       bool                 `json:"can_apply"`
 	ReadAt         time.Time            `json:"read_at"`

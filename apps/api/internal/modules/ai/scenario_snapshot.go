@@ -27,19 +27,22 @@ type scenarioLink struct {
 }
 
 type scenarioVariant struct {
-	ProductName string         `json:"product_name"`
-	Color       string         `json:"color"`
-	Size        string         `json:"size"`
-	Virtual     bool           `json:"virtual"`
-	ID          string         `json:"variant_id"`
-	SKU         string         `json:"sku"`
-	Mode        string         `json:"mode"`
-	Budget      int64          `json:"budget"`
-	Held        int64          `json:"held"`
-	POS         int64          `json:"pos"`
-	Version     string         `json:"snapshot_version"`
-	Blocked     string         `json:"blocked,omitempty"`
-	Channels    []scenarioLink `json:"channels"`
+	verified         bool
+	Restorable       bool           `json:"restorable,omitempty"`
+	ExecutionEnabled bool           `json:"execution_enabled,omitempty"`
+	ProductName      string         `json:"product_name"`
+	Color            string         `json:"color"`
+	Size             string         `json:"size"`
+	Virtual          bool           `json:"virtual"`
+	ID               string         `json:"variant_id"`
+	SKU              string         `json:"sku"`
+	Mode             string         `json:"mode"`
+	Budget           int64          `json:"budget"`
+	Held             int64          `json:"held"`
+	POS              int64          `json:"pos"`
+	Version          string         `json:"snapshot_version"`
+	Blocked          string         `json:"blocked,omitempty"`
+	Channels         []scenarioLink `json:"channels"`
 }
 
 type scenarioSnapshot struct {
@@ -60,6 +63,8 @@ func (s scenarioSnapshot) lookup(id, version string) *scenarioVariant {
 func checkedVariant(stock dbgen.ScenarioStocksRow, rows []dbgen.ScenarioLinksRow) scenarioVariant {
 	v := scenarioVariant{ID: stock.VariantID, SKU: stock.SKU, ProductName: stock.ProductName, Color: stock.Color, Size: stock.Size,
 		Mode: stock.StockMode, Budget: stock.Budget, Held: stock.HeldOnline, POS: stock.PosRemaining, Channels: []scenarioLink{}}
+	v.Restorable = stock.Restorable
+	v.verified = stock.Published && len(rows) > 0 && stock.VerifiedLinks == int64(len(rows))
 	v.Virtual = len(rows) == 0 && !stock.Published && stock.VerifiedLinks == 0
 	if stock.Transitioning {
 		v.Blocked = "Đang thay đổi phân bổ hoặc tồn quầy. Hãy chờ hoàn tất trước khi chạy thử."
@@ -108,6 +113,11 @@ func readScenario(ctx context.Context, pool *pgxpool.Pool, variantID string, wit
 		return snap, err
 	}
 	defer tx.Rollback(ctx)
+	return loadScenario(ctx, tx, variantID, withDelay)
+}
+
+func loadScenario(ctx context.Context, tx pgx.Tx, variantID string, withDelay bool) (scenarioSnapshot, error) {
+	snap := scenarioSnapshot{At: time.Now().UTC(), Variants: []scenarioVariant{}}
 	queries := dbgen.New(tx)
 	principal, ok := auth.PrincipalFromContext(ctx)
 	var actor pgtype.UUID
@@ -141,11 +151,10 @@ func readScenario(ctx context.Context, pool *pgxpool.Pool, variantID string, wit
 		snap.Variants = append(snap.Variants, checkedVariant(stock, links[stock.VariantID]))
 	}
 	if withDelay {
-		// The service receives only this read-only transaction. Use the shop's configured
-		// delay even when automatic stock changes are disabled. PA3 always only suggests.
+		// Read settings in the same snapshot. Preview may still run with stock changes off.
 		reader := &Service{repo: NewRepository(tx)}
-		_, params := reader.selection(ctx, FeatureStockMode)
-		snap.env = stockModeEnv{selected: StockModeSuggest, coefficient: paramNumber(params, StockModeParamCoefficient, stockModeLegacyCoefficient), orderDelay: paramNumber(params, StockModeParamDelay, stockModeDefaultDelaySecs)}
+		selected, params := reader.selection(ctx, FeatureStockMode)
+		snap.env = stockModeEnv{selected: selected, coefficient: paramNumber(params, StockModeParamCoefficient, stockModeLegacyCoefficient), orderDelay: paramNumber(params, StockModeParamDelay, stockModeDefaultDelaySecs)}
 		snap.env.profiles, err = reader.ChannelProfiles(ctx, stockModeProfileDays*24*time.Hour, snap.At)
 		if err != nil {
 			return snap, err
