@@ -1,0 +1,20 @@
+{
+  "recency_weighted": {
+    "runs": 1440,
+    "oversold_units": 2,
+    "accepted_units": 1183208,
+    "runs_with_overselling": 2
+  },
+  "mean7": {
+    "runs": 1440,
+    "oversold_units": 3,
+    "accepted_units": 1183284,
+    "runs_with_overselling": 3
+  },
+  "poisson7": {
+    "runs": 1440,
+    "oversold_units": 16,
+    "accepted_units": 1183327,
+    "runs_with_overselling": 14
+  }
+}

@@ -10,3 +10,6 @@ apps/ai/artifacts/**/*.joblib binary
 ml-forecasting/ai0*/out/** -text whitespace=cr-at-eol
 # Keep verification result files byte-exact, including their original line endings.
 docs/ai/forecast/hm_full/**/checks.json -text whitespace=cr-at-eol
+research/**/*.npz binary
+research/**/*.csv -text whitespace=cr-at-eol
+research/**/*.json -text whitespace=cr-at-eol

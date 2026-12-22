@@ -1,0 +1,33 @@
+{
+  "training_evidence": "synthetic_fixture",
+  "train_rows": 412,
+  "train_units": 1333,
+  "validation_rows": 120,
+  "test_rows": 144,
+  "alpha": 0.01,
+  "model_version": "listing-d157adf962a1f00f",
+  "distribution": "poisson",
+  "results": [
+    {
+      "model": "Mean7",
+      "n": 144,
+      "MAE": 1.350198,
+      "WAPE_percent": 41.6335,
+      "bias_units": -0.059524
+    },
+    {
+      "model": "Poisson đã train",
+      "n": 144,
+      "MAE": 1.356551,
+      "WAPE_percent": 41.8294,
+      "bias_units": -0.260894
+    },
+    {
+      "model": "Cùng thứ tuần trước",
+      "n": 144,
+      "MAE": 1.75,
+      "WAPE_percent": 53.9615,
+      "bias_units": -0.069444
+    }
+  ]
+}

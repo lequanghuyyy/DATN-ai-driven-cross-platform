@@ -1,0 +1,20 @@
+
+func TestFeasibilityGrid(t *testing.T) {
+    p:=DefaultParams()
+    for _, cell:=range Cells() {
+        t.Run(cell.Scenario.Name+"/"+cell.StockName+"/"+cell.Latency.Name, func(t *testing.T){
+            t.Parallel()
+            for _,seed:=range Seeds(30) {
+                demand:=-1
+                for _,policy:=range []Policy{RecencyWeighted,"mean7","poisson7"} {
+                    r:=Simulate(cell,policy,p,seed)
+                    if (demand>=0 && demand!=r.Demand) || r.Sold+r.Idle!=cell.StockUnits || r.Demand!=r.Sold+r.Oversold+r.LostWithStock+r.LostNoStock {
+                        t.Fatalf("paired demand or stock conservation failed, seed %d",seed)
+                    }
+                    demand=r.Demand
+                    t.Logf("PROBE,%s,%s,%s,%d,%s,%d,%d,%d,%d,%d",cell.Scenario.Name,cell.StockName,cell.Latency.Name,seed,policy,r.Demand,r.Sold,r.LostWithStock,r.Oversold,r.Idle)
+                }
+            }
+        })
+    }
+}

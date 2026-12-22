@@ -2,6 +2,8 @@
 
 > Ứng dụng quản lý sản phẩm, tồn kho, đơn hàng và kênh bán dành cho người bán. Dự án dùng một web app React có thể đóng gói thành ứng dụng Android/iOS bằng Capacitor, cùng API Go và PostgreSQL.
 
+Xem [kết quả nghiên cứu AI](research/README.md) và [hướng dẫn tải, kiểm tra dữ liệu H&M](datasets/hm-original/README.md).
+
 ## Mục tiêu
 
 Hệ thống cung cấp một nguồn dữ liệu trung tâm cho danh mục và tồn kho theo SKU/biến thể; hỗ trợ các thao tác bán hàng, nhập hàng, xử lý đơn, theo dõi đồng bộ kênh và xem báo cáo. Các tính năng gợi ý AI chỉ hỗ trợ quyết định; thay đổi nghiệp vụ vẫn phải qua quy tắc và API của hệ thống.
