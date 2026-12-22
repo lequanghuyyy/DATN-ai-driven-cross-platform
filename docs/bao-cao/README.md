@@ -9,7 +9,8 @@
 Cả nhóm chỉnh sửa chung bản Word trên nhánh `hm-ai01-merged`. Các bản Chương 1 và đề cương ở cuối trang chỉ dùng để đối chiếu.
 
 - [Hướng dẫn nộp đồ án và danh sách cần kiểm tra](HUONG_DAN_NOP_DATN.md) theo thông báo của khoa.
-- [Poster phản biện dạng PowerPoint](poster/Poster_DATN_52300024_52300029.pptx) dùng để nộp trên ELIT.
+- [Poster phản biện dạng PowerPoint](poster/Poster_DATN_52300024_52300029.pptx) dùng để nộp trên ELIT. [Xem trước poster](poster/Poster_DATN_52300024_52300029_xem_truoc.png).
+- [Phiếu theo dõi tiến độ và phiếu chấm điểm của hai thành viên](phieu/) có bản Word và PDF. Đây là bản làm việc chưa có xác nhận của giảng viên hướng dẫn.
 
 ## Tình trạng bản báo cáo
 
@@ -46,7 +47,7 @@ Nhóm dùng 31.788.324 dòng giao dịch H&M trong 734 ngày. Sau 62 ngày khở
 
 - [ ] **Hạn cuối ngày 27/12/2026, không gia hạn.** Nộp bản cứng tại Văn phòng Khoa và nộp đủ trên KLTN và ELIT theo [hướng dẫn nộp đồ án](HUONG_DAN_NOP_DATN.md).
 - [ ] In hai mặt, 3 quyển, bìa giấy cứng trắng theo email của khoa. Trước khi in, đặt lề đối xứng với lề trong 3,5 cm và lề ngoài 2 cm.
-- [ ] Rà soát tên đề tài và số liệu trên poster. Mã QR trỏ đến kho mã nguồn của nhóm. Kiểm tra quyền truy cập công khai bằng cách quét mã khi chưa đăng nhập trước buổi phản biện.
+- [ ] Rà soát tên đề tài và số liệu trên poster. Mã QR trỏ đến kho mã nguồn của nhóm. Trước khi công khai kho, rà soát và xử lý thông tin cá nhân trong `phieu/` ở cả bản hiện tại và lịch sử Git. Xóa tệp trong commit mới vẫn để lại bản cũ trong lịch sử. Kiểm tra quyền truy cập công khai bằng cách quét mã khi chưa đăng nhập trước buổi phản biện.
 - [ ] Rút gọn và kiểm tra lại độ dài phụ lục trên bản xuất cuối.
 - [ ] **Huy** chạy lại các thí nghiệm đồng bộ. Các mục 5.1–5.2 vẫn dùng hồ sơ thử nghiệm ngày 20/10/2026.
 - [ ] **Huy** đọc `NOI_DUNG_DA_CAT.md` để xem lại các phần đã cắt.
