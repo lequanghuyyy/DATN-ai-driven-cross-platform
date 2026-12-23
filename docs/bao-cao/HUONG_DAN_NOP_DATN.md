@@ -29,7 +29,7 @@ Nộp theo nhóm tại Văn phòng Khoa CNTT. Tất cả bỏ vào **1 túi hồ
 
 **Tổng cộng:** 4 quyển (3 báo cáo + 1 đạo văn), 4 phiếu, 1 túi. Các phiếu để rời, không đóng chung vào báo cáo.
 
-**Bản đã điền sẵn:** Hoàng giữ trên máy (Word và PDF). Các phiếu không đưa lên repo vì có địa chỉ cá nhân và điểm.
+**Bản đã điền sẵn:** `phieu/`, có Word và PDF.
 
 **Biểu mẫu và template (link lấy từ email):**
 - [Thư mục biểu mẫu, gồm phiếu tiến độ và phiếu chấm điểm](https://drive.google.com/drive/folders/188R6hRGjDS2JMoyI6LEQOCmJpcdcjc2k)
@@ -61,7 +61,7 @@ Nộp qua 2 hệ thống:
 
 **Lưu ý về tên đề tài:**
 - Khoa căn cứ vào hệ thống KLTN để ra quyết định lập hội đồng. Nếu tên đề tài sai, sinh viên phải chịu trách nhiệm trước hội đồng.
-- Tên trên hệ thống phải là **"Đồng bộ tồn kho đa kênh được dẫn dắt bởi AI ở cấp biến thể SKU"**, khớp với báo cáo và các phiếu.
+- Tên trên hệ thống phải là **"Nghiên cứu và xây dựng hệ thống đồng bộ tồn kho đa kênh tích hợp dự báo nhu cầu theo SKU bằng học máy"**, khớp với báo cáo và các phiếu.
 - Nếu hệ thống vẫn để tên cũ "Phát triển phần mềm đa nền tảng…", phải trao đổi với thầy rồi sửa.
 
 **Turnitin:** Hoàng đã được thêm vào lớp "ĐỒ ÁN TỐT NGHIỆP 2026-2027" (email ngày 20/12). Huy cần kiểm tra mình có nhận được email mời vào lớp chưa.
