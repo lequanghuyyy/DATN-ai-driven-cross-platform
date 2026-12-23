@@ -141,6 +141,8 @@ const channelLabels: Record<string, string> = {
   ebay: 'eBay',
   lazada: 'Lazada',
   tiki: 'Tiki',
+  'hm-demo-a': 'Kênh thử A',
+  'hm-demo-b': 'Kênh thử B',
 };
 
 export function channelCodeLabel(code: string): string {
