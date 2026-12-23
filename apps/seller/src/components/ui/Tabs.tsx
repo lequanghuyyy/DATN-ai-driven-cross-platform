@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { cn } from '../../lib/cn';
 
 export interface TabItem<T extends string> {
@@ -18,6 +18,16 @@ export interface TabsProps<T extends string> {
 
 export function Tabs<T extends string>({ ariaLabel, className, idPrefix, items, onValueChange, value }: TabsProps<T>) {
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
+  const listRef = useRef<HTMLDivElement>(null);
+  // The row scrolls sideways on narrow screens; keep the chosen tab in sight. Only the row
+  // moves: scrollIntoView would also scroll the page to it.
+  useEffect(() => {
+    const list = listRef.current;
+    const tab = list?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!list || !tab || list.scrollWidth <= list.clientWidth) return;
+    const offset = tab.getBoundingClientRect().left - list.getBoundingClientRect().left;
+    list.scrollLeft += offset - (list.clientWidth - tab.offsetWidth) / 2;
+  }, [value]);
   const focusTab = (start: number, direction: 1 | -1) => {
     let index = start;
     do {
@@ -35,7 +45,7 @@ export function Tabs<T extends string>({ ariaLabel, className, idPrefix, items, 
     else if (event.key === 'End') { event.preventDefault(); let last = items.length - 1; while (last >= 0 && items[last]?.disabled) last -= 1; if (last >= 0) { onValueChange(items[last]!.value); refs.current[last]?.focus(); } }
   };
   return (
-    <div className={cn('flex max-w-full gap-1 overflow-x-auto rounded-control border border-sandstone bg-tab-paper p-1', className)} role="tablist" aria-label={ariaLabel}>
+    <div className={cn('flex max-w-full gap-1 overflow-x-auto rounded-control border border-sandstone bg-tab-paper p-1', className)} role="tablist" aria-label={ariaLabel} ref={listRef}>
       {items.map((item, index) => (
         <button
           key={item.value}

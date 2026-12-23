@@ -181,7 +181,7 @@ export const ProductsPage = memo(function ProductsPage({ mode, canManageCatalog 
       <p>Đang hiển thị {rowsShown} sản phẩm · {PAGE_SIZE} sản phẩm/trang.</p>
       {apiPage.error && !apiPage.loadingMore ? <p role="alert" className="text-error">Chưa cập nhật được danh sách. Vẫn hiển thị sản phẩm đã tải.</p> : null}
     </div>
-    <nav className="flex items-center justify-between gap-3" aria-label="Phân trang sản phẩm">
+    <nav className="flex shrink-0 items-center justify-between gap-3 whitespace-nowrap" aria-label="Phân trang sản phẩm">
       <Button variant="secondary" size="sm" disabled={currentPage <= 1 || changingPage} onClick={() => changePage(currentPage - 1)} aria-label="Trang trước">← Trước</Button>
       <span className="min-w-max font-body text-caption font-semibold text-on-surface" aria-live="polite">Trang {currentPage}{apiPage.hasMore ? ' · còn dữ liệu' : ` / ${totalPages}`}</span>
       <Button variant="secondary" size="sm" disabled={changingPage || (currentPage >= totalPages && !apiPage.hasMore)} loading={changingPage} loadingLabel="Đang tải…" onClick={() => changePage(currentPage + 1)} aria-label="Trang sau">Sau →</Button>

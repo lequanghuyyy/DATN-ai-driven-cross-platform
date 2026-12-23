@@ -20,8 +20,8 @@ export function OrderItemsTable({ items }: OrderItemsTableProps) {
         </Card>
       ) : (
         <Card className="overflow-hidden border border-outline-variant/60 p-0 shadow-none">
-          {/* Desktop Table (hidden on mobile, visible on md and up) */}
-          <div className="hidden overflow-x-auto md:block">
+          {/* Desktop Table (hidden on mobile, visible on xl and up) */}
+          <div className="hidden overflow-x-auto xl:block">
             <table className="w-full text-left font-body text-body-sm">
               <thead className="border-b border-outline-variant/60 bg-surface-container-low text-caption font-semibold uppercase tracking-wider text-graphite">
                 <tr>
@@ -103,8 +103,8 @@ export function OrderItemsTable({ items }: OrderItemsTableProps) {
             </table>
           </div>
 
-          {/* Mobile Card List (visible on mobile, hidden on md and up) */}
-          <div className="divide-y divide-outline-variant/40 md:hidden">
+          {/* Mobile Card List (visible on mobile, hidden on xl and up) */}
+          <div className="divide-y divide-outline-variant/40 xl:hidden">
             {items.map((item, idx) => {
               const hasAttributes = Boolean(item.color || item.size);
               const returned = item.returnedQuantity ?? 0;

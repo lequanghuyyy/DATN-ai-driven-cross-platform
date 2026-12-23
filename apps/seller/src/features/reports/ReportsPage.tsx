@@ -118,6 +118,7 @@ function CurrentReportsPage({ mode }: { mode: DemoMode }) {
         ) : null}
       </div>
       <div className="flex flex-wrap items-center gap-3">
+        <span className="flex items-center gap-3">
         <label className="font-body text-body-sm text-graphite" htmlFor="report-channel">Kênh</label>
         <select
           id="report-channel"
@@ -132,6 +133,8 @@ function CurrentReportsPage({ mode }: { mode: DemoMode }) {
             <option key={code} value={code}>{channelName(code)}</option>
           ))}
         </select>
+        </span>
+        <span className="flex items-center gap-3">
         <label className="font-body text-body-sm text-graphite" htmlFor="report-category">Nhóm</label>
         <select
           id="report-category"
@@ -144,6 +147,7 @@ function CurrentReportsPage({ mode }: { mode: DemoMode }) {
             <option key={category} value={category}>{categoryLabel(category)}</option>
           ))}
         </select>
+        </span>
       </div>
       {report.loading ? <LoadingState label={'Đang tổng hợp báo cáo…'} /> : null}
       {!report.loading && report.fixtureError ? <ErrorState error={report.fixtureError} retry={report.refresh} /> : null}

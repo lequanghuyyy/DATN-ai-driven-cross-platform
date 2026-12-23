@@ -1053,7 +1053,7 @@ export function ReceiptDetailPage({ id }: { id: string }) {
                   <strong>{receipt.created_by_email}</strong> được bảo toàn bất biến.
                 </p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex shrink-0 gap-2 whitespace-nowrap">
                 <Button variant="ghost" onClick={handleCancelEdit} disabled={submittingEdit}>
                   Hủy chỉnh sửa
                 </Button>
@@ -1098,7 +1098,7 @@ export function ReceiptDetailPage({ id }: { id: string }) {
 
             <div className="border-t border-outline-variant/60 pt-4">
               <h3 className="font-display text-base font-bold text-on-surface mb-3">Danh sách sản phẩm trong bản nháp</h3>
-              <form onSubmit={handleAddEditItem} className="mb-4 grid items-end gap-3 rounded-control bg-surface-container-low p-3 sm:grid-cols-[1fr_120px_160px_auto]">
+              <form onSubmit={handleAddEditItem} className="mb-4 grid items-end gap-3 rounded-control bg-surface-container-low p-3 sm:grid-cols-2 lg:grid-cols-[1fr_120px_160px_auto]">
                 <Input
                   label="Thêm SKU"
                   placeholder="Nhập hoặc chọn SKU"
@@ -1124,7 +1124,7 @@ export function ReceiptDetailPage({ id }: { id: string }) {
               </form>
 
               <div className="overflow-x-auto rounded-control border border-outline-variant/60">
-                <table className="w-full border-collapse text-left font-body text-caption">
+                <table className="stack-table w-full border-collapse text-left font-body text-caption">
                   <thead>
                     <tr className="bg-surface-container-low font-semibold uppercase text-graphite">
                       <th className="py-2.5 px-3">SKU</th>
@@ -1137,19 +1137,19 @@ export function ReceiptDetailPage({ id }: { id: string }) {
                   <tbody className="divide-y divide-surface-container">
                     {editItems.map((item) => (
                       <tr key={item.sku}>
-                        <td className="py-2.5 px-3 font-mono font-bold text-on-surface">{item.sku}</td>
-                        <td className="py-2.5 px-3 text-on-surface">{item.productName}</td>
-                        <td className="py-2.5 px-3 text-right font-mono font-bold tabular-nums text-on-surface">
+                        <td data-label="SKU" className="py-2.5 px-3 font-mono font-bold text-on-surface">{item.sku}</td>
+                        <td data-label="Tên sản phẩm" className="py-2.5 px-3 text-on-surface">{item.productName}</td>
+                        <td data-label="Dự kiến" className="py-2.5 px-3 text-right font-mono font-bold tabular-nums text-on-surface">
                           {item.expectedQuantity}
                         </td>
-                        <td className="py-2.5 px-3 text-right font-mono tabular-nums text-graphite">
+                        <td data-label="Đơn giá" className="py-2.5 px-3 text-right font-mono tabular-nums text-graphite">
                           {formatUnitCost(item.unitCostMinor)}
                         </td>
-                        <td className="py-2.5 px-3 text-center">
+                        <td data-label="Thao tác" className="py-2.5 px-3 text-center">
                           <button
                             type="button"
                             onClick={() => handleRemoveEditItem(item.sku)}
-                            className="text-error hover:underline text-caption font-semibold"
+                            className="min-h-9 px-2 text-error hover:underline text-caption font-semibold"
                           >
                             Xóa
                           </button>
@@ -1164,9 +1164,9 @@ export function ReceiptDetailPage({ id }: { id: string }) {
         ) : null}
 
         {/* Receipt Details & Items Table (Yêu cầu 5) */}
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
           {/* Metadata Card */}
-          <Card className="grid grid-cols-2 gap-4 content-start p-5 sm:grid-cols-2 lg:order-2">
+          <Card className="grid grid-cols-2 gap-4 content-start p-5 xl:order-2">
             <div>
               <span className="font-body text-caption font-bold uppercase tracking-wider text-graphite">Ngày tạo</span>
               <p className="mt-1 font-body text-body-sm font-semibold text-on-surface">{formatTime(receipt.created_at)}</p>
@@ -1192,7 +1192,7 @@ export function ReceiptDetailPage({ id }: { id: string }) {
           </Card>
 
           {/* Items list with all 7 quantity concepts (Yêu cầu 5) */}
-          <Card className="overflow-hidden p-0 lg:order-1">
+          <Card className="overflow-hidden p-0 xl:order-1">
             <header className="border-b border-outline-variant/50 px-5 py-4">
               <h2 className="font-display text-lg font-bold text-on-surface">Danh sách sản phẩm trong phiếu</h2>
               <p className="mt-0.5 font-body text-caption text-graphite">
@@ -1200,7 +1200,7 @@ export function ReceiptDetailPage({ id }: { id: string }) {
               </p>
             </header>
             <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left font-body text-caption">
+              <table className="stack-table w-full border-collapse text-left font-body text-caption">
                 <thead>
                   <tr className="bg-surface-container-low font-semibold uppercase tracking-wider text-graphite">
                     <th className="py-3 px-3">SKU & Sản phẩm</th>
@@ -1224,29 +1224,29 @@ export function ReceiptDetailPage({ id }: { id: string }) {
 
                     return (
                       <tr key={item.id} className="hover:bg-surface-container-low/50">
-                        <td className="py-3 px-3">
+                        <td data-label="SKU &amp; Sản phẩm" className="py-3 px-3">
                           <code className="font-mono text-caption font-bold text-on-surface">{item.sku}</code>
                           <span className="block text-[11px] text-graphite">{item.product_name}</span>
                         </td>
-                        <td className="py-3 px-2 text-right font-mono tabular-nums text-graphite">
+                        <td data-label="Đơn giá" className="py-3 px-2 text-right font-mono tabular-nums text-graphite">
                           {formatUnitCost(item.unit_cost_minor)}
                         </td>
-                        <td className="py-3 px-2 text-right font-mono font-bold tabular-nums text-on-surface">
+                        <td data-label="Dự kiến" className="py-3 px-2 text-right font-mono font-bold tabular-nums text-on-surface">
                           {item.expected_quantity}
                         </td>
-                        <td className="py-3 px-2 text-right font-mono tabular-nums text-on-surface">
+                        <td data-label="Đã kiểm" className="py-3 px-2 text-right font-mono tabular-nums text-on-surface">
                           {inspected}
                         </td>
-                        <td className="py-3 px-2 text-right font-mono font-bold tabular-nums text-badge-progress-text">
+                        <td data-label="Đạt (+Kho)" className="py-3 px-2 text-right font-mono font-bold tabular-nums text-badge-progress-text">
                           +{item.accepted_quantity}
                         </td>
-                        <td className="py-3 px-2 text-right font-mono font-bold tabular-nums text-error">
+                        <td data-label="Lỗi" className="py-3 px-2 text-right font-mono font-bold tabular-nums text-error">
                           {item.rejected_quantity}
                         </td>
-                        <td className="py-3 px-2 text-right font-mono font-bold tabular-nums text-channel-accent">
+                        <td data-label="Giao bù" className="py-3 px-2 text-right font-mono font-bold tabular-nums text-channel-accent">
                           {item.replaced_quantity || 0}
                         </td>
-                        <td className="py-3 px-3 text-right font-mono font-bold tabular-nums text-on-surface">
+                        <td data-label={receipt.status === 'CLOSED_SHORT' ? 'Thiếu (Short)' : 'Còn lại'} className="py-3 px-3 text-right font-mono font-bold tabular-nums text-on-surface">
                           <span
                             className={
                               remainingOrShort === 0
@@ -1291,9 +1291,9 @@ export function ReceiptDetailPage({ id }: { id: string }) {
               </div>
             ) : null}
 
-            <form onSubmit={handleOpenReceivePreview} className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
+            <form onSubmit={handleOpenReceivePreview} className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_300px]">
               <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-left font-body text-body-sm">
+                <table className="stack-table w-full border-collapse text-left font-body text-body-sm">
                   <thead>
                     <tr className="border-b border-outline-variant/60 text-caption font-semibold uppercase tracking-wider text-graphite">
                       <th className="py-2.5 px-3">SKU</th>
@@ -1315,45 +1315,50 @@ export function ReceiptDetailPage({ id }: { id: string }) {
 
                       return (
                         <tr key={item.id} className={isFullyDone ? 'opacity-40' : undefined}>
-                          <td className="py-3 px-3">
+                          <td data-label="SKU" className="py-3 px-3">
                             <code className="font-mono text-caption font-bold text-on-surface">{item.sku}</code>
                             <span className="block text-caption text-graphite">{item.product_name}</span>
                           </td>
-                          <td className="py-3 px-3 text-right font-mono font-bold tabular-nums text-on-surface">
+                          <td data-label="Còn lại" className="py-3 px-3 text-right font-mono font-bold tabular-nums text-on-surface">
                             {item.remaining_quantity}
                           </td>
-                          <td className="py-3 px-3 text-right">
+                          <td data-label="Chấp nhận (+Tồn)" className="py-3 px-3 text-right">
                             <input
                               type="number"
                               min="0"
                               max={item.remaining_quantity}
                               disabled={isFullyDone || submittingReceive}
                               className="min-h-10 w-full rounded-control border border-outline-variant bg-pure-white px-2 text-right font-mono text-sm text-badge-progress-text font-bold focus:border-carbon focus:outline-none"
+                              inputMode="numeric"
+                              aria-label={`Số lượng chấp nhận ${item.sku}`}
                               value={line.acceptedQty}
                               onChange={(e) =>
                                 handleReceiveLineChange(item.sku, 'acceptedQty', Math.max(0, parseInt(e.target.value) || 0))
                               }
                             />
                           </td>
-                          <td className="py-3 px-3 text-right">
+                          <td data-label="Từ chối (Hỏng)" className="py-3 px-3 text-right">
                             <input
                               type="number"
                               min="0"
                               max={item.remaining_quantity}
                               disabled={isFullyDone || submittingReceive}
                               className="min-h-10 w-full rounded-control border border-outline-variant bg-pure-white px-2 text-right font-mono text-sm text-error font-bold focus:border-carbon focus:outline-none"
+                              inputMode="numeric"
+                              aria-label={`Số lượng từ chối ${item.sku}`}
                               value={line.rejectedQty}
                               onChange={(e) =>
                                 handleReceiveLineChange(item.sku, 'rejectedQty', Math.max(0, parseInt(e.target.value) || 0))
                               }
                             />
                           </td>
-                          <td className="py-3 px-3">
+                          <td data-label="Lý do từ chối (nếu có)" className="py-3 px-3">
                             <input
                               type="text"
                               placeholder="VD: Hộp rách, móp góc…"
                               disabled={isFullyDone || line.rejectedQty === 0 || submittingReceive}
                               className="min-h-10 w-full rounded-control border border-outline-variant bg-pure-white px-2 text-sm text-on-surface disabled:bg-surface-container-low focus:border-carbon focus:outline-none"
+                              aria-label={`Lý do từ chối ${item.sku}`}
                               value={line.rejectionReason}
                               onChange={(e) => handleReceiveLineChange(item.sku, 'rejectionReason', e.target.value)}
                             />
@@ -1496,7 +1501,7 @@ export function ReceiptDetailPage({ id }: { id: string }) {
               </div>
 
               <div className="max-h-72 overflow-y-auto rounded-control border border-outline-variant/60">
-                <table className="w-full border-collapse text-left font-body text-caption">
+                <table className="stack-table w-full border-collapse text-left font-body text-caption">
                   <thead>
                     <tr className="bg-surface-container-low font-semibold uppercase text-graphite sticky top-0">
                       <th className="py-2 px-3">SKU / Sản phẩm</th>
@@ -1509,26 +1514,26 @@ export function ReceiptDetailPage({ id }: { id: string }) {
                   <tbody className="divide-y divide-surface-container">
                     {previewResult.items.map((it) => (
                       <tr key={it.sku} className={!it.valid ? 'bg-error-container/30' : undefined}>
-                        <td className="py-2 px-3">
+                        <td data-label="SKU / Sản phẩm" className="py-2 px-3">
                           <span className="font-mono font-bold text-on-surface">{it.sku}</span>
                           <span className="block text-graphite text-[11px]">{it.product_name}</span>
                           {it.errors && it.errors.length > 0 ? (
                             <span className="text-error font-medium text-[11px] block">{it.errors.join('; ')}</span>
                           ) : null}
                         </td>
-                        <td className="py-2 px-3 text-right font-mono font-bold text-badge-progress-text">
+                        <td data-label="Chấp nhận" className="py-2 px-3 text-right font-mono font-bold text-badge-progress-text">
                           +{it.accepted_quantity}
                         </td>
-                        <td className="py-2 px-3 text-right font-mono">
+                        <td data-label="Từ chối" className="py-2 px-3 text-right font-mono">
                           <span className="text-error font-bold">{it.rejected_quantity}</span>
                           {it.rejection_reason ? (
                             <span className="block text-graphite text-[11px]">{it.rejection_reason}</span>
                           ) : null}
                         </td>
-                        <td className="py-2 px-3 text-right font-mono text-on-surface">
+                        <td data-label="Còn lại sau đợt" className="py-2 px-3 text-right font-mono text-on-surface">
                           {it.remaining_after}
                         </td>
-                        <td className="py-2 px-3 text-right font-mono text-on-surface font-semibold">
+                        <td data-label="Tồn On-Hand (Trước → Sau)" className="py-2 px-3 text-right font-mono text-on-surface font-semibold">
                           {it.current_on_hand} → <span className="text-badge-progress-text font-bold">{it.projected_on_hand}</span>
                         </td>
                       </tr>
@@ -1592,7 +1597,7 @@ export function ReceiptDetailPage({ id }: { id: string }) {
                     </div>
 
                     {/* Quantities breakdown */}
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-6 rounded-control bg-surface-container-low p-3 font-mono text-caption mb-3">
+                    <div className="grid grid-cols-2 gap-2 lg:grid-cols-6 rounded-control bg-surface-container-low p-3 font-mono text-caption mb-3">
                       <div>
                         <span className="text-[10px] text-graphite uppercase block">Lỗi ban đầu</span>
                         <span className="font-bold text-error">{rj.rejected_quantity}</span>
@@ -1773,7 +1778,7 @@ export function ReceiptDetailPage({ id }: { id: string }) {
                     </div>
                     {ev.note ? <p className="mb-3 text-caption text-graphite italic">Ghi chú: {ev.note}</p> : null}
                     <div className="overflow-x-auto rounded-control border border-outline-variant/50">
-                      <table className="w-full border-collapse text-left text-caption">
+                      <table className="stack-table w-full border-collapse text-left text-caption">
                         <thead>
                           <tr className="bg-surface-container-low text-graphite uppercase font-semibold">
                             <th className="py-2 px-3">SKU</th>
@@ -1786,17 +1791,17 @@ export function ReceiptDetailPage({ id }: { id: string }) {
                         <tbody className="divide-y divide-surface-container">
                           {ev.items.map((it) => (
                             <tr key={it.id}>
-                              <td className="py-2 px-3 font-mono font-bold text-on-surface">{it.sku}</td>
-                              <td className="py-2 px-3 text-right font-mono font-bold text-badge-progress-text">
+                              <td data-label="SKU" className="py-2 px-3 font-mono font-bold text-on-surface">{it.sku}</td>
+                              <td data-label="Chấp nhận" className="py-2 px-3 text-right font-mono font-bold text-badge-progress-text">
                                 +{it.accepted_quantity}
                               </td>
-                              <td className="py-2 px-3 text-right font-mono font-bold text-error">
+                              <td data-label="Từ chối" className="py-2 px-3 text-right font-mono font-bold text-error">
                                 {it.rejected_quantity}
                               </td>
-                              <td className="py-2 px-3 text-right font-mono text-on-surface">
+                              <td data-label="Tồn kho biến động" className="py-2 px-3 text-right font-mono text-on-surface">
                                 {it.on_hand_before} → {it.on_hand_after}
                               </td>
-                              <td className="py-2 px-3 text-graphite">{it.rejection_reason || '—'}</td>
+                              <td data-label="Lý do từ chối" className="py-2 px-3 text-graphite">{it.rejection_reason || '—'}</td>
                             </tr>
                           ))}
                         </tbody>

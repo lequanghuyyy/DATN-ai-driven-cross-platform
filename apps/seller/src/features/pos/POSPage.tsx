@@ -388,7 +388,7 @@ export function POSPage({ mode, userId, canDiscount = false, canManageAllocation
         <>
           {canSell ? null : <SimulatorSwitcher mode={simMode} onModeChange={setSimMode} onResolveConflict={resolveConflict} canSell={canSell} />}
           {isDesktop ? null : (
-            <div className="sticky top-0 z-30 -mx-5 bg-pure-white/95 px-5 py-2 backdrop-blur md:-mx-7 xl:-mx-11">
+            <div className="sticky top-0 z-30 bg-pure-white/95 py-2 backdrop-blur">
               <div className="grid grid-cols-2 gap-2 rounded-control bg-surface-container-low p-1" role="tablist" aria-label="Chuyển giữa sản phẩm và giỏ hàng">
                 <button id="pos-tab-catalog" type="button" role="tab" aria-selected={catalogVisible} aria-controls="pos-catalog" className={`min-h-11 rounded-control px-3 font-body text-body-sm font-semibold ${catalogVisible ? 'bg-pure-white text-on-surface shadow-card' : 'text-graphite'}`} onClick={() => showPane('catalog')}>Sản phẩm ({products.length})</button>
                 <button id="pos-tab-cart" type="button" role="tab" aria-selected={!catalogVisible} aria-controls="pos-cart" className={`min-h-11 rounded-control px-3 font-body text-body-sm font-semibold ${!catalogVisible ? 'bg-pure-white text-on-surface shadow-card' : 'text-graphite'}`} onClick={() => showPane('cart')}>Giỏ hàng ({cartCount})</button>
@@ -461,14 +461,14 @@ export function POSPage({ mode, userId, canDiscount = false, canManageAllocation
             </div>
           </div>
           {showOrderDock ? (
-            <div className="fixed inset-x-0 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-30 mx-auto w-full max-w-xl px-4 lg:hidden">
+            <div className="fixed inset-x-0 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-30 mx-auto w-full max-w-xl px-4 md:bottom-[max(1rem,env(safe-area-inset-bottom))] md:left-[76px] lg:hidden">
               <button
                 type="button"
                 aria-label={`Mở giỏ hàng đang bán, ${cartCount} sản phẩm, ${orderTotalLabel}`}
-                className="flex w-full items-center gap-3 rounded-full bg-carbon px-4 py-3 text-left text-pure-white shadow-artifact transition-colors hover:bg-charcoal"
+                className="flex w-full items-center gap-3 rounded-full bg-carbon px-4 py-3 text-left max-[359px]:gap-2 max-[359px]:px-3 text-pure-white shadow-artifact transition-colors hover:bg-charcoal"
                 onClick={() => showPane('cart')}
               >
-                <span className="grid size-10 shrink-0 place-items-center rounded-full bg-pure-white/15">
+                <span className="grid size-10 shrink-0 place-items-center rounded-full bg-pure-white/15 max-[359px]:hidden">
                   <span className="material-symbols-outlined text-xl" aria-hidden="true">shopping_bag</span>
                 </span>
                 <span className="min-w-0 flex-1">

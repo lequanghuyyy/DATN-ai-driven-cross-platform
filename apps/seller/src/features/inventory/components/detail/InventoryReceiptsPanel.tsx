@@ -24,7 +24,7 @@ export function InventoryReceiptsPanel({ sku, canCreate = true, refreshToken = 0
   const visibleItems = showAll ? ledger.items : ledger.items.slice(0, 3);
 
   return (
-    <Card className="grid gap-4 p-5">
+    <Card className="grid min-w-0 grid-cols-1 gap-4 p-5">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div><h2 className="font-display text-lg font-bold text-on-surface">Phiếu nhập liên quan</h2><p className="mt-1 font-body text-caption text-graphite">Lượng chấp nhận mới làm tăng tồn; lượng từ chối được theo dõi riêng.</p></div>
         {canCreate ? <Button size="sm" onClick={() => navigate(`/receipts/new?sku=${encodeURIComponent(sku)}`)}>Tạo phiếu nhập</Button> : null}
@@ -35,7 +35,7 @@ export function InventoryReceiptsPanel({ sku, canCreate = true, refreshToken = 0
       {ledger.state === 'error' && ledger.items.length === 0 ? <ErrorState error={ledger.error} retry={ledger.refresh} /> : null}
       {ledger.state === 'success' && ledger.items.length === 0 ? <p className="rounded-control bg-surface-container-low p-3 font-body text-caption text-graphite">Chưa có phiếu nhập nào chứa SKU này.</p> : null}
 
-      {visibleItems.length > 0 ? <div className="grid gap-2">{visibleItems.map((receipt) => <article key={receipt.id} className="grid gap-3 rounded-control bg-surface-container-low p-3">
+      {visibleItems.length > 0 ? <div className="grid grid-cols-1 gap-2">{visibleItems.map((receipt) => <article key={receipt.id} className="grid grid-cols-1 gap-3 rounded-control bg-surface-container-low p-3">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0"><Button variant="ghost" size="sm" className="h-auto min-h-0 justify-start px-0 py-0 font-mono font-bold" onClick={() => navigate(href({ name: 'receipt-detail', id: receipt.id }))}>{receipt.receipt_number}</Button><p className="truncate font-body text-caption text-graphite">{receipt.supplier_name}</p></div>
           <span className="shrink-0 rounded-full bg-surface-container-high px-2 py-1 font-body text-[10px] font-semibold text-on-surface-variant">{statusLabel[receipt.status] ?? receipt.status}</span>

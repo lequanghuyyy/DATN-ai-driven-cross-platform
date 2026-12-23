@@ -15,3 +15,5 @@
 .hm-demo/
 /research/
 /datasets/
+.local/
+apps/desktop/

@@ -78,7 +78,7 @@ export function ProductCatalogPanel({
             {colors.map((value) => <option key={value} value={value}>{value}</option>)}
           </Select>
           <Select label="Kích thước" value={size} onChange={(event) => setSize(event.target.value)}>
-            <option value="all">Tất cả kích thước</option>
+            <option value="all">Tất cả cỡ</option>
             {sizes.map((value) => <option key={value} value={value}>{value}</option>)}
           </Select>
         </div>

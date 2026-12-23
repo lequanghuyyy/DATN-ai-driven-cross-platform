@@ -80,7 +80,7 @@ export function ProductFiltersPanel({ apiCategories = [], filters, onChange, sou
 function CatalogFiltersGroup({ active, children }: { active: boolean; children: ReactNode }) {
   if (Capacitor.isNativePlatform()) return <details className="relative">
     <summary className="min-h-11 cursor-pointer content-center px-1 font-body text-body-sm font-semibold text-on-surface">Bộ lọc{active ? ' •' : ''}</summary>
-    <div className="absolute right-0 top-full z-20 mt-2 grid w-[min(18rem,calc(100vw-3rem))] grid-cols-2 gap-2 rounded-control border border-sandstone bg-pure-white p-3 shadow-card">{children}</div>
+    <div className="absolute right-0 top-full z-20 mt-2 grid w-[min(22rem,calc(100vw-3rem))] grid-cols-1 gap-3 sm:grid-cols-2 rounded-control border border-sandstone bg-pure-white p-3 shadow-card">{children}</div>
   </details>;
   return <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">{children}</div>;
 }

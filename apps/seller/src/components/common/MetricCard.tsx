@@ -23,7 +23,7 @@ export function MetricCard({ className, metric }: MetricCardProps) {
         {metric.icon ? <span className="material-symbols-outlined text-lg" aria-hidden="true">{metric.icon}</span> : null}
       </div>
       <div className="mt-4 native:mt-2">
-        <strong className="font-display text-2xl font-bold tabular-nums tracking-tight text-on-surface">{metric.value}</strong>
+        <strong className={cn('font-display text-2xl font-bold tabular-nums tracking-tight text-on-surface [overflow-wrap:anywhere]', String(metric.value).length > 9 && 'native:max-sm:text-lg')}>{metric.value}</strong>
         {metric.detail ? <p className={cn('mt-1 font-body text-caption', toneClasses[tone])}>{metric.detail}</p> : null}
       </div>
     </Card>

@@ -43,11 +43,11 @@ export function SyncChannels({ mode, canManage }: { mode: DemoMode; canManage: b
     </div>
     {mode !== 'default' ? <p role="status" className="font-body text-caption text-graphite">Đang xem dữ liệu demo; trạng thái kết nối thực tế không được hiển thị.</p> : null}
     {unavailable ? <div role="alert" className="flex flex-wrap items-center gap-3 rounded-control border border-outline-variant bg-pure-white p-3 text-body-sm text-on-surface">Không tải đủ trạng thái kênh. <Button size="sm" variant="secondary" onClick={page.refresh}>Thử tải lại</Button></div> : null}
-    <div className="grid gap-3 md:grid-cols-3">
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       {providers.filter((provider) => mode === 'default' || provider.code !== 'tiki').map((provider) => {
         const channels = page.rows.filter((channel) => channel.code.toLowerCase() === provider.code && channel.environment !== 'simulated' && channel.type !== 'simulator');
         return <article key={provider.code} className="flex min-w-0 flex-col rounded-card border border-outline-variant/60 bg-pure-white p-5 shadow-card">
-          <div className="flex items-center gap-3"><span className="grid size-12 shrink-0 place-items-center rounded-control bg-surface-container-low"><ChannelBrandIcon code={provider.code} /></span><div><h3 className="font-display text-lg font-bold text-on-surface">{provider.name}</h3><p className="font-body text-caption text-graphite">{provider.description}</p></div></div>
+          <div className="flex items-center gap-3"><span className="grid size-12 shrink-0 place-items-center rounded-control bg-surface-container-low"><ChannelBrandIcon code={provider.code} /></span><div className="min-w-0"><h3 className="font-display text-lg font-bold text-on-surface">{provider.name}</h3><p className="font-body text-caption text-graphite">{provider.description}</p></div></div>
           <div className="mt-5 flex flex-1 flex-col gap-3 border-t border-outline-variant/50 pt-4">
             {mode !== 'default' ? <p className="text-body-sm text-graphite">Trạng thái kết nối không có trong dữ liệu demo.</p> : channels.length ? channels.map((channel) => <div key={channel.id} className="grid gap-2">
               <div className="flex flex-wrap items-center justify-between gap-2"><span className="min-w-0 break-words font-body text-body-sm font-semibold text-on-surface">{channel.name}</span><StatusBadge tone={statusTones[channel.status] ?? 'neutral'}>{statusLabels[channel.status] ?? 'Chưa rõ trạng thái'}</StatusBadge></div>

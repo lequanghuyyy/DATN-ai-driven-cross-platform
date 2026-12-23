@@ -1,0 +1,38 @@
+{
+  "name": "octoflow-desktop",
+  "productName": "OctoFlow",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OctoFlow Seller App for Windows and macOS",
+  "author": "OctoFlow",
+  "type": "module",
+  "main": "src/main.mjs",
+  "engines": { "node": ">=24 <25" },
+  "scripts": {
+    "renderer": "node scripts/build-renderer.mjs",
+    "start": "npm run renderer && electron .",
+    "test": "node --test",
+    "build:win": "npm run renderer && electron-builder --win --publish never",
+    "build:mac": "npm run renderer && electron-builder --mac --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.datt.seller.desktop",
+    "productName": "OctoFlow",
+    "directories": { "output": "release" },
+    "files": ["src/**", "!src/**/*.test.mjs", "renderer/**", "package.json"],
+    "artifactName": "OctoFlow-${version}-${os}-${arch}.${ext}",
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }, { "target": "portable", "arch": ["x64"] }] },
+    "portable": { "artifactName": "OctoFlow-${version}-portable-${arch}.${ext}" },
+    "nsis": { "artifactName": "OctoFlow-${version}-setup-${arch}.${ext}", "oneClick": false, "allowToChangeInstallationDirectory": true },
+    "mac": {
+      "category": "public.app-category.business",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "target": [{ "target": "dmg", "arch": ["arm64", "x64"] }, { "target": "zip", "arch": ["arm64", "x64"] }]
+    }
+  }
+}

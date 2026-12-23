@@ -60,6 +60,8 @@ Một Android native `PASS` cần debug APK build thành công và package `com.
 
 ## iOS
 
+Project Xcode nằm tại `apps/seller/ios` và dùng Swift Package Manager, không cần CocoaPods. Xem [cách build, kể cả khi không có máy Mac](../da-nen-tang.md).
+
 iOS native cần máy macOS có Xcode phù hợp. Trên Windows/Linux, kết quả đúng là `BLOCKED`; không đổi thành `PASS` bằng browser hoặc mobile viewport. Lịch máy và checklist bàn giao nằm tại [`ios-machine-schedule.md`](ios-machine-schedule.md).
 
 Trên macOS, người chạy cần ghi `sw_vers`, `xcodebuild -version`, `xcode-select -p`, simulator/device, Node/npm, Capacitor và CocoaPods (nếu dùng), sau đó chạy build/sync iOS và smoke native. Chỉ log từ đường này mới được dùng làm iOS evidence.
