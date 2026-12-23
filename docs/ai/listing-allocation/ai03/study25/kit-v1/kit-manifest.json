@@ -1,0 +1,73 @@
+{
+  "equivalence": {
+    "A": {
+      "cases": {
+        "aliases": 4,
+        "color_conflict": 4,
+        "duplicate_channel": 5,
+        "exact": 4,
+        "missing_size": 4,
+        "model_unavailable": 4,
+        "no_match": 4,
+        "size_conflict": 4
+      },
+      "channels": {
+        "lazada": 8,
+        "shopify": 8,
+        "tiki": 8,
+        "woocommerce": 9
+      },
+      "missing_sku": 8,
+      "rows": 33
+    },
+    "B": {
+      "cases": {
+        "aliases": 4,
+        "color_conflict": 4,
+        "duplicate_channel": 5,
+        "exact": 4,
+        "missing_size": 4,
+        "model_unavailable": 4,
+        "no_match": 4,
+        "size_conflict": 4
+      },
+      "channels": {
+        "lazada": 8,
+        "shopify": 8,
+        "tiki": 8,
+        "woocommerce": 9
+      },
+      "missing_sku": 8,
+      "rows": 33
+    }
+  },
+  "files": {
+    "allocation.csv": "e8d3eb617ac0be2e4999fedacab7600bdb00b3cc3d0bbb070e96289759d5c1e7",
+    "answers-template.csv": "9db2a63708ac058dbfedf99eb87e3ec15f52c54b77a72503979946eea17db7e5",
+    "facilitator-key.csv": "8dbbeef7b42cbe7708f0a2172bb54432d22ccf57bdcb8a2e26ce2c7f0c904dbd",
+    "images/A-1.svg": "12cd008a4b891ba8a75361b72b9839fb271c50e1d4b8b1be6c8acff8922c9713",
+    "images/A-2.svg": "481c28e8c1b65c248419faf7d1384f9408f93a8d6e916cc60fca6793223d13b9",
+    "images/A-3.svg": "cb9238a837a7ef7ef5d083d099472596a1065b3762d115f0e3b5e1f5ba8e34be",
+    "images/A-4.svg": "d07dbc3569d9efc4fa13bfc8ff3db8590793af068c9b387a9d4256ef3f2b8865",
+    "images/A-5.svg": "7901477ec64d5008d55d14c606f82491f884d676a0de5e6f058adb5f5be75b86",
+    "images/A-6.svg": "7c272d2cf30fd7c50f0ce59a5d1faa556551d8fa231d403e483358decde45f71",
+    "images/A-7.svg": "1d6769753653bc441d75c275c9ba412c0daf9c29b28b67219f52cc1bb7bd317f",
+    "images/A-8.svg": "5eb0593c5bb43493755e112c1e3c0614b929e793d068e74d52a15a2d41daf927",
+    "images/B-1.svg": "8594b13f655f115f8bc7ecb55cca5385cfcd5497f46e208702432702ba08c2ab",
+    "images/B-2.svg": "d64bb88dee08cc7665f714a84cdd9448d0120201f9c488add13327d1daa82dfb",
+    "images/B-3.svg": "4d517bc0ebedc475f9779897a647000f05419e8125ed19360da3e740261ea639",
+    "images/B-4.svg": "019dc29eb647b5d811522f76d08048ba6a391a65e082dac387252759a70e13c5",
+    "images/B-5.svg": "f784d075936e74eb03ebb8521771b0cea3325c0cab18e70a52497747eaa7e738",
+    "images/B-6.svg": "50a5b774a4333a9d7dc0a7dc23d7a869395b6d235e9fdacccc20cfcd329c7a4b",
+    "images/B-7.svg": "d0017bb4dde0d4aa82e8e0fcf4cadbbcce7464b432499faeae66423dc384bbfe",
+    "images/B-8.svg": "db9d04af2ae0ec9fc0fd356f7d7869f591e18385cf035ac33443ce3eec2afd4e",
+    "observations-template.csv": "f461a20469dcfcb2cd79683cb8c1aefdad78f68fbfdc9c7d20cdef36ae3e6f90",
+    "packet-A.csv": "c4c899b13877675c7cccfa39bf8f099c4b040cdd28e649eddcac4733cba90d05",
+    "packet-A.json": "cf3fd58ce009948f72539110e4811876d8f99df08b4343bfb5e7c388d1793eab",
+    "packet-B.csv": "7329a07c290bafb69c3642e67ef8ec4438b7e24e6bd5bfd2b02725e34f83bffe",
+    "packet-B.json": "bb6d0b2888f58e65229cf3d2f6ecc911e0b09aa5a3bf4bdf4470f7ea5f1019d6",
+    "synthetic-observations.csv": "82e4b4366e82bc30f28ac5cbf875a82db54c9767bf8cfffa84275a42477b4b5a"
+  },
+  "restriction": "synthetic_authored_CC0",
+  "version": "1.0.0"
+}

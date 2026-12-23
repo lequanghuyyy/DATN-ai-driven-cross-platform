@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 const maxResponseBody = 2 << 20
@@ -178,14 +179,21 @@ func (c *APIClient) postPath(ctx context.Context, segments []string, body []byte
 }
 
 func (c *APIClient) requestJSON(ctx context.Context, method string, segments []string, query url.Values, body []byte, target any) (*http.Response, error) {
+	return c.requestJSONAt(ctx, method, segments, query, body, target, false)
+}
+
+func (c *APIClient) requestJSONAt(ctx context.Context, method string, segments []string, query url.Values, body []byte, target any, siteIndex bool) (*http.Response, error) {
 	if c == nil || c.origin == nil {
 		return nil, &ClientError{Code: "NOT_CONFIGURED"}
 	}
-	if !validPathSegments(segments) {
+	if !siteIndex && !validPathSegments(segments) || siteIndex && (method != http.MethodGet || len(segments) != 0) {
 		return nil, &ClientError{Code: "INVALID_ENDPOINT"}
 	}
 	canonicalURL := *c.origin
 	canonicalURL.Path = "/wp-json/wc/v3/" + strings.Join(segments, "/")
+	if siteIndex {
+		canonicalURL.Path = "/wp-json/"
+	}
 	canonicalURL.RawPath = ""
 	if query != nil {
 		canonicalURL.RawQuery = query.Encode()
@@ -248,6 +256,11 @@ func (c *APIClient) requestJSON(ctx context.Context, method string, segments []s
 		clone.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 		client = &clone
 	}
+	if method != http.MethodGet && method != http.MethodHead {
+		if err := writegate.CheckContext(ctx); err != nil {
+			return nil, err
+		}
+	}
 	response, err := client.Do(request)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) || ctx.Err() == context.DeadlineExceeded {
@@ -267,7 +280,11 @@ func (c *APIClient) requestJSON(ctx context.Context, method string, segments []s
 		return nil, &ClientError{Code: "REDIRECT_REJECTED", HTTPStatus: response.StatusCode}
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return nil, classifyStatus(response)
+		failure := classifyStatus(response)
+		if response.StatusCode == http.StatusBadRequest && len(segments) > 0 && segments[0] == "products" && (method == http.MethodPost || method == http.MethodPut) {
+			failure.Code = wooProductRejection(body)
+		}
+		return nil, failure
 	}
 	contentType := strings.ToLower(strings.TrimSpace(strings.Split(response.Header.Get("Content-Type"), ";")[0]))
 	if contentType != "application/json" && !strings.HasSuffix(contentType, "+json") {
@@ -460,6 +477,26 @@ func isSpecialUseAddress(ip net.IP) bool {
 		}
 	}
 	return false
+}
+
+// Only expose known codes. Woo messages can contain signed image URLs.
+func wooProductRejection(body []byte) string {
+	var response struct {
+		Code string `json:"code"`
+	}
+	if json.Unmarshal(body, &response) == nil {
+		switch response.Code {
+		case "woocommerce_product_image_upload_error", "woocommerce_rest_product_image_upload_error":
+			return "PRODUCT_IMAGE_DOWNLOAD_FAILED"
+		case "woocommerce_product_invalid_image_id":
+			return "PRODUCT_IMAGE_ID_INVALID"
+		case "product_invalid_sku", "woocommerce_rest_product_invalid_sku", "woocommerce_rest_product_not_created_duplicate_sku":
+			return "PRODUCT_SKU_CONFLICT"
+		case "rest_invalid_param", "rest_missing_callback_param":
+			return "PRODUCT_FIELDS_INVALID"
+		}
+	}
+	return "UPSTREAM_HTTP_ERROR"
 }
 
 func classifyStatus(response *http.Response) *ClientError {

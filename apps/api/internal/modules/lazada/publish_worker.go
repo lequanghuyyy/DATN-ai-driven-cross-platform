@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/hmcatalog"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/listingidentity"
 	"log/slog"
 	"sort"
 	"strings"
@@ -15,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 const (
@@ -114,6 +117,13 @@ func (p *ProductPublisher) queuePendingVariant(ctx context.Context) (int, error)
 	}
 	if err != nil {
 		return 0, err
+	}
+	if e := writegate.Check(ctx, p.Pool, writegate.Target{ChannelID: channelID, ProductID: productID, VariantID: variantID, WholeProduct: true}); e != nil {
+		if !writegate.IsBlocked(e) {
+			return 0, e
+		}
+		_, saveErr := p.Pool.Exec(ctx, `UPDATE lazada_variant_sync_requests SET state='blocked',lease_until=NULL,last_error_code='ONBOARDING_WRITE_BLOCKED',updated_at=clock_timestamp() WHERE channel_id=$1::uuid AND variant_id=$2::uuid`, channelID, variantID)
+		return 1, saveErr
 	}
 	var mapped bool
 	var coreVersion, metadataVersion int64
@@ -232,7 +242,9 @@ func (p *ProductPublisher) claim(ctx context.Context) (PublishJob, error) {
 		FROM lazada_product_publish_jobs j
 		WHERE j.state IN ('queued','creating','create_submitted','mapping_verification_pending',
 			'qc_pending','qc_approved','needs_reconciliation')
-		AND j.retry_after<=clock_timestamp()
+		AND (j.retry_after<=clock_timestamp() OR
+			(j.state='needs_reconciliation' AND j.operation='create' AND j.submitted_at IS NULL
+			AND j.remote_item_id IS NULL AND j.last_error_code='INVALID_RESPONSE'))
 		AND (j.lease_until IS NULL OR j.lease_until<clock_timestamp())
 		ORDER BY j.retry_after,j.created_at
 		FOR UPDATE OF j SKIP LOCKED LIMIT 1`).
@@ -263,6 +275,52 @@ func (p *ProductPublisher) claim(ctx context.Context) (PublishJob, error) {
 }
 
 func (p *ProductPublisher) process(ctx context.Context, job PublishJob) error {
+	ctx = writegate.Bind(ctx, p.Pool, writegate.Target{ChannelID: job.ChannelID, ProductID: job.ProductID})
+	if job.Operation == publishOperationCreate {
+		var bindErr error
+		ctx, bindErr = writegate.BindDraft(ctx, job.ID)
+		if bindErr != nil {
+			return bindErr
+		}
+	}
+	if e := listingidentity.CatalogRewriteAllowed(ctx, p.Pool, job.ChannelID, job.ProductID); e != nil {
+		if errors.Is(e, listingidentity.ErrUnverified) {
+			return p.failJob(ctx, job, "blocked", "IMPORTED_ALIAS_CATALOG_REWRITE_BLOCKED", "IMPORTED_ALIAS_CATALOG_REWRITE_BLOCKED")
+		}
+		return e
+	}
+	if err := writegate.CheckContext(ctx); err != nil {
+		if writegate.IsBlocked(err) {
+			return p.failJob(ctx, job, "blocked", "ONBOARDING_WRITE_BLOCKED", "ONBOARDING_WRITE_BLOCKED")
+		}
+		return err
+	}
+	if job.Operation != "deactivate" && job.Operation != publishOperationReconcile {
+		issue, err := hmcatalog.Check(ctx, p.Pool, job.ProductID)
+		if err != nil {
+			return err
+		}
+		if issue.Code == "HM_PACKAGE" {
+			core, err := p.Repo.corePublicationProduct(ctx, job.ProductID)
+			if err != nil {
+				return err
+			}
+			spec, err := p.Repo.loadSpecification(ctx, job.ChannelID, job.ProductID)
+			if err != nil {
+				return err
+			}
+			issue, err = hmcatalog.CheckWithPackages(ctx, p.Pool, job.ProductID, validatedPackages(core, spec))
+			if err != nil {
+				return err
+			}
+		}
+		if issue.Code != "" {
+			return p.failJob(ctx, job, "blocked", issue.Code, issue.Code)
+		}
+	}
+	if visibilityOperation(job.Operation) {
+		return p.processVisibility(ctx, job)
+	}
 	if job.AttemptCount > publishMaxAttempts {
 		return p.failJob(ctx, job, "blocked", "RETRY_EXHAUSTED", "RETRY_EXHAUSTED")
 	}
@@ -363,7 +421,7 @@ func (p *ProductPublisher) processSubmit(ctx context.Context, job PublishJob) er
 			return p.failJob(ctx, job, "blocked", "LISTING_CONFLICT", "LISTING_CONFLICT")
 		}
 		if err != nil {
-			return p.retryJob(ctx, job, "needs_reconciliation", publishAPIErrorCode(err), publishReconcileDelay, "CREATE_OUTCOME_UNKNOWN")
+			return p.failJob(ctx, job, "failed", "SKU_LOOKUP_INCOMPLETE", publishAPIErrorCode(err))
 		}
 		if adopted {
 			return p.processReadback(ctx, job)
@@ -439,6 +497,8 @@ func (p *ProductPublisher) processSubmit(ctx context.Context, job PublishJob) er
 	}
 	if automaticVariant {
 		payload = variantOnlyUpdatePayload(payload)
+	} else if code := p.Client.sizeChartIssue(ctx, token, payload.Request.Product.Attributes["size_chart"]); code != "" {
+		return p.failJob(ctx, job, "failed", code, code)
 	}
 	if _, err := p.Pool.Exec(ctx, `UPDATE lazada_product_publish_jobs SET submitted_at=clock_timestamp(),
 		updated_at=clock_timestamp() WHERE id=$1::uuid`, job.ID); err != nil {
@@ -543,6 +603,9 @@ func (p *ProductPublisher) preCreateOwnershipCheck(ctx context.Context, token st
 		return false, err
 	}
 	if publication.RemoteItemID != "" {
+		if writegate.FirstDraft(ctx) {
+			return false, ErrListingConflict
+		}
 		return true, p.adoptRemote(ctx, job, publication.RemoteItemID, "LOCAL_PUBLICATION")
 	}
 	var listingItem string
@@ -564,44 +627,7 @@ func (p *ProductPublisher) preCreateOwnershipCheck(ctx context.Context, token st
 	if len(skus) == 0 {
 		return false, ErrPublishNotReady
 	}
-	products, err := p.Client.ProductBySellerSKUs(ctx, token, skus)
-	if err != nil {
-		return false, err
-	}
-	expected := map[string]bool{}
-	for _, sku := range skus {
-		expected[sku] = true
-	}
-	for _, product := range products {
-		found := map[string]bool{}
-		for _, sku := range product.SKUs {
-			if expected[sku.sellerSKU()] {
-				found[sku.sellerSKU()] = true
-			}
-		}
-		if len(found) == 0 {
-			continue
-		}
-		if len(found) != len(expected) {
-			return false, fmt.Errorf("%w: PARTIAL_REMOTE_SKU_MATCH", ErrListingConflict)
-		}
-		itemID := product.itemID()
-		if !validRemoteItemID(itemID) {
-			return false, ErrListingConflict
-		}
-		var ownedByOther bool
-		if err := p.Pool.QueryRow(ctx, `SELECT EXISTS(
-			SELECT 1 FROM channel_listings cl JOIN product_variants v ON v.id=cl.variant_id
-			WHERE cl.channel_id=$1::uuid AND cl.external_product_id=$2 AND v.product_id<>$3::uuid
-		)`, job.ChannelID, itemID, job.ProductID).Scan(&ownedByOther); err != nil {
-			return false, err
-		}
-		if ownedByOther {
-			return false, ErrListingConflict
-		}
-		return true, p.adoptRemote(ctx, job, itemID, "REMOTE_CATALOG")
-	}
-	return false, nil
+	return false, p.Client.checkSellerSKUs(ctx, token, skus)
 }
 
 func (p *ProductPublisher) adoptRemote(ctx context.Context, job PublishJob, remoteItemID, source string) error {
@@ -744,6 +770,9 @@ func (p *ProductPublisher) processReadback(ctx context.Context, job PublishJob) 
 	}
 	sort.Strings(missing)
 	stored := publicationSKUsFromRemote(matchedSKUs)
+	if writegate.FirstDraft(ctx) && (len(missing) > 0 || len(product.SKUs) != len(expected) || len(remoteBySKU) != len(expected) || job.RemoteItemID != product.itemID()) {
+		return p.retryJob(ctx, job, "needs_reconciliation", "PARTIAL_SKU_MAPPING", publishReadbackDelay, "PARTIAL_SKU_MAPPING")
+	}
 	if err := p.persistMapping(ctx, job, product, expected, matchedSKUs, stored); err != nil {
 		return p.retryJob(ctx, job, "needs_reconciliation", "SKU_MAPPING_CONFLICT", publishReconcileDelay, "SKU_MAPPING_CONFLICT")
 	}
@@ -781,12 +810,15 @@ func (p *ProductPublisher) persistMapping(ctx context.Context, job PublishJob, p
 		return err
 	}
 	defer tx.Rollback(context.Background())
+	if err := writegate.BeginVerification(ctx, tx); err != nil {
+		return err
+	}
 	for _, sku := range matched {
 		variant, ok := expected[sku.sellerSKU()]
 		if !ok || sku.id() == "" {
 			continue
 		}
-		listed := strings.EqualFold(product.Status, "active") && strings.EqualFold(sku.status(), "active")
+		listed := !writegate.FirstDraft(ctx) && strings.EqualFold(product.Status, "active") && strings.EqualFold(sku.status(), "active")
 		if _, err := tx.Exec(ctx, `INSERT INTO channel_listings(channel_id,variant_id,external_sku,external_product_id,
 			external_variant_id,listed,quantity_basis,external_verified_at)
 			VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,'ats',clock_timestamp())
@@ -814,6 +846,9 @@ func (p *ProductPublisher) persistMapping(ctx context.Context, job PublishJob, p
 			listingID, job.ChannelID, product.Status, sku.status(), sku.shopSKU()); err != nil {
 			return err
 		}
+	}
+	if err := writegate.FinishVerification(ctx, tx); err != nil {
+		return err
 	}
 	encoded, _ := json.Marshal(stored)
 	if _, err := tx.Exec(ctx, `UPDATE lazada_product_publications SET remote_skus=$3::jsonb,
@@ -947,7 +982,7 @@ func (p *ProductPublisher) processQC(ctx context.Context, job PublishJob) error 
 	}
 	// Active is direct selling evidence; a throttled QC endpoint must not hide it.
 	if state, _ := remoteProductState(product.Status, product.subStatus(), publication.QCStatus); state != "" && state != "qc_pending" {
-		return p.processLive(ctx, job, publication, product)
+		return p.processLive(ctx, job, publication, product, nil)
 	}
 	if _, err := p.Pool.Exec(ctx, `UPDATE lazada_product_publications SET remote_product_status=$3,updated_at=clock_timestamp()
 		WHERE channel_id=$1::uuid AND product_id=$2::uuid`, job.ChannelID, job.ProductID, product.Status); err != nil {
@@ -1004,7 +1039,7 @@ func (p *ProductPublisher) processQC(ctx context.Context, job PublishJob) error 
 	case approved == len(sellerSKUs):
 		job.State = "qc_approved"
 		publication.QCStatus = "approved"
-		return p.processLive(ctx, job, publication, product)
+		return p.processLive(ctx, job, publication, product, nil)
 	default:
 		return p.retryJob(ctx, job, "qc_pending", "QC_PENDING", publishQCDelay, "QC_PENDING")
 	}
@@ -1061,7 +1096,7 @@ func (p *ProductPublisher) saveQCState(ctx context.Context, job PublishJob, remo
 	return tx.Commit(ctx)
 }
 
-func (p *ProductPublisher) processLive(ctx context.Context, job PublishJob, publication publicationRecord, product remoteProductDetail) error {
+func (p *ProductPublisher) processLive(ctx context.Context, job PublishJob, publication publicationRecord, product remoteProductDetail, baseline map[string]int64) error {
 	ids := publication.skuIDs()
 	seen := map[string]bool{}
 	for _, sku := range product.SKUs {
@@ -1087,6 +1122,20 @@ func (p *ProductPublisher) processLive(ctx context.Context, job PublishJob, publ
 		return err
 	}
 	defer tx.Rollback(context.Background())
+	if visibilityOperation(job.Operation) {
+		tag, err := tx.Exec(ctx, `UPDATE lazada_product_publish_jobs SET verified_at=clock_timestamp() WHERE id=$1 AND state='creating' AND attempt_count=$2 AND lease_until>clock_timestamp()`, job.ID, job.AttemptCount)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return ErrPublishBusy
+		}
+		if nextState == "inactive" {
+			if err := releaseHiddenListings(ctx, tx, job); err != nil {
+				return err
+			}
+		}
+	}
 	listed := nextState == "live"
 	type joiningVariant struct{ id, sku string }
 	joining := make([]joiningVariant, 0)
@@ -1128,15 +1177,19 @@ func (p *ProductPublisher) processLive(ctx context.Context, job PublishJob, publ
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE channel_listings cl SET listed=$3,
-		allocation_state=CASE WHEN $3 THEN CASE WHEN cl.listed AND cl.allocation_state='participating'
+  reported_quantity=CASE WHEN $5 THEN COALESCE(($6::jsonb->>cl.external_variant_id)::bigint,0) ELSE cl.reported_quantity END,
+  reported_at=CASE WHEN $5 THEN clock_timestamp() ELSE cl.reported_at END,
+  allocation_state=CASE WHEN $3 THEN CASE WHEN cl.listed AND cl.allocation_state='participating'
 			THEN 'participating' ELSE 'joining' END ELSE cl.allocation_state END,updated_at=clock_timestamp()
 		FROM product_variants v WHERE cl.variant_id=v.id AND cl.channel_id=$1::uuid AND v.product_id=$2::uuid
 			AND cl.external_product_id=$4`,
-		job.ChannelID, job.ProductID, listed, publication.RemoteItemID); err != nil {
+		job.ChannelID, job.ProductID, listed, publication.RemoteItemID, job.Operation == "reactivate", baseline); err != nil {
 		return err
 	}
 	for _, item := range joining {
 		if err := outbox.RecordMembershipChange(ctx, tx, outbox.MembershipChange{
+			Published: job.Operation == publishOperationCreate ||
+				(job.Operation == publishOperationUpdate && strings.HasPrefix(job.RequestKey, "variant-auto-"+item.id+"-")),
 			ChannelID: job.ChannelID, VariantID: item.id, SKU: item.sku,
 			Operation: outbox.OpListed, Source: outbox.SourceChannel, CorrelationID: job.ID,
 		}); err != nil {
@@ -1191,6 +1244,12 @@ func (p *ProductPublisher) processReconcile(ctx context.Context, job PublishJob)
 		job.RemoteItemID = publication.RemoteItemID
 		job.State = "mapping_verification_pending"
 		return p.processReadback(ctx, job)
+	}
+	if job.Operation == publishOperationCreate {
+		if job.SubmittedAt == nil && job.LastErrorCode == "INVALID_RESPONSE" {
+			return p.failJob(ctx, job, "failed", "SKU_LOOKUP_INCOMPLETE", "SKU_LOOKUP_INCOMPLETE")
+		}
+		return p.failJob(ctx, job, "blocked", "CREATE_OUTCOME_UNKNOWN", "CREATE_OUTCOME_UNKNOWN")
 	}
 	core, _, _, _, err := p.loadPublishState(ctx, job)
 	if err != nil {
@@ -1254,9 +1313,9 @@ func (p *ProductPublisher) failJob(ctx context.Context, job PublishJob, state, c
 		job.ID, state, code); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE lazada_product_publications SET state=$3,last_error_code=NULLIF($4,''),
+	if _, err := tx.Exec(ctx, `UPDATE lazada_product_publications SET state=CASE WHEN $6 THEN state ELSE $3 END,last_error_code=NULLIF($4,''),
 		latest_job_id=$5::uuid,updated_at=clock_timestamp() WHERE channel_id=$1::uuid AND product_id=$2::uuid`,
-		job.ChannelID, job.ProductID, state, code, job.ID); err != nil {
+		job.ChannelID, job.ProductID, state, code, job.ID, visibilityOperation(job.Operation)); err != nil {
 		return err
 	}
 	if err := insertPublishEvent(ctx, tx, job, state, eventCode, map[string]any{"error_code": code}, ""); err != nil {
@@ -1328,6 +1387,9 @@ func publishRetryDelay(attempt int) time.Duration {
 func PublishErrorCode(err error) string { return publishAPIErrorCode(err) }
 
 func publishAPIErrorCode(err error) string {
+	if writegate.IsBlocked(err) {
+		return "ONBOARDING_WRITE_BLOCKED"
+	}
 	if err == nil {
 		return ""
 	}

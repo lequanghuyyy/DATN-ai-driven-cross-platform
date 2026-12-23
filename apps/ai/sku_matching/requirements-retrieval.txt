@@ -1,0 +1,9 @@
+# Tested isolated retrieval environment, Python 3.12.1; no Torch needed.
+numpy==1.26.2
+scipy==1.16.2
+scikit-learn==1.9.1
+psutil==6.1.0
+onnxruntime==1.20.1
+tokenizers==0.23.3
+Pillow==10.1.0
+pytest==9.2.0

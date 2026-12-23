@@ -12,3 +12,6 @@
 **/android
 **/ios
 .ci
+.hm-demo/
+/research/
+/datasets/

@@ -16,6 +16,8 @@ export type POSAllocationSnapshot = {
   pos_transition_state: 'stable' | 'pending';
   pos_sellable: number;
   online_budget: number;
+  /** How the online listings show this SKU: each its own part (split, also when absent) or all the whole budget (shared). */
+  stock_mode?: 'split' | 'shared';
 };
 
 function hasPOSAllocation(row: InventorySnapshot): row is InventorySnapshot & POSAllocationSnapshot {

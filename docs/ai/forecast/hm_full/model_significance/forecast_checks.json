@@ -1,0 +1,77 @@
+{
+  "original_baseline_order_exact": true,
+  "daily_max_score_errors": [
+    2.398081733190338e-13,
+    2.581268532253489e-13,
+    4.736211423050918e-13,
+    4.917177776064818e-13,
+    2.7544633240950134e-13
+  ],
+  "lightgbm22": [
+    {
+      "fold": 11,
+      "sha256": "2ad5d1c8275099c7768747807a57fe7b8eb8c7e4c6d70390698263a5f9ef95db",
+      "alpha": 0.41301695284728435
+    },
+    {
+      "fold": 10,
+      "sha256": "81007e26dcac767d3201c6d33975a5db7b8da1a70379eea7b5b86e6eafa799de",
+      "alpha": 0.48966531570171595
+    },
+    {
+      "fold": 9,
+      "sha256": "55e0ce3fb5809e5163c10a7936196d039543a7bca80fb498f026d5070a7d7c35",
+      "alpha": 0.3255943073327566
+    },
+    {
+      "fold": 8,
+      "sha256": "02eaf2bc97281efa93c60e1f4e131cb0c5836e177baf9524cde99478f041d8ac",
+      "alpha": 0.2962322792030214
+    },
+    {
+      "fold": 7,
+      "sha256": "49d4b217a19410391d5926759f9c11b399d874aa48890571bdca37751103bf25",
+      "alpha": 0.3547539080843238
+    },
+    {
+      "fold": 6,
+      "sha256": "1c4cecf17416c316f1a102d9f0346540e2e61f1bbd8e22d69f709f08533ee9c2",
+      "alpha": 0.254745028400583
+    },
+    {
+      "fold": 5,
+      "sha256": "157573273634eaeb6de16ca674067a0d2ca2a15ce52b4fc6adb6193fd2809c95",
+      "alpha": 0.6528712087841944
+    },
+    {
+      "fold": 4,
+      "sha256": "2e141934d44e3e7fed4e23a710272478e73be6cbcd369bf80d421dd07128dbbf",
+      "alpha": 0.7834667645191998
+    },
+    {
+      "fold": 3,
+      "sha256": "9240b1ca65d0b0b279ef096c5826038caad5f51f6473285e09c414b7802f3768",
+      "alpha": 0.27524554660364187
+    },
+    {
+      "fold": 2,
+      "sha256": "f68d3379641f3fade22ffd236231719410d6a0c85c4add556aab271d482dda26",
+      "alpha": 0.3791985239123055
+    },
+    {
+      "fold": 1,
+      "sha256": "593e41332d1845a2657c408ba9bc5c1f7ad5fabd7dfc94610fb2e3bf2d5bb018",
+      "alpha": 0.34390106636606527
+    },
+    {
+      "fold": 0,
+      "sha256": "61118756e6191205e6fde5fa82301036fa1c70ab07ed10f9bf11e625427c0c9e",
+      "alpha": 0.24253659839174654
+    }
+  ],
+  "ref_22_daily": "0f2f1986d0b582e4a29f00e8d4288c6ed62cc587ce5b5a9c90fbe2e26407d729",
+  "ledger_sha256": "0cb6afb4ddbe6c27022317fa400eebfb4598bf6d2faa63715e69394a3a8d467d",
+  "plan_sha256": "8c3d1a82fdafaa5c1eb4ba2bad8fa6b655e5ceac34fa15a8b727cf0adff85813",
+  "old_models_sha256": "c5760c348ed9fa1fc087a0dcf5cc2d050250a5a2ad082d04fc8b8f7a71b2e634",
+  "early_models_sha256": "cbe8f8cf43222d0f5832356b4030a257822cd05929cc7d14e931f89c336fb368"
+}

@@ -1,0 +1,46 @@
+{
+  "dataset": "dinhlnd1610/HM-Personalized-Fashion-Recommendations",
+  "revision": "c335faf3386d3c760997c37ba4cc1b0d90265c1f",
+  "files": [
+    {
+      "name": "articles/train-00000-of-00001.parquet",
+      "bytes": 7031990,
+      "sha256": "229a195cc39e1f18d4a41f9d3ab1b69b47b4967b4876da75cbac3c24daefb6b0"
+    },
+    {
+      "name": "transactions/train-00000-of-00007.parquet",
+      "bytes": 131926714,
+      "sha256": "4ff29f1a8a8a6b29d7a5514e651fa4d735187a80541c716e9a7a796c613e1e64"
+    },
+    {
+      "name": "transactions/train-00001-of-00007.parquet",
+      "bytes": 125219740,
+      "sha256": "a4db2a6ef14d52d1a36e355ac63891734813466ba5b2fcd6a80336a0f329209a"
+    },
+    {
+      "name": "transactions/train-00002-of-00007.parquet",
+      "bytes": 119927956,
+      "sha256": "b004400b7333b6a77359c3f8d30cdd93724cf4bd1036b6db9d1b9dd19a4eade1"
+    },
+    {
+      "name": "transactions/train-00003-of-00007.parquet",
+      "bytes": 127853887,
+      "sha256": "5d992fbc9c2a4ee8a18145c778dcfa4265cfc601bf4893b4809c2310fc171aee"
+    },
+    {
+      "name": "transactions/train-00004-of-00007.parquet",
+      "bytes": 140244692,
+      "sha256": "140d5ffb0c9fdf34a5ba31de15804af75ae1e1eee60afa465c66a2a2e584ce3e"
+    },
+    {
+      "name": "transactions/train-00005-of-00007.parquet",
+      "bytes": 120551225,
+      "sha256": "29fce383a066ebca7b9192ca00295458093ab4989420aea1d48ad682426121bc"
+    },
+    {
+      "name": "transactions/train-00006-of-00007.parquet",
+      "bytes": 131286384,
+      "sha256": "99a2ce97bcaba23a93eaa52f3e1999b715c1ed6e7d0bb3a496c452723859e0ba"
+    }
+  ]
+}

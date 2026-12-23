@@ -15,24 +15,49 @@ import (
 
 // AllocationPreviewRequest describes the complete listing set the caller wants to allocate.
 // A nil Weights map uses the configured policy; an empty map explicitly requests equal shares.
+//
+// StockMode is empty to keep the variant in the mode it is in, "shared" to show the whole online budget on every
+// listing, or "split" to go back to one part per listing. Sending Weights without a mode is a request for parts, so
+// it also means split.
 type AllocationPreviewRequest struct {
 	VariantID       string                `json:"variant_id"`
 	ListingIDs      []string              `json:"listing_ids"`
 	Weights         map[string]int64      `json:"weights,omitempty"`
+	StockMode       string                `json:"stock_mode,omitempty"`
 	Adjustment      *AllocationAdjustment `json:"adjustment,omitempty"`
 	POSRevision     *int64                `json:"pos_revision,omitempty"`
 	DesiredPOSMode  *posquota.Mode        `json:"desired_pos_mode,omitempty"`
 	DesiredPOSQuota *int64                `json:"desired_pos_quota,omitempty"`
 	ActorUserID     string                `json:"-"`
 	Interactive     bool                  `json:"-"`
+	ScenarioReview  json.RawMessage       `json:"-"`
+	StockModeAdvice bool                  `json:"-"`
 	automaticCore   bool
 	checkOnly       bool
+
+	// If set, the live preview must match the quantities in the reviewed stock mode advice.
+	ReviewedBefore, ReviewedAfter map[string]int64 `json:"-"`
 	// WorkflowID tags the persisted plan with the coordinated publication workflow that asked
 	// for it. It is optional: interactive allocation keeps its original untagged behaviour.
 	WorkflowID string `json:"workflow_id,omitempty"`
 	// WorkflowGeneration makes plan creation idempotent across worker restarts while allowing
 	// an explicit retry to create a later immutable plan for the same workflow and variant.
 	WorkflowGeneration int `json:"workflow_generation,omitempty"`
+}
+
+// A seller approving a mode recommendation did not review a per-listing stock read.
+// Only the manual allocation screen provides that confirmation.
+func (r AllocationPreviewRequest) previewSource() string {
+	switch {
+	case r.StockModeAdvice && r.Interactive && r.ActorUserID != "":
+		return "ai_seller"
+	case r.StockModeAdvice:
+		return "ai_auto"
+	case r.Interactive:
+		return "manual"
+	default:
+		return "system"
+	}
 }
 
 type AllocationAdjustment struct {
@@ -99,6 +124,7 @@ type AllocationPlanPreview struct {
 	BaseAllocationRevision int64                    `json:"base_allocation_revision"`
 	AllocationRevision     int64                    `json:"allocation_revision"`
 	Policy                 AllocationPolicySnapshot `json:"policy"`
+	StockMode              string                   `json:"stock_mode"`
 	Status                 string                   `json:"status"`
 	CanExecute             bool                     `json:"can_execute"`
 	Issues                 []string                 `json:"issues"`
@@ -136,6 +162,16 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 	}
 	if request.WorkflowGeneration < 1 {
 		request.WorkflowGeneration = 1
+	}
+	switch request.StockMode {
+	case "", StockModeSplit:
+	case StockModeShared:
+		// Shared stock has no parts to weigh or move.
+		if request.Weights != nil || request.Adjustment != nil {
+			return AllocationPlanPreview{}, ErrValidation
+		}
+	default:
+		return AllocationPlanPreview{}, ErrValidation
 	}
 	request.VariantID = strings.ToLower(request.VariantID)
 	request.WorkflowID = strings.ToLower(request.WorkflowID)
@@ -179,8 +215,9 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 	defer func() { _ = tx.Rollback(context.Background()) }()
 
 	var baseRevision, membershipRevision, approvedCoreVersion, heldOnline int64
-	err = tx.QueryRow(ctx, `SELECT current_revision,membership_revision,core_version,held_online FROM variant_allocation_state WHERE variant_id=$1::uuid`, request.VariantID).
-		Scan(&baseRevision, &membershipRevision, &approvedCoreVersion, &heldOnline)
+	currentMode := StockModeSplit
+	err = tx.QueryRow(ctx, `SELECT current_revision,membership_revision,core_version,held_online,stock_mode FROM variant_allocation_state WHERE variant_id=$1::uuid`, request.VariantID).
+		Scan(&baseRevision, &membershipRevision, &approvedCoreVersion, &heldOnline, &currentMode)
 	if errors.Is(err, pgx.ErrNoRows) {
 		baseRevision, membershipRevision, err = 0, 0, nil
 	}
@@ -208,11 +245,19 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 			return AllocationPlanPreview{}, err
 		}
 	}
-	weights := policy.Weights()
-	policyType := "equal"
-	if len(weights) > 0 {
-		policyType = "weighted"
+	// The variant stays in the mode it is in unless the caller names one. The one exception is a person typing parts
+	// on the allocation screen: asking for parts is asking for split stock. A background caller that carries weights
+	// (a publication workflow adding a channel) must not flip the mode as a side effect.
+	shared := currentMode == StockModeShared
+	switch {
+	case request.StockMode != "":
+		shared = request.StockMode == StockModeShared
+	case request.Weights != nil && request.Interactive:
+		shared = false
 	}
+	policy = policy.WithShared(shared)
+	weights := policy.Weights()
+	policyType := policy.Type()
 
 	rows, err := tx.Query(ctx, `SELECT v.id::text,v.sku,v.is_active,(p.status='active'),
 		(b.variant_id IS NOT NULL),COALESCE(b.on_hand,0),COALESCE(b.reserved,0),COALESCE(b.safety_buffer,0),COALESCE(b.version,0),
@@ -229,10 +274,12 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
  WHEN 'shopify' THEN COALESCE(l.inventory_tracking_enabled AND l.external_inventory_item_id IS NOT NULL AND l.external_location_id IS NOT NULL,false)
 			WHEN 'woocommerce' THEN COALESCE(l.woocommerce_stock_managed,false)
 			WHEN 'ebay' THEN l.external_offer_id IS NOT NULL AND l.external_marketplace_id IS NOT NULL AND l.merchant_location_key IS NOT NULL
-			WHEN 'lazada' THEN COALESCE(l.external_verified_at IS NOT NULL AND l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL AND l.external_sku=v.sku AND l.quantity_basis='ats',false)
-			ELSE false END,
+			WHEN 'lazada' THEN COALESCE(l.external_verified_at IS NOT NULL AND l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL AND listing_identity_verified(l.id) AND l.quantity_basis='ats',false)
+			ELSE c.environment='simulated' AND l.quantity_basis='ats' AND EXISTS (
+				SELECT 1 FROM simulated_channel_inventory si
+				WHERE si.listing_id=l.id AND si.channel_id=c.id AND si.external_sku=l.external_sku) END,
 		(NULLIF(l.external_product_id,'') IS NOT NULL OR NULLIF(l.external_offer_id,'') IS NOT NULL OR NULLIF(l.external_listing_id,'') IS NOT NULL),
-		(l.external_verified_at IS NOT NULL AND l.external_sku=v.sku
+		(l.external_verified_at IS NOT NULL AND listing_identity_verified(l.id)
 			AND (NULLIF(l.external_product_id,'') IS NOT NULL OR NULLIF(l.external_offer_id,'') IS NOT NULL OR NULLIF(l.external_listing_id,'') IS NOT NULL)
 			AND NOT EXISTS (
 				SELECT 1 FROM shopify_mapping_issues i WHERE i.channel_id=l.channel_id AND i.external_variant_id=l.external_variant_id
@@ -361,7 +408,8 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 		}
 	}
 	allocationBudget := plan.OnlineBudget
-	if request.automaticCore || (request.Adjustment == nil && request.Weights == nil) {
+	// Advice may change the weights, but it never releases units held by the seller.
+	if request.automaticCore || request.StockModeAdvice || (request.Adjustment == nil && request.Weights == nil) {
 		plan.HeldOnline = min(heldOnline, allocationBudget)
 		allocationBudget -= plan.HeldOnline
 	}
@@ -393,7 +441,8 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 		}
 	}
 	if request.Adjustment != nil {
-		if request.automaticCore || request.Weights != nil || request.DesiredPOSMode != nil {
+		// Moving units between listings only means something while each listing holds its own part.
+		if request.automaticCore || request.Weights != nil || request.DesiredPOSMode != nil || policy.Shared() {
 			return AllocationPlanPreview{}, ErrValidation
 		}
 		a := request.Adjustment
@@ -443,10 +492,7 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 			plan.HeldOnline -= a.Quantity
 		}
 	}
-	var allocatedOnline int64
-	for _, target := range targets {
-		allocatedOnline += target
-	}
+	allocatedOnline := committedOnline(policy.Shared(), targets)
 	plan.Unallocated, err = plannedQuota.Unallocated(plan.AvailableToSell, allocatedOnline)
 	if err != nil {
 		return AllocationPlanPreview{}, err
@@ -502,6 +548,14 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 		if willParticipate {
 			item.ProposedQuantity = targets[listing.id]
 		}
+		if request.ReviewedAfter != nil && willParticipate {
+			before, known := request.ReviewedBefore[listing.id]
+			after, approved := request.ReviewedAfter[listing.id]
+			if !known || !approved || item.CurrentTargetQuantity == nil || *item.CurrentTargetQuantity != before ||
+				item.ProposedQuantity != after || (request.Interactive && item.ReportedQuantity != nil && *item.ReportedQuantity != before) {
+				return AllocationPlanPreview{}, ErrAllocationPlanConflict
+			}
+		}
 		baseline, deltaBasis := int64(0), "unknown"
 		if request.Interactive && listing.reported.Valid {
 			baseline, deltaBasis = listing.reported.Int64, "reported"
@@ -555,7 +609,7 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 				item.Issues = append(item.Issues, "CORE_VARIANT_INACTIVE")
 			}
 		}
-		if !request.Interactive && listing.channelCode == "lazada" && willParticipate &&
+		if request.previewSource() != "manual" && listing.channelCode == "lazada" && willParticipate &&
 			(!listing.reported.Valid && item.ProposedQuantity > 0 ||
 				listing.reported.Valid && item.ProposedQuantity > listing.reported.Int64) {
 			var recentOrderPoll bool
@@ -607,7 +661,24 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 	plan.Issues = sortedUnique(plan.Issues)
 	plan.Items = items
 	plan.Policy = AllocationPolicySnapshot{Type: policyType, Weights: weights}
+	plan.StockMode = StockModeSplit
+	if policy.Shared() {
+		plan.StockMode = StockModeShared
+	}
 	plan.Status = "projected"
+	if request.ScenarioReview != nil {
+		if request.previewSource() != "ai_seller" || len(plan.Items) != len(request.ReviewedAfter) || len(request.ReviewedBefore) != len(plan.Items) || len(plan.Items) != 4 || request.Adjustment != nil || request.DesiredPOSMode != nil {
+			return AllocationPlanPreview{}, ErrValidation
+		}
+		for _, l := range listings {
+			if requested[l.id] != (l.state == "participating") || l.state == "joining" || l.state == "leaving" {
+				return AllocationPlanPreview{}, ErrAllocationPlanConflict
+			}
+		}
+		if !plan.CanExecute {
+			return plan, nil
+		}
+	}
 	if request.checkOnly {
 		return plan, nil
 	}
@@ -635,12 +706,12 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 	err = tx.QueryRow(ctx, `INSERT INTO allocation_plans
 		(variant_id,core_version,membership_revision,base_allocation_revision,allocation_revision,available_to_sell,pos_revision,pos_expected_revision,
 		 pos_remaining,online_budget,pos_target_mode,pos_target_quota,pos_target_explicit,pos_actor_user_id,
-		 policy_type,policy_weights,status,can_execute,issues,publication_workflow_id,publication_workflow_generation,held_online)
-		VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$7,$8,$9,$10,$11,$12,NULLIF($13,'')::uuid,$14,$15::jsonb,'projected',$16,$17::jsonb,NULLIF($18,'')::uuid,$19,$20)
+		 policy_type,policy_weights,status,can_execute,issues,publication_workflow_id,publication_workflow_generation,held_online,preview_source,scenario_review)
+		VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$7,$8,$9,$10,$11,$12,NULLIF($13,'')::uuid,$14,$15::jsonb,'projected',$16,$17::jsonb,NULLIF($18,'')::uuid,$19,$20,$21,$22::jsonb)
 		RETURNING id::text,created_at`, request.VariantID, plan.CoreVersion, plan.MembershipRevision, baseRevision, allocationRevision,
 		plan.AvailableToSell, plan.POSRevision, plan.PlannedPOSRemaining, plan.OnlineBudget,
 		string(plan.DesiredPOSMode), plan.DesiredPOSQuota, request.DesiredPOSMode != nil, request.ActorUserID,
-		policyType, weightsJSON, plan.CanExecute, issuesJSON, request.WorkflowID, request.WorkflowGeneration, plan.HeldOnline).Scan(&plan.ID, &createdAt)
+		policyType, weightsJSON, plan.CanExecute, issuesJSON, request.WorkflowID, request.WorkflowGeneration, plan.HeldOnline, request.previewSource(), request.ScenarioReview).Scan(&plan.ID, &createdAt)
 	if err != nil {
 		return AllocationPlanPreview{}, err
 	}

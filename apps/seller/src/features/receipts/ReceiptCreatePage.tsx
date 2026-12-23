@@ -4,7 +4,7 @@ import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
 import { createReceipt, type CreateItemInput } from '../../api/receipts';
-import { listInventory, type InventoryRow } from '../../api/inventory';
+import { useReceiptCatalog } from './useReceiptCatalog';
 
 const INTENT_STORAGE_KEY = 'datt_receipt_create_intent';
 
@@ -47,8 +47,7 @@ export function ReceiptCreatePage() {
   const [note, setNote] = useState('');
 
   const [items, setItems] = useState<SelectedItem[]>([]);
-  const [skuCatalog, setSkuCatalog] = useState<InventoryRow[]>([]);
-  const [catalogLoading, setCatalogLoading] = useState(false);
+  const { skuCatalog, catalogLoading } = useReceiptCatalog();
 
   // New item draft inputs
   const [chosenSku, setChosenSku] = useState(() => new URLSearchParams(window.location.search).get('sku') ?? '');
@@ -86,23 +85,6 @@ export function ReceiptCreatePage() {
     }
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    void (async () => {
-      setCatalogLoading(true);
-      try {
-        const res = await listInventory({ limit: 100 });
-        if (active) setSkuCatalog(res.items);
-      } catch {
-        // Catalogue lookup is an assistance tool; fallback to free typing if network fails
-      } finally {
-        if (active) setCatalogLoading(false);
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, []);
 
   const handleAddItem = (e: React.FormEvent) => {
     e.preventDefault();

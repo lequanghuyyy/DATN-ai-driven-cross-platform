@@ -34,6 +34,15 @@ func calculateCoreSyncTargets(onlineBudget int64, current []coreAllocationTarget
 		byChannel[item.channelID] = index
 		targets[item.listingID] = item.current
 	}
+	if policy.Shared() {
+		// Every listing shows the same stock, so a sale anywhere lowers all of them to what is left.
+		changed := false
+		for _, item := range current {
+			targets[item.listingID] = onlineBudget
+			changed = changed || !item.currentValid || item.current != onlineBudget
+		}
+		return targets, changed, nil
+	}
 	sort.Slice(allocListings, func(i, j int) bool {
 		if allocListings[i].ChannelCode != allocListings[j].ChannelCode {
 			return allocListings[i].ChannelCode < allocListings[j].ChannelCode
@@ -252,8 +261,20 @@ func (o *AllocationOrchestrator) recoverCorePlanBeforeWrite(ctx context.Context)
 	return 0, err
 }
 
+// recoveryDropNeedsSaleProof says whether a channel quantity that fell below its recorded baseline may still be
+// explained by that channel's own sales (which the caller then has to prove from the recorded orders).
+//
+// With split stock a sale lowers the channel's own part by the same amount, so the channel must already show its new
+// target; anything else is a change nobody recorded. With shared stock the target is the whole online budget, which
+// the other channels' sales lower too: after A sells 2 and B sells 1 out of 10, A shows 8 and B shows 9 while both
+// targets are 7. Demanding "already at the target" there would leave the stale plan paused for good.
+func recoveryDropNeedsSaleProof(shared bool, remote, baseline, target int64) bool {
+	return remote < baseline && (shared || remote == target)
+}
+
 func (o *AllocationOrchestrator) coreRecoveryBaselinesReady(ctx context.Context, preview AllocationPlanPreview) (bool, error) {
 	plan := allocationPlanRun{variantID: preview.VariantID, coreVersion: preview.CoreVersion, kind: "core_reallocation"}
+	shared := preview.StockMode == StockModeShared
 	for _, item := range preview.Items {
 		var snapshot ChannelStockSnapshot
 		err := withListingLease(ctx, o.pool, item.ListingID, func(verify func(context.Context) error) error {
@@ -280,7 +301,7 @@ func (o *AllocationOrchestrator) coreRecoveryBaselinesReady(ctx context.Context,
 			continue
 		}
 		runItem := allocationRunItem{listingID: item.ListingID, channelID: item.ChannelID, proposed: item.ProposedQuantity, reportedAt: item.reportedAt}
-		if snapshot.Quantity < *item.ReportedQuantity && snapshot.Quantity == item.ProposedQuantity {
+		if recoveryDropNeedsSaleProof(shared, snapshot.Quantity, *item.ReportedQuantity, item.ProposedQuantity) {
 			matched, err := o.coreSaleDecreaseMatches(ctx, plan, runItem, *item.ReportedQuantity-snapshot.Quantity)
 			if err != nil || !matched {
 				return false, err
@@ -359,7 +380,7 @@ const coreAllocationPendingMembership = `EXISTS (
 
 // coreAllocationEligibility keeps listing and open-plan guards shared by event discovery and
 // its locked recheck.
-const coreAllocationEligibility = `EXISTS (
+const coreAllocationEligibility = `NOT EXISTS (SELECT 1 FROM onboarding_cutover_variant_claims c WHERE c.variant_id=b.variant_id) AND EXISTS (
 			SELECT 1 FROM channel_listings l
 			WHERE l.variant_id=b.variant_id AND l.listed
 			  AND l.allocation_state IN ('participating','joining','leaving'))
@@ -411,6 +432,14 @@ func (o *AllocationOrchestrator) planCoreSyncVariantWithEligibility(ctx context.
 			return err
 		}
 		if !eligible {
+			return nil
+		}
+		var forbidden bool
+		if err := o.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM channel_listings WHERE variant_id=$1::uuid AND listed AND allocation_state IN ('participating','joining','leaving')
+ AND NOT onboarding_variant_write_allowed(channel_id,variant_id))`, variantID).Scan(&forbidden); err != nil {
+			return err
+		}
+		if forbidden {
 			return nil
 		}
 		listings, err := dbgen.New(o.pool).ListListingsForVariant(ctx, variantID)
@@ -518,7 +547,7 @@ func (o *AllocationOrchestrator) prepareCoreSyncPreviewUnderLease(ctx context.Co
 		allocationRevision = preview.AllocationRevision
 		planKind = "core_reallocation"
 	} else {
-		policy, err := NewQuotaPolicy(preview.Policy.Weights)
+		policy, err := policyFromSnapshot(preview.Policy)
 		if err != nil {
 			return err
 		}

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/listingidentity"
 	"log/slog"
 	"math/big"
 	"net/url"
@@ -23,6 +24,7 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 const (
@@ -179,7 +181,7 @@ func (w *WooProductSyncWorker) claim(ctx context.Context) (wooProductJob, error)
 		FROM woocommerce_product_sync_jobs j
 		WHERE ((j.state IN ('pending','retrying') AND j.next_attempt_at<=clock_timestamp())
 			OR (j.state='processing' AND j.lease_until<clock_timestamp()))
-		AND NOT EXISTS(SELECT 1 FROM product_variants v WHERE v.product_id=j.product_id AND v.awaiting_image)
+		AND (j.operation='unpublish' OR NOT EXISTS(SELECT 1 FROM product_variants v WHERE v.product_id=j.product_id AND v.awaiting_image))
 		AND NOT EXISTS(SELECT 1 FROM woocommerce_product_sync_jobs newer
 			WHERE newer.channel_id=j.channel_id AND newer.product_id=j.product_id
 			AND newer.product_version>j.product_version AND newer.state<>'superseded')
@@ -211,6 +213,26 @@ func (w *WooProductSyncWorker) claim(ctx context.Context) (wooProductJob, error)
 }
 
 func (w *WooProductSyncWorker) process(ctx context.Context, job wooProductJob) error {
+	ctx = writegate.Bind(ctx, w.Pool, writegate.Target{ChannelID: job.ChannelID, ProductID: job.ProductID})
+	if job.Operation == string(WooProductDraft) {
+		var bindErr error
+		ctx, bindErr = writegate.BindDraft(ctx, job.ID)
+		if bindErr != nil {
+			return bindErr
+		}
+	}
+	if e := listingidentity.CatalogRewriteAllowed(ctx, w.Pool, job.ChannelID, job.ProductID); e != nil {
+		if errors.Is(e, listingidentity.ErrUnverified) {
+			return w.finishError(ctx, job, &ClientError{Code: "IMPORTED_ALIAS_CATALOG_REWRITE_BLOCKED"}, "blocked")
+		}
+		return e
+	}
+	if err := writegate.CheckContext(ctx); err != nil {
+		if writegate.IsBlocked(err) {
+			return w.finishError(ctx, job, err, "blocked")
+		}
+		return err
+	}
 	locked, unlock, err := acquireWooProductLock(ctx, w.Pool, job.ProductID)
 	if err != nil {
 		return err
@@ -229,51 +251,57 @@ func (w *WooProductSyncWorker) process(ctx context.Context, job wooProductJob) e
 	if product.Version != job.Version {
 		return w.finishError(ctx, job, &ClientError{Code: "NEWER_CORE_REVISION"}, "superseded")
 	}
-	if err := validateWooCoreProduct(product); err != nil {
-		return w.finishError(ctx, job, err, "conflict")
-	}
-	if job.Operation == string(WooProductDraft) {
+	if job.Operation != string(WooProductUnpublish) {
+		if err := validateWooCoreProduct(product); err != nil {
+			return w.finishError(ctx, job, err, "conflict")
+		}
+	} else {
+		if !w.Config.InventoryWriteEnabled {
+			return w.finishError(ctx, job, ErrProductActionDisabled, "blocked")
+		}
 		remote, found, err := w.findOwnedProduct(ctx, job, product)
 		if err != nil {
 			return w.finishError(ctx, job, err, "")
 		}
-		if found && remote.Status == "publish" {
-			listed, err := w.hasListedProductListings(ctx, job, product)
-			if err != nil {
-				return w.finishError(ctx, job, err, "")
-			}
-			var mapped bool
-			mappingErr := w.Pool.QueryRow(ctx, `SELECT COALESCE(remote_product_id=$3 AND mapping_state='mapped',false)
-				FROM woocommerce_product_publications WHERE channel_id=$1::uuid AND product_id=$2::uuid`,
-				job.ChannelID, job.ProductID, remote.ID).Scan(&mapped)
-			if mappingErr != nil && !errors.Is(mappingErr, pgx.ErrNoRows) {
-				return w.finishError(ctx, job, mappingErr, "")
-			}
-			if !mapped || !listed {
-				return w.finishError(ctx, job, &ClientError{Code: "PUBLISHED_PRODUCT_REQUIRES_REVIEW"}, "conflict")
-			}
-			complete, checkErr := w.allListingsPresent(ctx, job, product)
-			if checkErr != nil {
-				return w.finishError(ctx, job, checkErr, "")
-			}
-			if !complete {
-				return w.finishError(ctx, job, &ClientError{Code: "PUBLISHED_LISTING_MAPPING_INCOMPLETE"}, "conflict")
-			}
-			ready, err := syncing.RequestProductAllocationWithdrawal(ctx, w.Pool, job.ChannelID, job.ProductID, job.ID)
-			if err != nil {
-				return err
-			}
-			if !ready {
-				return w.deferDraftForAllocation(ctx, job)
-			}
-			ready, err = syncing.ProductAllocationWithdrawalReady(ctx, w.Pool, job.ChannelID, job.ProductID)
-			if err != nil {
-				return err
-			}
-			if !ready {
-				return w.deferDraftForAllocation(ctx, job)
-			}
+		if !found || (remote.Status != "publish" && remote.Status != "draft") {
+			return w.finishError(ctx, job, &ClientError{Code: "PRODUCT_STATUS_CONFLICT"}, "conflict")
 		}
+		listed, err := w.hasListedProductListings(ctx, job, product)
+		if err != nil {
+			return w.finishError(ctx, job, err, "")
+		}
+		var mapped bool
+		mappingErr := w.Pool.QueryRow(ctx, `SELECT COALESCE(remote_product_id=$3 AND mapping_state='mapped',false)
+				FROM woocommerce_product_publications WHERE channel_id=$1::uuid AND product_id=$2::uuid`,
+			job.ChannelID, job.ProductID, remote.ID).Scan(&mapped)
+		if mappingErr != nil && !errors.Is(mappingErr, pgx.ErrNoRows) {
+			return w.finishError(ctx, job, mappingErr, "")
+		}
+		if !mapped || !listed {
+			return w.finishError(ctx, job, &ClientError{Code: "PUBLISHED_PRODUCT_REQUIRES_REVIEW"}, "conflict")
+		}
+		complete, checkErr := w.allListingsPresent(ctx, job, product)
+		if checkErr != nil {
+			return w.finishError(ctx, job, checkErr, "")
+		}
+		if !complete {
+			return w.finishError(ctx, job, &ClientError{Code: "PUBLISHED_LISTING_MAPPING_INCOMPLETE"}, "conflict")
+		}
+		ready, err := syncing.RequestProductAllocationWithdrawal(ctx, w.Pool, job.ChannelID, job.ProductID, job.ID)
+		if err != nil {
+			return err
+		}
+		if !ready {
+			return w.deferDraftForAllocation(ctx, job)
+		}
+		ready, err = syncing.ProductAllocationWithdrawalReady(ctx, w.Pool, job.ChannelID, job.ProductID)
+		if err != nil {
+			return err
+		}
+		if !ready {
+			return w.deferDraftForAllocation(ctx, job)
+		}
+		return w.hideVerifiedProduct(ctx, job, remote)
 	}
 	if job.Operation == string(WooProductPublish) {
 		if !w.Config.InventoryWriteEnabled {
@@ -503,6 +531,16 @@ func (w *WooProductSyncWorker) syncRemoteProduct(ctx context.Context, job wooPro
 	if err != nil {
 		return wooProductSyncResult{}, err
 	}
+	if found && writegate.FirstDraft(ctx) {
+		return wooProductSyncResult{}, &ClientError{Code: "PRODUCT_OWNERSHIP_CONFLICT"}
+	}
+	if !found {
+		for _, variant := range product.Variants {
+			if err := w.Client.checkNewSKU(ctx, variant.SKU); err != nil {
+				return wooProductSyncResult{}, err
+			}
+		}
+	}
 	if !found && job.Operation == string(WooProductSync) {
 		var published bool
 		if err := w.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM woocommerce_product_publications WHERE channel_id=$1::uuid AND product_id=$2::uuid AND publication_state='published')`, job.ChannelID, job.ProductID).Scan(&published); err != nil {
@@ -518,6 +556,9 @@ func (w *WooProductSyncWorker) syncRemoteProduct(ctx context.Context, job wooPro
 	}
 	if found && parent.Type != productType {
 		return wooProductSyncResult{}, &ClientError{Code: "PRODUCT_TYPE_CONFLICT"}
+	}
+	if job.Operation == string(WooProductDraft) && found && parent.Status == "publish" {
+		return wooProductSyncResult{}, &ClientError{Code: "PUBLISHED_PRODUCT_REQUIRES_REVIEW"}
 	}
 	if job.Operation == string(WooProductDraft) && found && parent.Status != "draft" {
 		parent, err = w.Client.UpdateProduct(ctx, parent.ID, map[string]any{"status": "draft"})
@@ -769,7 +810,7 @@ func (w *WooProductSyncWorker) imagePayload(ctx context.Context, product wooCore
 		if old, ok := byID[media.ID]; ok && old.ID > 0 {
 			result = append(result, map[string]any{"id": old.ID, "alt": marker})
 		} else {
-			imageURL, err := wooSignedMediaURL(w.Config.CallbackURL, w.Config.WebhookSecret, product.ID, media.ID, media.MimeType, time.Now().UTC().Add(wooMediaURLTTL))
+			imageURL, err := wooSignedMediaURL(wooMediaCallback(w.Config), w.Config.WebhookSecret, product.ID, media.ID, media.MimeType, time.Now().UTC().Add(wooMediaURLTTL))
 			if err != nil {
 				return nil, err
 			}
@@ -791,6 +832,15 @@ func (w *WooProductSyncWorker) imagePayload(ctx context.Context, product wooCore
 		}
 	}
 	return result, nil
+}
+
+// The bundled WordPress store can fetch signed media directly through its
+// narrowly scoped mu-plugin. Webhooks may still use a separate public tunnel.
+func wooMediaCallback(cfg config.WooCommerceConfig) string {
+	if cfg.AppEnvironment != "production" && strings.TrimRight(cfg.DevelopmentInternalURL, "/") == "http://wordpress" {
+		return "http://api:8080/api/v1/webhooks/woocommerce"
+	}
+	return cfg.CallbackURL
 }
 
 func wooSignedMediaURL(callbackURL, secret, productID, mediaID, mimeType string, expires time.Time) (string, error) {
@@ -1239,6 +1289,49 @@ func (w *WooProductSyncWorker) hasListedProductListings(ctx context.Context, job
 	return listed, err
 }
 
+// Only change visibility. A withdrawal must never rewrite prices, media or SKUs.
+func (w *WooProductSyncWorker) hideVerifiedProduct(ctx context.Context, job wooProductJob, remote WooProduct) error {
+	if remote.Status != "draft" {
+		if _, err := w.Client.UpdateProduct(ctx, remote.ID, map[string]any{"status": "draft"}); err != nil {
+			return w.finishError(ctx, job, err, "")
+		}
+	}
+	verified, err := w.Client.GetProduct(ctx, remote.ID)
+	if err != nil {
+		return w.finishError(ctx, job, err, "")
+	}
+	if verified.ID != remote.ID || verified.Status != "draft" || !wooMetaEquals(verified.MetaData, wooCoreProductMarker, job.ProductID) {
+		return w.finishError(ctx, job, &ClientError{Code: "PRODUCT_READBACK_MISMATCH"}, "conflict")
+	}
+	tx, err := w.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	updated, err := tx.Exec(ctx, `UPDATE woocommerce_product_publications SET publication_state='draft',
+        inventory_sync_state='not_synced',last_error_code=NULL,updated_at=clock_timestamp()
+        WHERE channel_id=$1::uuid AND product_id=$2::uuid AND remote_product_id=$3 AND mapping_state='mapped'`, job.ChannelID, job.ProductID, remote.ID)
+	if err != nil {
+		return err
+	}
+	if updated.RowsAffected() != 1 {
+		return &ClientError{Code: "MAPPING_CONFLICT"}
+	}
+	if err := syncing.CompleteProductWithdrawal(ctx, tx, job.ChannelID, job.ProductID); err != nil {
+		return err
+	}
+	updated, err = tx.Exec(ctx, `UPDATE woocommerce_product_sync_jobs SET state='succeeded',safe_error_code=NULL,
+        remote_product_id=$2,verified_at=clock_timestamp(),finished_at=clock_timestamp(),lease_until=NULL,updated_at=clock_timestamp()
+        WHERE id=$1::uuid AND state='processing' AND attempt_count=$3`, job.ID, remote.ID, job.Attempt)
+	if err != nil {
+		return err
+	}
+	if updated.RowsAffected() != 1 {
+		return errors.New("WooCommerce withdrawal lease lost")
+	}
+	return tx.Commit(ctx)
+}
+
 func (w *WooProductSyncWorker) deferDraftForAllocation(ctx context.Context, job wooProductJob) error {
 	var state, code string
 	err := w.Pool.QueryRow(ctx, `UPDATE woocommerce_product_sync_jobs SET
@@ -1287,9 +1380,18 @@ func (w *WooProductSyncWorker) finishSuccess(ctx context.Context, job wooProduct
 		result.MappingState = "conflict"
 	}
 	listed := publicationState == "published" && activationState == "active" && result.InventoryOn
+	if writegate.FirstDraft(ctx) && (publicationState != "draft" || result.MappingState != "mapped") {
+		return writegate.ErrBlocked
+	}
+	if err := writegate.BeginVerification(ctx, tx); err != nil {
+		return err
+	}
 	if err := persistWooListings(ctx, tx, job, product, result, listed); err != nil {
 		_ = tx.Rollback(ctx)
 		return w.finishError(ctx, job, err, "conflict")
+	}
+	if err := writegate.FinishVerification(ctx, tx); err != nil {
+		return err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO woocommerce_product_publications(
 		channel_id,product_id,remote_product_id,product_version,publication_state,mapping_state,catalog_sync_state,
@@ -1392,6 +1494,8 @@ func persistWooListings(ctx context.Context, tx pgx.Tx, job wooProductJob, produ
 		}
 		if needsMembershipEvent {
 			if err := outbox.RecordMembershipChange(ctx, tx, outbox.MembershipChange{
+				Published: !priorListed && (job.Operation == string(WooProductPublish) ||
+					(job.Operation == string(WooProductSync) && errors.Is(priorErr, pgx.ErrNoRows) && result.InventoryOn && reported != nil)),
 				ChannelID: job.ChannelID, VariantID: remote.CoreVariantID, SKU: remote.SKU,
 				Operation: outbox.OpListed, Source: outbox.SourceChannel, CorrelationID: job.ID,
 			}); err != nil {
@@ -1402,13 +1506,23 @@ func persistWooListings(ctx context.Context, tx pgx.Tx, job wooProductJob, produ
 	return nil
 }
 
+func wooRequestRejected(code string) bool {
+	switch code {
+	case "UPSTREAM_HTTP_ERROR", "PRODUCT_IMAGE_DOWNLOAD_FAILED", "PRODUCT_IMAGE_ID_INVALID", "PRODUCT_FIELDS_INVALID", "MEDIA_URL_UNAVAILABLE":
+		return true
+	}
+	return false
+}
+
 func (w *WooProductSyncWorker) finishError(ctx context.Context, job wooProductJob, cause error, forcedState string) error {
 	code := wooProductErrorCode(cause)
 	priceBlocked := code == "CORE_PRICE_MISSING" || code == "CORE_PRICE_INVALID" || code == "CURRENCY_MISMATCH"
 	state := forcedState
 	if state == "" {
-		if priceBlocked {
+		if priceBlocked || writegate.IsBlocked(cause) {
 			state = "blocked"
+		} else if wooRequestRejected(code) {
+			state = "failed"
 		} else if wooProductErrorIsTransient(cause, code) && job.Attempt < wooProductSyncMaxAttempts {
 			state = "retrying"
 		} else if wooProductErrorIsTransient(cause, code) {
@@ -1448,7 +1562,12 @@ func (w *WooProductSyncWorker) finishError(ctx context.Context, job wooProductJo
 	if updated.RowsAffected() != 1 {
 		return errors.Join(cause, errors.New("WooCommerce product sync job lease was lost"))
 	}
-	if state != "superseded" {
+	if job.Operation == string(WooProductUnpublish) && state != "superseded" {
+		if _, err := tx.Exec(ctx, `UPDATE woocommerce_product_publications SET last_error_code=$3,updated_at=clock_timestamp()
+            WHERE channel_id=$1::uuid AND product_id=$2::uuid`, job.ChannelID, job.ProductID, code); err != nil {
+			return errors.Join(cause, err)
+		}
+	} else if state != "superseded" {
 		pubState, catalogState, mappingState := "sync_failed", "sync_failed", "unmapped"
 		switch state {
 		case "retrying":
@@ -1476,7 +1595,9 @@ func (w *WooProductSyncWorker) finishError(ctx context.Context, job wooProductJo
 				CASE WHEN $12 IN ('EXISTING_STOCK_REQUIRES_REVIEW','PUBLISHED_PRODUCT_REQUIRES_REVIEW','PUBLISHED_LISTING_REQUIRES_REVIEW','PUBLISHED_LISTING_MAPPING_INCOMPLETE','INVENTORY_TRACKING_DRIFT','PUBLISH_READBACK_MISMATCH') THEN 'conflict' ELSE 'not_synced' END,$9,clock_timestamp())
 			ON CONFLICT(channel_id,product_id) DO UPDATE SET
 			publication_state=CASE WHEN $10 AND $12<>'PUBLISHED_PRODUCT_REQUIRES_REVIEW' THEN woocommerce_product_publications.publication_state ELSE EXCLUDED.publication_state END,
-			mapping_state=CASE WHEN $10 OR ($13 AND woocommerce_product_publications.remote_product_id IS NULL)
+			mapping_state=CASE WHEN $14 AND woocommerce_product_publications.remote_product_id IS NOT NULL
+				THEN woocommerce_product_publications.mapping_state
+				WHEN $10 OR ($13 AND woocommerce_product_publications.remote_product_id IS NULL)
 				THEN EXCLUDED.mapping_state ELSE woocommerce_product_publications.mapping_state END,
 			catalog_sync_state=EXCLUDED.catalog_sync_state,
 			inventory_activation_state=CASE WHEN $11 THEN EXCLUDED.inventory_activation_state ELSE woocommerce_product_publications.inventory_activation_state END,
@@ -1484,7 +1605,7 @@ func (w *WooProductSyncWorker) finishError(ctx context.Context, job wooProductJo
 				THEN 'conflict' ELSE woocommerce_product_publications.inventory_sync_state END,
 			last_error_code=EXCLUDED.last_error_code,updated_at=clock_timestamp()`, job.ChannelID, job.ProductID, remoteID, job.Version,
 			pubState, mappingState, catalogState, activation, code, job.Operation == string(WooProductPublish) || job.Operation == string(WooProductDraft),
-			job.Operation == string(WooProductInventoryActivate), code, priceBlocked); err != nil {
+			job.Operation == string(WooProductInventoryActivate), code, priceBlocked, wooRequestRejected(code)); err != nil {
 			return errors.Join(cause, err)
 		}
 	}
@@ -1549,6 +1670,9 @@ func wooProductErrorIsTransient(err error, code string) bool {
 }
 
 func wooProductErrorCode(err error) string {
+	if writegate.IsBlocked(err) {
+		return "ONBOARDING_WRITE_BLOCKED"
+	}
 	var clientErr *ClientError
 	if errors.As(err, &clientErr) && safeErrorCode(clientErr.Code) {
 		return clientErr.Code

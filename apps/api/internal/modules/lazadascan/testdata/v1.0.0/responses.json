@@ -1,0 +1,141 @@
+{
+  "product": {
+    "item_id": "13539931308",
+    "status": "Active",
+    "updated_time": "1796086800000",
+    "images": [
+      "https://images.fixture.invalid/parent.jpg"
+    ],
+    "attributes": {
+      "name": "Áo Authored",
+      "description": "<p>Mô tả</p>",
+      "brand": "Authored",
+      "seller_id": "literal option"
+    },
+    "variation": {
+      "Variation1": {
+        "name": "color_family"
+      }
+    },
+    "skus": [
+      {
+        "SkuId": "9007199254740993001",
+        "SellerSku": "LZ-DIFFERENT-FROM-CORE",
+        "ShopSku": "native-shop-sku",
+        "Status": "active",
+        "price": "100000",
+        "special_price": "90000",
+        "special_from_time": "2026-12-01 00:00",
+        "special_to_time": "2026-12-02 00:00",
+        "color_family": "Navy",
+        "Images": [
+          "https://images.fixture.invalid/child.jpg"
+        ],
+        "sellableQuantity": 7,
+        "withholdQuantity": 2,
+        "occupyQuantity": 3,
+        "quantity": 7,
+        "multiWarehouseInventories": [
+          {
+            "warehouseCode": "dropshipping",
+            "sellableQuantity": 7,
+            "withholdQuantity": 2,
+            "occupyQuantity": 3,
+            "quantity": 7,
+            "totalQuantity": 12
+          }
+        ],
+        "fblWarehouseInventories": [],
+        "channelInventories": []
+      }
+    ]
+  },
+  "order": {
+    "order_id": "9007199254740993999",
+    "order_number": "9007199254740993999",
+    "created_at": "2026-10-16T17:45:14+07:00",
+    "updated_at": "2026-10-17T08:00:00+07:00",
+    "items_count": 3,
+    "currency": "VND",
+    "statuses": [
+      "pending",
+      "ready_to_ship",
+      "shipped"
+    ],
+    "price": "220000",
+    "voucher": "5000",
+    "shipping_fee": "10000",
+    "payment_method": "COD",
+    "warehouse_code": "dropshipping"
+  },
+  "items": [
+    {
+      "order_item_id": "9007199254740994001",
+      "order_id": "9007199254740993999",
+      "sku_id": "9007199254740993001",
+      "product_id": "13539931308",
+      "sku": "LZ-OLD-0",
+      "shop_sku": "native-old-0",
+      "status": "pending",
+      "currency": "VND",
+      "item_price": "75000",
+      "paid_price": "70000",
+      "voucher_amount": "5000",
+      "tax_amount": "0",
+      "voucher_seller": "3000",
+      "voucher_platform": "2000",
+      "shipping_amount": "1000",
+      "warehouse_code": "dropshipping",
+      "shipping_type": "Dropshipping",
+      "is_fbl": "0",
+      "return_status": "0",
+      "updated_at": "2026-10-17T08:00:00+07:00"
+    },
+    {
+      "order_item_id": "9007199254740994002",
+      "order_id": "9007199254740993999",
+      "sku_id": "9007199254740993002",
+      "product_id": "13539931308",
+      "sku": "LZ-OLD-1",
+      "shop_sku": "native-old-1",
+      "status": "ready_to_ship",
+      "currency": "VND",
+      "item_price": "75000",
+      "paid_price": "70000",
+      "voucher_amount": "5000",
+      "tax_amount": "0",
+      "voucher_seller": "3000",
+      "voucher_platform": "2000",
+      "shipping_amount": "1000",
+      "warehouse_code": "dropshipping",
+      "shipping_type": "Dropshipping",
+      "is_fbl": "0",
+      "return_status": "0",
+      "updated_at": "2026-10-17T08:00:00+07:00"
+    },
+    {
+      "order_item_id": "9007199254740994003",
+      "order_id": "9007199254740993999",
+      "sku_id": "9007199254740993003",
+      "product_id": "13539931308",
+      "sku": "LZ-OLD-2",
+      "shop_sku": "native-old-2",
+      "status": "shipped",
+      "currency": "VND",
+      "item_price": "75000",
+      "paid_price": "70000",
+      "voucher_amount": "5000",
+      "tax_amount": "0",
+      "voucher_seller": "3000",
+      "voucher_platform": "2000",
+      "shipping_amount": "1000",
+      "warehouse_code": "dropshipping",
+      "shipping_type": "Dropshipping",
+      "is_fbl": "0",
+      "return_status": "1",
+      "updated_at": "2026-10-17T08:00:00+07:00",
+      "cancel_return_initiator": "return-customer",
+      "reverse_order_id": "9007199254740994999"
+    }
+  ]
+}

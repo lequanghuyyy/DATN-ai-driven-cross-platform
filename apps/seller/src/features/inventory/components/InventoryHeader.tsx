@@ -1,4 +1,5 @@
 import { navigate } from '../../../app/routes';
+import { Capacitor } from '@capacitor/core';
 import { PageIntroFrame } from '../../../components/common/PageIntroFrame';
 import { Button } from '../../../components/ui/Button';
 
@@ -12,6 +13,7 @@ export interface InventoryHeaderProps {
 }
 
 export function InventoryHeader({ canUseLiveActions, selectedCount, busy, onExportAll, onExportSelected, onBulkAdjust }: InventoryHeaderProps) {
+  if (Capacitor.isNativePlatform()) return <PageIntroFrame><h1 className="font-display font-bold text-on-surface">Quản lý tồn kho</h1></PageIntroFrame>;
   return (
     <PageIntroFrame>
       <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-end">

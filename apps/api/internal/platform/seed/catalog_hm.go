@@ -18,13 +18,19 @@ import (
 //go:embed catalog_hm.sql
 var catalogHM string
 
-// ApplyHM loads the H&M-dataset catalogue. Like Apply it upserts identity and price but only
+// ApplyHM loads the H&M-dataset catalogue. Like Apply it preserves existing records and only
 // inserts balances ON CONFLICT DO NOTHING, so rerunning it never touches stock the shop has
 // received or sold. Every balance starts at zero; stock comes from POST /inventory/adjust.
 func ApplyHM(ctx context.Context, pool *pgxpool.Pool, environment string) (products, variants int64, err error) {
 	if environment != "development" && environment != "test" {
 		return 0, 0, errors.New("demo seeding is disabled outside development/test")
 	}
+	return ImportHMCatalog(ctx, pool)
+}
+
+// ImportHMCatalog is also available for reviewed live catalogues. It never
+// provisions a user, imports sales, assigns channels or adds opening stock.
+func ImportHMCatalog(ctx context.Context, pool *pgxpool.Pool) (products, variants int64, err error) {
 	tx, err := pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return 0, 0, err
@@ -33,18 +39,16 @@ func ApplyHM(ctx context.Context, pool *pgxpool.Pool, environment string) (produ
 	if _, err = tx.Exec(ctx, catalogHM); err != nil {
 		return 0, 0, fmt.Errorf("H&M catalogue seed failed: %w", err)
 	}
-	if err = tx.QueryRow(ctx, `SELECT count(*)::bigint FROM products WHERE master_sku LIKE 'HM-%'`).Scan(&products); err != nil {
+	var invalid int64
+	err = tx.QueryRow(ctx, `SELECT count(DISTINCT h.product_id),count(*),
+		count(*) FILTER (WHERE p.master_sku<>h.master_sku OR v.sku<>h.sku OR v.size<>'FREE' OR v.price_minor IS NULL
+			OR h.article_id NOT LIKE '0'||substring(h.master_sku FROM 4)||'%')
+		FROM hm_catalog_items h JOIN product_variants v ON v.id=h.variant_id JOIN products p ON p.id=h.product_id`).Scan(&products, &variants, &invalid)
+	if err != nil {
 		return 0, 0, err
 	}
-	if err = tx.QueryRow(ctx, `SELECT count(*)::bigint FROM product_variants WHERE sku LIKE 'HM-%'`).Scan(&variants); err != nil {
-		return 0, 0, err
-	}
-	var unpriced int64
-	if err = tx.QueryRow(ctx, `SELECT count(*)::bigint FROM product_variants WHERE sku LIKE 'HM-%' AND price_minor IS NULL`).Scan(&unpriced); err != nil {
-		return 0, 0, err
-	}
-	if unpriced != 0 {
-		return 0, 0, fmt.Errorf("%d H&M-catalogue variants ended up unpriced; an order could not total them", unpriced)
+	if products != 120 || variants != 183 || invalid != 0 {
+		return 0, 0, errors.New("H&M identity mismatch; no changes made")
 	}
 	return products, variants, tx.Commit(ctx)
 }

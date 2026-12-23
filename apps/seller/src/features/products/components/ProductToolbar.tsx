@@ -1,4 +1,5 @@
 import { Button } from '../../../components/ui/Button';
+import { Capacitor } from '@capacitor/core';
 import { cn } from '../../../lib/cn';
 
 export type ProductViewMode = 'table' | 'grid';
@@ -25,6 +26,13 @@ export interface ProductToolbarProps {
 }
 
 export function ProductToolbar({ filtersActive, hideViewToggle, onExportSelected, onReset, onViewModeChange, resultCount, selectedCount, totalCount, viewMode, fixtureOnly }: ProductToolbarProps) {
+  if (Capacitor.isNativePlatform()) return <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 font-body text-caption">
+    <span className="text-graphite" aria-live="polite">{resultCount} / {totalCount} {fixtureOnly ? 'sản phẩm mẫu' : 'sản phẩm'}{selectedCount ? ` · Chọn ${selectedCount}` : ''}</span>
+    <div className="flex items-center gap-2">
+      {selectedCount > 0 && onExportSelected ? <Button variant="secondary" size="sm" onClick={onExportSelected} className="min-h-11">Xuất {selectedCount}</Button> : null}
+      {filtersActive ? <Button variant="ghost" size="sm" onClick={onReset} className="min-h-11">Đặt lại</Button> : null}
+    </div>
+  </div>;
   return (
     <div className="flex min-h-12 flex-col justify-between gap-3 border-t border-outline-variant/50 pt-4 sm:flex-row sm:items-center">
       <div className="flex flex-wrap items-center gap-3">

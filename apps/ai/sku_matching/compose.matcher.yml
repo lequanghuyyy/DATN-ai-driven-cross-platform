@@ -1,0 +1,63 @@
+services:
+  sku-matcher:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      SKU_MATCHER_API_KEY: ${SKU_MATCHER_API_KEY:?set a dedicated internal key}
+      SKU_MATCHER_MODEL_ROOT: /models/m2
+      SKU_MATCHER_INDEX_ROOT: /models/index
+      SKU_MATCHER_TEXT_MODEL_ROOT: /models/text
+      SKU_MATCHER_TIMEOUT_SECONDS: "2"
+      SKU_MATCHER_WORKER_MEMORY_MIB: "768"
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      TOKENIZERS_PARALLELISM: "false"
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      NUMEXPR_NUM_THREADS: "1"
+    volumes:
+      - type: bind
+        source: ${SKU_MATCHER_MODEL_ROOT:-../data/sku_matching/pair-v1-calibrated-b}
+        target: /models/m2
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${SKU_MATCHER_INDEX_ROOT:-../data/sku_matching/retrieval-v1-final-index-a}
+        target: /models/index
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${SKU_MATCHER_TEXT_MODEL_ROOT:-../data/sku_matching/models/minilm-e8f8c211226b}
+        target: /models/text
+        read_only: true
+        bind: {create_host_path: false}
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import json, sys, urllib.request
+          with urllib.request.urlopen("http://127.0.0.1:8092/health", timeout=2) as r:
+              h = json.load(r)
+          print(h["status"], h.get("model_version"), h.get("reason_code"))
+          sys.exit(0 if h["status"] == "ready" and h["ml_ready"] and h["model_version"] == "M2b/1.0.0" and h["high_enabled"] is False else 1)
+      start_period: 25s
+      interval: 10s
+      timeout: 4s
+      retries: 4
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    mem_limit: 1024m
+    cpus: 2
+    pids_limit: 64
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [matcher-internal]
+    # Only the API joins this network. No published port.
+networks:
+  matcher-internal:
+    internal: true

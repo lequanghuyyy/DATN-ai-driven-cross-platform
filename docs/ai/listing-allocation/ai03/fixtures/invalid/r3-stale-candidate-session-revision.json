@@ -1,0 +1,45 @@
+{
+  "schema_version": "2.0.0",
+  "kind": "Candidate",
+  "scope": {
+    "shop_id": "10000000-0000-4000-8000-000000000001",
+    "channel_id": "10000000-0000-4000-8000-000000000101",
+    "seller_id": "seller-wc",
+    "platform": "woocommerce",
+    "connection_generation": "1",
+    "environment": "fixture"
+  },
+  "session_id": "10000000-0000-4000-8000-000000000002",
+  "snapshot": {
+    "snapshot_id": "10000000-0000-4000-8000-000000000201",
+    "fingerprint": "0000000000000000000000000000000000000000000000000000000000000002"
+  },
+  "candidate_set_id": "10000000-0000-4000-8000-000000000300",
+  "candidate_id": "10000000-0000-4000-8000-000000000303",
+  "target": {
+    "type": "external_snapshot",
+    "id": "10000000-0000-4000-8000-000000000200",
+    "fingerprint": "0000000000000000000000000000000000000000000000000000000000000001"
+  },
+  "rank": 2,
+  "scores": [
+    {
+      "method": "cosine",
+      "value": 0.91
+    },
+    {
+      "method": "lexical",
+      "value": 0.72
+    }
+  ],
+  "probability": null,
+  "model_version": "fixture-only:no-trained-model",
+  "evidence": [
+    "SYNTHETIC_SIZE_M",
+    "SYNTHETIC_NAVY"
+  ],
+  "reason_codes": [
+    "HUMAN_REVIEW_REQUIRED"
+  ],
+  "expected_session_revision": "2"
+}

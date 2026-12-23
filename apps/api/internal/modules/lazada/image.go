@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 const (
@@ -288,6 +289,13 @@ func (r *Repository) ProductImageState(ctx context.Context, channelID, productID
 }
 
 func (r *Repository) PrepareProductImages(ctx context.Context, channelID, productID string, client *Client) (ProductImageState, error) {
+	if r == nil || r.pool == nil {
+		return ProductImageState{}, ErrNotConnected
+	}
+	ctx = writegate.BindImageUpload(ctx, r.pool, channelID, productID)
+	if e := writegate.CheckContext(ctx); e != nil {
+		return ProductImageState{}, e
+	}
 	if !productUUID.MatchString(channelID) || !productUUID.MatchString(productID) {
 		return ProductImageState{}, ErrInvalidProductSpec
 	}
@@ -482,41 +490,62 @@ func assembleImageState(productID string, version int64, images []ProductImage, 
 				asset.Status = "invalid"
 			}
 		}
-		if asset.Scope == "product" {
-			state.ProductImages++
-		} else {
+		if asset.Scope != "product" {
 			state.VariantImages++
 		}
 		state.Items = append(state.Items, asset)
 	}
 	state.Ready, state.Accepted, state.Pending, state.Issues = evaluateImageAssets(state.Items)
-	state.PrimaryReady = primaryImageReady(state.Items)
+	gallery := productGallery(state.Items)
+	state.ProductImages = len(gallery)
+	state.PrimaryReady = primaryImageReady(gallery)
 	return state
 }
 
-func primaryImageReady(assets []ImageAsset) bool {
-	var primary *ImageAsset
-	fallback := false
-	for i := range assets {
-		if assets[i].Scope != "product" {
-			continue
-		}
-		if assets[i].IsPrimary {
-			primary = &assets[i]
-			break
-		}
-		if !fallback {
-			primary = &assets[i]
-			fallback = true
+// Keep existing product galleries intact. Otherwise reuse the same media
+// across the product and its SKUs without uploading one copy per size.
+func productGallery(assets []ImageAsset) []ImageAsset {
+	var gallery []ImageAsset
+	for _, asset := range assets {
+		if asset.Scope == "product" || asset.VariantID == "" {
+			gallery = append(gallery, asset)
 		}
 	}
-	return primary != nil && primary.Status == "ready"
+	if len(gallery) > 0 {
+		return gallery
+	}
+	seen := make(map[string]bool)
+	for _, asset := range assets {
+		if asset.CoreMediaID == "" || seen[asset.CoreMediaID] {
+			continue
+		}
+		seen[asset.CoreMediaID] = true
+		gallery = append(gallery, asset)
+	}
+	sort.Slice(gallery, func(i, j int) bool {
+		a, b := gallery[i], gallery[j]
+		if a.IsPrimary != b.IsPrimary {
+			return a.IsPrimary
+		}
+		if a.Position != b.Position {
+			return a.Position < b.Position
+		}
+		return a.CoreMediaID < b.CoreMediaID
+	})
+	if len(gallery) > maxLazadaImagesPerScope {
+		gallery = gallery[:maxLazadaImagesPerScope]
+	}
+	return gallery
+}
+
+func primaryImageReady(gallery []ImageAsset) bool {
+	return len(gallery) > 0 && gallery[0].Status == "ready"
 }
 
 func evaluateImageAssets(assets []ImageAsset) (bool, int, int, []PreflightIssue) {
 	issues := []PreflightIssue{}
 	accepted, pending := 0, 0
-	productAssets := []ImageAsset{}
+	productAssets := productGallery(assets)
 	variantOrder := []string{}
 	variants := map[string][]ImageAsset{}
 	for _, asset := range assets {
@@ -526,7 +555,6 @@ func evaluateImageAssets(assets []ImageAsset) (bool, int, int, []PreflightIssue)
 			pending++
 		}
 		if asset.Scope == "product" {
-			productAssets = append(productAssets, asset)
 			continue
 		}
 		if _, ok := variants[asset.VariantID]; !ok {
@@ -543,7 +571,7 @@ func evaluateImageAssets(assets []ImageAsset) (bool, int, int, []PreflightIssue)
 		if status := firstNotReadyStatus(productAssets); status != "" {
 			issues = append(issues, PreflightIssue{Code: productImageIssueCode(status), Field: "images"})
 		}
-		if !primaryImageReady(assets) {
+		if !primaryImageReady(productAssets) {
 			issues = append(issues, PreflightIssue{Code: "LAZADA_PRIMARY_IMAGE_NOT_READY", Field: "images"})
 		}
 	}

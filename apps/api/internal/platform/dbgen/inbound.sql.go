@@ -517,8 +517,12 @@ JOIN product_variants v ON v.id = l.variant_id
 JOIN products p ON p.id = v.product_id
 WHERE c.id = $1::text::uuid
   AND c.shop_id = $2::text::uuid
-  AND ($3::text IS NULL
-       OR l.external_sku = $3::text)
+  AND listing_inbound_identity_verified(l.id)
+  AND (l.external_sku=v.sku OR onboarding_variant_write_allowed(l.channel_id,l.variant_id))
+  AND ($3::text IS NULL OR l.external_product_id=$3::text)
+  AND (l.external_sku=v.sku OR ($3::text IS NOT NULL AND $4::text IS NOT NULL))
+  AND ($5::text IS NULL
+       OR l.external_sku = $5::text)
   AND ($4::text IS NULL
        OR l.external_variant_id = $4::text)
 `
@@ -526,8 +530,9 @@ WHERE c.id = $1::text::uuid
 type ResolveInboundListingParams struct {
 	ChannelID         string      `json:"channel_id"`
 	ShopID            string      `json:"shop_id"`
-	ExternalListingID pgtype.Text `json:"external_listing_id"`
+	ExternalProductID pgtype.Text `json:"external_product_id"`
 	ExternalVariantID pgtype.Text `json:"external_variant_id"`
+	ExternalListingID pgtype.Text `json:"external_listing_id"`
 }
 
 type ResolveInboundListingRow struct {
@@ -552,10 +557,86 @@ func (q *Queries) ResolveInboundListing(ctx context.Context, arg ResolveInboundL
 	row := q.db.QueryRow(ctx, resolveInboundListing,
 		arg.ChannelID,
 		arg.ShopID,
-		arg.ExternalListingID,
+		arg.ExternalProductID,
 		arg.ExternalVariantID,
+		arg.ExternalListingID,
 	)
 	var i ResolveInboundListingRow
+	err := row.Scan(
+		&i.ListingID,
+		&i.ChannelID,
+		&i.VariantID,
+		&i.ExternalSKU,
+		&i.ExternalVariantID,
+		&i.Listed,
+		&i.ShopID,
+		&i.ChannelCode,
+		&i.ChannelStatus,
+		&i.SKU,
+		&i.IsActive,
+		&i.PriceMinor,
+		&i.ProductName,
+		&i.Currency,
+		&i.ProductStatus,
+	)
+	return i, err
+}
+
+const resolveReviewedInboundListing = `-- name: ResolveReviewedInboundListing :one
+SELECT l.id::text AS listing_id, l.channel_id::text AS channel_id,
+       l.variant_id::text AS variant_id, l.external_sku, l.external_variant_id,
+       l.listed, c.shop_id::text AS shop_id, c.code AS channel_code, c.status AS channel_status,
+       v.sku, v.is_active, v.price_minor, p.name AS product_name, p.currency, p.status AS product_status
+FROM channel_listings l
+JOIN channels c ON c.id = l.channel_id
+JOIN product_variants v ON v.id = l.variant_id
+JOIN products p ON p.id = v.product_id
+WHERE c.id = $1::text::uuid
+  AND c.shop_id = $2::text::uuid
+  AND listing_identity_verified(l.id)
+  AND ($3::text IS NULL OR l.external_product_id=$3::text)
+  AND (l.external_sku=v.sku OR ($3::text IS NOT NULL AND $4::text IS NOT NULL))
+  AND ($5::text IS NULL
+       OR l.external_sku = $5::text)
+  AND ($4::text IS NULL
+       OR l.external_variant_id = $4::text)
+`
+
+type ResolveReviewedInboundListingParams struct {
+	ChannelID         string      `json:"channel_id"`
+	ShopID            string      `json:"shop_id"`
+	ExternalProductID pgtype.Text `json:"external_product_id"`
+	ExternalVariantID pgtype.Text `json:"external_variant_id"`
+	ExternalListingID pgtype.Text `json:"external_listing_id"`
+}
+
+type ResolveReviewedInboundListingRow struct {
+	ListingID         string      `json:"listing_id"`
+	ChannelID         string      `json:"channel_id"`
+	VariantID         string      `json:"variant_id"`
+	ExternalSKU       string      `json:"external_sku"`
+	ExternalVariantID pgtype.Text `json:"external_variant_id"`
+	Listed            bool        `json:"listed"`
+	ShopID            string      `json:"shop_id"`
+	ChannelCode       string      `json:"channel_code"`
+	ChannelStatus     string      `json:"channel_status"`
+	SKU               string      `json:"sku"`
+	IsActive          bool        `json:"is_active"`
+	PriceMinor        pgtype.Int8 `json:"price_minor"`
+	ProductName       string      `json:"product_name"`
+	Currency          string      `json:"currency"`
+	ProductStatus     string      `json:"product_status"`
+}
+
+func (q *Queries) ResolveReviewedInboundListing(ctx context.Context, arg ResolveReviewedInboundListingParams) (ResolveReviewedInboundListingRow, error) {
+	row := q.db.QueryRow(ctx, resolveReviewedInboundListing,
+		arg.ChannelID,
+		arg.ShopID,
+		arg.ExternalProductID,
+		arg.ExternalVariantID,
+		arg.ExternalListingID,
+	)
+	var i ResolveReviewedInboundListingRow
 	err := row.Scan(
 		&i.ListingID,
 		&i.ChannelID,

@@ -110,6 +110,17 @@ func (m *channelModel) accept(ctx context.Context, externalSKU string, quantity 
 		m.mu.Unlock()
 		return decision{accepted: false, reason: "channel has no publication for this listing"}, nil
 	}
+	d := stock.take(quantity)
+	m.mu.Unlock()
+	if err := m.persistAll(ctx); err != nil {
+		return d, err
+	}
+	return d, nil
+}
+
+// take is shared by the durable simulator and logical-time replay. The caller
+// owns the stock or holds the channelModel lock.
+func (stock *channelStock) take(quantity int64) decision {
 	d := decision{published: stock.published, availableBefore: stock.available()}
 	if d.availableBefore >= quantity {
 		stock.accepted += quantity
@@ -117,11 +128,7 @@ func (m *channelModel) accept(ctx context.Context, externalSKU string, quantity 
 	} else {
 		d.reason = fmt.Sprintf("channel only holds %d available but the order asks for %d", d.availableBefore, quantity)
 	}
-	m.mu.Unlock()
-	if err := m.persistAll(ctx); err != nil {
-		return d, err
-	}
-	return d, nil
+	return d
 }
 
 // lookup returns a copy of one listing's state for evidence without exposing the map.

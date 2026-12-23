@@ -140,7 +140,11 @@ func (h Handler) linkedOrder(ctx context.Context, channelID, orderID string) (st
 		JOIN orders o ON o.id=r.core_order_id
 		WHERE r.channel_id=$1::uuid AND r.external_order_id=$2 AND c.code='lazada' AND c.status='connected'
 		AND l.status='connected' AND l.country='vn' AND o.channel_id=r.channel_id AND o.external_id=r.external_order_id
-		AND o.status <> 'cancelled' AND r.ingestion_status='processed'`, channelID, orderID).Scan(&shopID)
+		AND o.status <> 'cancelled' AND r.ingestion_status='processed'
+ AND NOT EXISTS(SELECT 1 FROM order_items oi JOIN channel_listings cl ON cl.channel_id=o.channel_id AND cl.variant_id=oi.variant_id JOIN product_variants v ON v.id=oi.variant_id
+ WHERE oi.order_id=o.id
+ AND (cl.external_sku<>v.sku OR EXISTS(SELECT 1 FROM onboarding_catalog_identities i WHERE i.listing_id=cl.id))
+ AND (NOT listing_identity_verified(cl.id) OR NOT onboarding_variant_write_allowed(cl.channel_id,cl.variant_id) OR NOT cl.listed))`, channelID, orderID).Scan(&shopID)
 	return shopID, err
 }
 

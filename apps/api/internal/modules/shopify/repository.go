@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/listingidentity"
 	"strings"
 	"time"
 
@@ -274,7 +275,7 @@ func (r *Repository) Status(ctx context.Context, cfg config.ShopifyConfig) (Stat
 		ConnectorConfigured:      cfg.Enabled && strings.TrimSpace(cfg.ShopDomain) != "" && cfg.ClientID != "" && cfg.ClientSecret != "",
 		ProductWriteEnabled:      cfg.ProductWriteEnabled,
 		ProductSyncConfigured:    cfg.Enabled && cfg.ProductWriteEnabled && strings.TrimSpace(cfg.ShopDomain) != "" && cfg.ClientID != "" && cfg.ClientSecret != "",
-		InventoryWriteConfigured: cfg.Enabled && cfg.WriteEnabled && cfg.LocationGID != "",
+		InventoryWriteConfigured: cfg.Enabled && cfg.CanWriteInventory() && cfg.LocationGID != "",
 		OrderPollingConfigured:   cfg.Enabled && strings.TrimSpace(cfg.ShopDomain) != "" && cfg.ClientID != "" && cfg.ClientSecret != "",
 		LocationConfigured:       cfg.LocationGID != "",
 	}
@@ -380,6 +381,8 @@ type ListingRecord struct {
 	ChannelStatus        string
 	ShopDomain           string
 	ExternalSKU          string
+	CoreSKU              string
+	MappingRevision      string
 	ExternalProductID    string
 	ExternalVariantID    string
 	InventoryItemGID     string
@@ -420,6 +423,12 @@ func (r *Repository) Listing(ctx context.Context, listingID string) (ListingReco
 		&record.WebhookStatus)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ListingRecord{}, ErrShopifyListing
+	}
+	if err == nil {
+		var relation listingidentity.Relation
+		relation, err = listingidentity.Resolve(ctx, r.pool, listingidentity.Request{ChannelID: record.ChannelID, ListingID: record.ListingID, VariantID: record.VariantID, ExternalProductID: record.ExternalProductID, ExternalVariantID: record.ExternalVariantID, ObservedSKU: record.ExternalSKU, InventoryItemID: record.InventoryItemGID, LocationID: record.LocationGID})
+		record.CoreSKU = relation.CoreSKU
+		record.MappingRevision = relation.Revision
 	}
 	return record, err
 }

@@ -32,11 +32,11 @@ func main() {
 
 func run(args []string) error {
 	if len(args) < 1 {
-		return errors.New("usage: dbtool up|status|version|seed|seed-hm|seed-hm-history|seed-hm-stock|seed-channels|seed-ai-demo|verify-shopify-sandbox [--allow-writes]|reset-demo-stock --confirm-destructive|down --confirm-destructive")
+		return errors.New("usage: dbtool up|status|version|import-hm-catalog|init-hm-demo|seed|seed-hm|seed-hm-history|seed-hm-stock|seed-channels|seed-ai-demo|verify-shopify-sandbox [--allow-writes]|reset-demo-stock --confirm-destructive|down --confirm-destructive")
 	}
 	action := args[0]
 	switch action {
-	case "up", "status", "version", "seed", "seed-hm", "seed-hm-history", "seed-hm-stock", "seed-channels", "seed-ai-demo", "verify-shopify-sandbox", "create-user", "reset-demo-stock", "down":
+	case "up", "status", "version", "import-hm-catalog", "init-hm-demo", "seed", "seed-hm", "seed-hm-history", "seed-hm-stock", "seed-channels", "seed-ai-demo", "verify-shopify-sandbox", "create-user", "reset-demo-stock", "down":
 	default:
 		return errors.New("unsupported database action")
 	}
@@ -67,7 +67,7 @@ func run(args []string) error {
 			return nil
 		}
 	}
-	if !destructive && action != "create-user" && action != "seed-hm-history" && action != "seed-hm-stock" &&
+	if !destructive && action != "import-hm-catalog" && action != "create-user" && action != "seed-hm-history" && action != "seed-hm-stock" &&
 		action != "verify-shopify-sandbox" && action != "seed-ai-demo" && len(args) != 1 {
 		return errors.New("unexpected database command argument")
 	}
@@ -77,7 +77,7 @@ func run(args []string) error {
 	if cfg.Env == "production" && (action == "seed" || action == "seed-hm" || action == "seed-hm-history" || action == "seed-hm-stock" || action == "seed-channels" || action == "seed-ai-demo" || action == "reset-demo-stock") {
 		return errors.New("demo " + action + " is disabled in production")
 	}
-	if action == "up" || action == "status" || action == "version" {
+	if action == "up" || action == "status" || action == "version" || action == "down" {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		return runGoose(ctx, cfg, action)
@@ -89,6 +89,38 @@ func run(args []string) error {
 		return err
 	}
 	defer pool.Close()
+	if action == "import-hm-catalog" {
+		if len(args) != 4 || args[1] != "--confirm-catalog" {
+			return errors.New("usage: dbtool import-hm-catalog --confirm-catalog ADMIN_ID IMAGE_DIRECTORY")
+		}
+		if err := seed.ValidateRuntime(ctx, pool, false); err != nil {
+			return err
+		}
+		var admin string
+		if err := pool.QueryRow(ctx, `SELECT id::text FROM users WHERE id=$1::uuid AND role='ADMIN' AND is_active`, args[2]).Scan(&admin); err != nil {
+			return errors.New("expected active administrator")
+		}
+		if info, err := os.Stat(args[3]); err != nil || !info.IsDir() {
+			return errors.New("image directory required")
+		}
+		n, v, err := seed.ImportHMCatalog(ctx, pool)
+		if err != nil {
+			return err
+		}
+		a, m, err := seed.ImportHMMedia(ctx, pool, args[3], admin)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("H&M: %d products, %d variants, %d new photos, %d missing. Check prices, sizes and packages before publication.\n", n, v, a, m)
+		return nil
+	}
+	if action == "init-hm-demo" {
+		enabled, err := seed.DemoEnabled(cfg)
+		if err != nil || !enabled {
+			return errors.New("init-hm-demo requires isolated development settings")
+		}
+		return initHMDemo(ctx, pool, cfg)
+	}
 	if action == "create-user" {
 		password, err := readPassword(os.Stdin, os.Getenv)
 		if err != nil {
@@ -178,10 +210,12 @@ func run(args []string) error {
 	}
 	if action == "seed-ai-demo" {
 		flags := flag.NewFlagSet("seed-ai-demo", flag.ContinueOnError)
+		hm := flags.Bool("hm-simulated", false, "use only H&M imports and two isolated simulator channels with readable stock")
 		top := flags.Int("variants", 8, "list this many best-selling variants on the simulated channels (1-50)")
 		degrade := flags.String("degrade", "", "add a burst of failed deliveries to this demo channel (shop-a, shop-b or shop-c) so the monitor has something to flag")
 		realChannels := flags.String("channels", "", "comma-separated codes of channels that are already connected (for example shopify,woocommerce); use them instead of the simulated channels")
 		retire := flags.Bool("retire-simulated", false, "remove the simulated channels shop-a, shop-b and shop-c (with --channels)")
+		resetToday := flags.Bool("reset-today", false, "forget today's 24-hour forecasts of the demo products so the next pass computes them again from the history as it is now (use after importing history during the day)")
 		if err := flags.Parse(args[1:]); err != nil {
 			return err
 		}
@@ -191,9 +225,16 @@ func run(args []string) error {
 				codes = append(codes, code)
 			}
 		}
-		report, err := seed.ApplyAIDemo(ctx, pool, cfg.Env, seed.AIDemoOptions{TopVariants: *top, Degrade: *degrade, Channels: codes, RetireSimulated: *retire})
+		report, err := seed.ApplyAIDemo(ctx, pool, cfg.Env, seed.AIDemoOptions{TopVariants: *top, HMSimulated: *hm, Degrade: *degrade, Channels: codes, RetireSimulated: *retire, ResetToday: *resetToday})
 		if err != nil {
 			return errors.New("AI demo seed failed; nothing was changed: " + err.Error())
+		}
+		if *resetToday {
+			fmt.Printf("Today's 24-hour forecasts removed for the demo products: %d. They are computed again at the next pass (restart the API, or press \"Tính lại\" on the stock-mode tab).\n", report.Reset)
+		}
+		if *hm {
+			fmt.Printf("H&M simulator ready: %d variants, %d new listings on hm-demo-a and hm-demo-b, %d imported orders assigned using a 60/40 mix and %d synthetic delivery records.\n", report.Variants, report.Listings, report.Relabel, report.Jobs)
+			return nil
 		}
 		if len(codes) > 0 {
 			fmt.Printf("AI demo ready on %s: %d variants listed (%d listings); %d recent imported orders spread over those channels and %d invented delivery records written (synthetic data, not measurements).\n", strings.Join(codes, ", "), report.Variants, report.Listings, report.Relabel, report.Jobs)
@@ -212,6 +253,9 @@ func run(args []string) error {
 		fmt.Println("  web is environment=sandbox: no adapter holds a credential for it, so the")
 		fmt.Println("  dispatcher refuses the push rather than claiming a delivery it did not make.")
 		return nil
+	}
+	if action != "reset-demo-stock" {
+		return errors.New("unhandled database action")
 	}
 	if err = seed.ResetDemoStock(ctx, pool, cfg.Env); err != nil {
 		return err
@@ -286,15 +330,17 @@ func readPassword(stdin io.Reader, getenv func(string) string) (string, error) {
 func seedHMHistory(ctx context.Context, pool *pgxpool.Pool, environment string, args []string) error {
 	flags := flag.NewFlagSet("seed-hm-history", flag.ContinueOnError)
 	sales := flags.String("sales", "", "path to sales_daily.csv (date,sku,qty,orders,unit_price,returned_qty)")
+	days := flags.Int("recent-days", 0, "keep only this many calendar days from the end of the source file (0: all)")
 	end := flags.String("end", "", "last day the history should reach, YYYY-MM-DD (default: yesterday UTC)")
 	replace := flags.Bool("replace", false, "delete the previously imported history (channel hm-history) first")
+	fillGap := flags.Bool("fill-gap", false, "repeat the last days of the file so the history reaches --end (the shift is whole weeks, so up to 6 days would otherwise have no sales)")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if *sales == "" {
-		return errors.New("usage: dbtool seed-hm-history --sales PATH [--end YYYY-MM-DD] [--replace]")
+		return errors.New("usage: dbtool seed-hm-history --sales PATH [--end YYYY-MM-DD] [--recent-days N] [--replace] [--fill-gap]")
 	}
-	options := seed.HistoryOptions{Replace: *replace}
+	options := seed.HistoryOptions{Replace: *replace, FillGap: *fillGap, RecentDays: *days}
 	if *end != "" {
 		day, err := time.Parse("2006-01-02", *end)
 		if err != nil {
@@ -308,6 +354,9 @@ func seedHMHistory(ctx context.Context, pool *pgxpool.Pool, environment string, 
 	}
 	fmt.Printf("History imported: %d orders, %d units, %d SKUs, %s to %s (shifted +%d days, a whole number of weeks)\n",
 		report.Orders, report.Units, report.SKUs, report.FirstDay.Format("2006-01-02"), report.LastDay.Format("2006-01-02"), report.ShiftDays)
+	if report.GapDays > 0 {
+		fmt.Printf("The last %d day(s) repeat the same weekdays of the week before, so the history has no empty days at its end.\n", report.GapDays)
+	}
 	if report.ReplacedRows > 0 {
 		fmt.Printf("Replaced %d previously imported orders.\n", report.ReplacedRows)
 	}

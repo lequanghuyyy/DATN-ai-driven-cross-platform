@@ -1,0 +1,101 @@
+{
+  "code_sha256": {
+    "artifacts.py": "d2ce32e8af090bcb430724b30564cff1398b2dace08bd64863b05f91f8fb8f0a",
+    "image-model-pin.json": "4658c94f8ebe94ce3607062b9795de83a857ed1fd17abc5db7fb52fb79d8382e",
+    "image_cli.py": "320b90d09594cf4bb665afb3317c8c1731b20d484a34d856814e1e82fc30e295",
+    "image_download.py": "c0d51be6ebbd0082ae5e0532c22ba1e9c7163e9996f4f8b021c16f51687be3e7",
+    "image_evaluation.py": "46e9e46d4a6e34ff18933865f24b577a45399db1a116558529424af58a8be203",
+    "image_features.py": "02c74319981f24fa7ea2a1c1ddf3a7cca061df6b31b9f99b042b77ba70ff2dc9",
+    "image_fixture.py": "dcdca083ca2c8bc3d91d41c04f32eed210600274a42663075fcc1259fa8e2e15",
+    "image_models.py": "1601f705d26bf53bc7b9625e189aa2ce86726422277443eebfadd254392ddbff",
+    "image_notebook.py": "d1b376758f2afab9bd7202f08de026e65b29517c8ab001c4fe2024d394abdc08",
+    "image_report.py": "376017f7ab96ac5e5284b4a78bee6f4de61457caa6f25dd9cd9fb5d5aed460ac",
+    "leakage.py": "9796f1e24a176f7e182c0bc29d3a99bee3ac3dcdb82757687638eb948c95f92b",
+    "normalization.py": "cda5ea6d3e5f30cc44dc5a7c9354f26fefd6df387fe27b6ecfb9c50bca0529b6",
+    "pair_calibration.py": "76a69b6a604dc48321b83af43afbcdada934562d928ca5575d5c7bf1e9829206",
+    "pair_cli.py": "aca8891d649962e3afb0c6dcfdf1cca527de68248f1b3297e194b453a5a34f8f",
+    "pair_features.py": "83f69da016fd19c703262c09c730e9409f0fed1f140bd224fdd2c06e1a9c9d8c",
+    "pair_models.py": "c3ea7430883e3885c10fa01f75448aa5e63fd62b2143c472ebd793ccb5979775",
+    "retrieval.py": "708ea1f3ae03650a96cf80ac336e472c824b35ef13981b395ad0921c7ac0ec0d",
+    "retrieval_contract.py": "99b3fbd34d01a67d246fdf3b0758993750f623b5af4010cfd467af755767baf8",
+    "retrieval_evaluation.py": "55827dc2e9e3ffac5a87358f2b4cab9cc295a878b37be47b3c0bdd203086ca95",
+    "retrieval_index.py": "86f45f9c0c4595899a3be7f65f7c28e3d1df2da3c5e62845f91d5eab39b78365",
+    "rules.py": "608abffd21298f34f5afc32356704d1caa39497a03c334286bf2cc817c9c0390",
+    "validation.py": "a436f44ca641464c7f1916864df7079d732078e4d23f416d6074d807fb5a4c7d"
+  },
+  "dataset_logical_sha256": "e0bbf41022ac806806575fbe372a0444a5d13998fb0e2a843f5e7c0e5b08dfcd",
+  "frozen_before_test": true,
+  "heldout_status_at_seal": "NOT_RUN",
+  "image_encoder_sha256": "97db68c185a4e5914462bf7fc7a4165b23d94c922e64e39ade2082253a247f16",
+  "lexical_sha256": "69b3da3ece0c5b79e0d091af9cbc2cfcf288376182dc4b1722d14af5d7e384ae",
+  "m2_registry_sha256": "19f57df088f5045f2449103be0e21e89c798e5999ecb71c0f14e1a85643c3f7d",
+  "protocol": {
+    "bootstrap": "1000 dyadic family/image component resamples, seed 20261213; query component resamples",
+    "calibration": "same whole-family roles as frozen M2; sigmoid C=1000 only calibration fold; no test fit",
+    "cluster": "complete-link; every pair in fixed union and above frozen review threshold; one per channel; independent 03 gate",
+    "feature_schema_sha256": "95d18a92cc220504c14b3655660c9f2d94eb02772528ec5edd70352c8e7774cb",
+    "guard_ablation": "report-only raw union; same auth scope; cannot authorize writes",
+    "high_enabled": false,
+    "image_adoption": {
+      "delta_ci_lower_must_exceed": 0.0,
+      "max_review_precision_drop": 0.01,
+      "min_delta_f1": 0.005
+    },
+    "image_model_pin_sha256": "4d12c20026f0c3ffdfa6fe5b2cb281e62d5d9dbc85b47f86964e6b580491ebc6",
+    "image_runtime": {
+      "Pillow": "10.1.0",
+      "numpy": "1.26.2",
+      "onnxruntime": "1.20.1"
+    },
+    "lgb_params": {
+      "deterministic": true,
+      "force_col_wise": true,
+      "lambda_l2": 1.0,
+      "learning_rate": 0.05,
+      "metric": "binary_logloss",
+      "min_data_in_leaf": 30,
+      "num_boost_round": 120,
+      "num_leaves": 15,
+      "num_threads": 2,
+      "objective": "binary",
+      "seed": 20261213,
+      "verbosity": -1
+    },
+    "lr_params": {
+      "C": 1.0,
+      "class_weight": "balanced",
+      "l1_ratio": 0.0,
+      "max_iter": 1000,
+      "random_state": 20261213,
+      "solver": "lbfgs",
+      "tol": 1e-08
+    },
+    "primary": "M3b versus M2b sampled-pair F1 at 0.5",
+    "quality_targets": {
+      "high_precision": 0.98,
+      "recall_at_20": 0.95
+    },
+    "retrieval_config": {
+      "b2_lexical_weight": 0.85,
+      "batch_size": 16,
+      "hybrid_lexical_weight": 0.6,
+      "k": 20,
+      "max_length": 128,
+      "ngram_range": [
+        3,
+        5
+      ],
+      "route_k": 20
+    },
+    "review_policy": "copy frozen M2 thresholds/margins verbatim; high=false; no threshold tuning for M3",
+    "scenarios": [
+      "observed_parent_images",
+      "all_images_missing_exact_M2_fallback",
+      "authored_different_views_fixture"
+    ],
+    "seed": 20261213,
+    "version": "1.0.0"
+  },
+  "registry_sha256": "d9f0a03ec9ea89b59ca84f856395b45b4c07708b4713ac217c53e3a0f0d2eb6c",
+  "text_encoder_pin_sha256": "d8aba9118936fa31b6145b696a9237dd0e6090b760fcc38c9e01b75403717324"
+}

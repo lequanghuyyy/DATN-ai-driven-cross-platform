@@ -100,6 +100,8 @@ type OrderPoller struct {
 	Client   *Client
 	Inbound  orders.InboundCommands
 	Interval time.Duration
+	// Optional follow-up after order ingestion has committed.
+	AfterPoll func(context.Context, string)
 }
 
 func (p *OrderPoller) Run(ctx context.Context) error {
@@ -202,7 +204,12 @@ func (p *OrderPoller) PollChannel(ctx context.Context, channelID string) (proces
 	if p == nil || p.Pool == nil || p.Inbound == nil {
 		return 0, ErrNotConnected
 	}
+	// Runs after rollback/commit, advisory unlock and pool release. Manual
+	// polling and the background loop share the same reconnect recovery.
 	defer func() {
+		if err == nil && p.AfterPoll != nil {
+			p.AfterPoll(ctx, channelID)
+		}
 		if err != nil {
 			code := "POLL_FAILED"
 			var apiErr *APIError

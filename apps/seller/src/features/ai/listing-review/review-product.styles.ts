@@ -1,0 +1,16 @@
+export const reviewProductStyles = {
+  card: 'flex min-w-0 gap-3 rounded-control border border-line p-3',
+  image: 'size-16 shrink-0 rounded-control bg-surface-container-low object-contain',
+  content: 'min-w-0 flex-1',
+  heading: 'flex flex-wrap items-center justify-between gap-x-3 gap-y-1',
+  source: 'text-caption font-semibold text-graphite',
+  status: 'rounded-full bg-surface-container-low px-2 py-1 text-caption text-on-surface-variant',
+  title: 'mt-1 break-words font-semibold text-on-surface',
+  attributes: 'mt-1 break-words text-caption text-graphite',
+  values: 'mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-caption',
+  value: 'flex flex-wrap gap-x-2',
+  label: 'text-graphite',
+  notices: 'rounded-control bg-surface-container-low px-3 py-2 text-caption text-on-surface-variant',
+  summary: 'min-h-8 cursor-pointer content-center font-semibold',
+  reasons: 'mt-2 list-disc space-y-1 pl-4',
+} as const;

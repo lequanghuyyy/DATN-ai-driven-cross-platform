@@ -1,0 +1,25 @@
+{
+  "automatic_approval": false,
+  "high_enabled": false,
+  "input_digest": "6702c0f31379cc87f8d147a8a6318c10c2d18fd9b5539f518bb9aacfa972e536",
+  "model_registry_sha256": "19f57df088f5045f2449103be0e21e89c798e5999ecb71c0f14e1a85643c3f7d",
+  "model_version": "M2b/1.0.0",
+  "request_id": "fixture-request-1",
+  "results": [
+    {
+      "blocked_candidates": [],
+      "candidate_scope_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "candidates": [],
+      "outcome": "NO_CANDIDATES",
+      "reason_codes": [
+        "NO_ALLOWED_CANDIDATES"
+      ],
+      "requires_review": true,
+      "review_state": "MANUAL_REQUIRED",
+      "source_snapshot_digest": "e5debab0901af95558b745adbe598395324a5604ed6f02049974a9a691a18882",
+      "source_snapshot_id": "tmp-source-M"
+    }
+  ],
+  "schema_version": "1.0.0",
+  "status": "ok"
+}

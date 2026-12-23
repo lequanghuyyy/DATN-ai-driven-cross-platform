@@ -1,0 +1,40 @@
+
+// The seven completed days precede the decision. Both candidate policies share
+// the same rates and differ only in how they turn them into quotas.
+func probeQuotas(policy Policy, budget, today int, daily [][]int) [channelCount]int {
+    var mean [channelCount]float64
+    weights := map[string]int64{}
+    for c:=range mean {
+        var total int
+        for day:=today-7; day<today; day++ { total += daily[c][day] }
+        mean[c]=(float64(total)+0.5)/7
+        weights[channelCodes[c]]=int64(2*total+1)
+    }
+    var quota [channelCount]int
+    if policy=="mean7" {
+        for c, v := range ai.Apportion(int64(budget), weights) { quota[codeIndex(c)] = int(v) }
+        return quota
+    }
+    // Compute log survival in reverse to keep high-stock tails numerically stable.
+    var logSurvival [channelCount][]float64
+    for c, mu:=range mean {
+        limit:=max(budget+45,int(math.Ceil(mu+15*math.Sqrt(mu+1)+50)))
+        logSurvival[c]=make([]float64,budget+1)
+        tail:=math.Inf(-1)
+        for k:=limit;k>=1;k-- {
+            logFact,_:=math.Lgamma(float64(k+1))
+            mass:=-mu+float64(k)*math.Log(mu)-logFact
+            hi,lo:=math.Max(tail,mass),math.Min(tail,mass)
+            tail=hi+math.Log1p(math.Exp(lo-hi))
+            if k<=budget { logSurvival[c][k]=tail }
+        }
+    }
+    for i:=0;i<budget;i++ {
+        best:=0
+        for c:=1;c<channelCount;c++ {
+            if logSurvival[c][quota[c]+1]>logSurvival[best][quota[best]+1] {best=c}
+        }
+        quota[best]++
+    }
+    return quota
+}

@@ -19,6 +19,7 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/ebay"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/lazada"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/onboarding"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orderload"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/pricing"
@@ -117,8 +118,18 @@ type Dependencies struct {
 	Tiki                *tiki.Handler
 	OrderLoad           *orderload.Service
 	AI                  *ai.Service
+	HMDemo              *ai.HMDemoHandler
+	Scenarios           *ai.ScenarioHandler
 	LLM                 *ai.LLMService
 	Reports             *reports.Service
+	Onboarding          onboarding.Sessions
+	OnboardingReview    onboarding.Reviews
+	OnboardingCatalog   onboarding.Catalogs
+	OnboardingHistory   onboarding.HistoricalImports
+	UnifiedOrders       onboarding.UnifiedOrders
+	OnboardingCutover   onboarding.Cutovers
+	OnboardingDiscovery onboarding.SessionDiscovery
+	OnboardingHandoff   onboarding.Handoffs
 }
 
 type RouterConfig struct {
@@ -161,6 +172,84 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 	}
 	if deps.Inventory != nil {
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/inventory/{sku}", inventory.Handler{Reader: deps.Inventory, Timeout: h.Timeout}.Read)
+	}
+
+	unifiedGuard := func(kind, param string) func(http.Handler) http.Handler {
+		if deps.UnifiedOrders == nil {
+			return func(next http.Handler) http.Handler { return next }
+		}
+		return (onboarding.UnifiedOrderHandler{Service: deps.UnifiedOrders}).Guard(kind, param)
+	}
+
+	if deps.UnifiedOrders != nil {
+		view := onboarding.UnifiedOrderHandler{Service: deps.UnifiedOrders}
+		base := "/api/v1/orders/unified"
+		r.With(security.Authenticate, staffOrAdmin).Get(base, view.List)
+		r.With(security.Authenticate, staffOrAdmin).Get(base+"/resolve", view.Resolve)
+		r.With(security.Authenticate, staffOrAdmin).Get(base+"/export", view.Export)
+		r.With(security.Authenticate, staffOrAdmin).Get(base+"/{logicalID}", view.Detail)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/reports/orders/unified", view.Summary)
+	}
+	if deps.OnboardingHandoff != nil {
+		h := onboarding.HandoffHandler{Service: deps.OnboardingHandoff}
+		base := "/api/v1/onboarding/sessions/{sessionID}/cutover"
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post(base+"/confirm", h.Confirm)
+		r.With(security.Authenticate, adminOnly).Get(base+"/executions/{executionID}", h.Read)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post(base+"/executions/{executionID}/resume", h.Resume)
+	}
+
+	if deps.OnboardingDiscovery != nil {
+		h := onboarding.DiscoveryHandler{Service: deps.OnboardingDiscovery}
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/onboarding/sessions/{sessionID}/{directory:inventory|checkpoints}", h.ServeHTTP)
+	}
+	if deps.OnboardingCutover != nil {
+		h := onboarding.CutoverHandler{Service: deps.OnboardingCutover}
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/onboarding/sessions/{sessionID}/cutover/preview", h.Preview)
+		r.With(security.Authenticate, adminOnly).Get("/api/v1/onboarding/sessions/{sessionID}/cutover/previews/{previewID}", h.Read)
+	}
+	if deps.OnboardingHistory != nil {
+		history := onboarding.HistoricalHandler{Service: deps.OnboardingHistory}
+		base := "/api/v1/onboarding/sessions/{sessionID}/orders"
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post(base+"/backfill", history.Backfill)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post(base+"/backfills/{jobID}/resume", history.Resume)
+		r.With(security.Authenticate, staffOrAdmin).Get(base+"/backfills/{jobID}", history.Report)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post(base+"/history/{registryID}/links", history.Link)
+	}
+	if deps.OnboardingCatalog != nil {
+		catalog := onboarding.CatalogHandler{Service: deps.OnboardingCatalog}
+		base := "/api/v1/onboarding/sessions/{sessionID}/catalog"
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/onboarding/sessions/{sessionID}/related-orders/check", catalog.RelatedOrders)
+		r.With(security.Authenticate, staffOrAdmin).Get(base+"/batches", catalog.Batches)
+		r.With(security.Authenticate, adminOnly).Get(base+"/image", catalog.Image)
+		r.With(security.Authenticate, adminOnly).Get("/api/v1/onboarding/products/{productID}/setup", catalog.Setup)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post(base+"/preview", catalog.Preview)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post(base+"/commit", catalog.Commit)
+	}
+	if deps.OnboardingReview != nil {
+		review := onboarding.ReviewHandler{Service: deps.OnboardingReview}
+		base := "/api/v1/onboarding/sessions/{sessionID}/review"
+		r.With(security.Authenticate, staffOrAdmin).Get(base+"/candidates", review.Candidates)
+		r.With(security.Authenticate, staffOrAdmin).Get(base+"/product-groups", review.ProductPage)
+		r.With(security.Authenticate, staffOrAdmin).Get(base+"/decisions", review.Decisions)
+		r.With(security.Authenticate, adminOnly).Get(base+"/feedback", review.Feedback)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post(base+"/candidates/build", review.Build)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post(base+"/grouping", review.Grouping)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post(base+"/decisions", review.Decide)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post(base+"/preview", review.Preview)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post(base+"/approve", review.Approve)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post(base+"/feedback/curate", review.Curate)
+	}
+	if deps.Onboarding != nil {
+		h := onboarding.SessionHandler{Service: deps.Onboarding, Timeout: h.Timeout}
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/onboarding/shops", h.Shops)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/onboarding/sessions", h.List)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/onboarding/sessions/{sessionID}", h.Get)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/onboarding/sessions/{sessionID}/sources/{scopeID}/snapshots", h.Snapshots)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/onboarding/sessions/{sessionID}/sources/{scopeID}/retry", h.RetrySource)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/onboarding/sessions", h.Create)
+		for _, action := range []string{"resume", "retry", "cancel", "remove"} {
+			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/onboarding/sessions/{sessionID}/"+action, h.Action(action))
+		}
 	}
 	if deps.InventoryLedger != nil {
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/inventory/{sku}/ledger", inventory.LedgerHandler{Reader: deps.InventoryLedger, Timeout: h.Timeout}.List)
@@ -262,11 +351,11 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}", handler.Read)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/mappings", handler.Mappings)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/products", handler.Products)
-		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/orders/ingestion", handler.OrderIngestion)
+		r.With(security.Authenticate, staffOrAdmin, unifiedGuard("channel", "channelId")).Get("/api/v1/channels/{channelId}/orders/ingestion", handler.OrderIngestion)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/activity", handler.Activity)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/activity/{activityId}", handler.ActivityDetail)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/settings", handler.Settings)
-		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/orders/poll", handler.PollOrders)
+		r.With(security.Authenticate, adminOnly, security.CSRF, unifiedGuard("channel_admin", "channelId")).Post("/api/v1/channels/{channelId}/orders/poll", handler.PollOrders)
 	}
 	if deps.Shopify != nil {
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/shopify/status", deps.Shopify.Status)
@@ -280,15 +369,15 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/products/{productId}/push", deps.Shopify.PushProduct)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/shopify/product-sync", deps.Shopify.ProductSyncJobs)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/product-sync/{jobId}/retry", deps.Shopify.RetryProductSync)
-		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/shopify/orders/receipts", deps.Shopify.OrderReceipts)
+		r.With(security.Authenticate, staffOrAdmin, unifiedGuard("create", "")).Get("/api/v1/integrations/shopify/orders/receipts", deps.Shopify.OrderReceipts)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/shopify/reconciliation-evidence", deps.Shopify.ShopifyReconciliationEvidence)
-		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/orders/receipts/{receiptId}/reprocess", deps.Shopify.RequeueWebhook)
-		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/shopify/orders/{orderId}/fulfillment", deps.Shopify.ShopifyFulfillmentStatus)
-		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/orders/{orderId}/progress", deps.Shopify.ReportShopifyOrderProgress)
-		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/orders/{orderId}/fulfillment", deps.Shopify.CreateShopifyFulfillment)
+		r.With(security.Authenticate, adminOnly, security.CSRF, unifiedGuard("shopify_receipt_admin", "receiptId")).Post("/api/v1/integrations/shopify/orders/receipts/{receiptId}/reprocess", deps.Shopify.RequeueWebhook)
+		r.With(security.Authenticate, staffOrAdmin, unifiedGuard("create", "")).Get("/api/v1/integrations/shopify/orders/{orderId}/fulfillment", deps.Shopify.ShopifyFulfillmentStatus)
+		r.With(security.Authenticate, adminOnly, security.CSRF, unifiedGuard("create_admin", "")).Post("/api/v1/integrations/shopify/orders/{orderId}/progress", deps.Shopify.ReportShopifyOrderProgress)
+		r.With(security.Authenticate, adminOnly, security.CSRF, unifiedGuard("create_admin", "")).Post("/api/v1/integrations/shopify/orders/{orderId}/fulfillment", deps.Shopify.CreateShopifyFulfillment)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/mappings/import", deps.Shopify.ImportMappings)
-		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/orders/reconcile", deps.Shopify.ReconcileOrders)
-		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/shopify/webhook-receipts/{receiptId}/reprocess", deps.Shopify.RequeueWebhook)
+		r.With(security.Authenticate, adminOnly, security.CSRF, unifiedGuard("create_admin", "")).Post("/api/v1/integrations/shopify/orders/reconcile", deps.Shopify.ReconcileOrders)
+		r.With(security.Authenticate, adminOnly, security.CSRF, unifiedGuard("shopify_receipt_admin", "receiptId")).Post("/api/v1/integrations/shopify/webhook-receipts/{receiptId}/reprocess", deps.Shopify.RequeueWebhook)
 		r.Post("/api/v1/webhooks/shopify", deps.Shopify.Webhook.Receive)
 	}
 	if deps.Tiki != nil {
@@ -303,10 +392,10 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/tiki/products/{productId}", deps.Tiki.Product)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/tiki/mappings/preview", deps.Tiki.PreviewMappings)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/tiki/mappings/import", deps.Tiki.ImportMappings)
-		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/tiki/orders", deps.Tiki.OrderStatus)
-		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/tiki/orders/configure", deps.Tiki.ConfigureOrders)
-		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/tiki/orders/receipts/{receiptId}/retry", deps.Tiki.RetryOrderReceipt)
-		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/tiki/orders/backfill", deps.Tiki.BackfillOrders)
+		r.With(security.Authenticate, staffOrAdmin, unifiedGuard("channel", "channelId")).Get("/api/v1/channels/{channelId}/tiki/orders", deps.Tiki.OrderStatus)
+		r.With(security.Authenticate, adminOnly, security.CSRF, unifiedGuard("channel_admin", "channelId")).Post("/api/v1/channels/{channelId}/tiki/orders/configure", deps.Tiki.ConfigureOrders)
+		r.With(security.Authenticate, adminOnly, security.CSRF, unifiedGuard("channel_admin", "channelId")).Post("/api/v1/channels/{channelId}/tiki/orders/receipts/{receiptId}/retry", deps.Tiki.RetryOrderReceipt)
+		r.With(security.Authenticate, adminOnly, security.CSRF, unifiedGuard("channel_admin", "channelId")).Post("/api/v1/channels/{channelId}/tiki/orders/backfill", deps.Tiki.BackfillOrders)
 	}
 	if deps.Lazada != nil {
 		r.Post("/api/v1/webhooks/lazada", deps.Lazada.ReceivePush)
@@ -333,10 +422,10 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/lazada/products/{productId}/publication/retry", deps.Lazada.RetryProductPublication)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/lazada/mappings/preview", deps.Lazada.PreviewMappings)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/lazada/mappings/import", deps.Lazada.ImportMappings)
-		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/lazada/orders", deps.Lazada.Orders)
-		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/lazada/orders/{orderId}/fulfillment", deps.Lazada.Fulfillment)
-		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/lazada/orders/{orderId}/fulfillment/{action}", deps.Lazada.FulfillOrder)
-		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/lazada/orders/{orderId}/retry", deps.Lazada.RetryOrder)
+		r.With(security.Authenticate, staffOrAdmin, unifiedGuard("channel", "channelId")).Get("/api/v1/channels/{channelId}/lazada/orders", deps.Lazada.Orders)
+		r.With(security.Authenticate, staffOrAdmin, unifiedGuard("channel", "channelId")).Get("/api/v1/channels/{channelId}/lazada/orders/{orderId}/fulfillment", deps.Lazada.Fulfillment)
+		r.With(security.Authenticate, adminOnly, security.CSRF, unifiedGuard("channel_admin", "channelId")).Post("/api/v1/channels/{channelId}/lazada/orders/{orderId}/fulfillment/{action}", deps.Lazada.FulfillOrder)
+		r.With(security.Authenticate, adminOnly, security.CSRF, unifiedGuard("channel_admin", "channelId")).Post("/api/v1/channels/{channelId}/lazada/orders/{orderId}/retry", deps.Lazada.RetryOrder)
 	}
 	if deps.Ebay != nil {
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/ebay/status", deps.Ebay.Status)
@@ -360,13 +449,13 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/ebay/products/{productId}/state", deps.Ebay.ProductState)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/ebay/products/{productId}/jobs", deps.Ebay.ProductJobs)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/ebay/products/{productId}/actions", deps.Ebay.QueueProductAction)
-		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/ebay/orders", deps.Ebay.Orders)
-		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/ebay/orders/{orderId}/fulfillments", deps.Ebay.ShippingFulfillments)
-		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/ebay/orders/{orderId}/fulfillments", deps.Ebay.CreateShippingFulfillment)
+		r.With(security.Authenticate, staffOrAdmin, unifiedGuard("channel", "channelId")).Get("/api/v1/channels/{channelId}/ebay/orders", deps.Ebay.Orders)
+		r.With(security.Authenticate, staffOrAdmin, unifiedGuard("channel", "channelId")).Get("/api/v1/channels/{channelId}/ebay/orders/{orderId}/fulfillments", deps.Ebay.ShippingFulfillments)
+		r.With(security.Authenticate, adminOnly, security.CSRF, unifiedGuard("channel_admin", "channelId")).Post("/api/v1/channels/{channelId}/ebay/orders/{orderId}/fulfillments", deps.Ebay.CreateShippingFulfillment)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/ebay/operational-status", deps.Ebay.OperationalStatus)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/ebay/order-failures", deps.Ebay.OrderFailures)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/ebay/order-failures/{failureId}", deps.Ebay.OrderFailureDetail)
-		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/ebay/order-failures/{failureId}/retry", deps.Ebay.RetryOrderFailure)
+		r.With(security.Authenticate, adminOnly, security.CSRF, unifiedGuard("channel_admin", "channelId")).Post("/api/v1/channels/{channelId}/ebay/order-failures/{failureId}/retry", deps.Ebay.RetryOrderFailure)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/ebay/mappings/preview", deps.Ebay.PreviewMappings)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/ebay/mappings/import", deps.Ebay.ImportMappings)
 	}
@@ -385,16 +474,16 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/woocommerce/mappings/import", deps.WooCommerce.ImportMappings)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/integrations/woocommerce/mappings/refresh", deps.WooCommerce.RefreshMappings)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/integrations/woocommerce/mappings/issues", deps.WooCommerce.MappingIssues)
-		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/woocommerce/orders", deps.WooCommerce.Orders)
-		r.With(security.Authenticate, adminOnly).Get("/api/v1/channels/{channelId}/woocommerce/orders/{externalOrderId}", deps.WooCommerce.OrderDetail)
-		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/{orderId}/woocommerce-lifecycle", deps.WooCommerce.OrderLifecycleStatus)
-		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/orders/{orderId}/woocommerce-lifecycle/retry", deps.WooCommerce.RetryOrderLifecycle)
-		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/orders/{orderId}/woocommerce-payment/confirm", deps.WooCommerce.ConfirmOrderPayment)
+		r.With(security.Authenticate, staffOrAdmin, unifiedGuard("channel", "channelId")).Get("/api/v1/channels/{channelId}/woocommerce/orders", deps.WooCommerce.Orders)
+		r.With(security.Authenticate, adminOnly, unifiedGuard("channel_admin", "channelId")).Get("/api/v1/channels/{channelId}/woocommerce/orders/{externalOrderId}", deps.WooCommerce.OrderDetail)
+		r.With(security.Authenticate, staffOrAdmin, unifiedGuard("order", "orderId")).Get("/api/v1/orders/{orderId}/woocommerce-lifecycle", deps.WooCommerce.OrderLifecycleStatus)
+		r.With(security.Authenticate, staffOrAdmin, security.CSRF, unifiedGuard("order", "orderId")).Post("/api/v1/orders/{orderId}/woocommerce-lifecycle/retry", deps.WooCommerce.RetryOrderLifecycle)
+		r.With(security.Authenticate, staffOrAdmin, security.CSRF, unifiedGuard("order", "orderId")).Post("/api/v1/orders/{orderId}/woocommerce-payment/confirm", deps.WooCommerce.ConfirmOrderPayment)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/woocommerce/webhook-receipts", deps.WooCommerce.WebhookReceipts)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/woocommerce/retry-audit", deps.WooCommerce.RetryAudit)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/woocommerce/webhook-health", deps.WooCommerce.WebhookHealth)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/channels/{channelId}/woocommerce/reconciliation", deps.WooCommerce.ReconciliationEvidence)
-		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/{channelId}/woocommerce/orders/{externalOrderId}/retry", deps.WooCommerce.RetryOrder)
+		r.With(security.Authenticate, adminOnly, security.CSRF, unifiedGuard("channel_admin", "channelId")).Post("/api/v1/channels/{channelId}/woocommerce/orders/{externalOrderId}/retry", deps.WooCommerce.RetryOrder)
 		r.Post("/api/v1/webhooks/woocommerce/{channelId}", deps.WooCommerce.Webhook)
 	}
 	if deps.Sync != nil {
@@ -432,8 +521,8 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/simulator/fault", fault.Fault)
 			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/simulator/report", fault.Report)
 			inbound := orders.InboundHandler{Service: deps.Inbound, Timeout: h.Timeout}
-			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/simulator/orders", inbound.ReceiveSimulator)
-			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/channels/simulator/orders/{eventId}/reprocess", inbound.Reprocess)
+			r.With(security.Authenticate, adminOnly, security.CSRF, unifiedGuard("create_admin", "")).Post("/api/v1/channels/simulator/orders", inbound.ReceiveSimulator)
+			r.With(security.Authenticate, adminOnly, security.CSRF, unifiedGuard("inbound_event_admin", "eventId")).Post("/api/v1/channels/simulator/orders/{eventId}/reprocess", inbound.Reprocess)
 		}
 	}
 	if deps.OrderLoad != nil {
@@ -453,6 +542,16 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 	}
 	if deps.AI != nil {
 		handler := ai.Handler{Service: deps.AI, Timeout: h.Timeout}
+		if deps.Scenarios != nil {
+			r.With(security.Authenticate, adminOnly).Get("/api/v1/ai/scenarios/variants", deps.Scenarios.Variants)
+			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/ai/scenarios/preview", deps.Scenarios.Preview)
+			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/ai/scenarios/plan", deps.Scenarios.Prepare)
+			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/ai/scenarios/approve", deps.Scenarios.Approve)
+		}
+		if deps.HMDemo != nil {
+			r.With(security.Authenticate, adminOnly).Get("/api/v1/ai/hm-demo", deps.HMDemo.Catalog)
+			r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/ai/hm-demo", deps.HMDemo.Run)
+		}
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/ai/recommendations", handler.Recommend)
 		// Readable separately because it has to answer when the forecast cannot: the screen
 		// needs the "no provider configured" state precisely in the case with no forecast.
@@ -465,12 +564,19 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, adminOnly, security.CSRF).Put("/api/v1/ai/settings/{feature}", handler.SetSetting)
 		// A proposal is advice. It is a POST only because it writes an audit row; it never writes stock.
 		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/ai/allocation/proposals", handler.ProposeAllocation)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/ai/sku-forecasts", handler.ListSKUForecasts)
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/ai/sku-forecasts/history", handler.SKUForecastHistory)
 		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/ai/sku-transfer/proposals", handler.ProposeSKUTransfer)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/ai/sku-transfer/proposals", handler.ListSKUTransfers)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/ai/sku-transfer/proposals/{id}", handler.GetSKUTransfer)
 		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/ai/sku-transfer/proposals/{id}/reject", handler.RejectSKUTransfer)
 		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/ai/sku-transfer/proposals/{id}/preview", handler.PreviewSKUTransfer)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/ai/channel-profiles", handler.ChannelProfiles)
+		// Staff can inspect stock advice. Recomputing invalidates pending reviews, so all writes require an administrator.
+		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/ai/stock-mode", handler.ListStockModes)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/ai/stock-mode/refresh", handler.RefreshStockModes)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/ai/stock-mode/apply-selected", handler.ApplySelectedStockModes)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/ai/stock-mode/{variantId}/apply", handler.ApplyStockMode)
 	}
 	if deps.LLM != nil {
 		// "Gợi ý bằng AI" on the product forms. The connection (provider, address, model, API key) is an administrator's
@@ -492,32 +598,32 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		records, _ := deps.Orders.(orders.OperationalRecordManager)
 		handler := orders.Handler{Service: deps.Orders, History: history, Payments: payments, Exporter: exporter, Bulk: bulk, Returns: returns, OperationalRecords: records,
 			Timeout: h.Timeout}
-		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/orders", handler.Create)
-		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders", handler.List)
-		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/export", handler.ExportCSV)
-		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/orders/bulk/ship", handler.BulkShip)
-		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/{orderId}", handler.Read)
+		r.With(security.Authenticate, staffOrAdmin, security.CSRF, unifiedGuard("create", "")).Post("/api/v1/orders", handler.Create)
+		r.With(security.Authenticate, staffOrAdmin, unifiedGuard("create", "")).Get("/api/v1/orders", handler.List)
+		r.With(security.Authenticate, staffOrAdmin, unifiedGuard("create", "")).Get("/api/v1/orders/export", handler.ExportCSV)
+		r.With(security.Authenticate, staffOrAdmin, security.CSRF, unifiedGuard("create", "")).Post("/api/v1/orders/bulk/ship", handler.BulkShip)
+		r.With(security.Authenticate, staffOrAdmin, unifiedGuard("order", "orderId")).Get("/api/v1/orders/{orderId}", handler.Read)
 		if history != nil {
-			r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/{orderId}/history", handler.ReadHistory)
+			r.With(security.Authenticate, staffOrAdmin, unifiedGuard("order", "orderId")).Get("/api/v1/orders/{orderId}/history", handler.ReadHistory)
 		}
 		if records != nil {
-			r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/{orderId}/notes", handler.ListInternalNotes)
-			r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/orders/{orderId}/notes", handler.CreateInternalNote)
-			r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/{orderId}/attachments", handler.ListOrderAttachments)
-			r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/orders/{orderId}/attachments", handler.UploadOrderAttachment)
-			r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/{orderId}/attachments/{attachmentId}", handler.GetOrderAttachmentContent)
-			r.With(security.Authenticate, adminOnly, security.CSRF).Delete("/api/v1/orders/{orderId}/attachments/{attachmentId}", handler.DeleteOrderAttachment)
+			r.With(security.Authenticate, staffOrAdmin, unifiedGuard("order", "orderId")).Get("/api/v1/orders/{orderId}/notes", handler.ListInternalNotes)
+			r.With(security.Authenticate, staffOrAdmin, security.CSRF, unifiedGuard("order", "orderId")).Post("/api/v1/orders/{orderId}/notes", handler.CreateInternalNote)
+			r.With(security.Authenticate, staffOrAdmin, unifiedGuard("order", "orderId")).Get("/api/v1/orders/{orderId}/attachments", handler.ListOrderAttachments)
+			r.With(security.Authenticate, staffOrAdmin, security.CSRF, unifiedGuard("order", "orderId")).Post("/api/v1/orders/{orderId}/attachments", handler.UploadOrderAttachment)
+			r.With(security.Authenticate, staffOrAdmin, unifiedGuard("order", "orderId")).Get("/api/v1/orders/{orderId}/attachments/{attachmentId}", handler.GetOrderAttachmentContent)
+			r.With(security.Authenticate, adminOnly, security.CSRF, unifiedGuard("order_admin", "orderId")).Delete("/api/v1/orders/{orderId}/attachments/{attachmentId}", handler.DeleteOrderAttachment)
 		}
 		if returns != nil {
-			r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/orders/{orderId}/returns", handler.ListReturns)
-			r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/orders/{orderId}/returns", handler.CreateReturn)
-			r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/order-returns/{returnId}/receive", handler.ReceiveReturn)
-			r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/order-returns/{returnId}/inspect", handler.InspectReturn)
-			r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/order-returns/{returnId}/cancel", handler.CancelReturn)
-			r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/order-returns/{returnId}/reject", handler.RejectReturn)
+			r.With(security.Authenticate, staffOrAdmin, unifiedGuard("order", "orderId")).Get("/api/v1/orders/{orderId}/returns", handler.ListReturns)
+			r.With(security.Authenticate, staffOrAdmin, security.CSRF, unifiedGuard("order", "orderId")).Post("/api/v1/orders/{orderId}/returns", handler.CreateReturn)
+			r.With(security.Authenticate, staffOrAdmin, security.CSRF, unifiedGuard("return", "returnId")).Post("/api/v1/order-returns/{returnId}/receive", handler.ReceiveReturn)
+			r.With(security.Authenticate, staffOrAdmin, security.CSRF, unifiedGuard("return", "returnId")).Post("/api/v1/order-returns/{returnId}/inspect", handler.InspectReturn)
+			r.With(security.Authenticate, staffOrAdmin, security.CSRF, unifiedGuard("return", "returnId")).Post("/api/v1/order-returns/{returnId}/cancel", handler.CancelReturn)
+			r.With(security.Authenticate, staffOrAdmin, security.CSRF, unifiedGuard("return", "returnId")).Post("/api/v1/order-returns/{returnId}/reject", handler.RejectReturn)
 		}
-		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Patch("/api/v1/orders/{orderId}", handler.Update)
-		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/orders/{orderId}/payment/confirm", handler.ConfirmPayment)
+		r.With(security.Authenticate, staffOrAdmin, security.CSRF, unifiedGuard("order", "orderId")).Patch("/api/v1/orders/{orderId}", handler.Update)
+		r.With(security.Authenticate, staffOrAdmin, security.CSRF, unifiedGuard("order", "orderId")).Post("/api/v1/orders/{orderId}/payment/confirm", handler.ConfirmPayment)
 	}
 	if deps.Receiving != nil {
 		handler := receiving.Handler{Service: deps.Receiving, Timeout: h.Timeout}
@@ -666,7 +772,7 @@ func cors(webOrigins, webViewOrigins []string) func(http.Handler) http.Handler {
 					return
 				}
 				w.Header().Set("Access-Control-Allow-Origin", origin)
-				w.Header().Set("Access-Control-Expose-Headers", "X-Request-ID")
+				w.Header().Set("Access-Control-Expose-Headers", "X-Request-ID, X-Image-Count")
 				if web[origin] {
 					w.Header().Set("Access-Control-Allow-Credentials", "true")
 				}
@@ -683,7 +789,7 @@ func cors(webOrigins, webViewOrigins []string) func(http.Handler) http.Handler {
 				// whose method is not in this list, so omitting it made those routes
 				// unreachable from the Seller App even though the routes themselves worked.
 				w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PATCH, OPTIONS")
-				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-CSRF-Token, X-Request-ID, Idempotency-Key, X-Expected-Product-Version, X-Product-Variant-ID, X-Product-Color, X-Change-Reason")
+				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Cache-Control, X-CSRF-Token, X-Request-ID, Idempotency-Key, X-Expected-Product-Version, X-Product-Variant-ID, X-Product-Color, X-Change-Reason")
 				w.Header().Set("Access-Control-Max-Age", "600")
 				w.WriteHeader(http.StatusNoContent)
 				return

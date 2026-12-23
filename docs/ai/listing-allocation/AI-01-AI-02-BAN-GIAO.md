@@ -40,6 +40,8 @@ Mô hình huấn luyện trên H&M cho ra số thấp hơn nhiều so với Mean
 
 ## 4. AI-02: mô phỏng khép kín trên H&M (không phải bảng M5)
 
+> **Cập nhật 20/12/2026:** nghiên cứu AI-02 làm lại trên số bán thật từng kênh (H&M và 28 ngày M5 chưa mở), cùng máy mô phỏng của AI-01. Xem [AI-02-NGHIEN-CUU.md](AI-02-NGHIEN-CUU.md). Kết quả: chuyển buổi sáng có duyệt chỉ gỡ được khoảng một nửa thiệt hại; cách tốt nhất là chia lại phần mỗi sáng theo dự báo, cộng tự chuyển trong ngày khi một kênh còn ≤ 2 chiếc. Phần dưới đây là nghiên cứu cũ ngày 13/12, giữ lại để đối chiếu.
+
 M5 gốc không có trên máy (`data/m5` chỉ có ba panel mẫu ngẫu nhiên, không ghép được bốn cửa hàng cùng một item). Theo đặc tả, phần M5 chưa nghiệm thu. Thay vào đó chạy đúng mục "Demo H&M" của T06: tổng bán thật từng SKU/ngày được chia cho bốn kênh bằng Multinomial, với ba kịch bản (đều, lệch 50/10/30/10, đổi kênh giữa kỳ). Khởi tạo Q = 4, 8, 16. Nhập thêm mỗi hai ngày. Duyệt tức thì, tối đa 2 chiếc, nguồn giữ ít nhất 1. 183 SKU, 4 seed test, 56 ngày.
 
 Ngưỡng chọn trên validation (2 seed): chọn **0,10 chiếc** (ít lượt cần xem nhất mà đáp ứng không giảm quá 0,5 điểm % so với D).
@@ -83,7 +85,7 @@ Căn cứ của mốc 28 kỳ: thí nghiệm SKU mới trên H&M (huấn luyện
 Đã làm:
 
 - Python: `apps/ai/forecast/sku24h/` (dữ liệu, đặc trưng, mô hình, chỉ số, `run_hm.py`, `allocate.py`, `simulate_hm.py`, `serve24.py` với `POST /forecast/skus`). Dịch vụ tuần `/forecast` giữ nguyên.
-- Go: `sku_transfer.go` (lõi tính), `sku_local.go`, `sku_service.go`, `sku_worker.go`; migration `00124` (bảng `ai_sku_forecasts`, `ai_sku_transfer_decisions`); route `POST/GET /api/v1/ai/sku-transfer/proposals`, `GET .../{id}`, `POST .../{id}/reject`, `POST .../{id}/preview` (staff hoặc admin, ghi có CSRF); truy vấn sqlc; OpenAPI và kiểu TypeScript sinh lại.
+- Go dùng `sku_transfer.go` (lõi tính), `sku_local.go`, `sku_service.go` và `sku_worker.go`. Migration `00149` (`00124` trên nhánh AI-01 trước khi gộp) tạo hai bảng `ai_sku_forecasts` và `ai_sku_transfer_decisions`. Các route gồm `POST/GET /api/v1/ai/sku-transfer/proposals`, `GET .../{id}`, `POST .../{id}/reject` và `POST .../{id}/preview` (staff hoặc admin, ghi có CSRF). Đã cập nhật truy vấn sqlc, OpenAPI và kiểu TypeScript.
 - Dự báo lưu một dòng cho mỗi (SKU, kỳ), công bố một lần: gọi lại không tính lại và không đổi số. Worker chạy mỗi 10 phút (tắt bằng `AI_SKU_FORECAST_WORKER=off`): công bố dự báo kỳ hiện tại cho SKU có từ hai listing trở lên, đánh dấu `catch_up` nếu chạy trễ hơn 60 phút sau 08:00, cập nhật nhãn tạm sau khi kỳ kết thúc và **đóng băng nhãn đúng một lần ở T+48h**; đơn đến muộn sau đó không đổi nhãn.
 - Vòng đời đề xuất: `proposed → previewed → (executing → completed)` hoặc `rejected`. Xem trước dùng đúng bản xem trước tồn kho có sẵn với `adjustment: transfer`; cặp kênh và số lượng do server lấy từ đề xuất đã lưu, client không gửi. Từ chối ghi người, lúc, lý do và chỉ được khi kế hoạch chưa chạy. Mỗi (SKU, kỳ) chỉ một đề xuất chuyển giữ chỗ xem trước (chỉ mục duy nhất một phần).
 - Server từ chối xem trước (409) khi đề xuất: đã từ chối, chỉ để tham khảo, quá 60 phút sau 08:00, quota hoặc ngân sách đã đổi, đã có đơn bán từ mốc 08:00, hoặc kỳ này đã có một lần chuyển đang chạy/xong. Nếu quota hiện tại không khớp phiên bản tồn/phân bổ (`allocation_not_in_sync`) thì đề xuất chỉ để tham khảo, vì bản xem trước tồn kho sẽ báo `PLAN_STALE`.
@@ -111,7 +113,12 @@ Quota hiện tại lấy từ `channel_listings.target_quantity`. Nếu chưa c�
 
 ```bash
 # Python (apps/ai). Cần pandas, scipy, scikit-learn, fastapi.
-python -m forecast.sku24h.run_hm --hm-root <octoflow_hm_products> --out results/sku24h --model models/sku24h_hm.json
+# Model Poisson đang dùng (từ 14/12): học trên bộ H&M gốc của Kaggle, 200 mẫu bán chạy + 1.000 mẫu ngẫu nhiên,
+# chọn bằng số bán 02/07/2019–30/06/2020 (trước kỳ validation/test).
+python -m forecast.sku24h.prepare_hm --transactions transactions_train.csv.zip --articles articles.csv.zip --out <hm_mix1200> --top 200 --sample-rest 1000
+python -m forecast.sku24h.run_hm --hm-root <hm_mix1200> --out results/sku24h_hm_mix1200 --model models/sku24h_hm.json
+# Model cũ (học trên 183 SKU bán thưa của shop demo), giữ để so sánh:
+python -m forecast.sku24h.run_hm --hm-root <octoflow_hm_products> --out results/sku24h --model models/sku24h_hm_v1_thua.json
 python -m forecast.sku24h.simulate_hm --hm-root <octoflow_hm_products> --model models/sku24h_hm.json --out results/sku24h
 python -m pytest tests            # 126 test
 

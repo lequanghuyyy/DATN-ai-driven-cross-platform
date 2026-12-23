@@ -1,0 +1,12 @@
+participant_id,cell,packet,condition,data_kind,participant_group,status,start_utc,end_utc,network_wait_s,clicks,candidates_viewed,corrections,remaining_errors,correct_verified
+S001,1,A,manual,synthetic,synthetic_actor,complete,2026-12-15T00:00:00+00:00,2026-12-15T00:02:00+00:00,10,20,10,1,0,true
+S001,1,B,ai03,synthetic,synthetic_actor,complete,2026-12-15T00:10:00+00:00,2026-12-15T00:11:30+00:00,10,20,10,1,0,true
+S002,2,B,ai03,synthetic,synthetic_actor,complete,2026-12-15T00:00:00+00:00,2026-12-15T00:01:30+00:00,10,20,10,1,0,true
+S002,2,A,manual,synthetic,synthetic_actor,complete,2026-12-15T00:10:00+00:00,2026-12-15T00:12:00+00:00,10,20,10,1,0,true
+S003,3,B,manual,synthetic,synthetic_actor,complete,2026-12-15T00:00:00+00:00,2026-12-15T00:02:00+00:00,10,20,10,1,0,true
+S003,3,A,ai03,synthetic,synthetic_actor,complete,2026-12-15T00:10:00+00:00,2026-12-15T00:11:30+00:00,10,20,10,1,0,true
+S004,4,A,ai03,synthetic,synthetic_actor,complete,2026-12-15T00:00:00+00:00,2026-12-15T00:01:30+00:00,10,20,10,1,0,true
+S004,4,B,manual,synthetic,synthetic_actor,complete,2026-12-15T00:10:00+00:00,2026-12-15T00:12:00+00:00,10,20,10,1,0,true
+S005,1,A,manual,synthetic,synthetic_actor,complete,2026-12-15T00:00:00+00:00,2026-12-15T00:02:00+00:00,10,20,10,1,0,true
+S006,2,B,ai03,synthetic,synthetic_actor,complete,2026-12-15T00:00:00+00:00,2026-12-15T00:01:30+00:00,10,20,10,1,0,true
+S006,2,A,manual,synthetic,synthetic_actor,complete,2026-12-15T00:10:00+00:00,2026-12-15T00:10:00+00:00,0,20,10,1,0,true

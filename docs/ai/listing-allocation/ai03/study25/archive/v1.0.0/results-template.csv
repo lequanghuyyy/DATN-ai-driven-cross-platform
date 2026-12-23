@@ -1,0 +1,2 @@
+rq,status,n_observed,n_pairs,manual_active_median_s,manual_q1_s,manual_q3_s,ai_active_median_s,ai_q1_s,ai_q3_s,paired_savings_median_percent,completion_manual,completion_ai,notes
+RQ1,NOT_RUN,0,0,,,,,,,,,,No human participants measured

@@ -239,33 +239,20 @@ func TestTikiCreateTrackPublishAndSharedAllocation(t *testing.T) {
 	if _, err = db.Pool.Exec(ctx, `INSERT INTO tiki_order_queues(channel_id,queue_code,generation,credential_fingerprint,seller_sid,enabled,consume_events,approved_by,last_pull_at,orders_read_verified_at) SELECT channel_id,gen_random_uuid(),generation,credential_fingerprint,sid,true,true,$2::uuid,clock_timestamp(),clock_timestamp() FROM tiki_connections WHERE channel_id=$1::uuid`, channel, actor); err != nil {
 		t.Fatal(err)
 	}
-	service := syncing.NewInventoryResyncService(db.Pool, router).WithAllocationReader(router)
-	preview, err := service.PreviewAllocation(ctx, syncing.AllocationPreviewRequest{VariantID: variant, ListingIDs: []string{listing}, ActorUserID: actor, Interactive: true})
-	if err != nil || !preview.CanExecute {
-		t.Fatalf("shared allocation blocked %+v %v", preview, err)
-	}
+	// The publish event alone must schedule allocation after the inventory gates pass.
 	orchestrator := syncing.NewAllocationOrchestrator(db.Pool, router, router, nil, nil)
-	if _, err = orchestrator.StartAllocation(ctx, preview.ID); err != nil {
-		t.Fatal(err)
-	}
-	for i := 0; i < 15; i++ {
+	var verified bool
+	for i := 0; i < 25 && !verified; i++ {
 		if _, err = orchestrator.Step(ctx); err != nil {
 			t.Fatal(err)
 		}
-		execution, err := orchestrator.GetAllocationExecution(ctx, preview.ID)
-		if err != nil {
+		if err = db.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT FROM allocation_plans WHERE variant_id=$1
+            AND status='completed' AND policy_type='shared')`, variant).Scan(&verified); err != nil {
 			t.Fatal(err)
 		}
-		if execution.Status == "verified" || execution.Status == "completed" {
-			break
-		}
-		if execution.Status != "applying" {
-			t.Fatalf("allocation stopped %+v", execution)
-		}
 	}
-	execution, err := orchestrator.GetAllocationExecution(ctx, preview.ID)
-	if err != nil || execution.Status != "verified" && execution.Status != "completed" || quantity != 17 || stockWrites != 1 {
-		t.Fatalf("allocation not verified %+v qty=%d writes=%d err=%v", execution, quantity, stockWrites, err)
+	if !verified || quantity != 17 || stockWrites != 1 {
+		t.Fatalf("automatic shared allocation verified=%t qty=%d writes=%d", verified, quantity, stockWrites)
 	}
 	var onHand, coreReserved int64
 	if err = db.Pool.QueryRow(ctx, `SELECT on_hand,reserved FROM inventory_balances WHERE variant_id=$1::uuid`, variant).Scan(&onHand, &coreReserved); err != nil || onHand != 20 || coreReserved != 2 {

@@ -58,5 +58,6 @@ func (r *Repository) Get(ctx context.Context, sku string) (Snapshot, error) {
 		POSMode: row.PosMode, DesiredPOSMode: row.DesiredPosMode, DesiredPOSQuota: row.DesiredPosQuota,
 		ActivePOSQuota: row.ActivePosQuota, POSRemaining: row.PosRemaining, POSRevision: row.PosRevision,
 		POSTransition: row.PosTransitionState, OnlineBudget: row.OnlineBudget, POSSellable: row.PosSellable,
+		StockMode: row.StockMode,
 	}, nil
 }

@@ -20,6 +20,8 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/ebay"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/inventory"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/lazada"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/lazadascan"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/onboarding"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orderload"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/pricing"
@@ -30,12 +32,17 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reports"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/reservations"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/shopify"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/shopifyscan"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/tiki"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/tikiscan"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/woocommerce"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/wooscan"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/database"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/safeimage"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/seed"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/transport"
 )
 
@@ -78,7 +85,98 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	defer pool.Close()
+	hmDemo, err := seed.DemoEnabled(cfg)
+	if err != nil {
+		return err
+	}
+	if err := seed.ValidateServerRuntime(signals, pool, cfg, hmDemo); err != nil {
+		return err
+	}
+	legacyStock := seed.LegacyStockWrites(cfg)
+	if os.Getenv("HM_LEGACY_HISTORY") == "true" {
+		logger.Warn("Development reports and forecasts include legacy H&M history", "verified_publication_writes", legacyStock)
+	}
+	// This worker owns only session/staging/audit state. Register reviewed read-only
+	// adapters here; sources without an adapter retain ADAPTER_NOT_READY.
+	var onboardingService *onboarding.SessionService
+	var orderIntake orders.OrderIntakeGate = onboarding.NewHistoricalOrderIntake(pool)
+	if cfg.OnboardingEnabled {
+		onboardingService = onboarding.NewScanSessionService(pool)
+		orderIntake = onboarding.NewOrderIntake(pool)
+	}
 	deps := transport.Dependencies{Inventory: inventory.NewRepository(pool)}
+	if onboardingService != nil {
+		deps.Onboarding = onboardingService
+		matcher, matcherErr := onboarding.NewHTTPMatcher(os.Getenv("SKU_MATCHER_URL"), os.Getenv("SKU_MATCHER_API_KEY"))
+		if matcherErr != nil {
+			return matcherErr
+		}
+		var matcherClient onboarding.Matcher
+		if matcher != nil {
+			matcherClient = matcher
+		}
+		reviewService := onboarding.NewReviewService(pool, matcherClient)
+		deps.OnboardingReview = reviewService
+
+		readers := map[string]onboarding.NativeReader{}
+		if cfg.Tiki.Enabled {
+			readers["tiki"] = tikiscan.New(cfg.Tiki, pool, tiki.NewRepository(pool, cfg.Tiki), tiki.NewClient(cfg.Tiki))
+		}
+		if cfg.Lazada.Enabled {
+			readers["lazada"] = lazadascan.New(cfg.Lazada, pool, lazada.NewRepository(pool, cfg.Lazada.TokenEncryptionKey), lazada.NewClient(cfg.Lazada))
+		}
+		if cfg.Shopify.Enabled {
+			readers["shopify"] = shopifyscan.New(cfg.Shopify, pool, shopify.NewAPIClientWithCoordinator(cfg.Shopify, shopify.NewPostgresRateCoordinator(pool)))
+		}
+		if cfg.WooCommerce.Enabled {
+			client, e := woocommerce.NewAPIClient(cfg.WooCommerce)
+			if e != nil {
+				return e
+			}
+			readers["woocommerce"] = wooscan.New(cfg.WooCommerce, pool, client)
+		}
+		catalog := onboarding.NewCatalogService(pool, readers)
+		catalog.Images = safeimage.New(cfg.OnboardingImageHosts)
+		controller, controlErr := onboarding.NewCheckoutController(os.Getenv("ONBOARDING_CHECKOUT_ORIGIN"), os.Getenv("ONBOARDING_CHECKOUT_KEY"), map[string]bool{
+			"shopify":     cfg.Shopify.Enabled && cfg.Shopify.CanWriteInventory() && cfg.Shopify.InventoryActivationEnabled && (cfg.Shopify.Environment == "production" || cfg.Shopify.SandboxAllowWrites),
+			"woocommerce": cfg.WooCommerce.Enabled && cfg.WooCommerce.InventoryWriteEnabled && cfg.WooCommerce.OrderImportEnabled,
+			"lazada":      cfg.Lazada.Enabled && cfg.Lazada.WriteEnabled && cfg.Lazada.InventoryWriteEnabled,
+		})
+		if controlErr != nil {
+			return controlErr
+		}
+		catalog.Controller = controller
+		deps.OnboardingCatalog = catalog
+		deps.OnboardingHistory = onboarding.NewHistoricalOrderImportService(pool, readers)
+		deps.UnifiedOrders = onboarding.NewUnifiedOrderService(pool)
+		deps.OnboardingCutover = onboarding.NewCutoverService(pool)
+		deps.OnboardingDiscovery = onboarding.NewDiscoveryService(pool)
+		handoffService := onboarding.NewHandoffService(pool)
+		handoffService.CheckTargets = controller.CheckTargets
+		handoffService.AllowTikiImport = cfg.Tiki.OrderImportEnabled
+		deps.OnboardingHandoff = handoffService
+		scanner := onboarding.NewScanCoordinator(onboardingService, onboarding.NewOrderIntake(pool), readers)
+		scanner.Images = onboarding.ControlledImages{Fetcher: catalog.Images}
+		worker := onboarding.NewSessionWorker(onboardingService, map[string]onboarding.PageReader{"shopify": scanner, "woocommerce": scanner, "lazada": scanner, "tiki": scanner})
+		worker.Logger = logger
+		workerCtx, stopWorker := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go reviewService.RunGrouping(workerCtx)
+		go func() { defer close(done); worker.Run(workerCtx) }()
+		var provider onboarding.HandoffProvider
+		if controller != nil {
+			provider = controller
+		}
+		handoffWorker := onboarding.NewHandoffWorker(handoffService, provider, readers)
+		handoffDone := make(chan struct{})
+		go func() {
+			defer close(handoffDone)
+			if err := handoffWorker.Run(workerCtx); err != nil && !errors.Is(err, context.Canceled) {
+				logger.Error("cutover worker stopped", "error", err)
+			}
+		}()
+		defer func() { stopWorker(); <-done; <-handoffDone }()
+	}
 	deps.InventoryList = inventory.NewRepository(pool)
 	// The adjustment ledger reads the same rows as the inventory reader, so it shares that
 	// repository rather than opening a second pool for them.
@@ -106,11 +204,11 @@ func run(logger *slog.Logger) error {
 	channelRepository := channels.NewRepository(pool).WithRuntimeFeatures(channels.RuntimeFeatures{
 		ShopifyProductWrite:       cfg.Shopify.Enabled && cfg.Shopify.ProductWriteEnabled,
 		ShopifyPublicationWrite:   cfg.Shopify.Enabled && cfg.Shopify.PublicationWriteEnabled,
-		ShopifyInventoryWrite:     cfg.Shopify.Enabled && cfg.Shopify.WriteEnabled,
+		ShopifyInventoryWrite:     cfg.Shopify.Enabled && cfg.Shopify.CanWriteInventory(),
 		ShopifyOrderPolling:       cfg.Shopify.Enabled,
 		ShopifyFulfillmentWrite:   cfg.Shopify.Enabled && cfg.Shopify.WriteEnabled && cfg.Env != "production",
 		ShopifyLocationGID:        cfg.Shopify.LocationGID,
-		SimulatorInventoryWrite:   cfg.InventorySyncMode == "eda" && cfg.SyncInterval > 0 && cfg.Env != "production",
+		SimulatorInventoryWrite:   !legacyStock && cfg.InventorySyncMode == "eda" && cfg.SyncInterval > 0 && cfg.Env != "production",
 		EbayProductWrite:          cfg.Ebay.Enabled && cfg.Ebay.ProductPublishEnabled && cfg.Env != "production",
 		EbayInventoryWrite:        cfg.Ebay.Enabled && cfg.Ebay.InventoryWriteEnabled && cfg.Env != "production",
 		EbayOrderPolling:          cfg.Ebay.Enabled && cfg.Env != "production",
@@ -152,10 +250,20 @@ func run(logger *slog.Logger) error {
 		}
 	}
 	deps.AI = aimod.NewService(pool, primary, 30*time.Second).WithBuffer(aimod.BufferConfigFromEnv()).WithSyncMonitor(aimod.NewSyncMonitorFromEnv())
+	if hmDemo {
+		deps.AI.WithHMDemo()
+	} else {
+		if cfg.AIScenarioPreview {
+			deps.Scenarios = aimod.NewScenarioHandler(pool, aimod.NewLocalProviderFromEnv())
+		}
+		if cfg.AIOperationalScope {
+			deps.AI.WithOperationalScope()
+		}
+	}
 	if fallback != nil {
 		deps.AI.WithFallback(fallback)
 	}
-	// The language model behind the "Gợi ý bằng AI" buttons. Its address, model and key are saved in Settings, not here;
+	// The language model behind the "Gá»£i Ã½ báº±ng AI" buttons. Its address, model and key are saved in Settings, not here;
 	// only the key that encrypts the saved API key comes from the environment. A model server on this machine is allowed
 	// outside production so a developer can use a local model.
 	deps.LLM = aimod.NewLLMService(pool, cfg.LLMEncryptionKey, cfg.Env != "production")
@@ -179,8 +287,8 @@ func run(logger *slog.Logger) error {
 		<-feedDone
 	}()
 	// Write routes remain development/test-only until authentication is implemented.
-	// Order creation and stock adjustments are wider than a single hold — they move
-	// on_hand with no reservation to trace back to — so they share the same gate.
+	// Order creation and stock adjustments are wider than a single hold â€” they move
+	// on_hand with no reservation to trace back to â€” so they share the same gate.
 	if cfg.Env != "production" {
 		// The outbox recorder is installed on every stock writer, not on some of them. A
 		// partial install is worse than none: the Sync Center would show a partial history
@@ -193,11 +301,15 @@ func run(logger *slog.Logger) error {
 		// failure a transactional outbox exists to make impossible.
 		recorder := func(q *dbgen.Queries) outbox.Recorder { return outbox.NewSQLRecorder(q) }
 		deps.Reservations = reservations.NewService(pool).WithEvents(recorder)
-		deps.Adjust = inventory.NewAdjustService(pool).WithEvents(recorder)
+		adjust := inventory.NewAdjustService(pool).WithEvents(recorder)
+		deps.Adjust = adjust
+		if hmDemo {
+			deps.HMDemo = &aimod.HMDemoHandler{Service: deps.AI, Pool: pool, Adjust: adjust}
+		}
 		deps.BulkAdjust = inventory.NewBulkAdjustService(pool).WithEvents(recorder)
 		deps.InventoryExport = inventory.NewExportService(pool)
 		deps.Orders = orders.NewService(pool).WithEvents(recorder)
-		deps.Inbound = orders.NewInboundService(pool).WithEvents(recorder).WithTikiOrderImport(cfg.Tiki.OrderImportEnabled, tiki.CredentialFingerprint(cfg.Tiki))
+		deps.Inbound = orders.NewInboundService(pool).WithEvents(recorder).WithTikiOrderImport(cfg.Tiki.OrderImportEnabled, tiki.CredentialFingerprint(cfg.Tiki)).WithOrderIntake(orderIntake)
 		deps.Receiving = receiving.NewService(pool).WithEvents(recorder)
 		// The catalogue lifecycle writer sits in the same gate. It moves no stock, but
 		// archiving a product removes it from LookupReservableVariant and there is no
@@ -281,7 +393,7 @@ func run(logger *slog.Logger) error {
 		Webhook:        shopify.WebhookHandler{Config: cfg.Shopify, Repo: shopifyRepo, Pool: pool}, Timeout: 15 * time.Second}
 	deps.Publications = publications.NewService(pool, cfg.Shopify.Enabled && cfg.Shopify.ProductWriteEnabled,
 		cfg.Shopify.Enabled && cfg.Shopify.PublicationWriteEnabled,
-		cfg.Shopify.Enabled && cfg.Shopify.InventoryActivationEnabled).WithTikiConfig(cfg.Tiki)
+		cfg.Shopify.Enabled && cfg.Shopify.InventoryActivationEnabled).WithTikiConfig(cfg.Tiki).WithShopifyVisibility(shopifyAdapter)
 	ebayClient := ebay.NewClient(cfg.Ebay)
 	ebayRepo := ebay.NewRepository(pool, cfg.Ebay.TokenEncryptionKey)
 	ebayProductLifecycle := ebay.NewProductLifecycle(cfg.Ebay, pool)
@@ -310,7 +422,7 @@ func run(logger *slog.Logger) error {
 		// Production generic Core write routes stay closed. This authenticated connector
 		// still uses the same lifecycle and transactional outbox, never a stock shortcut.
 		tikiInbound := orders.NewInboundService(pool).WithTikiOrderImport(true, tiki.CredentialFingerprint(cfg.Tiki)).
-			WithEvents(func(q *dbgen.Queries) outbox.Recorder { return outbox.NewSQLRecorder(q) })
+			WithEvents(func(q *dbgen.Queries) outbox.Recorder { return outbox.NewSQLRecorder(q) }).WithOrderIntake(orderIntake)
 		tikiOrders := &tiki.OrderWorker{Repo: deps.Tiki.Repo, Client: deps.Tiki.Client, Inbound: tikiInbound, Interval: cfg.OrderPollInterval}
 		deps.Tiki.Orders = tikiOrders
 		if deps.OrderPollers == nil {
@@ -331,9 +443,21 @@ func run(logger *slog.Logger) error {
 		if lazadaInbound == nil {
 			// Production keeps generic Core write routes closed; the authenticated
 			// connector worker still needs the shared transactional inbound service.
-			lazadaInbound = orders.NewInboundService(pool)
+			lazadaInbound = orders.NewInboundService(pool).WithOrderIntake(orderIntake)
 		}
 		lazadaPoller := &lazada.OrderPoller{Pool: pool, Repo: deps.Lazada.Repo, Client: deps.Lazada.Client, Inbound: lazadaInbound, Interval: cfg.OrderPollInterval}
+		if deps.Scenarios != nil && len(cfg.AIScenarioSKUs) > 0 {
+			lazadaPoller.AfterPoll = func(ctx context.Context, channelID string) {
+				ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+				defer cancel()
+				verified, err := deps.Lazada.Repo.ReverifyNativeListings(ctx, deps.Lazada.Client, channelID, cfg.AIScenarioSKUs)
+				if err != nil && ctx.Err() == nil {
+					logger.Warn("Lazada listing re-verification deferred", "channel_id", channelID)
+				} else if verified > 0 {
+					logger.Info("Lazada listings re-verified", "channel_id", channelID, "count", verified)
+				}
+			}
+		}
 		deps.Lazada.OrderPoller = lazadaPoller
 		if deps.OrderPollers == nil {
 			deps.OrderPollers = make(map[string]channels.OrderPoller)
@@ -460,7 +584,7 @@ func run(logger *slog.Logger) error {
 	// allocation policy; eBay writes remain disabled unless the Sandbox feature flag and all
 	// seller, scope, mapping, freshness, and read-back gates pass.
 	var simulator *syncing.Simulator
-	if cfg.InventorySyncMode != "disabled" || cfg.ReconciliationEnabled {
+	if !legacyStock && (cfg.InventorySyncMode != "disabled" || cfg.ReconciliationEnabled) {
 		simulator = syncing.NewSimulator(pool)
 		if cfg.Env != "production" {
 			deps.Simulator = simulator
@@ -472,7 +596,7 @@ func run(logger *slog.Logger) error {
 	channelAdapters := make(map[string]syncing.AdapterPair, 3)
 	if cfg.Shopify.Enabled {
 		channelAdapters["shopify"] = syncing.AdapterPair{Environment: "sandbox", Deliverer: shopifyAdapter, Reader: shopifyAdapter,
-			InventoryWriteEnabled: cfg.Shopify.WriteEnabled && cfg.Env != "production"}
+			InventoryWriteEnabled: cfg.Shopify.CanWriteInventory() && cfg.Env != "production"}
 	}
 	if cfg.Ebay.Enabled {
 		channelAdapters["ebay"] = syncing.AdapterPair{Environment: "sandbox", Deliverer: ebayInventoryAdapter, Reader: ebayInventoryAdapter,
@@ -496,8 +620,12 @@ func run(logger *slog.Logger) error {
 		if len(channelAdapters) == 0 && activeSimulator == nil {
 			return nil
 		}
-		return syncing.NewAdapterRouterWithInventoryWritePolicy(pool, activeSimulator, activeSimulator,
+		router := syncing.NewAdapterRouterWithInventoryWritePolicy(pool, activeSimulator, activeSimulator,
 			activeSimulator != nil && cfg.Env != "production", channelAdapters)
+		if legacyStock {
+			router.RequireVerifiedPublication()
+		}
+		return router
 	}
 	if resolver := newAdapterRouter(simulator); resolver != nil {
 		delivery, stockReader = resolver, resolver
@@ -533,12 +661,6 @@ func run(logger *slog.Logger) error {
 			return plan.ID, plan, nil
 		})
 	}
-	if deps.AI != nil && os.Getenv("AI_SKU_FORECAST_WORKER") != "off" {
-		skuCtx, cancelSKU := context.WithCancel(context.Background())
-		skuDone := make(chan struct{})
-		go func() { defer close(skuDone); deps.AI.RunSKUForecastWorker(skuCtx, 10*time.Minute) }()
-		defer func() { cancelSKU(); <-skuDone }()
-	}
 	var allocationOrchestrator *syncing.AllocationOrchestrator
 	if delivery != nil && stockReader != nil {
 		allocationOrchestrator = syncing.NewAllocationOrchestrator(pool, delivery, stockReader, allocation, logger).
@@ -553,6 +675,46 @@ func run(logger *slog.Logger) error {
 			}
 		}()
 		defer func() { cancelAllocation(); <-allocationDone }()
+	}
+	if previewer, ok := deps.SyncInventoryResync.(syncing.AllocationPreviewer); ok && deps.AI != nil && allocationOrchestrator != nil {
+		// AI-01 stock mode advice becomes an ordinary allocation plan: previewed with the same checks as a manual
+		// one, then started on the same orchestrator, which pushes and reads back every channel.
+		if deps.Scenarios != nil {
+			deps.Scenarios.EnableApproval(cfg.AIScenarioSKUs, previewer, allocationOrchestrator)
+		}
+		deps.AI.WithStockModeApplier(func(ctx context.Context, change aimod.StockModeChange) (string, error) {
+			plan, err := previewer.PreviewAllocation(ctx, syncing.AllocationPreviewRequest{VariantID: change.VariantID, ListingIDs: change.ListingIDs,
+				StockMode: change.Mode, Weights: change.Weights, ActorUserID: change.Actor, Interactive: change.Actor != "", StockModeAdvice: true,
+				ReviewedBefore: change.Before, ReviewedAfter: change.After})
+			switch {
+			case errors.Is(err, syncing.ErrAllocationPlanConflict), errors.Is(err, syncing.ErrValidation):
+				return "", aimod.ErrSKUStale
+			case err != nil:
+				return "", err
+			case !plan.CanExecute:
+				return "", aimod.ErrStockModeBlocked
+			}
+			if err := change.BeforeStart(); err != nil {
+				return "", err
+			}
+			_, err = allocationOrchestrator.StartAllocation(ctx, plan.ID)
+			switch {
+			case errors.Is(err, syncing.ErrAllocationPlanBlocked):
+				return "", aimod.ErrStockModeBlocked
+			case errors.Is(err, syncing.ErrAllocationPlanConflict):
+				return "", aimod.ErrSKUStale
+			case err != nil:
+				return "", err
+			}
+			return plan.ID, nil
+		})
+	}
+	// The SKU worker starts only after every hook it may call is in place.
+	if deps.AI != nil && os.Getenv("AI_SKU_FORECAST_WORKER") != "off" {
+		skuCtx, cancelSKU := context.WithCancel(context.Background())
+		skuDone := make(chan struct{})
+		go func() { defer close(skuDone); deps.AI.RunSKUForecastWorker(skuCtx, 10*time.Minute) }()
+		defer func() { cancelSKU(); <-skuDone }()
 	}
 	var inventoryWriteCapability syncing.InventoryWriteCapability
 	if capability, ok := delivery.(syncing.InventoryWriteCapability); ok {
@@ -624,7 +786,7 @@ func run(logger *slog.Logger) error {
 	// Passed as a pointer, deliberately. It makes "no modules at all" a single explicit nil
 	// rather than something a caller has to express by omitting a variadic argument.
 	//
-	// The 503s that once followed this line were not caused by the wiring — a module that is
+	// The 503s that once followed this line were not caused by the wiring â€” a module that is
 	// wired and has no storage answers 503 with a typed code, which is correct. They came
 	// from a replay-ledger CHECK constraint that a deployed database was narrower than its
 	// migration file promised; see db/migrations/00007.
@@ -664,8 +826,8 @@ func run(logger *slog.Logger) error {
 		}()
 	}
 	// The replay-ledger pruner runs on the same reasoning as the sweeper and is NOT behind
-	// the APP_ENV gate. Pruning deletes no live state — only completed idempotency claims
-	// older than the retention window — and inventory_commands is on the write path of every
+	// the APP_ENV gate. Pruning deletes no live state â€” only completed idempotency claims
+	// older than the retention window â€” and inventory_commands is on the write path of every
 	// mutation in this API. A table that grows without bound eventually stops accepting
 	// writes, which would take the whole API down; that is a worse failure than the disk
 	// pressure it prevents, and it is not something a deployment without auth can afford to

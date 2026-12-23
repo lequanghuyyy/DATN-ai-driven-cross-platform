@@ -3,7 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiRequestError } from '../../core/api-error';
 import { AIPage } from './AIPage';
 
-const { getAiRecommendations, getAiFeatures, getAiSettings, setAiSetting, getAiSettingHistory, proposeAiAllocation } = vi.hoisted(() => ({
+const { getAiRecommendations, getAiFeatures, getAiSettings, setAiSetting, getAiSettingHistory, proposeAiAllocation, getAiSkuForecasts, getAiStockModes, refreshAiStockModes, getAiSkuForecastHistory, applySelectedAiStockModes } = vi.hoisted(() => ({
+  getAiSkuForecasts: vi.fn(),
+  getAiStockModes: vi.fn(),
+  refreshAiStockModes: vi.fn(),
+  getAiSkuForecastHistory: vi.fn(),
+  applySelectedAiStockModes: vi.fn(),
   getAiRecommendations: vi.fn(),
   getAiFeatures: vi.fn(),
   getAiSettings: vi.fn(),
@@ -11,11 +16,18 @@ const { getAiRecommendations, getAiFeatures, getAiSettings, setAiSetting, getAiS
   getAiSettingHistory: vi.fn(),
   proposeAiAllocation: vi.fn(),
 }));
-vi.mock('../../api/ai', () => ({ getAiRecommendations, getAiFeatures, getAiSettings, setAiSetting, getAiSettingHistory, proposeAiAllocation }));
+vi.mock('../../api/ai', () => ({ aiJson: vi.fn().mockResolvedValue({ items: [] }), getAiRecommendations, getAiFeatures, getAiSettings, setAiSetting, getAiSettingHistory, proposeAiAllocation, getAiSkuForecasts, getAiStockModes, refreshAiStockModes, getAiSkuForecastHistory, applySelectedAiStockModes }));
+
+// The Forecast tab opens on the 24-hour period (AI-01). Tests about the 7/14/30-day view switch to it first.
+function showLongTerm() {
+  fireEvent.click(screen.getByRole('button', { name: '7 ngày' }));
+}
 
 // Default is the unreachable API. A bare vi.fn() RESOLVES undefined, which would look to
 // the hook like a successful live response and blank the screen instead of falling back.
 beforeEach(() => {
+  getAiStockModes.mockRejectedValue(new Error('offline'));
+  getAiSkuForecasts.mockResolvedValue({ date: '2026-12-14', period_start: '2026-12-14T08:00:00+07:00', period_end: '2026-12-15T08:00:00+07:00', current: true, previous_date: '2026-12-13', items: [] });
   getAiSettings.mockResolvedValue({ features: [] });
   getAiRecommendations.mockRejectedValue(new Error('Không kết nối được dịch vụ dự báo (HTTP 0).'));
   // The registry reads configuration, so it answers even when the database and the forecast
@@ -32,11 +44,13 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   window.history.replaceState({}, '', '/ai');
 });
 
 async function renderAI() {
   render(<AIPage mode="default" />);
+  showLongTerm();
   await waitFor(() => expect(screen.getByLabelText('Danh sách đề xuất AI')).toBeInTheDocument(), { timeout: 3000 });
 }
 
@@ -45,7 +59,9 @@ describe('AIPage', () => {
     await renderAI();
     expect(screen.getByLabelText('Chỉ số AI')).toHaveTextContent('Chưa triển khai');
     expect(screen.getByText('Rà soát tồn đệm an toàn')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Công thức tính số lượng có thể bán' })).toBeInTheDocument();
+    // The guardrail is stated once in the header instead of a formula block on every tab.
+    expect(screen.getByText('AI chỉ gợi ý, chỉ tự áp dụng khi bạn bật')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Thực thi|Áp dụng/ })).toBeNull();
   });
 
   it('filters recommendations by scope and status', async () => {
@@ -57,9 +73,22 @@ describe('AIPage', () => {
     expect(screen.getByRole('heading', { name: 'Không có đề xuất phù hợp' })).toBeInTheDocument();
   });
 
+  it('keeps the catalogue review link and its session when switching AI tabs', async () => {
+    window.history.replaceState({}, '', '/ai?section=listing-review&reviewSession=session-test');
+    render(<AIPage mode="default" />);
+    expect(screen.getByRole('tab', { name: 'Đối chiếu sản phẩm' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('Bạn xác nhận trước khi nhập sản phẩm')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Dự báo' }));
+    expect(await screen.findByRole('region', { name: 'Dự báo 24 giờ tới' })).toBeInTheDocument();
+    const params = new URLSearchParams(window.location.search);
+    expect(params.get('section')).toBe('recommendations');
+    expect(params.get('reviewSession')).toBe('session-test');
+  });
+
   it('switches to the model registry, which reads the API', async () => {
     await renderAI();
-    fireEvent.click(screen.getByRole('tab', { name: 'Chọn mô hình' }));
+    expect(screen.queryByRole('tab', { name: 'Chọn mô hình' })).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: 'Cài đặt AI' }));
     // The registry is no longer a fixture table of invented model names: it is
     // GET /api/v1/ai/features, and with nothing configured it says so instead of offering a
     // dropdown of models the backend would never call.
@@ -70,8 +99,10 @@ describe('AIPage', () => {
     // Three features, so three badges — one per capability, not one summary line that could
     // hide a single misconfigured slot.
     expect(screen.getAllByText('Chưa kết nối')).toHaveLength(3);
-    fireEvent.click(screen.getByRole('tab', { name: 'Khi AI gặp sự cố' }));
-    expect(screen.getByRole('heading', { name: 'AI không tự thay đổi tồn kho' })).toBeInTheDocument();
+    // What happens when the AI fails now sits at the end of the same tab rather than on a tab of its own.
+    expect(screen.queryByRole('tab', { name: 'Khi AI gặp sự cố' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Khi AI gặp sự cố, hệ thống làm gì?' })).toBeInTheDocument();
+    expect(screen.getByText('AI không tự sửa số tồn trong kho.')).toBeInTheDocument();
   });
 
   it('opens the existing recommendation detail route', async () => {
@@ -82,9 +113,11 @@ describe('AIPage', () => {
 
   it('keeps explicit empty and error states', async () => {
     const { unmount } = render(<AIPage mode="empty" />);
+    showLongTerm();
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Chưa có khuyến nghị' })).toBeInTheDocument());
     unmount();
     render(<AIPage mode="error" />);
+    showLongTerm();
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Không thể tải dữ liệu'));
   });
 });
@@ -126,9 +159,21 @@ const live = (overrides: Record<string, unknown> = {}) =>
   });
 
 describe('AIPage · live API', () => {
+  it('opens the Forecast tab on the 24-hour period and keeps 7/14/30 days one click away', async () => {
+    render(<AIPage mode="default" />);
+    expect(await screen.findByRole('region', { name: 'Dự báo 24 giờ tới' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '24 giờ' })).toHaveAttribute('aria-pressed', 'true');
+    expect(getAiSkuForecasts).toHaveBeenCalledWith(undefined, expect.anything());
+    // The long-term forecast still loads underneath: the Allocation tab lists its SKUs from it.
+    expect(getAiRecommendations).toHaveBeenCalled();
+    showLongTerm();
+    expect(screen.queryByRole('region', { name: 'Dự báo 24 giờ tới' })).not.toBeInTheDocument();
+  });
+
   it('says plainly that there is no forecast and names the reason', async () => {
     live();
     render(<AIPage mode="default" />);
+    showLongTerm();
     await waitFor(() => expect(screen.getByLabelText('Trạng thái dự báo')).toBeInTheDocument());
 
     const notice = screen.getByLabelText('Trạng thái dự báo');
@@ -141,6 +186,7 @@ describe('AIPage · live API', () => {
   it('shows no forecast table at all when ready is false', async () => {
     live();
     render(<AIPage mode="default" />);
+    showLongTerm();
     await waitFor(() => expect(screen.getByLabelText('Trạng thái dự báo')).toBeInTheDocument());
 
     expect(screen.queryByLabelText('Dự báo của mô hình')).toBeNull();
@@ -150,6 +196,7 @@ describe('AIPage · live API', () => {
   it('labels the history as observed rather than letting it read as a prediction', async () => {
     live();
     render(<AIPage mode="default" />);
+    showLongTerm();
     await waitFor(() => expect(screen.getByLabelText('Trạng thái dự báo')).toBeInTheDocument());
 
     const table = screen.getByLabelText('Nhu cầu bán hàng gần đây');
@@ -163,6 +210,7 @@ describe('AIPage · live API', () => {
   it('never fills a missing category by reading the SKU', async () => {
     live({ observations: [observation({ sku: 'SHOE-999', category: '' })] });
     render(<AIPage mode="default" />);
+    showLongTerm();
     await waitFor(() => expect(screen.getByLabelText('Trạng thái dự báo')).toBeInTheDocument());
 
     const table = screen.getByLabelText('Nhu cầu bán hàng gần đây');
@@ -191,6 +239,7 @@ describe('AIPage · live API', () => {
       }],
     });
     render(<AIPage mode="default" />);
+    showLongTerm();
     await waitFor(() => expect(screen.getByLabelText('Trạng thái dự báo')).toBeInTheDocument());
 
     expect(screen.getByLabelText('Trạng thái dự báo')).toHaveTextContent('gpt-4o-mini');
@@ -229,6 +278,7 @@ describe('AIPage · live API', () => {
       omitted: [],
     });
     render(<AIPage mode="default" />);
+    showLongTerm();
     await waitFor(() => expect(screen.getByLabelText('Trạng thái dự báo')).toBeInTheDocument());
 
     expect(screen.getByLabelText('Trạng thái dự báo')).toHaveTextContent('shop-3399a44d');
@@ -253,9 +303,10 @@ describe('AIPage · live API', () => {
       ],
     });
     render(<AIPage mode="default" />);
+    showLongTerm();
     await waitFor(() => expect(screen.getByLabelText('Trạng thái dự báo')).toBeInTheDocument());
     const section = screen.getByLabelText('Dự báo của mô hình');
-    expect(section).toHaveTextContent('AI đang đoán: trong 7 ngày tới');
+    expect(section).toHaveTextContent('Chi tiết từng sản phẩm · 7 ngày tới');
     expect(section).toHaveTextContent('BUSY-1');
     expect(section).toHaveTextContent('8 – 20');
     expect(section).toHaveTextContent('50 ngày'); // 100 in stock at 2 a day
@@ -281,15 +332,16 @@ describe('AIPage · live API', () => {
       omitted: [{ sku: 'NEW-1', reason: 'insufficient_history' }, { sku: 'NEW-2', reason: 'insufficient_history' }],
     });
     render(<AIPage mode="default" />);
+    showLongTerm();
     await waitFor(() => expect(screen.getByLabelText('Trạng thái dự báo')).toBeInTheDocument());
 
     const notice = screen.getByLabelText('Trạng thái dự báo');
     expect(notice).toHaveTextContent('Mô hình chính (octoflow-local) không phản hồi');
     expect(notice).toHaveTextContent('dữ liệu mô phỏng');
     const gaps = screen.getByLabelText('Dự báo bị bỏ qua');
-    expect(gaps).toHaveTextContent('1 dự báo bị bộ kiểm đầu ra từ chối');
+    expect(gaps).toHaveTextContent('1 dự báo bị loại vì con số không hợp lý');
     expect(gaps).toHaveTextContent('cao bất thường so với lịch sử bán');
-    expect(gaps).toHaveTextContent('2 SKU chưa được dự báo');
+    expect(gaps).toHaveTextContent('2 sản phẩm chưa được dự báo');
   });
 
   it('falls back to the fixture baseline when the provider fails', async () => {
@@ -297,6 +349,7 @@ describe('AIPage · live API', () => {
       { code: 'AI_PROVIDER_FAILED', message: 'The forecast provider could not be reached', request_id: 'req-2' }, 502,
     ));
     render(<AIPage mode="default" />);
+    showLongTerm();
     // A 5xx is a transport failure, so the fixture baseline answers rather than the forecast.
     // What must not happen is the fixture being presented AS a forecast: the live notice
     // stays absent, because no forecast was read.
@@ -307,6 +360,7 @@ describe('AIPage · live API', () => {
   it('asks for the horizon and category the screen is showing', async () => {
     live();
     render(<AIPage mode="default" />);
+    showLongTerm();
     await waitFor(() => expect(screen.getByLabelText('Trạng thái dự báo')).toBeInTheDocument());
 
     fireEvent.click(screen.getByRole('button', { name: '30 ngày' }));
@@ -322,6 +376,7 @@ describe('AIPage · live API', () => {
   it('offers only the categories the catalogue actually holds', async () => {
     live();
     render(<AIPage mode="default" />);
+    showLongTerm();
     await waitFor(() => expect(screen.getByLabelText('Trạng thái dự báo')).toBeInTheDocument());
 
     const select = screen.getByLabelText('Nhóm') as HTMLSelectElement;
@@ -333,9 +388,10 @@ describe('AIPage · per-feature model registry', () => {
   it('offers no choice for a feature with no configured provider', async () => {
     live();
     render(<AIPage mode="default" />);
+    showLongTerm();
     await waitFor(() => expect(screen.getByLabelText('Trạng thái dự báo')).toBeInTheDocument());
 
-    fireEvent.click(screen.getByRole('tab', { name: /Mô hình/i }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Cài đặt AI' }));
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Mô hình bên ngoài (tuỳ chọn)' })).toBeInTheDocument());
     expect(screen.getAllByText('Chưa kết nối').length).toBeGreaterThan(0);
     // A dropdown of models the backend would never call is the failure this replaces: it looks
@@ -355,14 +411,84 @@ describe('AIPage · per-feature model registry', () => {
       }],
     });
     render(<AIPage mode="default" />);
+    showLongTerm();
     await waitFor(() => expect(screen.getByLabelText('Trạng thái dự báo')).toBeInTheDocument());
 
-    fireEvent.click(screen.getByRole('tab', { name: /Mô hình/i }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Cài đặt AI' }));
     await waitFor(() => expect(screen.getByText('forecast-model')).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: 'Xem 2 mô hình có thể dùng' }));
     expect(screen.getByText('alpha-model')).toBeInTheDocument();
     expect(screen.getByText('zeta-model')).toBeInTheDocument();
     // Stated rather than implied: the choice is server configuration, not a session setting.
-    expect(screen.getByText('Việc đổi mô hình do quản trị hệ thống thực hiện, không đổi được tại đây.')).toBeInTheDocument();
+    expect(screen.getByText(/muốn đổi mô hình, nhờ người quản trị máy chủ/)).toBeInTheDocument();
+  });
+
+  it('has a tab for shared or split stock, where only an administrator is offered the apply button', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-19T10:00:00+07:00') });
+    const report = {
+      date: '2026-12-19', period_start: '2026-12-19T08:00:00+07:00', period_end: '2026-12-20T08:00:00+07:00', current: true, previous_date: '2026-12-18',
+      setting: { selected: 'suggest', coefficient: 20, delay_seconds: 300, can_apply: true },
+      summary: { total: 1, shared_now: 1, split_now: 0, to_shared: 0, to_split: 1, resplit: 0, in_effect: 0, applying: 0 },
+      items: [{
+        id: 'd-1', variant_id: 'v-1', sku: 'QJ-01-32', product_name: 'Quần jean', color: '', size: '32', current_mode: 'shared', recommended_mode: 'split', reason: 'cost_rule',
+        status: 'suggested', updated_at: '2026-12-19T08:00:05+07:00', stock: 2, expected: 6, dispersion: 0.4, forecast_source: 'lgbm_nb', delay_seconds: 300, order_delay_seconds: 300,
+        push_delay_seconds: 0, push_delay_measured: false, coefficient: 20, gap: 1.8, expected_oversold: 0.11, expected_lost: 0.4, sell_out_chance: 0.93, previous_split: false, catch_up: false, resplit: false,
+        channels: [{ listing_id: 'l1', channel: 'shopify', share: 0.6, quota_now: 2, quota_if_split: 1 }, { listing_id: 'l2', channel: 'lazada', share: 0.4, quota_now: 2, quota_if_split: 1 }],
+      }],
+      advisory: 'Xem không làm đổi gì.',
+    };
+    getAiStockModes.mockResolvedValue(report);
+    const staff = render(<AIPage mode="default" />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Tồn chung / chia riêng' }));
+    expect(new URLSearchParams(window.location.search).get('section')).toBe('stock-mode');
+    const table = await screen.findByRole('table', { name: 'Gợi ý chế độ tồn kho theo sản phẩm' });
+    expect(within(table).getByText('Quần jean')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Duyệt riêng/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Xem cài đặt' })).toBeInTheDocument();
+    staff.unmount();
+
+    render(<AIPage mode="default" canChange />);
+    expect(screen.getByRole('tab', { name: 'Tồn chung / chia riêng' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('button', { name: 'Duyệt riêng QJ-01-32' })).toBeInTheDocument();
+    // "Đổi cài đặt" leads to the tab where an administrator can choose the mode.
+    fireEvent.click(screen.getByRole('button', { name: 'Đổi cài đặt' }));
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Cài đặt AI' })).toHaveAttribute('aria-selected', 'true'));
+    expect(new URLSearchParams(window.location.search).get('section')).toBe('models');
+  });
+
+  it('keeps the exact historical SKU and period between forecast, advice and history', async () => {
+    const day = { current: false, date: '2026-12-13', previous_date: '2026-12-12', next_date: '2026-12-14',
+      period_start: '2026-12-13T08:00:00+07:00', period_end: '2026-12-14T08:00:00+07:00' };
+    const base = { status: 'ok', method: 'mean7', p10: 1, p90: 3, shadow: {} };
+    getAiSkuForecasts.mockResolvedValueOnce({ ...day, current: true, date: '2026-12-14', previous_date: day.date, items: [] })
+      .mockResolvedValue({ ...day, items: [
+        { ...base, sku: 'OTHER', variant_id: 'v1', expected: 2 },
+        { ...base, sku: 'TARGET', variant_id: 'v2', expected: 1 },
+      ] });
+    getAiSkuForecastHistory.mockImplementation(async (variant_id: string) => ({ ...day, variant_id, points: [] }));
+    getAiStockModes.mockResolvedValue({ ...day, setting: { selected: 'suggest', can_apply: true, delay_seconds: 30 },
+      summary: { total: 1, shared_now: 1, split_now: 0, applying: 0 },
+      items: [{ id: 'item', sku: 'TARGET', variant_id: 'v2', reason: 'insufficient_history', current_mode: 'shared',
+        recommended_mode: 'shared', status: 'in_effect', channels: [], stock: 2, delay_seconds: 30, order_delay_seconds: 30 }] });
+    render(<AIPage mode="default" canChange />);
+    await screen.findByText(/Chưa có dự báo nào/);
+    fireEvent.click(screen.getByRole('button', { name: '← Hôm trước' }));
+    await screen.findByRole('list', { name: 'Dự báo từng sản phẩm' });
+    fireEvent.click(screen.getByRole('button', { name: 'Bảng' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xem lịch sử OTHER' }));
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Tìm mã SKU' }), { target: { value: 'TARGET' } });
+    expect(screen.queryByRole('button', { name: 'Xem gợi ý tồn kho cho OTHER' })).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: 'Tồn chung / chia riêng' }));
+    expect(await screen.findByRole('region', { name: 'Lý do cho TARGET' })).toBeVisible();
+    fireEvent.click(screen.getByRole('tab', { name: 'Dự báo' }));
+    expect(await screen.findByLabelText('Lịch sử bán của TARGET')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Xem gợi ý tồn kho cho TARGET' }));
+    expect(await screen.findByRole('region', { name: 'Lý do cho TARGET' })).toHaveTextContent('Giữ nguyên');
+    expect(getAiStockModes).toHaveBeenLastCalledWith(day.date, expect.anything());
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Xem dự báo và lịch sử bán/ }));
+    await screen.findByRole('region', { name: 'Lịch sử bán của TARGET' });
+    expect(getAiSkuForecasts).toHaveBeenLastCalledWith(day.date, expect.anything());
+    expect(getAiSkuForecastHistory).toHaveBeenLastCalledWith('v2', day.date, expect.anything());
   });
 });

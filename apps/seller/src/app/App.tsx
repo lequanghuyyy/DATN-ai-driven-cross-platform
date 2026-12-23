@@ -14,6 +14,7 @@ import { OrdersPage } from '../features/orders/OrdersPage';
 import { OrderDetailPage } from '../features/orders/OrderDetailPage';
 import { ChannelsPage } from '../features/channels/ChannelsPage';
 import { ChannelDetailPage } from '../features/channels/ChannelDetailPage';
+import { ScenarioPage } from '../features/ai/scenarios';
 import { AIPage } from '../features/ai/AIPage';
 import { RecommendationDetailPage } from '../features/ai/RecommendationDetailPage';
 import { LoadingState, ErrorState } from '../components/common/ScreenState';
@@ -112,6 +113,7 @@ export function App() {
   else if (route.name === 'sync') page = <SyncPage mode={mode} />;
   else if (route.name === 'reports') page = <ReportsPage mode={mode} />;
   else if (route.name === 'ai') page = <AIPage mode={mode} canChange={auth.user.role === 'ADMIN'} />;
+  else if (route.name === 'ai-scenarios') page = auth.user.role === 'ADMIN' ? <ScenarioPage /> : <NotFoundPage />;
   else if (route.name === 'ai-detail' && route.id) page = <RecommendationDetailPage id={route.id} mode={mode} />;
   else if (route.name === 'settings') page = <SettingsPage mode={mode} canManageAi={auth.user.role === 'ADMIN'} />;
   else if (route.name === 'simulator') page = auth.user.role === 'ADMIN' ? <LivestreamSimulatorPage /> : <NotFoundPage />;

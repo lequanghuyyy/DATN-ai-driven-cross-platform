@@ -29,10 +29,17 @@ type HistorySale struct {
 
 // HistoryOptions controls ApplyHMHistory.
 type HistoryOptions struct {
+	// RecentDays limits imported source history before shifting or filling gaps.
+	// Each inserted order holds an advisory lock until the transaction commits.
+	RecentDays int
 	// End is the last day the shifted history should reach. Zero means yesterday (UTC).
 	End time.Time
 	// Replace deletes the orders this import wrote earlier (channel hm-history) before importing again.
 	Replace bool
+	// FillGap repeats the file's last days so the history reaches End. The shift is a whole number of weeks, so up to
+	// six days before End are otherwise left without a single sale, and every forecast reads that as demand that
+	// stopped. The repeated days are a copy of the same weekdays one week earlier; the report counts them.
+	FillGap bool
 }
 
 // HistoryReport is what an import did.
@@ -44,6 +51,8 @@ type HistoryReport struct {
 	ShiftDays    int
 	SKUs         int
 	ReplacedRows int64
+	// GapDays is how many days at the end were filled by repeating the week before (FillGap).
+	GapDays int
 }
 
 // ReadHistoryCSV parses sales_daily.csv (date,sku,qty,orders,unit_price,returned_qty). Only date, sku,
@@ -108,6 +117,25 @@ func ShiftDays(last, end time.Time) int {
 	return days / 7 * 7
 }
 
+// RepeatLastDays returns the sales that fill the `gap` days after `last` (the file's last day): each is a copy of the
+// sale on the same weekday one week earlier, so the weekly pattern continues unbroken. It is only meaningful for a gap
+// of 1 to 6 days, which is what a whole-week shift can leave; any other gap returns nothing.
+func RepeatLastDays(sales []HistorySale, last time.Time, gap int) []HistorySale {
+	if gap < 1 || gap > 6 {
+		return nil
+	}
+	from, to := last.AddDate(0, 0, -7), last.AddDate(0, 0, gap-7)
+	var extra []HistorySale
+	for _, sale := range sales {
+		if sale.Date.After(from) && !sale.Date.After(to) {
+			copied := sale
+			copied.Date = sale.Date.AddDate(0, 0, 7)
+			extra = append(extra, copied)
+		}
+	}
+	return extra
+}
+
 // ApplyHMHistory writes the sales history of the H&M-dataset catalogue as delivered, paid orders
 // (one per day and SKU) on the hm-history channel. It writes sales history only: it never touches
 // inventory_balances, reservations or the stock ledger, so importing history cannot change what the
@@ -117,6 +145,16 @@ func ApplyHMHistory(ctx context.Context, pool *pgxpool.Pool, environment string,
 		return HistoryReport{}, errors.New("demo history import is disabled outside development/test")
 	}
 	var report HistoryReport
+	if err := checkHistoryTarget(ctx, pool, environment); err != nil {
+		return report, err
+	}
+	sales, err := recentSales(sales, options.RecentDays)
+	if err != nil {
+		return report, err
+	}
+	if len(sales) == 0 {
+		return report, errors.New("empty history")
+	}
 	first, last := sales[0].Date, sales[0].Date
 	skus := map[string]bool{}
 	for _, sale := range sales {
@@ -135,6 +173,15 @@ func ApplyHMHistory(ctx context.Context, pool *pgxpool.Pool, environment string,
 	report.ShiftDays = ShiftDays(last, end)
 	report.FirstDay, report.LastDay = first.AddDate(0, 0, report.ShiftDays), last.AddDate(0, 0, report.ShiftDays)
 	report.SKUs = len(skus)
+	if options.FillGap {
+		gap := int(end.Sub(report.LastDay).Hours() / 24)
+		if extra := RepeatLastDays(sales, last, gap); len(extra) > 0 {
+			// a new slice: the caller's history is not changed
+			sales = append(append(make([]HistorySale, 0, len(sales)+len(extra)), sales...), extra...)
+			report.GapDays = gap
+			report.LastDay = report.LastDay.AddDate(0, 0, gap)
+		}
+	}
 
 	tx, err := pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
@@ -206,6 +253,29 @@ JOIN products p ON p.id = pv.product_id`, refs, skuCol, units, prices, days); er
 	return report, tx.Commit(ctx)
 }
 
+func recentSales(sales []HistorySale, days int) ([]HistorySale, error) {
+	if days < 0 || days > 36500 {
+		return nil, errors.New("--recent-days must be between 0 and 36500")
+	}
+	if days == 0 {
+		return sales, nil
+	}
+	var end time.Time
+	for _, s := range sales {
+		if s.Date.After(end) {
+			end = s.Date
+		}
+	}
+	start := end.AddDate(0, 0, 1-days)
+	var out []HistorySale
+	for _, s := range sales {
+		if !s.Date.Before(start) {
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
 // ApplyHMHistoryFile reads path and imports it.
 func ApplyHMHistoryFile(ctx context.Context, pool *pgxpool.Pool, environment, path string, options HistoryOptions) (HistoryReport, error) {
 	file, err := os.Open(path)
@@ -225,6 +295,9 @@ func ApplyHMHistoryFile(ctx context.Context, pool *pgxpool.Pool, environment, pa
 // balances: a variant that already has stock is left alone, and nothing is ever lowered. Development/test only;
 // real stock arrives through POST /api/v1/inventory/adjust.
 func ApplyHMStock(ctx context.Context, pool *pgxpool.Pool, environment string, weeks int) (int64, error) {
+	if err := checkHistoryTarget(ctx, pool, environment); err != nil {
+		return 0, err
+	}
 	if environment != "development" && environment != "test" {
 		return 0, errors.New("demo stock seeding is disabled outside development/test")
 	}

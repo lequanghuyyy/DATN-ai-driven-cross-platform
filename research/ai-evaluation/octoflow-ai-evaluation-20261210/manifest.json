@@ -1,0 +1,21 @@
+{
+  "date": "2026-12-10",
+  "repo_commit": "5221c5a2e6f1",
+  "working_directory": ".",
+  "forecast_scope": "H&M aggregate SKU observations only, by CSV calendar date. Prior-day lags, 56 days history required. 56-day calibration, 84-day holdout. NB2 fits dispersion only and shares the pooled model mean. Calendar gaps zero-filled for sales; unknown buyable state.",
+  "simulation": {
+    "grid": "repo allocsim.Cells() and DefaultParams(), 14 days, 3 channels, 2 stock regimes, 3 latency regimes, 4 demand scenarios",
+    "seeds": "1..30 and 101..130; paired by seed within a cell; replay both",
+    "metrics": "lost_while_stock = unmet demand at the time of arrival while core still had stock. oversold = external acceptance without stock. Cell confidence intervals are descriptive paired t intervals; no correction across cells.",
+    "candidate": "(units sold over 7 completed days + 0.5)/7 per channel; compare largest-remainder mean quotas and marginal Poisson service probabilities. Full budget, no order of verified transfers, no failed pushes or marketplace writes in this simulation.",
+    "baseline": "Unchanged recency_weighted code path",
+    "data_separation": "H&M fit is not used to generate marketplace channel labels or simulator predictions."
+  },
+  "reproduce_from_repo": [
+    "py research/ai-evaluation/octoflow-ai-evaluation-20261210/hm_backtest.py",
+    "py research/ai-evaluation/octoflow-ai-evaluation-20261210/run_sim.py . 1",
+    "py research/ai-evaluation/octoflow-ai-evaluation-20261210/run_sim.py . 101",
+    "py research/ai-evaluation/octoflow-ai-evaluation-20261210/combine.py"
+  ],
+  "read_only_database": "See database-audit.sql. The database snapshot is kept locally."
+}

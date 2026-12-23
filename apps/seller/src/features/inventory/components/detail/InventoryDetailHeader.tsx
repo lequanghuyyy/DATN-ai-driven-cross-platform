@@ -7,7 +7,7 @@ import { categoryLabel } from '../../../../lib/category';
 import type { InventoryDetailIdentity } from '../../inventory-detail.types';
 
 const productStatusLabels: Record<string, string> = {
-  draft: 'Bản nháp', active: 'Đang kinh doanh', out_of_stock: 'Hết hàng', archived: 'Đã lưu trữ',
+  draft: 'Bản nháp', active: 'Đang kinh doanh', out_of_stock: 'Hết hàng', paused: 'Tạm ngừng bán', archived: 'Đã rút bán',
 };
 
 export function InventoryDetailHeader({ detail, source, onAdjust, adjustmentDisabled, canAdjust, canCreateReceipt }: { detail: InventoryDetailIdentity; source: 'core' | 'fixture'; onAdjust: () => void; adjustmentDisabled: boolean; canAdjust: boolean; canCreateReceipt: boolean }) {

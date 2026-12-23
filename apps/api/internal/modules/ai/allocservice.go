@@ -155,7 +155,7 @@ func (s *Service) ProposeAllocation(ctx context.Context, variantID, strategy, ac
 		result.Warnings = append(result.Warnings, "no_recent_forecast_used_observed_sales")
 	}
 
-	proposal, err := ProposeAllocation(requested, AllocationInput{ATS: ats, POSDedicated: posDedicated, HorizonDays: 7, ForecastUnits: forecast, Channels: channels, Now: now})
+	proposal, err := ProposeAllocation(requested, AllocationInput{ATS: ats, POSDedicated: posDedicated, HeldOnline: stock.HeldOnline, HorizonDays: 7, ForecastUnits: forecast, Channels: channels, Now: now})
 	if err != nil {
 		return AllocationProposalResult{}, err
 	}

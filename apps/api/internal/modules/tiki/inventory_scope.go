@@ -20,9 +20,9 @@ func (r *Repository) VerifyInventoryScope(ctx context.Context, client *Client, c
 	return r.withToken(ctx, channel, client, func(tx pgx.Tx, token, _ string) error {
 		var product, sku, tikiSKU, state string
 		var generation int64
-		if err := tx.QueryRow(ctx, `SELECT l.external_product_id,v.sku,m.tiki_sku,l.allocation_state,t.generation FROM channel_listings l
+		if err := tx.QueryRow(ctx, `SELECT l.external_product_id,l.external_sku,m.tiki_sku,l.allocation_state,t.generation FROM channel_listings l
    JOIN product_variants v ON v.id=l.variant_id JOIN tiki_listing_metadata m ON m.listing_id=l.id JOIN tiki_connections t ON t.channel_id=l.channel_id
-   WHERE l.id=$1::uuid AND l.channel_id=$2::uuid AND l.external_sku=v.sku AND m.seller_sku=v.sku AND l.external_product_id=m.remote_product_id
+   WHERE l.id=$1::uuid AND l.channel_id=$2::uuid AND listing_identity_verified(l.id) AND m.seller_sku=l.external_sku AND l.external_product_id=m.remote_product_id
    AND l.external_verified_at IS NOT NULL FOR UPDATE OF l FOR SHARE OF v,m`, listing, channel).Scan(&product, &sku, &tikiSKU, &state, &generation); err != nil {
 			return err
 		}

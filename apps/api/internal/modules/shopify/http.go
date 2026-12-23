@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/httpjson"
 )
 
@@ -188,6 +189,12 @@ func (h IntegrationHandler) Publications(w http.ResponseWriter, r *http.Request)
 	defer cancel()
 	items, err := h.Adapter.Publications(ctx)
 	if err != nil {
+		var deferred *syncing.DeferredError
+		if errors.As(err, &deferred) {
+			w.Header().Set("Retry-After", strconv.Itoa(1+int(deferred.RetryAfter/time.Second)))
+			httpjson.WriteError(w, http.StatusTooManyRequests, "SHOPIFY_PUBLICATIONS_BUSY", "Shopify is busy. Retry loading the publication options shortly.")
+			return
+		}
 		var clientErr *ClientError
 		if errors.As(err, &clientErr) && clientErr.Code == "MISSING_SCOPE" {
 			httpjson.WriteError(w, http.StatusConflict, "SHOPIFY_PUBLICATION_READ_SCOPE_MISSING", "Shopify is missing read_publications; no changes were made")

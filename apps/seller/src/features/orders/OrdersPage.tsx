@@ -19,6 +19,7 @@ import { OrderStatusTabs, type OrderStatusTab, type OrderStatusTabApi } from './
 import { channelName, filterOrderApiRows, toOrderApiRow, type OrderApiRow } from './order.api';
 import type { Order, OrderFilters } from './order.types';
 import { filterOrders, initialOrderFilters } from './order.utils';
+import { UnifiedOrdersEntry } from './unified/UnifiedOrdersEntry';
 
 function addUtcDay(date: string): string {
   const value = new Date(`${date}T00:00:00.000Z`);
@@ -28,6 +29,10 @@ function addUtcDay(date: string): string {
 }
 
 export function OrdersPage({ mode }: { mode: DemoMode }) {
+  return new URLSearchParams(location.search).get('view') === 'unified'
+    ? <UnifiedOrdersEntry /> : <CurrentOrdersPage mode={mode} />;
+}
+function CurrentOrdersPage({ mode }: { mode: DemoMode }) {
   const [filters, setFilters] = useState<OrderFilters>(initialOrderFilters);
   const [status, setStatus] = useState<OrderStatusTab>('all');
   const [apiStatus, setApiStatus] = useState<OrderStatusTabApi>('all');
@@ -206,6 +211,7 @@ export function OrdersPage({ mode }: { mode: DemoMode }) {
   };
 
   return <section className="mx-auto flex w-full max-w-[1280px] flex-col gap-7 py-8">
+    <a className="font-body text-body-sm font-semibold underline" href="/orders?view=unified">Xem lịch sử và hiện hành theo một đơn logic</a>
     <OrdersHeader onExport={() => void runExport()} onBulk={() => { setBulkNotice(null); setBulkOpen(true); }} bulkEnabled={isApi && selectedIds.size>0} exporting={exporting} exportEnabled={isApi && !loading && !exporting && (page.totalCount ?? 0) > 0} />
     {page.source === 'pending' ? null : isApi ? <OrderApiMetricsGrid metrics={apiMetrics} /> : <OrderMetricsGrid />}
     {page.source !== 'pending' ? <OrderStatusTabs

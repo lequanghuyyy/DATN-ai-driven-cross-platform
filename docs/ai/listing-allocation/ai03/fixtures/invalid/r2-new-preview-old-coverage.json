@@ -1,0 +1,302 @@
+{
+  "schema_version": "2.0.0",
+  "kind": "OpeningPreview",
+  "shop_id": "10000000-0000-4000-8000-000000000001",
+  "session_id": "10000000-0000-4000-8000-000000000002",
+  "actor_id": "10000000-0000-4000-8000-000000000003",
+  "expected_session_revision": "1",
+  "preview_id": "10000000-0000-4000-8000-000000000601",
+  "digest": "000000000000000000000000000000000000000000000000000000000000003c",
+  "created_at": "2026-12-13T03:00:00Z",
+  "expires_at": "2026-12-13T03:05:00Z",
+  "scopes": [
+    {
+      "shop_id": "10000000-0000-4000-8000-000000000001",
+      "channel_id": "10000000-0000-4000-8000-000000000100",
+      "seller_id": "seller-sh",
+      "platform": "shopify",
+      "connection_generation": "2",
+      "environment": "fixture"
+    },
+    {
+      "shop_id": "10000000-0000-4000-8000-000000000001",
+      "channel_id": "10000000-0000-4000-8000-000000000101",
+      "seller_id": "seller-wc",
+      "platform": "woocommerce",
+      "connection_generation": "1",
+      "environment": "fixture"
+    },
+    {
+      "shop_id": "10000000-0000-4000-8000-000000000001",
+      "channel_id": "10000000-0000-4000-8000-000000000102",
+      "seller_id": "seller-lz-a",
+      "platform": "lazada",
+      "connection_generation": "1",
+      "environment": "fixture"
+    },
+    {
+      "shop_id": "10000000-0000-4000-8000-000000000001",
+      "channel_id": "10000000-0000-4000-8000-000000000103",
+      "seller_id": "seller-tk",
+      "platform": "tiki",
+      "connection_generation": "1",
+      "environment": "fixture"
+    }
+  ],
+  "ledger_watermark": "5",
+  "coverage_ids": [
+    "10000000-0000-4000-8000-000000000501",
+    "10000000-0000-4000-8000-000000000510",
+    "10000000-0000-4000-8000-000000000512",
+    "10000000-0000-4000-8000-000000000513",
+    "10000000-0000-4000-8000-000000000514",
+    "10000000-0000-4000-8000-000000000515",
+    "10000000-0000-4000-8000-000000000516",
+    "10000000-0000-4000-8000-000000000517"
+  ],
+  "checkout_control": "verified",
+  "lines": [
+    {
+      "variant_id": "10000000-0000-4000-8000-000000000010",
+      "core_sku": "CORE-SYN-NAVY-M",
+      "mode": "existing_core",
+      "physical_count": 50,
+      "current_on_hand": 47,
+      "reserved": 0,
+      "safety_buffer": 0,
+      "unreflected_open_quantity": 0,
+      "accounted_open_quantity": 3,
+      "historical_fulfilled_quantity": 10,
+      "projected_on_hand": 47,
+      "available_to_sell": 47,
+      "inventory_version": "9",
+      "allocation_revision": "4",
+      "membership_revision": "2",
+      "pos_revision": "3",
+      "pos_remaining": 0,
+      "unallocated": 0,
+      "warehouse_ownership": "core"
+    }
+  ],
+  "targets": [
+    {
+      "scope": {
+        "shop_id": "10000000-0000-4000-8000-000000000001",
+        "channel_id": "10000000-0000-4000-8000-000000000100",
+        "seller_id": "seller-sh",
+        "platform": "shopify",
+        "connection_generation": "2",
+        "environment": "fixture"
+      },
+      "snapshot_id": "10000000-0000-4000-8000-000000000200",
+      "external_product_id": "gid://shopify/Product/500",
+      "external_variant_id": "gid://shopify/ProductVariant/5001",
+      "mapping_fingerprint": "0000000000000000000000000000000000000000000000000000000000000001",
+      "variant_id": "10000000-0000-4000-8000-000000000010",
+      "observed_quantity": 18,
+      "proposed_quantity": 12,
+      "readback_required": true,
+      "tiki_zero_consent": false,
+      "quota_evidence": {
+        "evidence_id": "10000000-0000-4000-8000-000000006110",
+        "session_id": "10000000-0000-4000-8000-000000000002",
+        "session_revision": "1",
+        "scope": {
+          "shop_id": "10000000-0000-4000-8000-000000000001",
+          "channel_id": "10000000-0000-4000-8000-000000000100",
+          "seller_id": "seller-sh",
+          "platform": "shopify",
+          "connection_generation": "2",
+          "environment": "fixture"
+        },
+        "listing_id": "10000000-0000-4000-8000-000000000700",
+        "variant_id": "10000000-0000-4000-8000-000000000010",
+        "snapshot": {
+          "snapshot_id": "10000000-0000-4000-8000-000000000200",
+          "fingerprint": "0000000000000000000000000000000000000000000000000000000000000001"
+        },
+        "external_product_id": "gid://shopify/Product/500",
+        "external_variant_id": "gid://shopify/ProductVariant/5001",
+        "mapping_revision": "1",
+        "quota_revision": "611",
+        "current_quota": 12,
+        "observed_quantity": 18,
+        "in_flight_quantity": 0
+      }
+    },
+    {
+      "scope": {
+        "shop_id": "10000000-0000-4000-8000-000000000001",
+        "channel_id": "10000000-0000-4000-8000-000000000101",
+        "seller_id": "seller-wc",
+        "platform": "woocommerce",
+        "connection_generation": "1",
+        "environment": "fixture"
+      },
+      "snapshot_id": "10000000-0000-4000-8000-000000000201",
+      "external_product_id": "501",
+      "external_variant_id": "wc:501:0",
+      "mapping_fingerprint": "0000000000000000000000000000000000000000000000000000000000000002",
+      "variant_id": "10000000-0000-4000-8000-000000000010",
+      "observed_quantity": 15,
+      "proposed_quantity": 12,
+      "readback_required": true,
+      "tiki_zero_consent": false,
+      "quota_evidence": {
+        "evidence_id": "10000000-0000-4000-8000-000000006111",
+        "session_id": "10000000-0000-4000-8000-000000000002",
+        "session_revision": "1",
+        "scope": {
+          "shop_id": "10000000-0000-4000-8000-000000000001",
+          "channel_id": "10000000-0000-4000-8000-000000000101",
+          "seller_id": "seller-wc",
+          "platform": "woocommerce",
+          "connection_generation": "1",
+          "environment": "fixture"
+        },
+        "listing_id": "10000000-0000-4000-8000-000000000701",
+        "variant_id": "10000000-0000-4000-8000-000000000010",
+        "snapshot": {
+          "snapshot_id": "10000000-0000-4000-8000-000000000201",
+          "fingerprint": "0000000000000000000000000000000000000000000000000000000000000002"
+        },
+        "external_product_id": "501",
+        "external_variant_id": "wc:501:0",
+        "mapping_revision": "1",
+        "quota_revision": "611",
+        "current_quota": 12,
+        "observed_quantity": 15,
+        "in_flight_quantity": 0
+      }
+    },
+    {
+      "scope": {
+        "shop_id": "10000000-0000-4000-8000-000000000001",
+        "channel_id": "10000000-0000-4000-8000-000000000102",
+        "seller_id": "seller-lz-a",
+        "platform": "lazada",
+        "connection_generation": "1",
+        "environment": "fixture"
+      },
+      "snapshot_id": "10000000-0000-4000-8000-000000000202",
+      "external_product_id": "7000",
+      "external_variant_id": "7001",
+      "mapping_fingerprint": "0000000000000000000000000000000000000000000000000000000000000003",
+      "variant_id": "10000000-0000-4000-8000-000000000010",
+      "observed_quantity": 20,
+      "proposed_quantity": 12,
+      "readback_required": true,
+      "tiki_zero_consent": false,
+      "quota_evidence": {
+        "evidence_id": "10000000-0000-4000-8000-000000006112",
+        "session_id": "10000000-0000-4000-8000-000000000002",
+        "session_revision": "1",
+        "scope": {
+          "shop_id": "10000000-0000-4000-8000-000000000001",
+          "channel_id": "10000000-0000-4000-8000-000000000102",
+          "seller_id": "seller-lz-a",
+          "platform": "lazada",
+          "connection_generation": "1",
+          "environment": "fixture"
+        },
+        "listing_id": "10000000-0000-4000-8000-000000000702",
+        "variant_id": "10000000-0000-4000-8000-000000000010",
+        "snapshot": {
+          "snapshot_id": "10000000-0000-4000-8000-000000000202",
+          "fingerprint": "0000000000000000000000000000000000000000000000000000000000000003"
+        },
+        "external_product_id": "7000",
+        "external_variant_id": "7001",
+        "mapping_revision": "1",
+        "quota_revision": "611",
+        "current_quota": 12,
+        "observed_quantity": 20,
+        "in_flight_quantity": 0
+      }
+    },
+    {
+      "scope": {
+        "shop_id": "10000000-0000-4000-8000-000000000001",
+        "channel_id": "10000000-0000-4000-8000-000000000103",
+        "seller_id": "seller-tk",
+        "platform": "tiki",
+        "connection_generation": "1",
+        "environment": "fixture"
+      },
+      "snapshot_id": "10000000-0000-4000-8000-000000000203",
+      "external_product_id": "8000",
+      "external_variant_id": "8001",
+      "mapping_fingerprint": "0000000000000000000000000000000000000000000000000000000000000004",
+      "variant_id": "10000000-0000-4000-8000-000000000010",
+      "observed_quantity": 12,
+      "proposed_quantity": 11,
+      "readback_required": true,
+      "tiki_zero_consent": true,
+      "quota_evidence": {
+        "evidence_id": "10000000-0000-4000-8000-000000006113",
+        "session_id": "10000000-0000-4000-8000-000000000002",
+        "session_revision": "1",
+        "scope": {
+          "shop_id": "10000000-0000-4000-8000-000000000001",
+          "channel_id": "10000000-0000-4000-8000-000000000103",
+          "seller_id": "seller-tk",
+          "platform": "tiki",
+          "connection_generation": "1",
+          "environment": "fixture"
+        },
+        "listing_id": "10000000-0000-4000-8000-000000000703",
+        "variant_id": "10000000-0000-4000-8000-000000000010",
+        "snapshot": {
+          "snapshot_id": "10000000-0000-4000-8000-000000000203",
+          "fingerprint": "0000000000000000000000000000000000000000000000000000000000000004"
+        },
+        "external_product_id": "8000",
+        "external_variant_id": "8001",
+        "mapping_revision": "1",
+        "quota_revision": "611",
+        "current_quota": 11,
+        "observed_quantity": 12,
+        "in_flight_quantity": 0
+      }
+    }
+  ],
+  "confirmable": true,
+  "blockers": [],
+  "budget_snapshot_id": "10000000-0000-4000-8000-000000000611",
+  "budget_revision": "1",
+  "budget_scopes": [
+    {
+      "shop_id": "10000000-0000-4000-8000-000000000001",
+      "channel_id": "10000000-0000-4000-8000-000000000100",
+      "seller_id": "seller-sh",
+      "platform": "shopify",
+      "connection_generation": "2",
+      "environment": "fixture"
+    },
+    {
+      "shop_id": "10000000-0000-4000-8000-000000000001",
+      "channel_id": "10000000-0000-4000-8000-000000000101",
+      "seller_id": "seller-wc",
+      "platform": "woocommerce",
+      "connection_generation": "1",
+      "environment": "fixture"
+    },
+    {
+      "shop_id": "10000000-0000-4000-8000-000000000001",
+      "channel_id": "10000000-0000-4000-8000-000000000102",
+      "seller_id": "seller-lz-a",
+      "platform": "lazada",
+      "connection_generation": "1",
+      "environment": "fixture"
+    },
+    {
+      "shop_id": "10000000-0000-4000-8000-000000000001",
+      "channel_id": "10000000-0000-4000-8000-000000000103",
+      "seller_id": "seller-tk",
+      "platform": "tiki",
+      "connection_generation": "1",
+      "environment": "fixture"
+    }
+  ],
+  "preserved_quotas": []
+}

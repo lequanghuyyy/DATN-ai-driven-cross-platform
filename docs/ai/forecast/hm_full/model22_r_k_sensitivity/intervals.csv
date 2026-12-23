@@ -1,0 +1,12 @@
+﻿window,scheme,winner,domain,left,right,left_closed,right_closed
+last224,A,lgb22,"[0, 287/186)",0,287/186,True,False
+last224,A,tie,{287/186},287/186,287/186,True,True
+last224,A,mean7,"(287/186, inf)",287/186,inf,False,False
+last224,B,mean7,"[0, 65/9]",0,65/9,True,True
+last224,B,lgb22,"(65/9, inf)",65/9,inf,False,False
+all,A,lgb22,"[0, 810/581)",0,810/581,True,False
+all,A,tie,{810/581},810/581,810/581,True,True
+all,A,mean7,"(810/581, inf)",810/581,inf,False,False
+all,B,mean7,"[0, 6881/827)",0,6881/827,True,False
+all,B,tie,{6881/827},6881/827,6881/827,True,True
+all,B,lgb22,"(6881/827, inf)",6881/827,inf,False,False

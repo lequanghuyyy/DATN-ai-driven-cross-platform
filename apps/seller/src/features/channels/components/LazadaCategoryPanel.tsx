@@ -101,7 +101,8 @@ export function LazadaCategoryPanel({ channelId, productName, coreCategory, sele
     setAttributesError('');
     try {
       const result = await getLazadaCategoryAttributes(channelId, Number(categoryId));
-      const values = Array.isArray(result.data) ? result.data : [];
+      const values = (Array.isArray(result.data) ? result.data : []).map((attribute) =>
+        attribute.name === 'size_chart' ? { ...attribute, sizeCharts: result.size_charts } : attribute);
       attributeCache.current.set(cacheKey(categoryId), values);
       if (seq === requestSeq.current) {
         setAttributes(values);

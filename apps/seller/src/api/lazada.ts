@@ -10,15 +10,18 @@ export type LazadaConnection = {
   capabilities?: Record<string, boolean>;
 };
 export type LazadaStatus = {
+  managed_warehouse?: string;
   enabled: boolean; configured: boolean; country: string;
   write_enabled: boolean; product_write_enabled: boolean; inventory_write_enabled: boolean; order_write_enabled: boolean;
   connection: LazadaConnection | null;
 };
-export type LazadaSKU = { SkuId?: number | string; SellerSku?: string; Status?: string; price?: number | string; quantity?: number; Available?: number; sellableQuantity?: number };
+export type LazadaSKU = { SkuId?: number | string; SellerSku?: string; Status?: string; price?: number | string; quantity?: number; Available?: number; sellableQuantity?: number;
+  multiWarehouseInventories?: { warehouseCode: string; sellableQuantity?: number | string }[] };
 export type LazadaProduct = { item_id: number | string; status?: string; attributes?: { name?: string }; skus?: LazadaSKU[] };
 export type LazadaCatalog = { data: { products?: LazadaProduct[]; total_products?: number }; offset: number; limit: number; source: 'lazada_live' };
 export type LazadaCategory = { category_id: number; name: string; leaf: boolean; children?: LazadaCategory[] };
-export type LazadaCategoryAttribute = { name: string; label?: string; input_type: string; attribute_type: 'normal' | 'sku'; is_mandatory: number | string | boolean; is_sale_prop?: number | string | boolean; options?: Array<{ name?: string; en_name?: string }> };
+export type LazadaSizeChart = { sizeChartId: string; sizeChartName: string };
+export type LazadaCategoryAttribute = { sizeCharts?: LazadaSizeChart[]; name: string; label?: string; input_type: string; attribute_type: 'normal' | 'sku'; is_mandatory: number | string | boolean; is_sale_prop?: number | string | boolean; options?: Array<{ name?: string; en_name?: string }> };
 export type LazadaMappingCandidate = { product_id: string; sku_id: string; seller_sku: string; core_product_id?: string; core_variant_id?: string; remote_status: string; status: string; reason?: string };
 export type LazadaMappingReport = { fingerprint: string; products: number; skus: number; eligible: number; imported: number; issues: LazadaMappingCandidate[]; candidates: LazadaMappingCandidate[] };
 export type LazadaOrderReceipt = {
@@ -118,7 +121,7 @@ export const verifyLazada = (channelId: string) => request<{ status: string }>(`
 export const disconnectLazada = (channelId: string) => request<{ status: string }>(`/api/v1/channels/${encodeURIComponent(channelId)}/lazada/disconnect`, 'POST');
 export const getLazadaCatalog = (channelId: string, offset = 0, signal?: AbortSignal) => request<LazadaCatalog>(`/api/v1/channels/${encodeURIComponent(channelId)}/lazada/products?offset=${offset}&limit=50`, 'GET', signal);
 export const getLazadaCategories = (channelId: string, signal?: AbortSignal) => request<{ data: LazadaCategory[]; source: 'lazada_live' }>(`/api/v1/channels/${encodeURIComponent(channelId)}/lazada/categories`, 'GET', signal);
-export const getLazadaCategoryAttributes = (channelId: string, categoryId: number, signal?: AbortSignal) => request<{ data: LazadaCategoryAttribute[]; source: 'lazada_live' }>(`/api/v1/channels/${encodeURIComponent(channelId)}/lazada/categories/${categoryId}/attributes`, 'GET', signal);
+export const getLazadaCategoryAttributes = (channelId: string, categoryId: number, signal?: AbortSignal) => request<{ data: LazadaCategoryAttribute[]; size_charts?: LazadaSizeChart[]; source: 'lazada_live' }>(`/api/v1/channels/${encodeURIComponent(channelId)}/lazada/categories/${categoryId}/attributes`, 'GET', signal);
 export const getLazadaCategorySuggestions = (channelId: string, productId: string) => request<{ data: { categorySuggestions?: Array<{ categoryId: number; categoryName?: string; categoryPath?: string }> }; source: 'lazada_live' }>(`/api/v1/channels/${encodeURIComponent(channelId)}/lazada/products/${encodeURIComponent(productId)}/category-suggestions`);
 export const getLazadaBrands = (channelId: string, startRow: number) => request<{ data: LazadaBrand[] | { module?: LazadaBrand[]; brands?: LazadaBrand[]; brand_list?: LazadaBrand[]; total_record?: number }; source: 'lazada_live' }>(`/api/v1/channels/${encodeURIComponent(channelId)}/lazada/brands?start_row=${startRow}`);
 export const getLazadaSpecification = (channelId: string, productId: string) => request<LazadaSpecificationState>(`/api/v1/channels/${encodeURIComponent(channelId)}/lazada/products/${encodeURIComponent(productId)}/specification`);
@@ -197,7 +200,7 @@ export const getLazadaPublicationHistory = (channelId: string, productId: string
 export const publishLazadaProduct = (
   channelId: string,
   productId: string,
-  input: { operation?: 'create' | 'update'; expected_product_version?: number; expected_metadata_version?: number } = {},
+  input: { operation?: 'create' | 'update' | 'deactivate' | 'reactivate'; confirm?: boolean; expected_product_version?: number; expected_metadata_version?: number } = {},
   idempotencyKey: string,
 ) => publishRequest<LazadaPublishResult>(
   `/api/v1/channels/${encodeURIComponent(channelId)}/lazada/products/${encodeURIComponent(productId)}/publish`,

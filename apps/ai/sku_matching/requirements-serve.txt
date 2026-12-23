@@ -1,0 +1,7 @@
+# Numeric/model versions must also match the frozen M2 registry runtime.
+-r requirements-pairs.txt
+fastapi==0.141.1
+pydantic==2.13.4
+httpx==0.28.1
+uvicorn==0.51.0
+psutil==6.1.0

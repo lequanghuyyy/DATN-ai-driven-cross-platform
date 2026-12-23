@@ -20,7 +20,7 @@ func listChannel(t *testing.T, d *testdb.Database, code string) string {
 	id := channel(t, d, code)
 	_, err := d.Pool.Exec(context.Background(), `
 INSERT INTO channel_listings (channel_id, variant_id, external_sku, listed, allocation_state)
-SELECT $1::uuid, pv.id, pv.sku || '-' || $2::text, true, 'participating' FROM product_variants pv WHERE pv.sku = $3`, id, code, allocSKU)
+SELECT $1::uuid, pv.id, pv.sku, true, 'participating' FROM product_variants pv WHERE pv.sku = $2`, id, allocSKU)
 	if err != nil {
 		t.Fatal(err)
 	}

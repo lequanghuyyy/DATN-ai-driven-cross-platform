@@ -27,7 +27,6 @@ function attributesOf(value: string): Record<string, string> | null {
 export function CreateProductPanel({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
   const [form, setForm] = useState<Form>(emptyForm);
   const [groups, setGroups] = useState<ColorGroup[]>(() => [newGroup()]);
-  const [commonImages, setCommonImages] = useState<DraftProductImage[]>([]);
   const [preparing, setPreparing] = useState<Set<string>>(() => new Set());
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState(false);
@@ -39,7 +38,7 @@ export function CreateProductPanel({ onClose, onCreated }: { onClose: () => void
   const uploaded = useRef(new Set<string>());
   const imageVersions = useRef(new Map<string, number>());
   const imagesRef = useRef<DraftProductImage[]>([]);
-  imagesRef.current = [...commonImages, ...groups.flatMap((group) => group.images)];
+  imagesRef.current = groups.flatMap((group) => group.images);
   useEffect(() => () => imagesRef.current.forEach((image) => URL.revokeObjectURL(image.url)), []);
   const formRef = useRef({ form, groups }); formRef.current = { form, groups };
   const locked = busy || created || preparing.size > 0;
@@ -101,7 +100,7 @@ export function CreateProductPanel({ onClose, onCreated }: { onClose: () => void
           if (row.barcode && !/^\d{8,14}$/.test(row.barcode)) { setError(`Barcode của ${sku} cần từ 8 đến 14 chữ số.`); return; }
           const length = row.length || form.length, width = row.width || form.width, height = row.height || form.height;
           if (![length, width, height].every(validMeasure)) { setError(`Kích thước đóng gói của ${sku} cần là số dương, tối đa 2 chữ số thập phân.`); return; }
-          variants.push({ sku, color: group.color, color_description: productColorLabel(group.color), size, price_minor: Number(price), ...(row.barcode ? { barcode: row.barcode } : {}), package: { weight_kg: String(Number(row.weight) / 1000), ...(length ? { length_cm: length } : {}), ...(width ? { width_cm: width } : {}), ...(height ? { height_cm: height } : {}) }, ...((commonImages.length || group.images.length) ? { awaiting_image: true } : {}) });
+          variants.push({ sku, color: group.color, color_description: productColorLabel(group.color), size, price_minor: Number(price), ...(row.barcode ? { barcode: row.barcode } : {}), package: { weight_kg: String(Number(row.weight) / 1000), ...(length ? { length_cm: length } : {}), ...(width ? { width_cm: width } : {}), ...(height ? { height_cm: height } : {}) }, ...(group.images.length ? { awaiting_image: true } : {}) });
         }
       }
       if (imagesRef.current.length > 100 || imagesRef.current.reduce((total, image) => total + image.file.size, 0) > 50 * 1024 * 1024) { setError('Mỗi sản phẩm chọn tối đa 100 ảnh, tổng dung lượng sau tối ưu tối đa 50 MB. Hãy bỏ bớt ảnh.'); return; }
@@ -116,7 +115,7 @@ export function CreateProductPanel({ onClose, onCreated }: { onClose: () => void
         productRef.current = await createProduct(JSON.parse(attempt.current!.payload) as CreateProductInput, attempt.current!.key);
         setCreated(true);
       }
-      const queue = [...commonImages.map((image) => ({ image, color: undefined as string | undefined })), ...groups.flatMap((group) => group.images.map((image) => ({ image, color: group.color })))];
+      const queue = groups.flatMap((group) => group.images.map((image) => ({ image, color: group.color })));
       if (!queue.length) { finish(); return; }
       let media = await listProductMedia(productRef.current.id);
       for (const [index, item] of queue.entries()) {
@@ -150,7 +149,6 @@ export function CreateProductPanel({ onClose, onCreated }: { onClose: () => void
       <Input label="Mô tả ngắn" maxLength={500} {...field('shortDescription')} />
       <div className="sm:col-span-2">{created ? <p className="whitespace-pre-wrap text-body-sm text-graphite">{form.description}</p> : <AiDescriptionField id="product-description" label="Mô tả sản phẩm" value={form.description} onChange={(description) => setForm((current) => ({ ...current, description }))} buildRequest={buildContentRequest} apply={applyContent} />}</div>
     </div>
-    <section className="grid gap-3 border-t border-outline-variant/60 pt-5"><div><h3 className="font-display text-lg font-bold">Ảnh chung sản phẩm</h3><p className="mt-1 text-caption text-graphite">Dùng cho ảnh tổng quan, bảng size hoặc hướng dẫn. SKU chưa có ảnh màu sẽ dùng ảnh chung.</p></div><ProductImagePicker label="Bộ ảnh chung" images={commonImages} onChange={setCommonImages} disabled={locked} onPreparingChange={(value) => preparation('common', value)} /></section>
     <details className="rounded-control border border-outline-variant/60 p-4"><summary className="cursor-pointer font-body text-body-sm font-semibold">Thông tin nâng cao và kích thước đóng gói chung</summary><div className="mt-4 grid gap-3 sm:grid-cols-3"><Input label="Dài gói hàng mặc định (cm)" inputMode="decimal" {...field('length')} /><Input label="Rộng gói hàng mặc định (cm)" inputMode="decimal" {...field('width')} /><Input label="Cao gói hàng mặc định (cm)" inputMode="decimal" {...field('height')} /><label className="grid gap-2 text-body-sm sm:col-span-3">Thuộc tính bổ sung (JSON)<textarea disabled={locked} value={form.attributes} onChange={(event) => setForm((current) => ({ ...current, attributes: event.target.value }))} className="rounded-control border border-outline-variant p-3 font-mono text-caption" rows={3} /></label></div><p className="mt-2 text-caption text-graphite">Kích thước dùng cho các SKU chưa nhập kích thước riêng. Trọng lượng được khai báo theo từng size bên dưới.</p></details>
     <section className="grid min-w-0 gap-4 border-t border-outline-variant/60 pt-5" aria-label="Màu sắc và size">
       <header className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-display text-lg font-bold">Màu sắc và size</h3><p className="mt-1 text-caption text-graphite">{groups.length} nhóm màu · {rowCount} SKU. Mỗi nhóm dùng chung bộ ảnh màu.</p></div><Button variant="secondary" disabled={locked} onClick={() => setGroups((current) => [...current, newGroup()])}>+ Thêm màu</Button></header>

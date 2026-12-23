@@ -23,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 // ErrInvalidEvent is returned for an event that could not be written and should never have
@@ -94,8 +95,11 @@ type Event struct {
 // allocation. It carries the current Core snapshot for the Sync Center, but its independent
 // revision—not Version—determines whether allocation has processed the change.
 type MembershipChange struct {
+	// Published is only set by a verified publish, never by imports or mapping repairs.
+	Published     bool
 	ChannelID     string
 	VariantID     string
+	ListingID     string // Optional exact listing; callers invalidating mappings set this before changing it.
 	SKU           string
 	Operation     string
 	Source        string
@@ -115,6 +119,9 @@ func RecordMembershipChange(ctx context.Context, q membershipEventQuerier, chang
 	if q == nil || change.ChannelID == "" || change.VariantID == "" || change.SKU == "" ||
 		(change.Operation != OpListed && change.Operation != OpDelisted) || !validMembershipSource(change.Source) {
 		return ErrInvalidEvent
+	}
+	if err := writegate.Check(ctx, q, writegate.Target{ChannelID: change.ChannelID, VariantID: change.VariantID, ListingID: change.ListingID}); err != nil {
+		return err
 	}
 	if _, err := q.Exec(ctx, `INSERT INTO variant_allocation_state(variant_id)
 		VALUES($1::uuid) ON CONFLICT(variant_id) DO NOTHING`, change.VariantID); err != nil {
@@ -138,6 +145,42 @@ func RecordMembershipChange(ctx context.Context, q membershipEventQuerier, chang
 			return err
 		}
 	}
+	var retireDemo bool
+	if change.Published && change.Operation == OpListed {
+		// Locking the variant above serializes two channels published at once.
+		// Draft creation and mapping changes never reach this branch.
+		if err := q.QueryRow(ctx, `SELECT legacy_hm_first_publication($1,$2)
+			AND EXISTS (SELECT FROM channel_listings l JOIN channels c ON c.id=l.channel_id
+				WHERE l.variant_id=$1 AND l.channel_id=$2 AND l.listed AND l.allocation_state='joining'
+				AND c.environment<>'simulated')`, change.VariantID, change.ChannelID).Scan(&retireDemo); err != nil {
+			return err
+		}
+	}
+	if change.Published && change.Operation == OpListed && currentRevision == 0 {
+		if _, err := q.Exec(ctx, `UPDATE variant_allocation_state SET stock_mode='shared'
+            WHERE variant_id=$1::uuid AND (first_publication_shared($1::uuid,$2::uuid) OR $3::boolean)
+            AND EXISTS (SELECT FROM channel_listings WHERE variant_id=$1::uuid AND channel_id=$2::uuid
+                AND listed AND allocation_state='joining')
+            AND NOT EXISTS (
+                SELECT FROM channel_publication_workflows w
+                JOIN product_variants v ON v.product_id=w.product_id AND v.id=$1::uuid
+                JOIN channel_publication_workflow_channels c ON c.workflow_id=w.id AND c.channel_id=$2::uuid
+                LEFT JOIN channel_publication_workflow_variants selected ON selected.workflow_id=w.id AND selected.variant_id=v.id
+                WHERE w.state IN ('queued','preparing','publishing','allocating')
+                AND selected.confirmed_policy_type IS DISTINCT FROM 'shared')`, change.VariantID, change.ChannelID, retireDemo); err != nil {
+			return err
+		}
+	}
+	if retireDemo {
+		// Keep listing IDs, simulator observations and orders for research.
+		if _, err := q.Exec(ctx, `UPDATE channel_listings l SET listed=false,allocation_state='excluded',
+			target_quantity=NULL,target_at=NULL,pushed_quantity=NULL,reported_quantity=NULL,
+			pushed_on_hand=NULL,reported_on_hand=NULL,updated_at=clock_timestamp()
+			FROM channels c WHERE l.channel_id=c.id AND l.variant_id=$1 AND c.environment='simulated'
+				AND c.code IN ('hm-demo-a','hm-demo-b') AND l.listed`, change.VariantID); err != nil {
+			return err
+		}
+	}
 	var revision int64
 	if err := q.QueryRow(ctx, `UPDATE variant_allocation_state
 		SET membership_revision=membership_revision+1,updated_at=clock_timestamp()
@@ -156,6 +199,15 @@ func RecordMembershipChange(ctx context.Context, q membershipEventQuerier, chang
 		AvailableToSell: onHand - reserved - safetyBuffer})
 	if err != nil {
 		return err
+	}
+	if change.Published && change.Operation == OpListed {
+		if _, err := q.Exec(ctx, `INSERT INTO verified_stock_publications(variant_id,first_channel_id,core_version)
+			SELECT l.variant_id,l.channel_id,$3 FROM channel_listings l JOIN channels c ON c.id=l.channel_id
+			WHERE l.variant_id=$1 AND l.channel_id=$2 AND l.listed AND l.allocation_state='joining'
+				AND c.environment<>'simulated' AND c.status='connected'
+			ON CONFLICT(variant_id) DO NOTHING`, change.VariantID, change.ChannelID, version); err != nil {
+			return err
+		}
 	}
 	_, err = q.Exec(ctx, `INSERT INTO sync_events
 		(channel_id,variant_id,sku,operation,source,before,after,version,correlation_id,membership_revision)

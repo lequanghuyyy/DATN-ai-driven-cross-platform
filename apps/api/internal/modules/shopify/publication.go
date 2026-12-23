@@ -46,7 +46,7 @@ const publishProductMutation = `mutation OctoFlowPublishProduct($id: ID!, $publi
 const unpublishProductMutation = `mutation OctoFlowUnpublishProduct($id: ID!, $publicationId: ID!) {
   publishableUnpublish(id: $id, input: {publicationId: $publicationId}) {
     publishable { ... on Product { id } }
-    userErrors { code field }
+    userErrors { field message }
   }
 }`
 
@@ -190,9 +190,7 @@ func (c *APIClient) UnpublishProduct(ctx context.Context, productID, publication
 			Publishable *struct {
 				ID string `json:"id"`
 			} `json:"publishable"`
-			UserErrors []struct {
-				Code string `json:"code"`
-			} `json:"userErrors"`
+			UserErrors []struct{} `json:"userErrors"`
 		} `json:"publishableUnpublish"`
 	}
 	if err := c.mutation(ctx, unpublishProductMutation, map[string]any{"id": productID, "publicationId": publicationID}, false, &response); err != nil {

@@ -2,8 +2,10 @@ package publicationworkflows
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/hmcatalog"
 	"net"
 	"net/url"
 	"sort"
@@ -86,6 +88,7 @@ func (s *Service) Preview(ctx context.Context, productID string, input PreviewIn
 		selectedChannels[selection.ChannelID] = true
 		channels = append(channels, selection)
 	}
+	sort.Slice(channels, func(i, j int) bool { return channels[i].ChannelID < channels[j].ChannelID })
 	input.Channels = channels
 
 	preview := Preview{ProductID: productID, ProductVersion: input.ExpectedProductVersion,
@@ -121,6 +124,13 @@ func (s *Service) Preview(ctx context.Context, productID string, input PreviewIn
 		if !ownedVariants[variantID] {
 			return Preview{}, ErrInvalid
 		}
+	}
+	issue, err := hmcatalog.Check(ctx, s.pool, productID)
+	if err != nil {
+		return Preview{}, err
+	}
+	if issue.Code != "" {
+		preview.Blockers = append(preview.Blockers, Blocker{Code: issue.Code, Message: issue.Message, VariantID: issue.VariantID})
 	}
 	preview.Variants, preview.Blockers = mergeVariantPreview(preview.Blockers, variants, selectedVariants)
 
@@ -200,6 +210,11 @@ func (s *Service) Preview(ctx context.Context, productID string, input PreviewIn
 			preview.CanStart = false
 		}
 	}
+	snapshot, err := json.Marshal(preview.Allocations)
+	if err != nil {
+		return Preview{}, err
+	}
+	preview.AllocationSnapshot = hashText(string(snapshot))
 	return preview, nil
 }
 
@@ -297,6 +312,15 @@ func (s *Service) loadPreviewChannels(ctx context.Context, productID string, pro
 		if channel.status != "connected" {
 			add("CHANNEL_NOT_CONNECTED", "Kênh chưa kết nối hoặc chưa được xác minh.")
 		}
+		if channel.code == "shopify" || channel.code == "woocommerce" || channel.code == "lazada" || channel.code == "tiki" {
+			var allowed bool
+			if err := s.pool.QueryRow(ctx, `SELECT onboarding_product_write_allowed($1::uuid,$2::uuid) OR onboarding_first_draft($1,$2)`, channel.id, productID).Scan(&allowed); err != nil {
+				return nil, nil, err
+			}
+			if !allowed {
+				add("ONBOARDING_WRITE_BLOCKED", "Kênh chưa cho phép ghi tất cả SKU của sản phẩm. Kiểm tra phê duyệt liên kết trong AI03.")
+			}
+		}
 		switch channel.code {
 		case "tiki":
 			add("TIKI_ASYNC_APPROVAL_REQUIRED", "Tạo và theo dõi yêu cầu Tiki trong wizard chung; sau khi duyệt, xác nhận bật bán rồi áp dụng phân bổ đa kênh.")
@@ -320,6 +344,9 @@ func (s *Service) loadPreviewChannels(ctx context.Context, productID string, pro
 				}
 			}
 		case "shopify":
+			if !s.shopify.ShopifyPublishingEnabled() {
+				add("SHOPIFY_PUBLICATION_WRITE_DISABLED", "Máy chủ đang tắt quyền tạo nháp, đăng bán hoặc chuẩn bị tồn Shopify.")
+			}
 			preview.ConnectionVerified = channel.shopifyConnection && channel.environment == "sandbox"
 			if !preview.ConnectionVerified {
 				add("SHOPIFY_CONNECTION_NOT_VERIFIED", "Chưa xác minh cửa hàng Shopify thử nghiệm.")
@@ -348,11 +375,11 @@ func (s *Service) loadPreviewChannels(ctx context.Context, productID string, pro
 				add("EBAY_SPEC_INCOMPLETE", "Thông tin bắt buộc của eBay chưa đầy đủ. "+err.Error())
 			}
 		case "woocommerce":
-			lifecycleReady := s.woo != nil && s.woo.Config.Enabled && s.woo.Config.ProductWriteEnabled &&
+			lifecycleReady := s.woo != nil && s.woo.Config.Enabled && s.woo.Config.ProductWriteEnabled && s.woo.Config.InventoryWriteEnabled &&
 				s.woo.Config.AppEnvironment != "production"
 			preview.ConnectionVerified = lifecycleReady && channel.wooConnection == "connected" && channel.wooEnvironment == "development"
 			if !preview.ConnectionVerified {
-				add("WOOCOMMERCE_CONNECTION_NOT_VERIFIED", "Cửa hàng WooCommerce chưa kết nối, chưa bật ghi sản phẩm, hoặc chưa được xác minh.")
+				add("WOOCOMMERCE_CONNECTION_NOT_VERIFIED", "Cửa hàng WooCommerce chưa kết nối, chưa bật ghi sản phẩm và tồn kho, hoặc chưa được xác minh.")
 			}
 		default:
 			add("CHANNEL_OPERATION_UNSUPPORTED", "Kênh này chưa hỗ trợ đăng sản phẩm theo quy trình nhiều kênh.")
@@ -430,7 +457,10 @@ func (s *Service) loadVariantListings(ctx context.Context, variantID string) ([]
 		COALESCE(l.listed,false),COALESCE(l.allocation_state,'excluded'),COALESCE(l.quantity_basis,''),
 		COALESCE(l.external_product_id,''),COALESCE(l.external_offer_id,''),COALESCE(l.external_listing_id,''),
 		(l.external_verified_at IS NOT NULL),COALESCE(c.status,'')='connected',l.target_quantity
-		FROM channel_listings l JOIN channels c ON c.id=l.channel_id WHERE l.variant_id=$1::uuid ORDER BY c.code,l.id`, variantID)
+		FROM channel_listings l JOIN channels c ON c.id=l.channel_id WHERE l.variant_id=$1::uuid
+		AND NOT (c.environment='simulated' AND c.code IN ('hm-demo-a','hm-demo-b')
+			AND legacy_hm_first_publication(l.variant_id,NULL))
+		ORDER BY c.code,l.id`, variantID)
 	if err != nil {
 		return nil, err
 	}
@@ -444,7 +474,7 @@ func (s *Service) loadVariantListings(ctx context.Context, variantID string) ([]
 			&item.verified, &item.channelReady, &item.target); err != nil {
 			return nil, err
 		}
-		item.participating = item.listed || item.allocationState == "participating" || item.allocationState == "joining" || item.allocationState == "leaving"
+		item.participating = item.listed && item.allocationState == "participating"
 		item.hasExternalID = item.externalProduct != "" || item.externalOffer != "" || item.externalListing != ""
 		listings = append(listings, item)
 	}
@@ -468,6 +498,11 @@ func (s *Service) previewVariantAllocation(ctx context.Context, variant previewV
 	}
 	byChannel := make(map[string]previewListing, len(listings))
 	for _, listing := range listings {
+		// A different pending join or withdrawal is not a confirmed participant.
+		// Let it settle before taking a new snapshot.
+		if listing.allocationState == "joining" || listing.allocationState == "leaving" {
+			allocation.Issues = appendUnique(allocation.Issues, "ALLOCATION_MEMBERSHIP_PENDING")
+		}
 		byChannel[listing.channelID] = listing
 	}
 	selected := make(map[string]bool, len(selections))
@@ -550,13 +585,24 @@ func (s *Service) previewVariantAllocation(ctx context.Context, variant previewV
 		allocation.Items = items
 		return allocation, nil
 	}
-	allocation.Weights = policy.Weights()
-	if len(allocation.Weights) > 0 {
-		allocation.PolicyType = "weighted"
-	} else {
-		allocation.PolicyType = "equal"
+	if validBalance {
+		var version int64
+		err = s.pool.QueryRow(ctx, `SELECT core_version,pos_revision,default_shared,available_online
+            FROM variant_publication_stock WHERE variant_id=$1::uuid`, variant.id).Scan(
+			&version, &allocation.POSRevision, &allocation.DefaultShared, &allocation.AvailableOnline)
+		if err != nil {
+			return VariantAllocation{}, err
+		}
+		if version != variant.coreVersion {
+			return VariantAllocation{}, ErrConflict
+		}
+		if allocation.DefaultShared {
+			policy = policy.WithShared(true)
+		}
 	}
-	targets, err := policy.Allocate(allocation.AvailableToSell, participants)
+	allocation.Weights = policy.Weights()
+	allocation.PolicyType = policy.Type()
+	targets, err := policy.Allocate(allocation.AvailableOnline, participants)
 	if err != nil {
 		if errors.Is(err, syncing.ErrValidation) {
 			allocation.Issues = appendUnique(allocation.Issues, "ALLOCATION_TARGET_UNAVAILABLE")
@@ -747,6 +793,7 @@ func allocationIssueMessage(code string) string {
 		"CORE_BALANCE_INVALID":          "Tồn kho Core không hợp lệ; không thể tính phân bổ an toàn.",
 		"CORE_VARIANT_INACTIVE":         "Mẫu mã hoặc sản phẩm đang ngừng kinh doanh.",
 		"ALLOCATION_POLICY_UNAVAILABLE": "Chưa đọc được chính sách phân bổ hiện tại.",
+		"ALLOCATION_MEMBERSHIP_PENDING": "Chờ kênh hoàn tất tham gia hoặc rút khỏi phân bổ rồi tính lại tồn.",
 		"ALLOCATION_TARGET_UNAVAILABLE": "Không thể chia tồn kho cho các listing đã chọn.",
 		"MAPPING_INVALID":               "Liên kết SKU trên kênh chưa được xác minh.",
 		"CHANNEL_UNAVAILABLE":           "Kênh đang không khả dụng.",

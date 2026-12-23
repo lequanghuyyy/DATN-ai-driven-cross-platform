@@ -94,7 +94,8 @@ const claimSyncEvents = `-- name: ClaimSyncEvents :many
 SELECT id, event_id AS event_id, channel_id, variant_id::text AS variant_id, sku, operation,
        version, after, occurred_at, correlation_id, attempts
 FROM sync_events
-WHERE state IN ('pending','failed')
+WHERE cutover_execution_id IS NULL AND state IN ('pending','failed')
+  AND NOT EXISTS (SELECT 1 FROM onboarding_cutover_variant_claims c WHERE c.variant_id=sync_events.variant_id)
   AND next_attempt_at <= clock_timestamp()
   AND (lease_until IS NULL OR lease_until < clock_timestamp())
   AND NOT EXISTS (SELECT 1 FROM allocation_plans p WHERE p.variant_id=sync_events.variant_id

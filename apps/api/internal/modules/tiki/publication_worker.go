@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/listingidentity"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -11,6 +12,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 type PublicationWorker struct {
@@ -58,6 +61,26 @@ func (w *PublicationWorker) Step(ctx context.Context) (bool, error) {
 	}
 	if err != nil {
 		return false, err
+	}
+	ctx = writegate.Bind(ctx, w.Repo.pool, writegate.Target{ChannelID: channel, ProductID: product})
+	var bindErr error
+	ctx, bindErr = writegate.BindDraft(ctx, id)
+	if bindErr != nil {
+		return true, bindErr
+	}
+	if e := listingidentity.CatalogRewriteAllowed(ctx, w.Repo.pool, channel, product); e != nil {
+		if !errors.Is(e, listingidentity.ErrUnverified) {
+			return true, e
+		}
+		_, saveErr := conn.Exec(ctx, `UPDATE tiki_publication_deliveries SET state=CASE WHEN state='queued' THEN 'failed' ELSE 'unknown' END,safe_error_code='IMPORTED_ALIAS_CATALOG_REWRITE_BLOCKED',next_poll_at=clock_timestamp()+interval '1 hour',updated_at=clock_timestamp() WHERE request_id=$1::uuid`, id)
+		return true, errors.Join(e, saveErr)
+	}
+	if err := writegate.CheckContext(ctx); err != nil {
+		if !writegate.IsBlocked(err) {
+			return true, err
+		}
+		_, saveErr := conn.Exec(ctx, `UPDATE tiki_publication_deliveries SET state=CASE WHEN state='queued' THEN 'failed' ELSE 'unknown' END,safe_error_code='ONBOARDING_WRITE_BLOCKED',next_poll_at=clock_timestamp()+interval '1 hour',updated_at=clock_timestamp() WHERE request_id=$1::uuid`, id)
+		return true, errors.Join(err, saveErr)
 	}
 	var locked bool
 	if err = conn.QueryRow(ctx, `SELECT pg_try_advisory_lock(hashtextextended($1,118))`, "tiki-publication:"+id).Scan(&locked); err != nil || !locked {
@@ -171,11 +194,16 @@ func (w *PublicationWorker) Step(ctx context.Context) (bool, error) {
 				}
 			}
 			for _, identity := range ordered {
-				_, err = tx.Exec(ctx, `UPDATE channel_listings l SET listed=$3::boolean,reported_quantity=CASE WHEN $3::boolean THEN 0 ELSE NULL END,reported_at=clock_timestamp(),
+				joining := active == 1 && w.Repo.cfg.InventoryWriteEnabled
+				var variantID, sku string
+				err = tx.QueryRow(ctx, `UPDATE channel_listings l SET allocation_state=CASE WHEN $5 THEN 'joining' ELSE allocation_state END,listed=$3::boolean,reported_quantity=CASE WHEN $3::boolean THEN 0 ELSE NULL END,reported_at=clock_timestamp(),
  pushed_quantity=CASE WHEN $3::boolean THEN pushed_quantity ELSE NULL END,pushed_on_hand=CASE WHEN $3::boolean THEN pushed_on_hand ELSE NULL END,
  reported_on_hand=CASE WHEN $3::boolean THEN reported_on_hand ELSE NULL END,target_quantity=CASE WHEN $3::boolean THEN target_quantity ELSE NULL END,updated_at=clock_timestamp()
-    FROM product_variants v WHERE l.variant_id=v.id AND l.channel_id=$1::uuid AND v.product_id=$2::uuid AND l.external_product_id=$4;
-   `, channel, product, active == 1, identity.ProductID)
+    FROM product_variants v WHERE l.variant_id=v.id AND l.channel_id=$1::uuid AND v.product_id=$2::uuid AND l.external_product_id=$4
+    RETURNING l.variant_id::text,v.sku`, channel, product, active == 1, identity.ProductID, joining).Scan(&variantID, &sku)
+				if err == nil && joining {
+					err = outbox.RecordMembershipChange(ctx, tx, outbox.MembershipChange{Published: true, ChannelID: channel, VariantID: variantID, SKU: sku, Operation: outbox.OpListed, Source: outbox.SourceChannel, CorrelationID: id})
+				}
 				if err != nil {
 					return err
 				}
@@ -288,10 +316,16 @@ func (w *PublicationWorker) Step(ctx context.Context) (bool, error) {
 				}
 				verified = append(verified, p)
 			}
+			if err = writegate.BeginVerification(ctx, tx); err != nil {
+				return err
+			}
 			for _, p := range verified {
 				if err = w.Repo.attachCreatedProduct(ctx, tx, channel, product, p, payload.Spec.WarehouseIDs[0], generation); err != nil {
 					return err
 				}
+			}
+			if err = writegate.FinishVerification(ctx, tx); err != nil {
+				return err
 			}
 			payload.RemoteVariants = ordered
 			metadata, _ := json.Marshal(map[string]any{"remote_variants": ordered})

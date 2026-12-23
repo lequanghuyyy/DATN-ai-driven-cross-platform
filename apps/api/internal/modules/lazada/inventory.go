@@ -16,11 +16,12 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/listingidentity"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 // InventoryAdapter reads Lazada's independently reported sellable quantity and writes only
-// after the seller enables the dedicated inventory-write gate. A single-SKU, single-warehouse
-// mapping is required before an adjustment can be sent.
+// after the seller enables the inventory-write gate and one stock source is verified.
 type InventoryAdapter struct {
 	Config config.LazadaConfig
 	Pool   *pgxpool.Pool
@@ -28,7 +29,16 @@ type InventoryAdapter struct {
 	Client *Client
 }
 
+const dropshippingCode = "dropshipping"
+
+func managesDropshipping(cfg config.LazadaConfig, channelID string, accessOnly bool) bool {
+	return accessOnly && channelID != "" && cfg.TestDropshippingChannelID == channelID
+}
+
 type inventoryListing struct {
+	ManagedDropshipping                                   bool
+	MappingRevision                                       string
+	IdentityVerified                                      bool
 	ListingID, ChannelID, VariantID, CoreSKU, ExternalSKU string
 	ItemID, SKUID, AllocationState, QuantityBasis         string
 	Listed, Verified, VariantActive, ProductActive        bool
@@ -69,6 +79,7 @@ func (a *InventoryAdapter) RepairEnabled(ctx context.Context, channelID string) 
 
 func (a *InventoryAdapter) loadListing(ctx context.Context, listingID string) (inventoryListing, error) {
 	var state inventoryListing
+	var accessOnly bool
 	err := a.Pool.QueryRow(ctx, `SELECT l.id::text,l.channel_id::text,l.variant_id::text,v.sku,l.external_sku,
 		COALESCE(l.external_product_id,''),COALESCE(l.external_variant_id,''),COALESCE(l.allocation_state,'excluded'),COALESCE(l.quantity_basis,''),
 		l.listed,(l.external_verified_at IS NOT NULL),v.is_active,(p.status='active'),
@@ -79,7 +90,7 @@ func (a *InventoryAdapter) loadListing(ctx context.Context, listingID string) (i
 			AND plan.status='applying' AND plan.core_version=b.version ORDER BY plan.started_at DESC LIMIT 1),s.current_revision,0),
 		COALESCE((SELECT plan.core_version FROM allocation_plans plan WHERE plan.variant_id=l.variant_id
 			AND plan.status='applying' AND plan.core_version=b.version ORDER BY plan.started_at DESC LIMIT 1),s.core_version,0),
-		l.reported_quantity,l.reported_at
+		l.reported_quantity,l.reported_at,(lc.access_token_expires_at IS NULL AND lc.refresh_token_expires_at IS NULL AND lc.refresh_token_ciphertext IS NULL)
 		FROM channel_listings l JOIN channels c ON c.id=l.channel_id JOIN lazada_connections lc ON lc.channel_id=c.id
 		JOIN product_variants v ON v.id=l.variant_id JOIN products p ON p.id=v.product_id
 		JOIN inventory_balances b ON b.variant_id=v.id LEFT JOIN variant_allocation_state s ON s.variant_id=v.id
@@ -89,16 +100,25 @@ func (a *InventoryAdapter) loadListing(ctx context.Context, listingID string) (i
 			&state.ItemID, &state.SKUID, &state.AllocationState, &state.QuantityBasis, &state.Listed, &state.Verified,
 			&state.VariantActive, &state.ProductActive, &state.Version, &state.OnHand, &state.Reserved, &state.SafetyBuffer, &state.ATS,
 			&state.PushedVersion, &state.TargetVersion, &state.TargetQuantity, &state.TargetAllocationRevision,
-			&state.CurrentAllocationRevision, &state.AllocationCoreVersion, &state.ReportedQuantity, &state.ReportedAt)
+			&state.CurrentAllocationRevision, &state.AllocationCoreVersion, &state.ReportedQuantity, &state.ReportedAt, &accessOnly)
+	state.ManagedDropshipping = managesDropshipping(a.Config, state.ChannelID, accessOnly)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return inventoryListing{}, &syncing.RefusedError{Channel: "lazada", Reason: "MAPPING_UNVERIFIED"}
+	}
+	if err == nil {
+		relation, e := listingidentity.Resolve(ctx, a.Pool, listingidentity.Request{ChannelID: state.ChannelID, ListingID: state.ListingID, VariantID: state.VariantID, ExternalProductID: state.ItemID, ExternalVariantID: state.SKUID, ObservedSKU: state.ExternalSKU})
+		if e != nil {
+			return state, e
+		}
+		state.IdentityVerified = relation.CoreSKU == state.CoreSKU
+		state.MappingRevision = relation.Revision
 	}
 	return state, err
 }
 
 func (s inventoryListing) validReadMapping() bool {
 	return s.Listed && s.Verified && s.VariantActive && s.ProductActive &&
-		s.QuantityBasis == "ats" && s.CoreSKU != "" && s.ExternalSKU == s.CoreSKU &&
+		s.QuantityBasis == "ats" && s.CoreSKU != "" && (s.ExternalSKU == s.CoreSKU || s.IdentityVerified) &&
 		s.ItemID != "" && s.SKUID != ""
 }
 
@@ -138,24 +158,56 @@ func trimJSONQuotes(raw []byte) []byte {
 }
 
 type stockSKU struct {
-	ID          remoteID    `json:"SkuId"`
-	SellerSKU   string      `json:"SellerSku"`
-	Status      string      `json:"Status"`
-	Sellable    *stockValue `json:"sellableQuantity"`
-	SellableAlt *stockValue `json:"SellableQuantity"`
-	Quantity    *stockValue `json:"quantity"` // Physical quantity is deliberately never used as ATS.
-	FBL         []any       `json:"fblWarehouseInventories"`
-	Warehouses  []any       `json:"multiWarehouseInventories"`
-	Campaigns   []any       `json:"channelInventories"`
+	ID          remoteID         `json:"SkuId"`
+	SellerSKU   string           `json:"SellerSku"`
+	Status      string           `json:"Status"`
+	Sellable    *stockValue      `json:"sellableQuantity"`
+	SellableAlt *stockValue      `json:"SellableQuantity"`
+	Quantity    *stockValue      `json:"quantity"` // Physical quantity is deliberately never used as ATS.
+	FBL         []any            `json:"fblWarehouseInventories"`
+	Warehouses  []warehouseStock `json:"multiWarehouseInventories"`
+	Campaigns   []any            `json:"channelInventories"`
 }
 
 type warehouseStock struct {
+	Type     string      `json:"warehouseType"`
 	Code     string      `json:"warehouseCode"`
 	Sellable *stockValue `json:"sellableQuantity"`
 }
 
+// Match the warehouse code, never warehouseType (shared by multiple warehouses).
+func (sku stockSKU) dropshippingQuantity() (int64, bool) {
+	if len(sku.FBL) != 0 || len(sku.Campaigns) != 0 {
+		return 0, false
+	}
+	var found *stockValue
+	for _, wh := range sku.Warehouses {
+		if wh.Code == "" {
+			return 0, false
+		}
+		if wh.Code != dropshippingCode {
+			continue
+		}
+		if found != nil || wh.Sellable == nil || (wh.Type != "" && wh.Type != dropshippingCode) {
+			return 0, false
+		}
+		found = wh.Sellable
+	}
+	if found == nil {
+		return 0, false
+	}
+	return int64(*found), true
+}
+
 func (sku stockSKU) readableQuantity() (int64, bool) {
-	if !strings.EqualFold(sku.Status, "active") || len(sku.FBL) != 0 || len(sku.Campaigns) != 0 {
+	if !strings.EqualFold(sku.Status, "active") {
+		return 0, false
+	}
+	return sku.sellableQuantity()
+}
+
+func (sku stockSKU) sellableQuantity() (int64, bool) {
+	if len(sku.FBL) != 0 || len(sku.Campaigns) != 0 {
 		return 0, false
 	}
 	if sku.Sellable != nil && sku.SellableAlt != nil && *sku.Sellable != *sku.SellableAlt {
@@ -169,12 +221,8 @@ func (sku stockSKU) readableQuantity() (int64, bool) {
 		if len(sku.Warehouses) != 1 {
 			return 0, false
 		}
-		encoded, err := json.Marshal(sku.Warehouses[0])
-		if err != nil {
-			return 0, false
-		}
-		var warehouse warehouseStock
-		if json.Unmarshal(encoded, &warehouse) != nil || !strings.EqualFold(warehouse.Code, "dropshipping") || warehouse.Sellable == nil {
+		warehouse := sku.Warehouses[0]
+		if !strings.EqualFold(warehouse.Code, dropshippingCode) || warehouse.Sellable == nil {
 			return 0, false
 		}
 		if quantity != nil && *quantity != *warehouse.Sellable {
@@ -205,6 +253,10 @@ func (a *InventoryAdapter) readRemoteStock(ctx context.Context, state inventoryL
 	if err := a.Client.Get(ctx, "/product/item/get", token, url.Values{"item_id": {state.ItemID}}, &response); err != nil {
 		return syncing.ChannelStockSnapshot{}, err
 	}
+	return stockSnapshot(state, response)
+}
+
+func stockSnapshot(state inventoryListing, response stockResponse) (syncing.ChannelStockSnapshot, error) {
 	if string(response.Data.ID) != state.ItemID || !strings.EqualFold(response.Data.Status, "active") {
 		return syncing.ChannelStockSnapshot{}, &syncing.RefusedError{Channel: "lazada", Reason: "REMOTE_IDENTITY_MISMATCH"}
 	}
@@ -225,6 +277,10 @@ func (a *InventoryAdapter) readRemoteStock(ctx context.Context, state inventoryL
 		return syncing.ChannelStockSnapshot{}, &syncing.RefusedError{Channel: "lazada", Reason: "STOCK_MODEL_OR_IDENTITY_UNVERIFIED"}
 	}
 	quantity, ok := match.readableQuantity()
+	if state.ManagedDropshipping {
+		quantity, ok = match.dropshippingQuantity()
+		ok = ok && strings.EqualFold(match.Status, "active")
+	}
 	if !ok {
 		return syncing.ChannelStockSnapshot{}, &syncing.RefusedError{Channel: "lazada", Reason: "STOCK_MODEL_OR_QUANTITY_UNVERIFIED"}
 	}
@@ -289,6 +345,7 @@ func (a *InventoryAdapter) manuallyConfirmedStep(ctx context.Context, req syncin
 		WHERE s.id::text=$1 AND s.listing_id=$2::uuid AND s.status='in_progress'
 		AND s.target_quantity=$3 AND p.variant_id=$4::uuid AND p.allocation_revision=$5
 		AND p.status='applying' AND p.plan_kind='reallocation' AND p.publication_workflow_id IS NULL
+		AND p.preview_source='manual'
 		AND s.before_quantity=$6 AND i.reported_quantity=$6 AND i.preflight_observed_quantity=$6)`,
 		req.EventID, req.ListingID, req.Quantity, req.VariantID, req.AllocationRevision, observed).Scan(&confirmed)
 	return confirmed, err
@@ -419,28 +476,41 @@ func (a *InventoryAdapter) RecordReconciliationObservation(ctx context.Context, 
 	return nil
 }
 
+type stockAdjustment struct {
+	ID               remoteID              `json:"SkuId"`
+	SellableQuantity int64                 `json:"SellableQuantity,omitempty"`
+	Warehouses       *warehouseAdjustments `json:"MultiWarehouseInventories,omitempty"`
+}
+type warehouseAdjustments struct {
+	Items []warehouseAdjustment `json:"MultiWarehouseInventory"`
+}
+type warehouseAdjustment struct {
+	Code  string `json:"WarehouseCode"`
+	Delta int64  `json:"SellableQuantity"`
+}
+
 type adjustStockPayload struct {
 	Request struct {
 		Product struct {
 			Skus struct {
-				Sku []struct {
-					ID               remoteID `json:"SkuId"`
-					SellableQuantity int64    `json:"SellableQuantity"`
-				} `json:"Sku"`
+				Sku []stockAdjustment `json:"Sku"`
 			} `json:"Skus"`
 		} `json:"Product"`
 	} `json:"Request"`
 }
 
-func (c *Client) AdjustSellableQuantity(ctx context.Context, token, skuID string, delta int64) error {
+func (c *Client) AdjustSellableQuantity(ctx context.Context, token, skuID string, delta int64, managed bool) error {
 	if !validRemoteItemID(skuID) || delta == 0 || delta < -1_000_000_000 || delta > 1_000_000_000 {
 		return &APIError{Code: "STOCK_ADJUSTMENT_INVALID"}
 	}
+	sku := stockAdjustment{ID: remoteID(skuID)}
+	if managed {
+		sku.Warehouses = &warehouseAdjustments{Items: []warehouseAdjustment{{Code: dropshippingCode, Delta: delta}}}
+	} else {
+		sku.SellableQuantity = delta
+	}
 	var payload adjustStockPayload
-	payload.Request.Product.Skus.Sku = []struct {
-		ID               remoteID `json:"SkuId"`
-		SellableQuantity int64    `json:"SellableQuantity"`
-	}{{ID: remoteID(skuID), SellableQuantity: delta}}
+	payload.Request.Product.Skus.Sku = []stockAdjustment{sku}
 	var response struct {
 		Data json.RawMessage `json:"data"`
 	}
@@ -448,6 +518,9 @@ func (c *Client) AdjustSellableQuantity(ctx context.Context, token, skuID string
 }
 
 func (a *InventoryAdapter) Push(ctx context.Context, req syncing.PushRequest) (syncing.PushResult, error) {
+	if a != nil {
+		ctx = writegate.Bind(ctx, a.Pool, writegate.Target{ChannelID: req.ChannelID, ListingID: req.ListingID, VariantID: req.VariantID})
+	}
 	result := syncing.PushResult{EvidenceAvailable: true}
 	if !a.RepairEnabled(ctx, req.ChannelID) {
 		result.VerificationStatus, result.EvidenceErrorCode = "BLOCKED", "INVENTORY_WRITE_DISABLED"
@@ -525,8 +598,11 @@ func (a *InventoryAdapter) Push(ctx context.Context, req syncing.PushRequest) (s
 		result.VerificationStatus, result.EvidenceErrorCode = "UNVERIFIED", "ACCESS_TOKEN_UNAVAILABLE"
 		return result, tokenErr
 	}
+	if err := a.assertCurrent(ctx, req, state); err != nil {
+		return result, err
+	}
 	delta := req.Quantity - before.Quantity
-	mutationErr := a.Client.AdjustSellableQuantity(ctx, token, state.SKUID, delta)
+	mutationErr := a.Client.AdjustSellableQuantity(ctx, token, state.SKUID, delta, state.ManagedDropshipping)
 	result.MutationAcknowledged = mutationErr == nil
 	knownThrottle := false
 	if mutationErr != nil {
@@ -608,7 +684,7 @@ func (a *InventoryAdapter) assertCurrent(ctx context.Context, req syncing.PushRe
 	if err != nil {
 		return err
 	}
-	if !validPushState(current, req) || current.ItemID != old.ItemID || current.SKUID != old.SKUID || current.ExternalSKU != old.ExternalSKU {
+	if !validPushState(current, req) || current.ManagedDropshipping != old.ManagedDropshipping || current.MappingRevision != old.MappingRevision || current.ItemID != old.ItemID || current.SKUID != old.SKUID || current.ExternalSKU != old.ExternalSKU {
 		return &syncing.SupersededError{Channel: "lazada", Reason: "Lazada mapping or Core allocation changed during inventory delivery"}
 	}
 	return nil

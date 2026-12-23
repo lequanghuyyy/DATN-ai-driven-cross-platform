@@ -2124,7 +2124,7 @@ export interface paths {
         };
         /**
          * Which method each AI feature uses, and the other methods it could use
-         * @description One entry per AI feature (demand_forecast, allocation, sync_monitor, buffer) with its catalogue of options, the saved choice and whether the chosen option can run in this deployment. An option this deployment cannot run is listed with available=false and a reason code; it cannot be saved. A feature nobody has configured reports saved=false and uses its default. Selecting a method never writes stock.
+         * @description One entry per AI feature (demand_forecast, daily_sku_forecast, allocation, sync_monitor, buffer) with its catalogue of options, the saved choice and whether the chosen option can run in this deployment. An option this deployment cannot run is listed with available=false and a reason code; it cannot be saved. A feature nobody has configured reports saved=false and uses its default. Selecting a method never writes stock.
          */
         get: operations["getAiSettings"];
         put?: never;
@@ -2165,9 +2165,141 @@ export interface paths {
         get?: never;
         /**
          * Choose the method one AI feature uses (administrators only)
-         * @description Saves the choice and appends a history row in one statement. The option must exist in the feature's catalogue and be available in this deployment (otherwise 409). The only parameter accepted today is penalty_ratio (1-1000) for buffer/dynamic. The choice only decides which advisory method is asked; no option writes stock.
+         * @description Saves the choice and appends a history row in one statement. The option must exist in the feature's catalogue and be available in this deployment (otherwise 409). Parameters accepted: penalty_ratio (1-1000) for buffer/dynamic; delay_seconds (0-86400) for stock_mode/suggest and stock_mode/auto. A choice decides which advisory method is asked and writes no stock, with one exception an administrator must pick on purpose: stock_mode/auto lets the morning pass start the allocation plans its advice calls for.
          */
         put: operations["setAiSetting"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/hm-demo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List versioned H&M demo balances for an administrator
+         * @description Only registered in the isolated demo. Generated demand never inserts orders.
+         */
+        get: operations["getHMDemoCatalog"];
+        put?: never;
+        /**
+         * Adjust the selected demo SKU and compute a 24h suggestion for manual review
+         * @description Only registered in the isolated demo. Generated demand never inserts orders.
+         */
+        post: operations["runHMDemoScenario"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/scenarios/variants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read active SKUs with linked or simulated channels for scenario previews */
+        get: operations["listAiScenarioVariants"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/scenarios/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Recompute a PA3 scenario and read four channel stocks before explicit approval */
+        post: operations["planAiScenario"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/scenarios/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve a fresh PA3 plan for real inventory writes */
+        post: operations["approveAiScenario"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/scenarios/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview a read-only simulated scenario */
+        post: operations["previewAiScenario"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/sku-forecasts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the stored 24-hour SKU forecasts of one period
+         * @description Read-only. A period runs from 08:00 to 08:00 Asia/Ho_Chi_Minh; date names the day it opens, and an omitted date means the period running now. Each row is the forecast exactly as it was published before the period (expected and P10/P50/P90 from the method saved for daily_sku_forecast, LightGBM + NB2 by default with a Mean7 fallback), other predictions kept in shadow for comparison, and the units sold: actual_provisional while the period is closing, actual_units once frozen at period end + 24 hours. Nothing is forecast on request, so a past day without stored forecasts stays empty.
+         */
+        get: operations["listAiSkuForecasts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/sku-forecasts/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the sales history behind one SKU's 24-hour forecast
+         * @description Read-only. Returns the periods the 24-hour forecast of the requested period was computed from (up to 28, never before the variant's first order, because those days are unknown rather than zero), each with the units sold on the participating listings and any forecast stored for it, followed by the requested period itself. Nothing is forecast or stored on request.
+         */
+        get: operations["getAiSkuForecastHistory"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -2187,7 +2319,7 @@ export interface paths {
         put?: never;
         /**
          * Advise whether one pair of listings should exchange quota for the next 24 hours
-         * @description Advice only. Forecasts the SKU's online total for the 24-hour period that starts at 08:00 Asia/Ho_Chi_Minh (Mean7 unless the Poisson model has been shown better on this shop), splits it by recency-weighted channel shares, and returns one outcome: transfer (exactly one source, one destination, at most 2 units), keep_current, or blocked with a reason code. A SKU with fewer than 7 usable periods is blocked as insufficient_history; with 7 to 27 it gets a forecast but never a transfer (new_sku_reference_only). reference_only is true once the period has sold anything or the approval window has closed. Writes one audit row (ai_allocation_proposals, strategy sku_rw_24h_v1) and nothing else; it changes no stock and no channel quantity.
+         * @description Advice only. Forecasts the SKU's online total for the 24-hour period that starts at 08:00 Asia/Ho_Chi_Minh (the method saved for the daily_sku_forecast setting: LightGBM + NB2 by default, Mean7 fallback), splits it by recency-weighted channel shares, and returns one outcome: transfer (exactly one source, one destination, at most 2 units), keep_current, or blocked with a reason code. A SKU with fewer than 7 usable periods is blocked as insufficient_history; with 7 to 27 it gets a forecast but never a transfer (new_sku_reference_only). reference_only is true once the period has sold anything or the approval window has closed. Writes one audit row (ai_allocation_proposals, strategy sku_rw_24h_v1) and nothing else; it changes no stock and no channel quantity.
          */
         post: operations["proposeAiSkuTransfer"];
         delete?: never;
@@ -2267,6 +2399,86 @@ export interface paths {
          * @description Advice only. Computes per-channel weights from recent sales by channel and the health of each channel, then runs the proposal through a guard: quotas never exceed the core's sellable stock minus the dedicated POS quota, POS is never touched, and a channel that is alarmed, errored or disconnected receives nothing. A proposal that fails its guard is a 422 and is not stored. The answer carries preview_request, the body to send to POST /api/v1/inventory/allocations/preview to look at it as a real plan; the proposal itself changes no stock and no channel quantity. strategy fixed means 'keep the configured policy' and returns no weights. The POST writes one audit row (ai_allocation_proposals) and nothing else.
          */
         post: operations["proposeAiAllocation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/stock-mode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the shared-or-split stock advice of one period, per SKU
+         * @description Read-only (AI-01). Once per 08:00 Asia/Ho_Chi_Minh period, for every SKU listed on two to four channels, the morning pass compares the expected cost of shared stock (units sold twice while a sale travels to the other channels) with the expected cost of split stock (units stranded on a slower channel) and stores the cheaper mode with the figures it used: online stock, the published 24-hour forecast and its spread, each channel's share of recent sales and the sync delay. current_mode and status are read live. Nothing is computed on request, and reading changes nothing.
+         */
+        get: operations["listAiStockModes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/stock-mode/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Recompute the stock mode advice of the running period (administrators only)
+         * @description Recomputes the advice from the stock and sales as they are now, publishing any missing 24-hour forecast on the way. Advice that already became an allocation plan is kept. It writes advice only: no stock, no plan, no channel.
+         */
+        post: operations["refreshAiStockModes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/stock-mode/apply-selected": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply selected stock mode recommendations (administrators only)
+         * @description Applies only the explicitly approved variants in the current period. Rechecks each cost_rule decision against the reviewed version, modes, current stock and channel inputs before starting its plan. Item failures appear in failed. The report includes up to 500 rows.
+         */
+        post: operations["applySelectedAiStockModes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/stock-mode/{variantId}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put one SKU in its recommended stock mode (administrators only)
+         * @description Requires exactly one approval matching the path and the reviewed decision in the current period. Rechecks the current decision and creates an allocation plan that preserves held online units (stock_mode shared, or split with the parts the rule compared as weights) and starts it on the allocation orchestrator, which lowers before it raises and reads every channel back. The advice turns to applying, then in_effect when the plan completes. An outdated approval cannot start a new plan.
+         */
+        post: operations["applyAiStockMode"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3792,6 +4004,798 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/onboarding/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read sessions in current authorized single-shop scope */
+        get: operations["listOnboardingSessions"];
+        put?: never;
+        /**
+         * Stage a bounded session for explicitly selected channel connections
+         * @description Default-off ONBOARDING_ENABLED. ADMIN + explicit current shop manage grant + CSRF. No implicit legacy ADMIN grant. One Core shop required. Only staging/audit/jobs; adapters are not registered in AI03-08. Order window is requested evidence, not a claim of history coverage.
+         */
+        post: operations["createOnboardingSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read bounded progress and last 100 safe audit events; no raw cursor/credentials */
+        get: operations["getOnboardingSession"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resume session with revision and idempotency fence
+         * @description ADMIN + current manage grant and web CSRF. Check rights and generation on every action. Cancel keeps committed staging/history and never reverses catalog/inventory effects. Resume/retry never recaptures changed connection identity; start a fresh session instead.
+         */
+        post: operations["resumeOnboardingSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry session with revision and idempotency fence
+         * @description ADMIN + current manage grant and web CSRF. Check rights and generation on every action. Cancel keeps committed staging/history and never reverses catalog/inventory effects. Resume/retry never recaptures changed connection identity; start a fresh session instead.
+         */
+        post: operations["retryOnboardingSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove a scan from shop history
+         * @description Managing ADMIN only. Stop this scan and release its scopes, retaining imported data and audit records. Incomplete imports and handoffs block removal.
+         */
+        post: operations["removeOnboardingSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel session with revision and idempotency fence
+         * @description ADMIN + current manage grant and web CSRF. Check rights and generation on every action. Cancel keeps committed staging/history and never reverses catalog/inventory effects. Resume/retry never recaptures changed connection identity; start a fresh session instead.
+         */
+        post: operations["cancelOnboardingSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}/sources/{scopeID}/snapshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read immutable staging for one authorized source; source stock never becomes Core stock */
+        get: operations["getOnboardingSnapshots"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}/sources/{scopeID}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry one blocked source and preserve successful siblings and previous staging evidence
+         * @description ADMIN/manage grant, CSRF and idempotency key required. Retry preserves old runs, resets only this source cursor, and rechecks current connection/generation. A replay never restarts completed work.
+         */
+        post: operations["retryOnboardingSource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/shops": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Discover current actor shop memberships and supported readable channel IDs
+         * @description Authenticated ADMIN/STAFF, active user and nonrevoked membership only. Discovery is not a grant: all commands recheck DB rights and retain the existing single-shop MVP guard. Feature disabled is 404. No actor/shop selection parameter.
+         */
+        get: operations["listOnboardingShops"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}/review/candidates/build": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * buildOnboardingReviewCandidates
+         * @description Staging review only. Does not mutate Core, stock, marketplace or activation. Writes require ADMIN and scoped membership; unsafe browser requests also require CSRF. Both revisions are string concurrency tokens. Feedback export includes curated approved positive pairs only; skip is unlabeled.
+         */
+        post: operations["buildOnboardingReviewCandidates"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}/review/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * listOnboardingReviewCandidates
+         * @description Staging review only. Does not mutate Core, stock, marketplace or activation. Writes require ADMIN and scoped membership; unsafe browser requests also require CSRF. Both revisions are string concurrency tokens. Feedback export includes curated approved positive pairs only; skip is unlabeled.
+         */
+        get: operations["listOnboardingReviewCandidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}/review/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * listOnboardingReviewDecisions
+         * @description Staging review only. Does not mutate Core, stock, marketplace or activation. Writes require ADMIN and scoped membership; unsafe browser requests also require CSRF. Both revisions are string concurrency tokens. Feedback export includes curated approved positive pairs only; skip is unlabeled.
+         */
+        get: operations["listOnboardingReviewDecisions"];
+        put?: never;
+        /**
+         * saveOnboardingReviewDecision
+         * @description Staging review only. Does not mutate Core, stock, marketplace or activation. Writes require ADMIN and scoped membership; unsafe browser requests also require CSRF. Both revisions are string concurrency tokens. Feedback export includes curated approved positive pairs only; skip is unlabeled.
+         */
+        post: operations["saveOnboardingReviewDecision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}/review/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * previewOnboardingReview
+         * @description Staging review only. Does not mutate Core, stock, marketplace or activation. Writes require ADMIN and scoped membership; unsafe browser requests also require CSRF. Both revisions are string concurrency tokens. Feedback export includes curated approved positive pairs only; skip is unlabeled.
+         */
+        post: operations["previewOnboardingReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}/review/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * approveOnboardingReview
+         * @description Staging review only. Does not mutate Core, stock, marketplace or activation. Writes require ADMIN and scoped membership; unsafe browser requests also require CSRF. Both revisions are string concurrency tokens. Feedback export includes curated approved positive pairs only; skip is unlabeled.
+         */
+        post: operations["approveOnboardingReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}/review/feedback/curate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * curateOnboardingReviewFeedback
+         * @description Staging review only. Does not mutate Core, stock, marketplace or activation. Writes require ADMIN and scoped membership; unsafe browser requests also require CSRF. Both revisions are string concurrency tokens. Feedback export includes curated approved positive pairs only; skip is unlabeled.
+         */
+        post: operations["curateOnboardingReviewFeedback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}/review/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * exportOnboardingReviewFeedback
+         * @description Staging review only. Does not mutate Core, stock, marketplace or activation. Writes require ADMIN and scoped membership; unsafe browser requests also require CSRF. Both revisions are string concurrency tokens. Feedback export includes curated approved positive pairs only; skip is unlabeled.
+         */
+        get: operations["exportOnboardingReviewFeedback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}/catalog/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * preview approved catalog without activation
+         * @description ADMIN plus current shop membership and CSRF. Explicit approved decision IDs, at most 64 distinct source snapshots. Read-only native detail refetch outside transaction, recheck scope/generation/revisions inside. One atomic valid batch; blocked rows remain staging. Missing catalog price stays null. Existing Core rows, stock, quota and sync outbox are preserved. Commit requires digest-bound preview and explicit confirmation; retries return durable receipt. No marketplace mutation or activation.
+         */
+        post: operations["previewOnboardingCatalog"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}/catalog/commit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * commit approved catalog without activation
+         * @description ADMIN plus current shop membership and CSRF. Explicit approved decision IDs, at most 64 distinct source snapshots. Read-only native detail refetch outside transaction, recheck scope/generation/revisions inside. One atomic valid batch; blocked rows remain staging. Missing catalog price stays null. Existing Core rows, stock, quota and sync outbox are preserved. Commit requires digest-bound preview and explicit confirmation; retries return durable receipt. No marketplace mutation or activation.
+         */
+        post: operations["commitOnboardingCatalog"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}/catalog/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview a reviewed product image for the existing media library
+         * @description ADMIN with current managing membership. Uses a committed catalog receipt, deduplicated source image index and server allowlist. Read only. No arbitrary URL, no media write.
+         */
+        get: operations["getOnboardingCatalogImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}/catalog/batches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List durable catalog batch checkpoints
+         * @description Scoped ADMIN/STAFF read; completed catalog batches only, no mutation or activation. Keyset pagination after preview UUID, limit 1..100. Rechecks current membership.
+         */
+        get: operations["listOnboardingCatalogBatches"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}/orders/backfill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Observe historical orders without sales or activation
+         * @description Feature flag default off. Current shop membership; ADMIN plus can_manage and CSRF for commands. First backfill reads one native page; resume uses job revision, durable cursor and fenced lease. No stock/reservation/sale/lifecycle or refund posting. COMPLETE is source pagination completeness, never permission for takeover. Reports retain original per-line prices and unresolved/deleted listings; no PII or raw receipts.
+         */
+        post: operations["backfillHistoricalOrders"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}/orders/backfills/{jobID}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Observe historical orders without sales or activation
+         * @description Feature flag default off. Current shop membership; ADMIN plus can_manage and CSRF for commands. First backfill reads one native page; resume uses job revision, durable cursor and fenced lease. No stock/reservation/sale/lifecycle or refund posting. COMPLETE is source pagination completeness, never permission for takeover. Reports retain original per-line prices and unresolved/deleted listings; no PII or raw receipts.
+         */
+        post: operations["resumeHistoricalBackfill"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}/orders/backfills/{jobID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Observe historical orders without sales or activation
+         * @description Feature flag default off. Current shop membership; ADMIN plus can_manage and CSRF for commands. First backfill reads one native page; resume uses job revision, durable cursor and fenced lease. No stock/reservation/sale/lifecycle or refund posting. COMPLETE is source pagination completeness, never permission for takeover. Reports retain original per-line prices and unresolved/deleted listings; no PII or raw receipts.
+         */
+        get: operations["getHistoricalBackfill"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}/orders/history/{registryID}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Observe historical orders without sales or activation
+         * @description Feature flag default off. Current shop membership; ADMIN plus can_manage and CSRF for commands. First backfill reads one native page; resume uses job revision, durable cursor and fenced lease. No stock/reservation/sale/lifecycle or refund posting. COMPLETE is source pagination completeness, never permission for takeover. Reports retain original per-line prices and unresolved/deleted listings; no PII or raw receipts. Confirmation receipt is HistoricalOrder: compare registry_id, observation_id and verified_lines[submitted.line_key] to submitted variant_id. Refresh unified detail/list after success. Use detail.verification context and only an eligible line; can_operate does not grant line verification.
+         */
+        post: operations["verifyHistoricalOrderLine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/unified": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read deduplicated Orders without lifecycle replay
+         * @description Onboarding flag required. Current authenticated ADMIN/STAFF shop membership, one-shop MVP. Source creation dates are [from,to). History commercial lines/prices remain separate from current lifecycle. Decimal money is grouped by currency, never summed across currencies. A stale cursor/revision returns 409; restart list. Export limited to 10000 rows, coverage to 200 jobs; larger requests require a narrower scope.
+         */
+        get: operations["listUnifiedOrders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/unified/{logicalID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read deduplicated Orders without lifecycle replay
+         * @description Onboarding flag required. Current authenticated ADMIN/STAFF shop membership, one-shop MVP. Source creation dates are [from,to). History commercial lines/prices remain separate from current lifecycle. Decimal money is grouped by currency, never summed across currencies. A stale cursor/revision returns 409; restart list. Export limited to 10000 rows, coverage to 200 jobs; larger requests require a narrower scope.
+         */
+        get: operations["readUnifiedOrder"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/unified/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read deduplicated Orders without lifecycle replay
+         * @description Onboarding flag required. Current authenticated ADMIN/STAFF shop membership, one-shop MVP. Source creation dates are [from,to). History commercial lines/prices remain separate from current lifecycle. Decimal money is grouped by currency, never summed across currencies. A stale cursor/revision returns 409; restart list. Export limited to 10000 rows, coverage to 200 jobs; larger requests require a narrower scope.
+         */
+        get: operations["resolveUnifiedOrder"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/unified/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read deduplicated Orders without lifecycle replay
+         * @description Onboarding flag required. Current authenticated ADMIN/STAFF shop membership, one-shop MVP. Source creation dates are [from,to). History commercial lines/prices remain separate from current lifecycle. Decimal money is grouped by currency, never summed across currencies. A stale cursor/revision returns 409; restart list. Export limited to 10000 rows, coverage to 200 jobs; larger requests require a narrower scope.
+         */
+        get: operations["exportUnifiedOrders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/orders/unified": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read deduplicated Orders without lifecycle replay
+         * @description Onboarding flag required. Current authenticated ADMIN/STAFF shop membership, one-shop MVP. Source creation dates are [from,to). History commercial lines/prices remain separate from current lifecycle. Decimal money is grouped by currency, never summed across currencies. A stale cursor/revision returns 409; restart list. Export limited to 10000 rows, coverage to 200 jobs; larger requests require a narrower scope.
+         */
+        get: operations["reportUnifiedOrders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}/cutover/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview counted stock reconciliation; never activates or writes stock
+         * @description ADMIN and current shop management membership. Actor-bound plan expires within 10 minutes. Read revalidates proof. Stale requires rebuilding. Feature flag defaults off. Reviewable never authorizes activation.
+         */
+        post: operations["previewOnboardingCutover"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}/cutover/previews/{previewID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview counted stock reconciliation; never activates or writes stock
+         * @description ADMIN and current shop management membership. Actor-bound plan expires within 10 minutes. Read revalidates proof. Stale requires rebuilding. Feature flag defaults off. Reviewable never authorizes activation.
+         */
+        get: operations["getOnboardingCutoverPreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}/cutover/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * confirmOnboardingCutover
+         * @description ADMIN, current managing membership, actor-bound shop/session. Flag defaults off. Cookie mutations require CSRF. Server-only checkout capability and independently verified stock receipts required; caller acknowledgements are not proof. No transaction held across network. Partial outcomes retain fences and require observe-before-retry. No rollback by restoring old remote quantities.
+         */
+        post: operations["confirmOnboardingCutover"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}/cutover/executions/{executionID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * getOnboardingCutoverExecution
+         * @description ADMIN, current managing membership, actor-bound shop/session. Flag defaults off. Cookie mutations require CSRF. Server-only checkout capability and independently verified stock receipts required; caller acknowledgements are not proof. No transaction held across network. Partial outcomes retain fences and require observe-before-retry. No rollback by restoring old remote quantities.
+         */
+        get: operations["getOnboardingCutoverExecution"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}/cutover/executions/{executionID}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * resumeOnboardingCutover
+         * @description ADMIN, current managing membership, actor-bound shop/session. Flag defaults off. Cookie mutations require CSRF. Server-only checkout capability and independently verified stock receipts required; caller acknowledgements are not proof. No transaction held across network. Partial outcomes retain fences and require observe-before-retry. No rollback by restoring old remote quantities.
+         */
+        post: operations["resumeOnboardingCutover"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}/inventory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * listOnboardingInventory
+         * @description Read-only discovery, feature flag off is404. Inventory and preview/execution checkpoints require current ADMIN managing membership; backfills preserve STAFF/ADMIN report read rights. Preview/execution are actor-bound. Listing IDs are Core IDs, never inferred by SKU. Historical cancelled/expired session checkpoint discovery is permitted, detail GET and every command retain their existing guards. RECORDED is not approval. Empty next_after ends paging; carry as_of and after on continuation. Metadata is current, not a historical inventory snapshot; always re-read detail/preview. No native IO or mutations.
+         */
+        get: operations["listOnboardingInventory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}/checkpoints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * listOnboardingCheckpoints
+         * @description Read-only discovery, feature flag off is404. Inventory and preview/execution checkpoints require current ADMIN managing membership; backfills preserve STAFF/ADMIN report read rights. Preview/execution are actor-bound. Listing IDs are Core IDs, never inferred by SKU. Historical cancelled/expired session checkpoint discovery is permitted, detail GET and every command retain their existing guards. RECORDED is not approval. Empty next_after ends paging; carry as_of and after on continuation. Metadata is current, not a historical inventory snapshot; always re-read detail/preview. No native IO or mutations.
+         */
+        get: operations["listOnboardingCheckpoints"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}/related-orders/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["checkRelatedOrders"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}/review/grouping": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * controlOnboardingGrouping
+         * @description Staging review only. Does not mutate Core, stock, marketplace or activation. Writes require ADMIN and scoped membership; unsafe browser requests also require CSRF. Both revisions are string concurrency tokens. Feedback export includes curated approved positive pairs only; skip is unlabeled.
+         */
+        post: operations["controlOnboardingGrouping"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/sessions/{sessionID}/review/product-groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * listOnboardingProductGroups
+         * @description Paged product proposals for a frozen grouping and review revision, with 16 groups per page.
+         */
+        get: operations["listOnboardingProductGroups"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/onboarding/products/{productID}/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read approved product links and operational readiness without any write */
+        get: operations["getOnboardingProductSetup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4069,10 +5073,10 @@ export interface components {
         };
         WooCommerceProductAction: {
             /** @enum {string} */
-            operation: "sync" | "draft" | "publish" | "inventory_activate";
+            operation: "sync" | "draft" | "publish" | "unpublish" | "inventory_activate";
             /** Format: int64 */
             expected_product_version: number;
-            /** @description Required true for draft, publish, and inventory activation. */
+            /** @description Required true for draft, publish, unpublish, and inventory activation. */
             confirm?: boolean;
         };
         WooCommerceProductSyncJob: {
@@ -4110,6 +5114,7 @@ export interface components {
             inventory_tracking_ready: boolean;
             ready_to_sell: boolean;
             last_error_code?: string;
+            write_blocked?: boolean;
             latest_job?: components["schemas"]["WooCommerceProductSyncJob"];
             channel_connected: boolean;
             product_write_enabled: boolean;
@@ -4551,7 +5556,7 @@ export interface components {
             product_name?: string;
             category?: string;
             /** @enum {string} */
-            product_status?: "draft" | "active" | "out_of_stock" | "archived";
+            product_status?: "draft" | "active" | "out_of_stock" | "paused" | "archived";
             /** @description Whether both the product and variant are active. */
             is_active: boolean;
             /**
@@ -4600,6 +5605,11 @@ export interface components {
              * @description Backend-approved POS quantity; zero while quota transition is pending.
              */
             pos_sellable?: number;
+            /**
+             * @description split: each online listing holds its own part of online_budget. shared: each listing shows the whole online_budget, so listing quantities must not be added up. Absent on answers that do not read it.
+             * @enum {string}
+             */
+            stock_mode?: "split" | "shared";
             /** Format: int64 */
             version: number;
             /**
@@ -4990,6 +6000,7 @@ export interface components {
             channels: components["schemas"]["PublicationWorkflowChannelSelection"][];
         };
         PublicationWorkflowCreateRequest: {
+            allocation_snapshot?: string;
             /** Format: int64 */
             expected_product_version: number;
             variant_ids: string[];
@@ -5072,6 +6083,11 @@ export interface components {
             required_changes: string[];
         };
         PublicationWorkflowAllocation: {
+            default_shared?: boolean;
+            /** Format: int64 */
+            available_online?: number;
+            /** Format: int64 */
+            pos_revision?: number;
             /** Format: uuid */
             variant_id: string;
             sku: string;
@@ -5086,6 +6102,7 @@ export interface components {
             issues: string[];
         };
         PublicationWorkflowPreview: {
+            allocation_snapshot?: string;
             /** Format: uuid */
             product_id: string;
             product_name: string;
@@ -5292,6 +6309,7 @@ export interface components {
             remote_product_id?: string;
             remote_listing_id?: string;
             remote_publication_id?: string;
+            active_operation?: string;
             last_error_code?: string;
             can_create_draft: boolean;
             can_publish: boolean;
@@ -5487,7 +6505,7 @@ export interface components {
             primary_media_id?: string;
             currency: string;
             /** @enum {string} */
-            status: "active" | "draft" | "archived" | "out_of_stock";
+            status: "active" | "draft" | "archived" | "paused" | "out_of_stock";
             /** Format: int64 */
             variant_count: number;
             /** Format: int64 */
@@ -5500,6 +6518,10 @@ export interface components {
             available_to_sell: number;
         };
         ProductVariant: {
+            default_shared?: boolean;
+            publication_shared?: boolean;
+            /** Format: int64 */
+            available_online?: number;
             /** Format: uuid */
             id: string;
             sku: string;
@@ -5581,6 +6603,9 @@ export interface components {
             returned_quantity?: number;
         };
         Order: {
+            /** @enum {string} */
+            data_origin?: "LIVE" | "HM_HISTORICAL" | "SIMULATED";
+            data_batch?: string;
             /** Format: uuid */
             id: string;
             reference: string;
@@ -7347,13 +8372,15 @@ export interface components {
              * @description Present only when ready is false.
              * @enum {string}
              */
-            reason?: "no_ai_provider_configured";
+            reason?: "no_ai_provider_configured" | "unverified_sales" | "selected_method_not_supported_by_provider";
             /** Format: date-time */
             generated_at: string;
             /** @enum {string} */
             source: "core-database";
             category_options: string[];
             observations: components["schemas"]["AIObservation"][];
+            /** @description Linked SKU picker. Only stock fields are populated. */
+            allocation_variants?: components["schemas"]["AIObservation"][];
             /** @description Empty whenever ready is false. */
             forecasts: components["schemas"]["AIForecast"][];
             /** @description The deployed model artifact version the provider reported. */
@@ -7490,6 +8517,553 @@ export interface components {
             reason: string;
             delay_p95_seconds?: number;
         };
+        AIStockModeChannel: {
+            /** Format: uuid */
+            listing_id: string;
+            channel: string;
+            /** @description This channel's share of the SKU's recent sales (recency-weighted, half-life 7 days). 0 when unknown. */
+            share: number;
+            /**
+             * Format: int64
+             * @description What the listing shows now.
+             */
+            quota_now: number;
+            /**
+             * Format: int64
+             * @description The part this listing would hold if stock were split today: one unit per channel first, then each unit to the channel most likely to sell it (forecast split, AI-02). Null when the rule did not run.
+             */
+            quota_if_split: number | null;
+        };
+        AIStockModeItem: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            variant_id: string;
+            sku: string;
+            product_name: string;
+            color: string;
+            size: string;
+            /**
+             * @description The variant's mode now, not when the advice was computed.
+             * @enum {string}
+             */
+            current_mode: "shared" | "split";
+            /** @enum {string} */
+            recommended_mode: "shared" | "split";
+            /** @description Only cost_rule can recommend a change. Keep the current mode for insufficient_history, no_sales_evidence, no_stock, forecast_scope_mismatch, duplicate_channel or forecast_unavailable. */
+            reason: string;
+            /**
+             * @description in_effect: already in the recommended mode (and, for a split SKU, holding today's parts). suggested: differs, or a split SKU whose parts should be divided again (resplit), and nothing is running. applying: an allocation plan is running. failed: the last attempt did not go through.
+             * @enum {string}
+             */
+            status: "in_effect" | "suggested" | "applying" | "failed";
+            /** @enum {string} */
+            applied_by?: "seller" | "auto";
+            /** Format: date-time */
+            applied_at?: string;
+            /** Format: uuid */
+            plan_id?: string;
+            plan_status?: string;
+            /** @description allocation_changed, plan_blocked, change_running, timeout or apply_failed. */
+            last_error?: string;
+            /** Format: date-time */
+            updated_at: string;
+            /**
+             * Format: int64
+             * @description Units the online channels may sell in total when the advice was computed.
+             */
+            stock: number;
+            /** @description Forecast of the SKU's demand over the 24 hours. Null without a usable forecast. */
+            expected: number | null;
+            /** @description NB2 alpha of that forecast. */
+            dispersion: number | null;
+            /** @description The method originally requested for this period. */
+            requested_method?: string;
+            /** @description Version of the method actually used. */
+            model_version?: string;
+            /** @description SHA-256 of the loaded model file, if applicable. */
+            model_sha256?: string;
+            schema_version?: string;
+            /** @description Present when the requested method was unavailable. */
+            fallback_reason?: string;
+            /** @description Published method (lgbm_nb, mean7 or poisson). Historic snapshots may have mean7_nb. Empty without a usable forecast. */
+            forecast_source: string;
+            /** @description order_delay_seconds + push_delay_seconds: how long one channel's sale takes to show on the others. */
+            delay_seconds: number;
+            /** @description The configured time for an order to reach this system. */
+            order_delay_seconds: number;
+            /** @description Measured p95 of the slowest of this SKU's channels over 7 days; 0 when not measured. */
+            push_delay_seconds: number;
+            push_delay_measured: boolean;
+            /** @description Decision weight used for this recommendation. Fixed at 5 for the validated hm_x22_last_walk_f0 release. This is not a monetary loss ratio. */
+            coefficient: number;
+            /** @description coefficient * expected_oversold - expected_lost. Above zero means split. Null when the rule did not run. */
+            gap: number | null;
+            /** @description Units expected to be sold twice in the period if stock is shared. */
+            expected_oversold: number | null;
+            /** @description Units expected to go unsold in the period if stock is split. */
+            expected_lost: number | null;
+            /** @description Probability that demand reaches the stock in the period. */
+            sell_out_chance: number | null;
+            /** @description The rule's previous answer for this SKU was split; ties then stay split. */
+            previous_split: boolean;
+            /** @description Computed after the first hour of the period. */
+            catch_up: boolean;
+            /** @description The SKU was split, stays split, and the parts its listings hold differ from today's parts (quota_if_split, divided by the forecast). Applying divides the stock again. */
+            resplit: boolean;
+            channels: components["schemas"]["AIStockModeChannel"][];
+        };
+        AIStockModeReport: {
+            /** Format: date */
+            date: string;
+            /** Format: date-time */
+            period_start: string;
+            /** Format: date-time */
+            period_end: string;
+            current: boolean;
+            /** Format: date */
+            previous_date: string;
+            /** Format: date */
+            next_date?: string;
+            setting: {
+                /** @enum {string} */
+                selected: "suggest" | "auto" | "off";
+                coefficient: number;
+                delay_seconds: number;
+                /** @description False when this deployment has no allocation engine wired to the advice. */
+                can_apply: boolean;
+            };
+            summary: {
+                total: number;
+                shared_now: number;
+                split_now: number;
+                to_shared: number;
+                to_split: number;
+                /** @description Split SKUs that stay split but whose parts should be divided again today. */
+                resplit: number;
+                in_effect: number;
+                applying: number;
+            };
+            items: components["schemas"]["AIStockModeItem"][];
+            advisory: string;
+        };
+        AIStockModeSelection: {
+            /** Format: uuid */
+            variant_id: string;
+            /** Format: uuid */
+            decision_id: string;
+            /**
+             * Format: date-time
+             * @description Copy the decision timestamp exactly, preserving fractional seconds.
+             */
+            updated_at: string;
+            /** @enum {string} */
+            current_mode: "shared" | "split";
+            /** @enum {string} */
+            recommended_mode: "shared" | "split";
+        };
+        AIStockModeApproval: {
+            /**
+             * Format: date-time
+             * @description Start of the reviewed 08:00 Asia/Ho_Chi_Minh period. Historical periods cannot be submitted.
+             */
+            period_start: string;
+            /** @description Only the reviewed variants, each once. For a single apply include only the variant identified by the URL. */
+            items: components["schemas"]["AIStockModeSelection"][];
+        };
+        AIStockModeApplyAll: {
+            requested: number;
+            submitted: number;
+            failed: {
+                /** Format: uuid */
+                variant_id: string;
+                error: string;
+            }[];
+            report: components["schemas"]["AIStockModeReport"];
+        };
+        AISkuForecastDistribution: {
+            expected: number;
+            p10: number;
+            p50: number;
+            p90: number;
+            /**
+             * @description Family of the interval. Absent from a forecast service older than the stock-mode rule.
+             * @enum {string}
+             */
+            distribution?: "poisson" | "nb2";
+            /** @description NB2 alpha: variance = expected + dispersion * expected^2. 0 or absent for Poisson. */
+            dispersion?: number;
+        };
+        AIScenarioVariant: {
+            execution_enabled?: boolean;
+            restorable?: boolean;
+            /** Format: uuid */
+            variant_id: string;
+            sku: string;
+            mode: string;
+            budget: number;
+            held: number;
+            pos: number;
+            snapshot_version: string;
+            blocked?: string;
+            channels: {
+                /** @description Linked UUID or a simulation-only key starting with virtual:. */
+                channel_id: string;
+                /** @description Linked UUID or a simulation-only key starting with virtual:. */
+                listing_id: string;
+                code: string;
+                environment: string;
+                quota: number;
+            }[];
+            product_name: string;
+            color: string;
+            size: string;
+            virtual: boolean;
+        };
+        AIScenarioCatalog: {
+            /** Format: date-time */
+            read_at: string;
+            items: components["schemas"]["AIScenarioVariant"][];
+        };
+        AIScenarioInput: {
+            /** Format: uuid */
+            variant_id: string;
+            snapshot_version: string;
+            sku: string;
+            /** Format: date */
+            target_date: string;
+            /** @enum {string} */
+            source: "synthetic" | "hm_user" | "manual";
+            dataset_version?: string;
+            seed: number;
+            /** @description Extra online units for a preview only. A positive amount disables planning and restoration. */
+            simulated_receipt?: number;
+            days: {
+                /** Format: date */
+                date: string;
+                quantity: number;
+            }[];
+            channels: {
+                /** @description Linked UUID or a simulation-only key starting with virtual:. */
+                channel_id: string;
+                percent?: number;
+                after_day_14?: number;
+                daily?: number[];
+            }[];
+        };
+        AIScenarioPreview: {
+            /** @description Initial advice using actual online stock. When present, the top-level advice and detail refer to simulated stock after receipt. */
+            before_receipt?: {
+                /** @enum {string} */
+                recommendation: "shared" | "split";
+                reason: string;
+            };
+            review_key?: string;
+            /** @enum {string} */
+            source: "SIMULATED";
+            /** @enum {boolean} */
+            can_apply: false;
+            /** Format: date-time */
+            read_at: string;
+            variant: components["schemas"]["AIScenarioVariant"];
+            input: components["schemas"]["AIScenarioInput"];
+            generator: string;
+            history_by_channel_id: {
+                [key: string]: number[];
+            };
+            missing_delay: string[];
+            forecast: {
+                key: string;
+                /** @enum {string} */
+                status: "ok" | "insufficient_history";
+                /** @enum {string} */
+                method?: "mean7" | "poisson" | "lgbm_nb";
+                /** @description The method originally requested for this period. */
+                requested_method?: string;
+                /** @description Present when the requested method was unavailable. */
+                fallback_reason?: string;
+                /** @description Version of the method actually used. */
+                model_version?: string;
+                /** @description SHA-256 of the loaded model file, if applicable. */
+                model_sha256?: string;
+                /** @description Meaningful only when status is ok. */
+                expected: number;
+                p10: number;
+                p50: number;
+                p90: number;
+                dispersion?: number;
+                distribution?: string;
+                periods_usable: number;
+                low_confidence: boolean;
+            } | null;
+            recommendation: string;
+            reason: string;
+            detail: {
+                /**
+                 * Format: int64
+                 * @description Units the online channels may sell in total when the advice was computed.
+                 */
+                stock: number;
+                /** @description Forecast of the SKU's demand over the 24 hours. Null without a usable forecast. */
+                expected: number | null;
+                /** @description NB2 alpha of that forecast. */
+                dispersion: number | null;
+                /** @description The method originally requested for this period. */
+                requested_method?: string;
+                /** @description Version of the method actually used. */
+                model_version?: string;
+                /** @description SHA-256 of the loaded model file, if applicable. */
+                model_sha256?: string;
+                schema_version?: string;
+                /** @description Present when the requested method was unavailable. */
+                fallback_reason?: string;
+                /** @description Published method (lgbm_nb, mean7 or poisson). Historic snapshots may have mean7_nb. Empty without a usable forecast. */
+                forecast_source: string;
+                /** @description order_delay_seconds + push_delay_seconds: how long one channel's sale takes to show on the others. */
+                delay_seconds: number;
+                /** @description The configured time for an order to reach this system. */
+                order_delay_seconds: number;
+                /** @description Measured p95 of the slowest of this SKU's channels over 7 days; 0 when not measured. */
+                push_delay_seconds: number;
+                push_delay_measured: boolean;
+                /** @description Decision weight used for this recommendation. Fixed at 5 for the validated hm_x22_last_walk_f0 release. This is not a monetary loss ratio. */
+                coefficient: number;
+                /** @description coefficient * expected_oversold - expected_lost. Above zero means split. Null when the rule did not run. */
+                gap: number | null;
+                /** @description Units expected to be sold twice in the period if stock is shared. */
+                expected_oversold: number | null;
+                /** @description Units expected to go unsold in the period if stock is split. */
+                expected_lost: number | null;
+                /** @description Probability that demand reaches the stock in the period. */
+                sell_out_chance: number | null;
+                /** @description The rule's previous answer for this SKU was split; ties then stay split. */
+                previous_split: boolean;
+                /** @description Computed after the first hour of the period. */
+                catch_up: boolean;
+                /** @description The SKU was split, stays split, and the parts its listings hold differ from today's parts (quota_if_split, divided by the forecast). Applying divides the stock again. */
+                resplit: boolean;
+                channels: {
+                    /** @description Linked UUID or a simulation-only key starting with virtual:. */
+                    listing_id: string;
+                    channel: string;
+                    /** @description This channel's share of the SKU's recent sales (recency-weighted, half-life 7 days). 0 when unknown. */
+                    share: number;
+                    /**
+                     * Format: int64
+                     * @description What the listing shows now.
+                     */
+                    quota_now: number;
+                    /**
+                     * Format: int64
+                     * @description The part this listing would hold if stock were split today: one unit per channel first, then each unit to the channel most likely to sell it (forecast split, AI-02). Null when the rule did not run.
+                     */
+                    quota_if_split: number | null;
+                }[];
+            };
+            sparse: boolean;
+        };
+        AISkuForecastRow: {
+            /** Format: uuid */
+            id?: string;
+            /** Format: uuid */
+            variant_id: string;
+            sku: string;
+            key: string;
+            error?: string;
+            /** @enum {string} */
+            status: "ok" | "insufficient_history";
+            /** @enum {string} */
+            method?: "mean7" | "poisson" | "lgbm_nb";
+            /** @description The method originally requested for this period. */
+            requested_method?: string;
+            /** @description Version of the method actually used. */
+            model_version?: string;
+            /** @description SHA-256 of the loaded model file, if applicable. */
+            model_sha256?: string;
+            schema_version?: string;
+            /** @description Present when the requested method was unavailable. */
+            fallback_reason?: string;
+            distribution?: string;
+            dispersion?: number;
+            /** @description Meaningful only when status is ok. */
+            expected: number;
+            p10: number;
+            p50: number;
+            p90: number;
+            periods_usable: number;
+            /** @description Usable periods required before a forecast is published. */
+            needed?: number;
+            low_confidence: boolean;
+            /** @description Stored after the approval window had closed, so it was never usable for a decision. */
+            catch_up?: boolean;
+            shadow: {
+                mean7?: components["schemas"]["AISkuForecastDistribution"] | null;
+                poisson?: components["schemas"]["AISkuForecastDistribution"] | null;
+                /** @description The 7-day mean with a negative-binomial spread. Read by the stock-mode rule when LightGBM is not installed. */
+                mean7_nb?: components["schemas"]["AISkuForecastDistribution"] | null;
+                /** @description LightGBM mean with a negative-binomial spread (the model of the AI-01 study). Null when the model file is not installed. */
+                lgbm_nb?: components["schemas"]["AISkuForecastDistribution"] | null;
+            };
+            /**
+             * Format: int64
+             * @description Units sold so far; may still change.
+             */
+            actual_provisional?: number;
+            /**
+             * Format: int64
+             * @description Units sold, frozen once at period end + 24 hours.
+             */
+            actual_units?: number;
+            /** Format: date-time */
+            labeled_at?: string;
+        };
+        AISkuForecastPeriod: {
+            /** Format: date */
+            date: string;
+            /** Format: date-time */
+            period_start: string;
+            /** Format: date-time */
+            period_end: string;
+            current: boolean;
+            /** Format: date */
+            previous_date: string;
+            /**
+             * Format: date
+             * @description Absent for the period running now.
+             */
+            next_date?: string;
+            items: components["schemas"]["AISkuForecastRow"][];
+        };
+        AISkuStoredForecast: {
+            /** Format: uuid */
+            id?: string;
+            key: string;
+            /** @enum {string} */
+            status: "ok" | "insufficient_history";
+            /** @enum {string} */
+            method?: "mean7" | "poisson" | "lgbm_nb";
+            /** @description The method originally requested for this period. */
+            requested_method?: string;
+            /** @description Version of the method actually used. */
+            model_version?: string;
+            /** @description SHA-256 of the loaded model file, if applicable. */
+            model_sha256?: string;
+            schema_version?: string;
+            /** @description Present when the requested method was unavailable. */
+            fallback_reason?: string;
+            distribution?: string;
+            dispersion?: number;
+            /** @description Meaningful only when status is ok. */
+            expected: number;
+            p10: number;
+            p50: number;
+            p90: number;
+            periods_usable: number;
+            /** @description Usable periods required before a forecast is published. */
+            needed?: number;
+            low_confidence: boolean;
+            /** @description Stored after the approval window had closed, so it was never usable for a decision. */
+            catch_up?: boolean;
+            shadow: {
+                mean7?: components["schemas"]["AISkuForecastDistribution"] | null;
+                poisson?: components["schemas"]["AISkuForecastDistribution"] | null;
+                /** @description The 7-day mean with a negative-binomial spread. Read by the stock-mode rule when LightGBM is not installed. */
+                mean7_nb?: components["schemas"]["AISkuForecastDistribution"] | null;
+                /** @description LightGBM mean with a negative-binomial spread (the model of the AI-01 study). Null when the model file is not installed. */
+                lgbm_nb?: components["schemas"]["AISkuForecastDistribution"] | null;
+            };
+            /**
+             * Format: int64
+             * @description Units sold so far; may still change.
+             */
+            actual_provisional?: number;
+            /**
+             * Format: int64
+             * @description Units sold, frozen once at period end + 24 hours.
+             */
+            actual_units?: number;
+            /** Format: date-time */
+            labeled_at?: string;
+        };
+        AISkuHistoryPoint: {
+            /**
+             * Format: date
+             * @description Day (Asia/Ho_Chi_Minh) on which the period opens at 08:00.
+             */
+            date: string;
+            /** @description Units of non-cancelled orders on the participating listings. For the running period, the count so far. */
+            sold: number;
+            /** @description True for the period still running. */
+            partial?: boolean;
+            /** @description True for the requested period, always the last point. */
+            target?: boolean;
+            forecast?: components["schemas"]["AISkuStoredForecast"];
+        };
+        HMDemoSKU: {
+            /** Format: uuid */
+            variant_id: string;
+            article_id: string;
+            sku: string;
+            name: string;
+            stock: number;
+            version: number;
+            channels: number;
+            has_image: boolean;
+            batch: string;
+        };
+        HMDemoCatalog: {
+            items: components["schemas"]["HMDemoSKU"][];
+            /** Format: date */
+            earliest: string;
+            /** Format: date */
+            latest: string;
+            /** Format: date */
+            period: string;
+        };
+        HMDemoInput: {
+            /** Format: uuid */
+            variant_id: string;
+            version: number;
+            previous_batch: string;
+            /** Format: date */
+            period: string;
+            /** Format: date */
+            from: string;
+            stock: number;
+            channels: number;
+            daily: number;
+            share_a: number;
+            flash: number;
+            delay: number;
+        };
+        HMDemoResult: {
+            /** Format: uuid */
+            batch: string;
+            /** Format: uuid */
+            variant_id: string;
+            /** Format: date */
+            date: string;
+            /** @enum {string} */
+            source: "SIMULATED";
+            method: string;
+            pending: boolean;
+        };
+        AISkuForecastHistory: {
+            /** Format: uuid */
+            demo_batch?: string;
+            /** Format: uuid */
+            variant_id: string;
+            sku: string;
+            /** Format: date */
+            date: string;
+            /** Format: date-time */
+            period_start: string;
+            /** Format: date-time */
+            period_end: string;
+            current: boolean;
+            /** @description Oldest first: up to 28 periods since the variant's first order, then the requested period. */
+            points: components["schemas"]["AISkuHistoryPoint"][];
+        };
         AISkuTransferProposal: {
             /** Format: uuid */
             id?: string;
@@ -7514,7 +9088,7 @@ export interface components {
             online_budget: number;
             /** Format: int64 */
             quota_total: number;
-            /** @description Forecast of the SKU's online total: status, method, expected, p10, p50, p90, periods_usable, low_confidence and the Mean7 and Poisson shadows. */
+            /** @description Forecast of the SKU's online total: status, method, expected, p10, p50, p90, periods_usable, low_confidence and the method trace and comparison forecasts. */
             forecast?: {
                 [key: string]: unknown;
             };
@@ -8235,6 +9809,1148 @@ export interface components {
             issues: components["schemas"]["WooCommerceMappingIssue"][];
             /** Format: date-time */
             refreshed_at: string;
+        };
+        /** @description Without both order dates, scans catalog only. Both dates preserve the legacy combined workflow. One date is invalid. */
+        OnboardingSessionCreate: {
+            /** Format: uuid */
+            shop_id: string;
+            channel_ids: string[];
+            /** Format: date-time */
+            orders_from?: string;
+            /** Format: date-time */
+            orders_to?: string;
+            auto_group?: boolean;
+        };
+        OnboardingSessionCommand: {
+            /** Format: uuid */
+            shop_id: string;
+            expected_revision: string;
+        };
+        OnboardingScope: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            channel_id: string;
+            /** @enum {string} */
+            platform: "shopify" | "woocommerce" | "lazada" | "tiki";
+            environment: string;
+            connection_generation: string;
+            identity_hash: string;
+            /** @enum {string} */
+            status: "QUEUED" | "RUNNING" | "DONE" | "PAUSED" | "BLOCKED" | "CANCELLED";
+            processed_count: string;
+            page_count: string;
+            attempt_count: number;
+            retry_count: number;
+            /** Format: date-time */
+            heartbeat_at: string | null;
+            /** Format: date-time */
+            lease_until: string | null;
+            safe_error_code: string | null;
+        };
+        OnboardingSessionEvent: {
+            id: string;
+            /** Format: uuid */
+            actor_id: string | null;
+            /** Format: uuid */
+            scope_id: string | null;
+            action: string;
+            session_revision: string;
+            safe_error_code: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        OnboardingSession: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            shop_id: string;
+            /** Format: uuid */
+            created_by: string;
+            /** Format: uuid */
+            run_actor_id: string;
+            /** @enum {string} */
+            status: "CREATED" | "SCANNING" | "PAUSED" | "BLOCKED" | "REVIEW_READY" | "CANCELLED";
+            /** @enum {string} */
+            phase: "SCANNING";
+            revision: string;
+            /** Format: date-time */
+            orders_from: string | null;
+            /** Format: date-time */
+            orders_to: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            safe_error_code: string | null;
+            scopes: components["schemas"]["OnboardingScope"][];
+            events: components["schemas"]["OnboardingSessionEvent"][];
+            repeated: boolean;
+            /** @enum {string} */
+            scan_mode: "CATALOG_ONLY" | "CATALOG_AND_ORDERS";
+        };
+        OnboardingSessionPage: {
+            sessions: components["schemas"]["OnboardingSession"][];
+            /** Format: uuid */
+            next_after?: string;
+        };
+        OnboardingSnapshot: {
+            /** Format: uuid */
+            snapshot_id: string;
+            /** Format: uuid */
+            run_id: string;
+            external_product_id: string;
+            external_variant_id: string;
+            original_sku: string;
+            title: string;
+            description?: string;
+            listing_status: string;
+            attributes?: {
+                [key: string]: string;
+            };
+            image_urls?: string[];
+            observed_stock?: number | null;
+            observed_price?: string | null;
+            /** Format: date-time */
+            source_at: string;
+            fingerprint: string;
+            /** Format: date-time */
+            last_seen_at: string;
+            raw_allowed?: {
+                [key: string]: unknown;
+            };
+            images: {
+                url_hash: string;
+                content_hash?: string;
+                mime?: string;
+                /** @enum {string} */
+                status: "OK" | "FALLBACK";
+                reason?: string;
+                width: number;
+                height: number;
+                bytes: number;
+            }[];
+            currency?: string;
+            requires_review?: boolean;
+            reason_codes?: string[];
+        };
+        OnboardingSnapshotPage: {
+            /** @description Empty until this source starts; UUID afterwards */
+            run_id: string;
+            /** Format: uuid */
+            scope_id: string;
+            connection_generation: string;
+            session_revision: string;
+            identity_hash: string;
+            complete: boolean;
+            orders_complete: boolean;
+            orders_ready: boolean;
+            /** @enum {string} */
+            status: "SCANNING" | "PARTIAL" | "COMPLETE" | "BLOCKED" | "STALE";
+            items: components["schemas"]["OnboardingSnapshot"][];
+            /** Format: uuid */
+            next_after?: string;
+        };
+        OnboardingShop: {
+            /** Format: uuid */
+            shop_id: string;
+            name: string;
+            /** @description Effective write right from current DB role ADMIN && active membership.can_manage; every command reauthorizes. */
+            can_manage: boolean;
+            /** @description Connected supported native connections within this authorized shop; no credentials. */
+            channel_ids: string[];
+        };
+        OnboardingShops: {
+            shops: components["schemas"]["OnboardingShop"][];
+        };
+        OnboardingReviewMetadataOverride: {
+            /** @description Nonblank Unicode Core product name; no control characters. Creation staging only; native metadata unchanged. */
+            name?: string;
+            /** @description Proposed internal Core variant SKU, unique against Core and effective approval batch. Native SKU unchanged. */
+            sku?: string;
+        };
+        OnboardingReviewTarget: {
+            /** @enum {string} */
+            kind: "core" | "snapshot";
+            /** Format: uuid */
+            id: string;
+        };
+        OnboardingReviewVerification: {
+            /** Format: uuid */
+            snapshot_id: string;
+            /** @enum {string} */
+            name: "brand" | "model" | "color" | "size" | "pack" | "gtin";
+            raw: string;
+            system: string;
+            /** @enum {string} */
+            size_state: "" | "verified" | "unknown";
+        };
+        OnboardingReviewChoice: {
+            /** @enum {string} */
+            kind: "match" | "create" | "skip";
+            members: string[];
+            target: components["schemas"]["OnboardingReviewTarget"] | null;
+            metadata_source_id: string;
+            /**
+             * Format: uuid
+             * @description Optional for create only. Use the observed VND price of this member snapshot without changing the metadata source.
+             */
+            price_source_id?: string;
+            /** Format: uuid */
+            candidate_id: string | null;
+            /** Format: uuid */
+            batch_id: string | null;
+            unit_listing_confirmed: boolean;
+            verifications: components["schemas"]["OnboardingReviewVerification"][];
+            new_family_key: string;
+            /** @description Optional for kind=create only. Omit when no edit; null and empty objects invalid. Metadata source and family key are independent. */
+            metadata_override?: components["schemas"]["OnboardingReviewMetadataOverride"];
+        };
+        /** @description new_product restricts matching to other channel accounts. Select up to eight variants of one native product. */
+        OnboardingReviewBuildInput: {
+            new_product?: boolean;
+            /** Format: uuid */
+            shop_id: string;
+            session_revision: string;
+            review_revision: string;
+            source_ids: string[];
+        };
+        OnboardingReviewGroup: {
+            members: string[];
+            target: components["schemas"]["OnboardingReviewTarget"] | null;
+            /** Format: uuid */
+            metadata_source_id: string;
+            requires_review: boolean;
+            reason_codes: string[];
+        };
+        OnboardingReviewBuild: {
+            /** Format: uuid */
+            id: string;
+            session_revision: string;
+            review_revision: string;
+            status: string;
+            candidate_count: number;
+            groups: components["schemas"]["OnboardingReviewGroup"][];
+            repeated: boolean;
+        };
+        OnboardingReviewCandidate: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            batch_id: string;
+            /** Format: uuid */
+            source_id: string;
+            source_fingerprint: string;
+            target: components["schemas"]["OnboardingReviewTarget"] | null;
+            target_fingerprint: string;
+            method: string;
+            score: number | null;
+            /** @enum {string} */
+            score_kind: "none" | "similarity_not_probability" | "calibrated_sampled_pair_probability";
+            model_version: string | null;
+            registry_digest: string | null;
+            /** @enum {string} */
+            outcome: "CANDIDATES" | "NO_CANDIDATES" | "AI_UNAVAILABLE" | "VERIFIED_EXISTING" | "NEEDS_VERIFICATION";
+            reason_codes: string[];
+            requires_review: boolean;
+            /** @description Seller-facing product summary from the frozen target node, emitted only after its identity/fingerprint are revalidated. Display only; it does not replace review evidence or grant decision eligibility. */
+            readonly target_product?: {
+                title: string;
+                sku: string;
+                color?: string;
+                size?: string;
+            };
+        };
+        OnboardingReviewCandidatePage: {
+            items: components["schemas"]["OnboardingReviewCandidate"][];
+            groups: components["schemas"]["OnboardingReviewGroup"][];
+            /** Format: uuid */
+            next_after?: string;
+            session_revision: string;
+            review_revision: string;
+            grouping?: components["schemas"]["OnboardingGrouping"];
+        };
+        /** @description create may stage 2-8 disjoint confirmed create choices sharing one non-empty family key and product name in one decision. */
+        OnboardingReviewDecisionInput: {
+            /** Format: uuid */
+            shop_id: string;
+            session_revision: string;
+            review_revision: string;
+            /** @enum {string} */
+            action: "match" | "create" | "skip" | "split" | "reselect";
+            /** @description Up to 64 choices and 64 distinct snapshots for a single new product. Other actions retain the limit of 8 choices. */
+            choices: components["schemas"]["OnboardingReviewChoice"][];
+            supersedes_ids: string[];
+            reason?: string;
+        };
+        OnboardingReviewDecision: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            action: "match" | "create" | "skip" | "split" | "reselect";
+            /** @description Up to 64 choices and 64 distinct snapshots for a single new product. Other actions retain the limit of 8 choices. */
+            choices: components["schemas"]["OnboardingReviewChoice"][];
+            supersedes_ids: string[];
+            /** @enum {string} */
+            status: "DRAFT" | "APPROVED" | "SUPERSEDED";
+            /** Format: uuid */
+            actor_id: string;
+            /** Format: uuid */
+            approved_by: string | null;
+            session_revision: string;
+            review_revision: string;
+            /** Format: date-time */
+            created_at: string;
+            repeated: boolean;
+            reason?: string;
+        };
+        OnboardingReviewDecisionPage: {
+            items: components["schemas"]["OnboardingReviewDecision"][];
+            /** Format: uuid */
+            next_after?: string;
+            review_revision: string;
+            session_revision: string;
+        };
+        OnboardingReviewPreviewInput: {
+            /** Format: uuid */
+            shop_id: string;
+            session_revision: string;
+            review_revision: string;
+            decision_ids: string[];
+        };
+        OnboardingReviewApproveInput: {
+            /** Format: uuid */
+            shop_id: string;
+            session_revision: string;
+            review_revision: string;
+            decision_ids: string[];
+            /** Format: uuid */
+            preview_id: string;
+            digest: string;
+            /** @enum {boolean} */
+            confirm_catalog_only: true;
+        };
+        OnboardingReviewPreview: {
+            /** Format: uuid */
+            id: string;
+            digest: string;
+            decision_ids: string[];
+            session_revision: string;
+            review_revision: string;
+            /** Format: date-time */
+            expires_at: string;
+            changes: components["schemas"]["OnboardingReviewChoice"][];
+            requires_confirmation: boolean;
+            repeated: boolean;
+        };
+        OnboardingReviewReceipt: {
+            decision_ids: string[];
+            review_revision: string;
+            catalog_only: boolean;
+            repeated: boolean;
+        };
+        OnboardingReviewCurateInput: {
+            /** Format: uuid */
+            shop_id: string;
+            session_revision: string;
+            review_revision: string;
+            decision_ids: string[];
+        };
+        OnboardingReviewFeedback: {
+            /** Format: uuid */
+            decision_id: string;
+            choice_index: number;
+            /** @enum {string} */
+            label: "positive";
+            evidence: {
+                [key: string]: unknown;
+            };
+        };
+        OnboardingReviewFeedbackPage: {
+            items: components["schemas"]["OnboardingReviewFeedback"][];
+            /** Format: uuid */
+            next_after?: string;
+        };
+        OnboardingCatalogPreviewInput: {
+            /** Format: uuid */
+            shop_id: string;
+            session_revision: string;
+            review_revision: string;
+            decision_ids: string[];
+        };
+        OnboardingCatalogCommitInput: {
+            /** Format: uuid */
+            shop_id: string;
+            session_revision: string;
+            review_revision: string;
+            decision_ids: string[];
+            /** Format: uuid */
+            preview_id: string;
+            digest: string;
+            /** @enum {boolean} */
+            confirm_catalog_only: true;
+        };
+        OnboardingCatalogVariant: {
+            sku: string;
+            color: string;
+            size: string;
+            /**
+             * Format: int64
+             * @description Required integer price in VND for this product variant.
+             */
+            price_minor?: number;
+            barcode?: string;
+            /** @description Per-SKU shipping measurements. Omitted dimensions can use the product defaults; weight supports grams through three decimal places in kg. */
+            package?: {
+                length_cm?: string;
+                width_cm?: string;
+                height_cm?: string;
+                weight_kg?: string;
+            };
+            color_description?: string;
+        };
+        OnboardingCatalogProduct: {
+            name: string;
+            master_sku: string;
+            category: string;
+            brand?: string;
+            description?: string;
+            short_description?: string;
+            /** @description Optional marketplace attributes stored as string values. */
+            attributes?: {
+                [key: string]: string;
+            };
+            /** Format: int64 */
+            weight_grams?: number | null;
+            /** Format: int64 */
+            length_mm?: number | null;
+            /** Format: int64 */
+            width_mm?: number | null;
+            /** Format: int64 */
+            height_mm?: number | null;
+            /**
+             * @description Optional generic condition. Leave absent when the seller has not verified it.
+             * @enum {string}
+             */
+            condition?: "new" | "used" | "refurbished" | "for_parts";
+            /**
+             * @default VND
+             * @enum {string}
+             */
+            currency: "VND";
+            variants: components["schemas"]["OnboardingCatalogVariant"][];
+        };
+        OnboardingCatalogLink: {
+            snapshot_id: string;
+            channel_id: string;
+            platform: string;
+            account_identity: string;
+            generation: string;
+            external_product_id: string;
+            external_variant_id: string;
+            external_sku: string;
+            fingerprint: string;
+            listing_id: string;
+            active: boolean;
+            reason_codes: string[];
+            source_metadata: {
+                [key: string]: string;
+            };
+        };
+        OnboardingCatalogChange: {
+            /** Format: uuid */
+            decision_id: string;
+            choice_index: number;
+            /** @enum {string} */
+            action: "match" | "create" | "skip";
+            family_key: string;
+            product_id: string;
+            variant_id: string;
+            create: components["schemas"]["OnboardingCatalogProduct"] | null;
+            links: components["schemas"]["OnboardingCatalogLink"][];
+            blocked: boolean;
+            reason_codes: string[];
+            core_fingerprint: string;
+            metadata_source_id: string;
+            /**
+             * Format: uuid
+             * @description Explicit price source, otherwise the metadata source supplies the price.
+             */
+            price_source_id?: string;
+            source_image_urls: string[];
+            existing_core: {
+                name: string;
+                sku: string;
+                master_sku: string;
+                color: string;
+                size: string;
+                brand: string;
+                description: string;
+                currency: string;
+                /** Format: int64 */
+                price_minor: number | null;
+                barcode: string | null;
+            } | null;
+        };
+        OnboardingCatalogPreview: {
+            /** Format: uuid */
+            id: string;
+            digest: string;
+            session_revision: string;
+            review_revision: string;
+            decision_ids: string[];
+            changes: components["schemas"]["OnboardingCatalogChange"][];
+            /** Format: date-time */
+            expires_at: string;
+            repeated: boolean;
+        };
+        OnboardingCatalogReceipt: {
+            /** Format: uuid */
+            preview_id: string;
+            digest: string;
+            review_revision: string;
+            changes: components["schemas"]["OnboardingCatalogChange"][];
+            catalog_only: boolean;
+            repeated: boolean;
+        };
+        OnboardingCatalogProblem: {
+            error: {
+                code: string;
+                message: string;
+                decision_ids: string[];
+            };
+        };
+        OnboardingCatalogBatch: {
+            receipt: components["schemas"]["OnboardingCatalogReceipt"];
+            /** Format: date-time */
+            committed_at: string;
+        };
+        OnboardingCatalogBatchPage: {
+            items: components["schemas"]["OnboardingCatalogBatch"][];
+            next_after?: string;
+            session_revision: string;
+            review_revision: string;
+        };
+        HistoricalBackfillInput: {
+            /** Format: uuid */
+            shop_id: string;
+            /** Format: uuid */
+            scope_id: string;
+            expected_revision: string;
+            /** Format: date-time */
+            orders_from: string;
+            /** Format: date-time */
+            orders_to: string;
+        };
+        HistoricalResumeInput: {
+            /** Format: uuid */
+            shop_id: string;
+            expected_revision: string;
+        };
+        HistoricalLineLinkInput: {
+            /** Format: uuid */
+            shop_id: string;
+            /** Format: uuid */
+            observation_id: string;
+            line_key: string;
+            /** Format: uuid */
+            variant_id: string;
+            evidence_fingerprint: string;
+            reason: string;
+            /** @enum {boolean} */
+            confirmed: true;
+        };
+        HistoricalJob: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            session_id: string;
+            /** Format: uuid */
+            scope_id: string;
+            revision: string;
+            /** @enum {string} */
+            status: "PENDING" | "READING" | "PARTIAL" | "COMPLETE";
+            reason: string;
+            page_count: number;
+            /** Format: date-time */
+            orders_from: string;
+            /** Format: date-time */
+            orders_to: string;
+            source_capabilities: {
+                [key: string]: unknown;
+            };
+        };
+        HistoricalCoverage: {
+            /** Format: date-time */
+            covered_from: string | null;
+            /** Format: date-time */
+            covered_to: string | null;
+            source_complete: boolean;
+            reason: string;
+            order_count: number;
+        };
+        HistoricalOrderLine: {
+            external_line_id: string;
+            external_product_id?: string;
+            external_variant_id?: string;
+            external_listing_id?: string;
+            external_sku?: string;
+            external_status?: string;
+            revision?: string;
+            current_quantity?: number | null;
+            unfulfilled_quantity?: number | null;
+            fulfilled_quantity?: number | null;
+            cancelled_quantity?: number | null;
+            quantity: number;
+            unit_price?: string | null;
+            line_total?: string | null;
+            discount_total?: string | null;
+            tax_total?: string | null;
+            source_metadata?: {
+                [key: string]: string;
+            };
+        };
+        HistoricalRefund: {
+            external_refund_id: string;
+            status: string;
+            currency: string;
+            amount?: string | null;
+            /** Format: date-time */
+            observed_at: string;
+        };
+        HistoricalOrderEvidence: {
+            external_order_id: string;
+            revision: string;
+            order_state: string;
+            external_status: string;
+            currency: string;
+            event_type?: string;
+            lifecycle_target?: string;
+            payment_status?: string;
+            external_order_number?: string;
+            redaction?: string;
+            /** Format: date-time */
+            source_at: string;
+            /** Format: date-time */
+            external_created_at?: string | null;
+            total?: string | null;
+            test?: boolean | null;
+            amounts?: {
+                [key: string]: string | null;
+            };
+            source_metadata?: {
+                [key: string]: string;
+            };
+            lines_complete: boolean;
+            expected_line_count: number;
+            lines: components["schemas"]["HistoricalOrderLine"][];
+            refunds?: components["schemas"]["HistoricalRefund"][];
+            /**
+             * @description Trusted source provenance at intake; absent/unknown quarantines sales feed, never inferred from buyer identity or counts.
+             * @enum {string}
+             */
+            sales_origin?: "natural" | "self_purchase" | "simulated" | "hm_seed" | "unknown";
+        };
+        HistoricalOrder: {
+            /** @enum {boolean} */
+            takeover_eligible: false;
+            /** Format: uuid */
+            registry_id: string;
+            observation_id: string;
+            fingerprint: string;
+            core_order_id: string;
+            /** @enum {string} */
+            classification: "OBSERVE_ONLY" | "AWAITING_RECONCILIATION" | "BLOCKED" | "QUARANTINED";
+            reason: string;
+            unresolved_lines: string[];
+            verified_lines: {
+                [key: string]: string;
+            };
+            order: components["schemas"]["HistoricalOrderEvidence"] | null;
+        };
+        HistoricalReport: {
+            total_orders: number;
+            job: components["schemas"]["HistoricalJob"];
+            coverage: components["schemas"]["HistoricalCoverage"][];
+            orders: components["schemas"]["HistoricalOrder"][];
+            next_after?: string;
+        };
+        UnifiedOrder: {
+            id: string;
+            href: string;
+            core_order_id: string;
+            registry_id: string;
+            command_order_id: string;
+            /** @description Current backend shop membership and Core ownership permit addressing existing Core commands; each command still checks its own role, lifecycle and native guards. Independent of history line verification. */
+            can_operate: boolean;
+            shop_id: string;
+            channel_id: string;
+            channel_code: string;
+            external_order_id: string;
+            reference: string;
+            /** Format: date-time */
+            source_date: string;
+            kind: string;
+            state: string;
+            status: string;
+            payment_status: string;
+            fulfillment_status: string;
+            currency: string;
+            total_amount: string | null;
+            amount_source: string;
+            source_reason: string;
+        };
+        UnifiedMoney: {
+            currency: string;
+            total_amount: string;
+            /** Format: int64 */
+            known_count: number;
+            /** Format: int64 */
+            unknown_count: number;
+        };
+        UnifiedSummary: {
+            dataset_revision: string;
+            /** Format: int64 */
+            total_count: number;
+            /** Format: int64 */
+            history_count: number;
+            /** Format: int64 */
+            core_count: number;
+            /** Format: int64 */
+            open_count: number;
+            /** Format: int64 */
+            blocked_count: number;
+            money: components["schemas"]["UnifiedMoney"][];
+            coverage: components["schemas"]["UnifiedCoverage"][];
+        };
+        UnifiedCoverage: {
+            job_id: string;
+            session_id: string;
+            scope_id: string;
+            channel_id: string;
+            status: string;
+            reason: string;
+            /** Format: date-time */
+            requested_from: string;
+            /** Format: date-time */
+            requested_to: string;
+            observed: components["schemas"]["HistoricalCoverage"][];
+            /** @description Verified native reader capabilities and source limitations. */
+            source_capabilities: {
+                [key: string]: unknown;
+            };
+        };
+        UnifiedOrderPage: {
+            orders: components["schemas"]["UnifiedOrder"][];
+            next_cursor?: string;
+            summary: components["schemas"]["UnifiedSummary"];
+        };
+        UnifiedOrderDetail: {
+            verification: components["schemas"]["UnifiedVerification"];
+            order: components["schemas"]["UnifiedOrder"];
+            commercial: components["schemas"]["HistoricalOrder"] | null;
+            latest: components["schemas"]["HistoricalOrderEvidence"] | null;
+            core: components["schemas"]["Order"] | null;
+            /** @description Empty unless current actor is ADMIN with effective can_manage and a current unreleased scope/account/generation has at least one eligible native unique unverified line. Never construct this URL from Core can_operate. */
+            history_link_url: string;
+            history_session_id: string;
+            dataset_revision: string;
+        };
+        /** @description Current server authorization and latest observation context. Use this context, not pinned commercial evidence, for historical line POST. can_verify is true only if at least one lines[].can_verify is true. */
+        UnifiedVerification: {
+            can_verify: boolean;
+            reason: string;
+            session_id: string;
+            registry_id: string;
+            observation_id: string;
+            evidence_fingerprint: string;
+            lines: components["schemas"]["UnifiedLinePermission"][];
+        };
+        UnifiedLinePermission: {
+            line_key: string;
+            can_verify: boolean;
+            reason: string;
+            verified_variant_id: string;
+        };
+        CutoverCount: {
+            variant_id: string;
+            /** Format: int64 */
+            physical_count?: number | null;
+            /** @enum {string} */
+            count_basis: "core_physical_including_unshipped";
+            /** Format: int64 */
+            unavailable_non_order?: number;
+            unavailable_confirmed?: boolean;
+        };
+        CutoverTargetInput: {
+            listing_id: string;
+            /** Format: int64 */
+            quantity: number;
+            tiki_zero_consent?: boolean;
+        };
+        CutoverInput: {
+            shop_id: string;
+            expected_revision: string;
+            counts: components["schemas"]["CutoverCount"][];
+            targets: components["schemas"]["CutoverTargetInput"][];
+        };
+        CutoverObligation: {
+            registry_id: string;
+            observation_id: string;
+            core_order_id: string;
+            line_id: string;
+            variant_id: string;
+            channel_id: string;
+            /** Format: int64 */
+            quantity: number;
+            accounted: string;
+            reason: string;
+            evidence_ids: string[];
+        };
+        CutoverTarget: {
+            listing_id: string;
+            channel_id: string;
+            platform: string;
+            external_product_id: string;
+            external_variant_id: string;
+            external_sku: string;
+            mapping_revision: string;
+            generation: string;
+            account_key: string;
+            snapshot_id: string;
+            fingerprint: string;
+            /** Format: int64 */
+            current_quantity: number | null;
+            /** Format: int64 */
+            observed_quantity: number | null;
+            /** Format: int64 */
+            in_flight_quantity: number;
+            /** Format: int64 */
+            proposed_quantity: number | null;
+            /** Format: int64 */
+            preserved_quantity: number;
+            in_write_scope: boolean;
+            requires_checkout_control: boolean;
+            requires_decrease_readback: boolean;
+            tiki_zero_consented: boolean;
+            tiki_zero_consent_required: boolean;
+            issues: string[];
+        };
+        CutoverRow: {
+            variant_id: string;
+            sku: string;
+            /** Format: int64 */
+            physical_count: number | null;
+            count_basis: string;
+            /** Format: int64 */
+            unavailable_non_order: number;
+            unavailable_confirmed: boolean;
+            managed_core: boolean;
+            /** Format: int64 */
+            current_on_hand: number;
+            /** Format: int64 */
+            reserved: number;
+            /** Format: int64 */
+            safety_buffer: number;
+            inventory_version: string;
+            pos_revision: string;
+            /** Format: int64 */
+            pos_remaining: number;
+            /** Format: int64 */
+            accounted_open_sold: number;
+            /** Format: int64 */
+            accounted_open_held: number;
+            /** Format: int64 */
+            unreflected_open: number;
+            /** Format: int64 */
+            projected_on_hand: number;
+            /** Format: int64 */
+            current_ats: number;
+            /** Format: int64 */
+            projected_ats: number;
+            /** Format: int64 */
+            count_discrepancy: number | null;
+            /** Format: int64 */
+            unallocated: number;
+            obligations: components["schemas"]["CutoverObligation"][];
+            targets: components["schemas"]["CutoverTarget"][];
+            issues: string[];
+            reviewable: boolean;
+        };
+        CutoverPreview: {
+            id: string;
+            version: string;
+            shop_id: string;
+            session_id: string;
+            actor_id: string;
+            session_revision: string;
+            digest: string;
+            proof_digest: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            rows: components["schemas"]["CutoverRow"][];
+            coverage: components["schemas"]["CutoverCoverage"][];
+            issues: string[];
+            preview_only: boolean;
+            can_activate: boolean;
+            reviewable: boolean;
+            stale: boolean;
+            repeated: boolean;
+        };
+        CutoverCoverage: {
+            channel_id: string;
+            scope_id: string;
+            run_id: string;
+            account_key: string;
+            environment: string;
+            generation: string;
+            /** Format: date-time */
+            covered_from: string | null;
+            /** Format: date-time */
+            covered_to: string | null;
+            /** Format: date-time */
+            observed_at: string | null;
+            last_sequence: string;
+            reason: string;
+        };
+        HandoffConfirmInput: {
+            /** Format: uuid */
+            shop_id: string;
+            expected_revision: string;
+            /** Format: uuid */
+            preview_id: string;
+            digest: string;
+            variant_ids: string[];
+            /** Format: date-time */
+            window_from: string;
+            /** Format: date-time */
+            window_to: string;
+            /** @enum {boolean} */
+            control_all_budget_listings: true;
+            /** @enum {boolean} */
+            confirm_core_effects: true;
+            /** @enum {boolean} */
+            confirm_open_orders: true;
+            tiki_zero_listing_ids: string[];
+        };
+        HandoffResumeInput: {
+            /** Format: uuid */
+            shop_id: string;
+            expected_execution_revision: string;
+            reconfirm?: components["schemas"]["HandoffConfirmInput"];
+        };
+        HandoffStep: {
+            /** Format: uuid */
+            listing_id: string;
+            /** @enum {string} */
+            phase: "DECREASE" | "INCREASE";
+            target_quantity: number;
+            observed_quantity: number | null;
+            /** @enum {string} */
+            status: "PREPARED" | "SENDING" | "UNKNOWN" | "VERIFIED";
+            attempts: number;
+        };
+        HandoffExecution: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            session_id: string;
+            /** Format: uuid */
+            shop_id: string;
+            /** Format: uuid */
+            preview_id: string;
+            revision: string;
+            /** @enum {string} */
+            phase: "QUIESCE" | "REFRESH" | "DECREASE" | "CORE" | "INCREASE" | "VERIFY" | "ACTIVATE" | "RELEASE" | "DONE";
+            /** @enum {string} */
+            status: "QUEUED" | "RUNNING" | "PARTIAL" | "BLOCKED" | "VERIFIED";
+            reason: string;
+            core_applied: boolean;
+            /** Format: date-time */
+            window_from: string;
+            /** Format: date-time */
+            window_to: string;
+            steps: components["schemas"]["HandoffStep"][];
+            repeated: boolean;
+        };
+        InventoryListing: {
+            listing_id: string;
+            channel_id: string;
+            platform: string;
+            external_product_id: string;
+            external_variant_id: string;
+            external_sku: string;
+            mapping_revision: string;
+            generation: string;
+            account_key: string;
+            snapshot_id: string;
+            fingerprint: string;
+            /** Format: int64 */
+            current_quantity: number | null;
+            /** Format: int64 */
+            observed_quantity: number | null;
+            /** Format: int64 */
+            in_flight_quantity: number;
+            /** Format: int64 */
+            proposed_quantity: number | null;
+            /** Format: int64 */
+            preserved_quantity: number;
+            in_write_scope: boolean;
+            requires_checkout_control: boolean;
+            requires_decrease_readback: boolean;
+            tiki_zero_consented: boolean;
+            tiki_zero_consent_required: boolean;
+            issues: string[];
+            channel_name: string;
+            listed: boolean;
+            allocation_state: string;
+            listing_status: string;
+        };
+        InventoryVariant: {
+            /** Format: uuid */
+            variant_id: string;
+            /** Format: uuid */
+            product_id: string;
+            sku: string;
+            name: string;
+            active: boolean;
+            inventory_version: string;
+            issues: string[];
+            listings: components["schemas"]["InventoryListing"][];
+        };
+        InventoryDirectory: {
+            /** Format: uuid */
+            session_id: string;
+            session_revision: string;
+            /** @enum {boolean} */
+            selection_only: true;
+            /** Format: date-time */
+            as_of: string;
+            items: components["schemas"]["InventoryVariant"][];
+            next_after: string;
+            directory_revision: string;
+        };
+        SessionCheckpoint: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            session_id: string;
+            /** @enum {string} */
+            kind: "backfill" | "preview" | "execution";
+            status: string;
+            revision: string;
+            source_session_revision: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** Format: date-time */
+            expires_at: string | null;
+            page_count: number;
+            stale: boolean;
+            detail_url: string;
+            /** @enum {boolean} */
+            requires_detail_read: true;
+        };
+        CheckpointDirectory: {
+            /** Format: uuid */
+            session_id: string;
+            session_revision: string;
+            /** Format: date-time */
+            as_of: string;
+            items: components["schemas"]["SessionCheckpoint"][];
+            next_after: string;
+        };
+        /** @description Read-only page of orders related to the exact snapshot account/product/variant tuple. after is the previous successful partial page ID. No history import or stock mutation. */
+        RelatedOrderInput: {
+            /** Format: uuid */
+            shop_id: string;
+            /** Format: uuid */
+            snapshot_id: string;
+            /** Format: date-time */
+            orders_from: string;
+            /** Format: date-time */
+            orders_to: string;
+            /** Format: uuid */
+            after?: string;
+        };
+        RelatedOrderItem: {
+            external_order_id: string;
+            external_order_number?: string;
+            /** Format: date-time */
+            external_created_at?: string;
+            external_status: string;
+            lines: {
+                external_product_id: string;
+                external_variant_id: string;
+                external_sku?: string;
+                quantity: number;
+            }[];
+        };
+        /** @description complete attests pagination of this read-only check only. It is never history, receipt, order-intake or cutover coverage. items contain only matching lines; header totals, if present, are for the whole native order. */
+        RelatedOrderPage: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            snapshot_id: string;
+            /** Format: uuid */
+            channel_id: string;
+            external_product_id: string;
+            external_variant_id: string;
+            safe_error_code?: string;
+            next_after?: string;
+            /** Format: date-time */
+            orders_from: string;
+            /** Format: date-time */
+            orders_to: string;
+            page: number;
+            complete: boolean;
+            /** @enum {string} */
+            status: "PARTIAL" | "COMPLETE" | "BLOCKED";
+            items: components["schemas"]["RelatedOrderItem"][];
+            /** Format: uuid */
+            check_id: string;
+        };
+        OnboardingGrouping: {
+            /** @enum {string} */
+            state: "waiting" | "running" | "ready" | "partial" | "failed" | "cancelled";
+            progress: number;
+            total: number;
+            lines?: string[][];
+            existing?: string[];
+            check?: string[];
+            options?: {
+                [key: string]: string[];
+            };
+            families?: string[][][];
+            version?: string;
+        };
+        OnboardingProductSetup: {
+            product_id: string;
+            shop_id: string;
+            media_session: string;
+            media_preview: string;
+            has_image: boolean;
+            links: components["schemas"]["OnboardingSetupLink"][];
+        };
+        OnboardingSetupLink: {
+            listing_id: string;
+            variant_id: string;
+            channel_id: string;
+            platform: string;
+            channel: string;
+            external_sku: string;
+            listed: boolean;
+            current: boolean;
+            session_id: string;
+            scan_mode: string;
+            revision: string;
+            status: string;
+            issues: string[];
         };
     };
     responses: {
@@ -9322,6 +12038,11 @@ export interface operations {
                         /** Format: int64 */
                         quantity: number;
                     };
+                    /**
+                     * @description split: each listing holds its own part of the online stock (the default, and what weights or an adjustment mean). shared: every listing shows the whole online stock; cannot be combined with weights or an adjustment. Omitted: the variant keeps its current mode, except that weights sent from this endpoint mean split. The plan answers with policy.type = shared and stock_mode = shared.
+                     * @enum {string}
+                     */
+                    stock_mode?: "split" | "shared";
                 };
             };
         };
@@ -9912,7 +12633,7 @@ export interface operations {
                 limit?: number;
                 /** @description Opaque next_cursor from a previous page. Never construct one. */
                 cursor?: string;
-                status?: "active" | "draft" | "archived" | "out_of_stock";
+                status?: "active" | "draft" | "archived" | "paused" | "out_of_stock";
                 /** @description Literal case-insensitive substring search over name, master SKU, brand and every variant SKU in the catalogue, at most 64 characters. */
                 q?: string;
                 /** @description Exact products.category match. */
@@ -10196,10 +12917,10 @@ export interface operations {
             content: {
                 "application/json": {
                     /**
-                     * @description The status to move to. draft is where a product starts, not a state it can move to. Legal moves: draft to active; active to archived or out_of_stock; out_of_stock back to active. archived is terminal — un-archiving is a separate deliberate operation, not a transition offered because the edge list happened to be symmetric. Anything else is 409 STATE_CONFLICT.
+                     * @description The status to move to. draft is where a product starts, not a state it can move to. Draft becomes active. Active and out_of_stock may switch between each other, pause or archive. Paused may resume to active or archive. Archive is terminal. Hide live listings before pausing or archiving.
                      * @enum {string}
                      */
-                    status: "active" | "draft" | "archived" | "out_of_stock";
+                    status: "active" | "draft" | "archived" | "paused" | "out_of_stock";
                 };
             };
         };
@@ -14496,7 +17217,7 @@ export interface operations {
                 "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
             };
             path: {
-                feature: "demand_forecast" | "allocation" | "sync_monitor" | "buffer";
+                feature: "demand_forecast" | "daily_sku_forecast" | "allocation" | "sync_monitor" | "buffer" | "stock_mode";
             };
             cookie?: never;
         };
@@ -14542,6 +17263,413 @@ export interface operations {
             };
             /** @description The option exists but this deployment cannot run it. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Storage is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getHMDemoCatalog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Demo response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HMDemoCatalog"];
+                };
+            };
+            /** @description Administrator access required. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Scenario unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    runHMDemoScenario: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HMDemoInput"];
+            };
+        };
+        responses: {
+            /** @description Demo response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HMDemoResult"];
+                };
+            };
+            /** @description Invalid input. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Administrator access required. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale or already approved, or stock advice disabled. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Scenario unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listAiScenarioVariants: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Read-only. Never eligible for stock approval. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIScenarioCatalog"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Storage is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    planAiScenario: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    input: components["schemas"]["AIScenarioInput"] | {
+                        /** Format: uuid */
+                        variant_id: string;
+                        sku: string;
+                        snapshot_version: string;
+                    };
+                    review_key?: string;
+                    restore_shared?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Allocation plan with channel readings and issues */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Invalid scenario */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Stock or listing snapshot changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Storage is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    approveAiScenario: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    plan_id: string;
+                    confirm_sku: string;
+                    /** @enum {string} */
+                    confirm_mode: "shared" | "split";
+                    /** @enum {boolean} */
+                    confirm_production: true;
+                };
+            };
+        };
+        responses: {
+            /** @description Allocation execution queued. Poll inventory/allocations/{planId} for verification. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Invalid scenario */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Stock or listing snapshot changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Storage is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    previewAiScenario: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AIScenarioInput"];
+            };
+        };
+        responses: {
+            /** @description Read-only. Never eligible for stock approval. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIScenarioPreview"];
+                };
+            };
+            /** @description Invalid scenario */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Stock or listing snapshot changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Storage is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listAiSkuForecasts: {
+        parameters: {
+            query?: {
+                /** @description Calendar day in Asia/Ho_Chi_Minh on which the period opens at 08:00. A future period is rejected. */
+                date?: string;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The period and its forecasts, by SKU. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AISkuForecastPeriod"];
+                };
+            };
+            /** @description Invalid or future date, or invalid paging. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Storage is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getAiSkuForecastHistory: {
+        parameters: {
+            query: {
+                variant_id: string;
+                /** @description Calendar day in Asia/Ho_Chi_Minh on which the period opens at 08:00; omitted means the period running now. A future period is rejected. */
+                date?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description History and stored forecasts, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AISkuForecastHistory"];
+                };
+            };
+            /** @description Missing or invalid variant_id, or invalid or future date. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such variant. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14868,6 +17996,199 @@ export interface operations {
                 };
             };
             /** @description Storage is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listAiStockModes: {
+        parameters: {
+            query?: {
+                /** @description Calendar day in Asia/Ho_Chi_Minh on which the period opens at 08:00. Omitted: the period running now. A future period is rejected. */
+                date?: string;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The period, the saved setting, a summary and one row per SKU; SKUs whose advice differs from their current mode come first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIStockModeReport"];
+                };
+            };
+            /** @description Invalid or future date, or invalid paging. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    refreshAiStockModes: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The recomputed period. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIStockModeReport"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Stock mode advice is switched off in the AI settings. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    applySelectedAiStockModes: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AIStockModeApproval"];
+            };
+        };
+        responses: {
+            /** @description How many changes were handed to the allocation engine, which could not be, and the period afterwards. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIStockModeApplyAll"];
+                };
+            };
+            /** @description Missing, malformed, empty, duplicate or oversized selection. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description STOCK_MODE_STALE for an expired period or STOCK_MODE_OFF when disabled. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description This deployment has no allocation engine wired to the advice. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    applyAiStockMode: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                variantId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AIStockModeApproval"];
+            };
+        };
+        responses: {
+            /** @description The SKU's advice with its new status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIStockModeItem"];
+                };
+            };
+            /** @description The selection is invalid or does not match the variant in the path. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No advice for this variant in the running period. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description STOCK_MODE_BUSY (a change is running), STOCK_MODE_STALE (stock or listings changed; recompute) or STOCK_MODE_BLOCKED (the plan has issues; see the allocation screen). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description This deployment has no allocation engine wired to the advice. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -19647,6 +22968,3400 @@ export interface operations {
             };
             /** @description Retry queue unavailable */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listOnboardingSessions: {
+        parameters: {
+            query: {
+                shop_id: string;
+                limit?: number;
+                after?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current state or idempotent replay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingSessionPage"];
+                };
+            };
+            /** @description Invalid/duplicate/null field or invalid window/UUID/revision */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Current shop membership and ADMIN/manage for commands required; CSRF for web */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Session not found in authorized scope; feature-off routes are not registered */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Idempotency payload conflict, stale revision, active channel scope, single-shop guard, expiry or connection changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Body exceeds 16 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description application/json without content encoding required */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Onboarding storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    createOnboardingSession: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                /** @description Required for browser cookie sessions; native bearer sessions use existing policy. */
+                "X-CSRF-Token"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnboardingSessionCreate"];
+            };
+        };
+        responses: {
+            /** @description Current state or idempotent replay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingSession"];
+                };
+            };
+            /** @description Session staged; no adapter or business mutation */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingSession"];
+                };
+            };
+            /** @description Invalid/duplicate/null field or invalid window/UUID/revision */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Current shop membership and ADMIN/manage for commands required; CSRF for web */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Session not found in authorized scope; feature-off routes are not registered */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description ONBOARDING_ACTIVE_SESSION when a selected channel has an open scan; continue or explicitly cancel it. Other codes retain idempotency, revision, single-shop, expiry and connection fences. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Body exceeds 16 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description application/json without content encoding required */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Onboarding storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getOnboardingSession: {
+        parameters: {
+            query: {
+                shop_id: string;
+            };
+            header?: never;
+            path: {
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current state or idempotent replay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingSession"];
+                };
+            };
+            /** @description Invalid/duplicate/null field or invalid window/UUID/revision */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Current shop membership and ADMIN/manage for commands required; CSRF for web */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Session not found in authorized scope; feature-off routes are not registered */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Idempotency payload conflict, stale revision, active channel scope, single-shop guard, expiry or connection changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Body exceeds 16 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description application/json without content encoding required */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Onboarding storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    resumeOnboardingSession: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                /** @description Required for browser cookie sessions; native bearer sessions use existing policy. */
+                "X-CSRF-Token"?: string;
+            };
+            path: {
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnboardingSessionCommand"];
+            };
+        };
+        responses: {
+            /** @description Current state or idempotent replay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingSession"];
+                };
+            };
+            /** @description Invalid/duplicate/null field or invalid window/UUID/revision */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Current shop membership and ADMIN/manage for commands required; CSRF for web */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Session not found in authorized scope; feature-off routes are not registered */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Idempotency payload conflict, stale revision, active channel scope, single-shop guard, expiry or connection changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Body exceeds 16 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description application/json without content encoding required */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Onboarding storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    retryOnboardingSession: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                /** @description Required for browser cookie sessions; native bearer sessions use existing policy. */
+                "X-CSRF-Token"?: string;
+            };
+            path: {
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnboardingSessionCommand"];
+            };
+        };
+        responses: {
+            /** @description Current state or idempotent replay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingSession"];
+                };
+            };
+            /** @description Invalid/duplicate/null field or invalid window/UUID/revision */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Current shop membership and ADMIN/manage for commands required; CSRF for web */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Session not found in authorized scope; feature-off routes are not registered */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Idempotency payload conflict, stale revision, active channel scope, single-shop guard, expiry or connection changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Body exceeds 16 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description application/json without content encoding required */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Onboarding storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    removeOnboardingSession: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                /** @description Required for browser cookie sessions; native bearer sessions use existing policy. */
+                "X-CSRF-Token"?: string;
+            };
+            path: {
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnboardingSessionCommand"];
+            };
+        };
+        responses: {
+            /** @description Current state or idempotent replay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingSession"];
+                };
+            };
+            /** @description Invalid/duplicate/null field or invalid window/UUID/revision */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Current shop membership and ADMIN/manage for commands required; CSRF for web */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Session not found in authorized scope; feature-off routes are not registered */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Idempotency payload conflict, stale revision, active channel scope, single-shop guard, expiry or connection changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Body exceeds 16 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description application/json without content encoding required */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Onboarding storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    cancelOnboardingSession: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                /** @description Required for browser cookie sessions; native bearer sessions use existing policy. */
+                "X-CSRF-Token"?: string;
+            };
+            path: {
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnboardingSessionCommand"];
+            };
+        };
+        responses: {
+            /** @description Current state or idempotent replay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingSession"];
+                };
+            };
+            /** @description Invalid/duplicate/null field or invalid window/UUID/revision */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Current shop membership and ADMIN/manage for commands required; CSRF for web */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Session not found in authorized scope; feature-off routes are not registered */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Idempotency payload conflict, stale revision, active channel scope, single-shop guard, expiry or connection changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Body exceeds 16 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description application/json without content encoding required */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Onboarding storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getOnboardingSnapshots: {
+        parameters: {
+            query: {
+                shop_id: string;
+                after?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                sessionID: string;
+                scopeID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current state or idempotent replay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingSnapshotPage"];
+                };
+            };
+            /** @description Invalid/duplicate/null field or invalid window/UUID/revision */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Current shop membership and ADMIN/manage for commands required; CSRF for web */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Session not found in authorized scope; feature-off routes are not registered */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Idempotency payload conflict, stale revision, active channel scope, single-shop guard, expiry or connection changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Body exceeds 16 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description application/json without content encoding required */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Onboarding storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    retryOnboardingSource: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                /** @description Required for browser cookie sessions; native bearer sessions use existing policy. */
+                "X-CSRF-Token"?: string;
+            };
+            path: {
+                sessionID: string;
+                scopeID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnboardingSessionCommand"];
+            };
+        };
+        responses: {
+            /** @description Current state or idempotent replay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        scope_id: string;
+                        /** @enum {string} */
+                        status: "QUEUED";
+                    };
+                };
+            };
+            /** @description Invalid/duplicate/null field or invalid window/UUID/revision */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Current shop membership and ADMIN/manage for commands required; CSRF for web */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Session not found in authorized scope; feature-off routes are not registered */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Idempotency payload conflict, stale revision, active channel scope, single-shop guard, expiry or connection changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Body exceeds 16 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description application/json without content encoding required */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Onboarding storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listOnboardingShops: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Scoped discovery, empty shops array if no active memberships */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingShops"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Inactive or unsupported actor role */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Onboarding feature disabled */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Directory unavailable or connection busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    buildOnboardingReviewCandidates: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token"?: string;
+            };
+            path: {
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnboardingReviewBuildInput"];
+            };
+        };
+        responses: {
+            /** @description Scoped staging review result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingReviewBuild"];
+                };
+            };
+            /** @description Invalid, duplicate or unknown field */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Insufficient role, shop membership or CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found in authorized scope or feature disabled */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale revision/evidence, conflicting group or key */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Body exceeds 64 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Requires JSON */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listOnboardingReviewCandidates: {
+        parameters: {
+            query: {
+                shop_id: string;
+                after?: string;
+                limit?: number;
+                source_id?: string;
+                outcome?: "CANDIDATES" | "NO_CANDIDATES" | "AI_UNAVAILABLE" | "VERIFIED_EXISTING" | "NEEDS_VERIFICATION";
+            };
+            header?: never;
+            path: {
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Scoped staging review result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingReviewCandidatePage"];
+                };
+            };
+            /** @description Invalid, duplicate or unknown field */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Insufficient role, shop membership or CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found in authorized scope or feature disabled */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale revision/evidence, conflicting group or key */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Body exceeds 64 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Requires JSON */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listOnboardingReviewDecisions: {
+        parameters: {
+            query: {
+                shop_id: string;
+                after?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Scoped staging review result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingReviewDecisionPage"];
+                };
+            };
+            /** @description Invalid, duplicate or unknown field */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Insufficient role, shop membership or CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found in authorized scope or feature disabled */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale revision/evidence, conflicting group or key */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Body exceeds 64 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Requires JSON */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    saveOnboardingReviewDecision: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token"?: string;
+            };
+            path: {
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnboardingReviewDecisionInput"];
+            };
+        };
+        responses: {
+            /** @description Scoped staging review result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingReviewDecision"];
+                };
+            };
+            /** @description Invalid, duplicate or unknown field */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Insufficient role, shop membership or CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found in authorized scope or feature disabled */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale revision/evidence, conflicting group or key */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Body exceeds 64 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Requires JSON */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    previewOnboardingReview: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token"?: string;
+            };
+            path: {
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnboardingReviewPreviewInput"];
+            };
+        };
+        responses: {
+            /** @description Scoped staging review result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingReviewPreview"];
+                };
+            };
+            /** @description Invalid, duplicate or unknown field */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Insufficient role, shop membership or CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found in authorized scope or feature disabled */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale revision/evidence, conflicting group or key */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Body exceeds 64 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Requires JSON */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    approveOnboardingReview: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token"?: string;
+            };
+            path: {
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnboardingReviewApproveInput"];
+            };
+        };
+        responses: {
+            /** @description Scoped staging review result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingReviewReceipt"];
+                };
+            };
+            /** @description Invalid, duplicate or unknown field */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Insufficient role, shop membership or CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found in authorized scope or feature disabled */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale revision/evidence, conflicting group or key */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Body exceeds 64 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Requires JSON */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    curateOnboardingReviewFeedback: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token"?: string;
+            };
+            path: {
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnboardingReviewCurateInput"];
+            };
+        };
+        responses: {
+            /** @description Scoped staging review result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingReviewReceipt"];
+                };
+            };
+            /** @description Invalid, duplicate or unknown field */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Insufficient role, shop membership or CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found in authorized scope or feature disabled */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale revision/evidence, conflicting group or key */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Body exceeds 64 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Requires JSON */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    exportOnboardingReviewFeedback: {
+        parameters: {
+            query: {
+                shop_id: string;
+                after?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Scoped staging review result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingReviewFeedbackPage"];
+                };
+            };
+            /** @description Invalid, duplicate or unknown field */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Insufficient role, shop membership or CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found in authorized scope or feature disabled */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale revision/evidence, conflicting group or key */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Body exceeds 64 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Requires JSON */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    previewOnboardingCatalog: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token"?: string;
+            };
+            path: {
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnboardingCatalogPreviewInput"];
+            };
+        };
+        responses: {
+            /** @description Catalog preview result; activation remains separate */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingCatalogPreview"];
+                };
+            };
+            /** @description Invalid, duplicate or unknown field */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Insufficient role, shop membership or CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found in authorized scope or feature disabled */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale proof, conflict, already committed or source change; catalog problems include affected decision_ids */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingCatalogProblem"] | components["schemas"]["Error"];
+                };
+            };
+            /** @description Body exceeds 64 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Requires JSON */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    commitOnboardingCatalog: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token"?: string;
+            };
+            path: {
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnboardingCatalogCommitInput"];
+            };
+        };
+        responses: {
+            /** @description Catalog commit result; activation remains separate */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingCatalogReceipt"];
+                };
+            };
+            /** @description Invalid, duplicate or unknown field */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Insufficient role, shop membership or CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found in authorized scope or feature disabled */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale proof, conflict, already committed or source change; catalog problems include affected decision_ids */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingCatalogProblem"] | components["schemas"]["Error"];
+                };
+            };
+            /** @description Body exceeds 64 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Requires JSON */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getOnboardingCatalogImage: {
+        parameters: {
+            query: {
+                shop_id: string;
+                preview_id: string;
+                product_id: string;
+                index: number;
+            };
+            header?: never;
+            path: {
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Validated private image preview */
+            200: {
+                headers: {
+                    "X-Image-Count"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing management permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Image not found for this imported product */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale session */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Expired session */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Image unavailable or not permitted */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listOnboardingCatalogBatches: {
+        parameters: {
+            query: {
+                shop_id: string;
+                after?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Scoped staging review result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingCatalogBatchPage"];
+                };
+            };
+            /** @description Invalid, duplicate or unknown field */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Insufficient role, shop membership or CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found in authorized scope or feature disabled */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale revision/evidence, conflicting group or key */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Body exceeds 64 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Requires JSON */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    backfillHistoricalOrders: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token"?: string;
+            };
+            path: {
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HistoricalBackfillInput"];
+            };
+        };
+        responses: {
+            /** @description Observation/checkpoint result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoricalJob"];
+                };
+            };
+            /** @description Invalid payload/window */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Role/membership/CSRF denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not in authorized scope or feature disabled */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Revision/account/source conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable or leased; retry after lease expiry */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    resumeHistoricalBackfill: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-CSRF-Token"?: string;
+            };
+            path: {
+                sessionID: string;
+                jobID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HistoricalResumeInput"];
+            };
+        };
+        responses: {
+            /** @description Observation/checkpoint result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoricalJob"];
+                };
+            };
+            /** @description Invalid payload/window */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Role/membership/CSRF denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not in authorized scope or feature disabled */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Revision/account/source conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable or leased; retry after lease expiry */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getHistoricalBackfill: {
+        parameters: {
+            query: {
+                shop_id: string;
+                after?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                sessionID: string;
+                jobID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Observation/checkpoint result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoricalReport"];
+                };
+            };
+            /** @description Invalid payload/window */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Role/membership/CSRF denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not in authorized scope or feature disabled */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Revision/account/source conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable or leased; retry after lease expiry */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    verifyHistoricalOrderLine: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-CSRF-Token"?: string;
+            };
+            path: {
+                sessionID: string;
+                registryID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HistoricalLineLinkInput"];
+            };
+        };
+        responses: {
+            /** @description Observation/checkpoint result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoricalOrder"];
+                };
+            };
+            /** @description Invalid payload/window */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Role/membership/CSRF denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not in authorized scope or feature disabled */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Revision/account/source conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable or leased; retry after lease expiry */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listUnifiedOrders: {
+        parameters: {
+            query: {
+                shop_id: string;
+                channel_id?: string;
+                channel_code?: string;
+                session_id?: string;
+                status?: string;
+                state?: string;
+                kind?: string;
+                sku?: string;
+                q?: string;
+                /** @description Dataset revision from list.summary.dataset_revision; stale revision returns 409. Reuse exact list filters for export/report. */
+                dataset_revision?: string;
+                from?: string;
+                to?: string;
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Read projection at dataset revision */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnifiedOrderPage"];
+                };
+            };
+            /** @description Invalid filter/cursor or bounded export/coverage exceeded */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Current shop membership denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing scoped order or feature disabled */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Dataset changed or one-shop requirement */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Read unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readUnifiedOrder: {
+        parameters: {
+            query: {
+                shop_id: string;
+            };
+            header?: never;
+            path: {
+                logicalID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Read projection at dataset revision */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnifiedOrderDetail"];
+                };
+            };
+            /** @description Invalid filter/cursor or bounded export/coverage exceeded */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Current shop membership denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing scoped order or feature disabled */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Dataset changed or one-shop requirement */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Read unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    resolveUnifiedOrder: {
+        parameters: {
+            query: {
+                shop_id: string;
+                core_order_id?: string;
+                registry_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Read projection at dataset revision */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnifiedOrder"];
+                };
+            };
+            /** @description Invalid filter/cursor or bounded export/coverage exceeded */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Current shop membership denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing scoped order or feature disabled */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Dataset changed or one-shop requirement */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Read unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    exportUnifiedOrders: {
+        parameters: {
+            query: {
+                shop_id: string;
+                channel_id?: string;
+                channel_code?: string;
+                session_id?: string;
+                status?: string;
+                state?: string;
+                kind?: string;
+                sku?: string;
+                q?: string;
+                /** @description Dataset revision from list.summary.dataset_revision; stale revision returns 409. Reuse exact list filters for export/report. */
+                dataset_revision?: string;
+                from?: string;
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Read projection at dataset revision */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description Invalid filter/cursor or bounded export/coverage exceeded */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Current shop membership denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing scoped order or feature disabled */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Dataset changed or one-shop requirement */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Read unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    reportUnifiedOrders: {
+        parameters: {
+            query: {
+                shop_id: string;
+                channel_id?: string;
+                channel_code?: string;
+                session_id?: string;
+                status?: string;
+                state?: string;
+                kind?: string;
+                sku?: string;
+                q?: string;
+                /** @description Dataset revision from list.summary.dataset_revision; stale revision returns 409. Reuse exact list filters for export/report. */
+                dataset_revision?: string;
+                from?: string;
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Read projection at dataset revision */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnifiedSummary"];
+                };
+            };
+            /** @description Invalid filter/cursor or bounded export/coverage exceeded */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Current shop membership denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing scoped order or feature disabled */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Dataset changed or one-shop requirement */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Read unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    previewOnboardingCutover: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token"?: string;
+            };
+            path: {
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CutoverInput"];
+            };
+        };
+        responses: {
+            /** @description Immutable preview (may be blocked or stale) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CutoverPreview"];
+                };
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Plan not found or feature disabled */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale revision or conflicting idempotency key */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Session expired */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getOnboardingCutoverPreview: {
+        parameters: {
+            query: {
+                shop_id: string;
+            };
+            header?: never;
+            path: {
+                sessionID: string;
+                previewID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Immutable preview (may be blocked or stale) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CutoverPreview"];
+                };
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Plan not found or feature disabled */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale revision or conflicting idempotency key */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Session expired */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    confirmOnboardingCutover: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HandoffConfirmInput"];
+            };
+        };
+        responses: {
+            /** @description Durable execution; only VERIFIED/DONE confirms completion. Missing native checkout capability yields BLOCKED without Core or native effects. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HandoffExecution"];
+                };
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Current managing membership required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Disabled or out of scope */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale evidence, conflict or reconciliation required */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getOnboardingCutoverExecution: {
+        parameters: {
+            query: {
+                shop_id: string;
+            };
+            header?: never;
+            path: {
+                sessionID: string;
+                executionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Durable execution; only VERIFIED/DONE confirms completion. Missing native checkout capability yields BLOCKED without Core or native effects. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HandoffExecution"];
+                };
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Current managing membership required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Disabled or out of scope */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale evidence, conflict or reconciliation required */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    resumeOnboardingCutover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionID: string;
+                executionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HandoffResumeInput"];
+            };
+        };
+        responses: {
+            /** @description Durable execution; only VERIFIED/DONE confirms completion. Missing native checkout capability yields BLOCKED without Core or native effects. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HandoffExecution"];
+                };
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Current managing membership required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Disabled or out of scope */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale evidence, conflict or reconciliation required */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listOnboardingInventory: {
+        parameters: {
+            query: {
+                shop_id: string;
+                after?: string;
+                as_of?: string;
+                limit?: number;
+                directory_revision?: string;
+            };
+            header?: never;
+            path: {
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bounded discovery only; never an approval */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryDirectory"];
+                };
+            };
+            /** @description Invalid cursor/limit/kind */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden membership/scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing session or flag off */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Directory membership changed; restart discovery */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Inventory session expired/cancelled */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listOnboardingCheckpoints: {
+        parameters: {
+            query: {
+                shop_id: string;
+                after?: string;
+                as_of?: string;
+                limit?: number;
+                kind: "backfill" | "preview" | "execution";
+            };
+            header?: never;
+            path: {
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bounded discovery only; never an approval */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckpointDirectory"];
+                };
+            };
+            /** @description Invalid cursor/limit/kind */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden membership/scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing session or flag off */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Inventory session expired/cancelled */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    checkRelatedOrders: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                /** @description Required for browser cookie sessions; native bearer sessions use existing policy. */
+                "X-CSRF-Token"?: string;
+            };
+            path: {
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RelatedOrderInput"];
+            };
+        };
+        responses: {
+            /** @description Isolated preview page, including safe blocked state on native read failure */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RelatedOrderPage"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Snapshot or previous page outside scope */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale epoch or conflicting command */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Service unavailable or lease busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    controlOnboardingGrouping: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token"?: string;
+            };
+            path: {
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    shop_id: string;
+                    session_revision: string;
+                    review_revision: string;
+                    /** @enum {string} */
+                    action: "start" | "cancel";
+                };
+            };
+        };
+        responses: {
+            /** @description Scoped staging review result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingGrouping"];
+                };
+            };
+            /** @description Invalid, duplicate or unknown field */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Insufficient role, shop membership or CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found in authorized scope or feature disabled */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale revision/evidence, conflicting group or key */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Body exceeds 64 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Requires JSON */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listOnboardingProductGroups: {
+        parameters: {
+            query: {
+                shop_id: string;
+                session_revision: string;
+                review_revision: string;
+                page: number;
+                q: string;
+                status: string;
+                version: string;
+            };
+            header?: never;
+            path: {
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Scoped staging review result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        rows: {
+                            lines: string[][];
+                            status: string;
+                            decision?: string;
+                        }[];
+                        page: number;
+                        count: number;
+                        total: number;
+                        listings: number;
+                    };
+                };
+            };
+            /** @description Invalid, duplicate or unknown field */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Insufficient role, shop membership or CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found in authorized scope or feature disabled */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale revision/evidence, conflicting group or key */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Body exceeds 64 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Requires JSON */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getOnboardingProductSetup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Product setup for the current managing seller */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingProductSetup"];
+                };
+            };
+            /** @description Request rejected or unavailable */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };

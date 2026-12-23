@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 type ShopifyAdapter struct {
@@ -66,7 +67,7 @@ func (a *ShopifyAdapter) verifyAndRegister(ctx context.Context, allowRegister bo
 		a.recordFailure(ctx, err)
 		return err
 	}
-	if a.config.WriteEnabled {
+	if a.config.CanWriteInventory() {
 		if err := a.client.requireScopes(ctx, "write_inventory"); err != nil {
 			a.recordFailure(ctx, err)
 			return err
@@ -260,6 +261,17 @@ func webhookFound(subscriptions []webhookSubscription, topic, uri string) bool {
 	return false
 }
 
+func (a *ShopifyAdapter) PublicationVisibility(ctx context.Context, channelID, productID, publicationID string) (string, bool, error) {
+	if !productGIDPattern.MatchString(productID) || !publicationGIDPattern.MatchString(publicationID) {
+		return "", false, &ClientError{Code: "API_REJECTED"}
+	}
+	if _, err := a.Channel(ctx, channelID); err != nil {
+		return "", false, err
+	}
+	state, err := a.client.readPublishableState(ctx, productID, publicationID)
+	return state.Status, state.PublishedOnPublication, err
+}
+
 func (a *ShopifyAdapter) ProductVariants(ctx context.Context, after string, limit int) (ProductVariantPage, error) {
 	connection, err := a.repo.ConnectionByDomain(ctx, a.config.ShopDomain)
 	if err != nil {
@@ -356,17 +368,21 @@ func (a *ShopifyAdapter) Channel(ctx context.Context, channelID string) (string,
 }
 
 func (a *ShopifyAdapter) Push(ctx context.Context, req syncing.PushRequest) (syncing.PushResult, error) {
+	if a != nil && a.repo != nil {
+		ctx = writegate.Bind(ctx, a.repo.pool, writegate.Target{ChannelID: req.ChannelID, ListingID: req.ListingID, VariantID: req.VariantID})
+	}
 	if _, err := a.Channel(ctx, req.ChannelID); err != nil {
 		return blockedEvidenceResult("CHANNEL_UNAVAILABLE"), err
 	}
-	if !a.config.WriteEnabled {
-		return blockedEvidenceResult("WRITE_DISABLED"), &syncing.RefusedError{Channel: "shopify", Reason: "SHOPIFY_WRITE_ENABLED is false; inventory was not changed"}
+	if !a.config.CanWriteInventory() {
+		return blockedEvidenceResult("WRITE_DISABLED"), &syncing.RefusedError{Channel: "shopify", Reason: "Shopify inventory writes are disabled"}
 	}
 	record, err := a.repo.Listing(ctx, req.ListingID)
 	if err != nil {
 		return blockedEvidenceResult("MAPPING_UNAVAILABLE"), &syncing.RefusedError{Channel: "shopify", Reason: "Shopify listing mapping is unavailable"}
 	}
 	if record.ChannelID != req.ChannelID || record.ChannelCode != "shopify" || record.Environment != "sandbox" ||
+		record.CoreSKU != req.SKU ||
 		(req.VariantID != "" && req.VariantID != record.VariantID) ||
 		record.ChannelStatus != "connected" || !record.ListingActive || !record.VariantActive || record.ProductStatus != "active" ||
 		record.QuantityBasis != "ats" || record.ShopDomain != a.config.ShopDomain || record.ExternalSKU != req.ExternalSKU ||
@@ -559,7 +575,7 @@ func (a *ShopifyAdapter) verifyCurrentMappingAndVersion(ctx context.Context, ori
 	if err != nil {
 		return err
 	}
-	if latest.ChannelID != original.ChannelID || latest.VariantID != original.VariantID || latest.ShopDomain != original.ShopDomain || latest.ExternalSKU != original.ExternalSKU ||
+	if latest.MappingRevision != original.MappingRevision || latest.ChannelID != original.ChannelID || latest.VariantID != original.VariantID || latest.ShopDomain != original.ShopDomain || latest.ExternalSKU != original.ExternalSKU ||
 		latest.ExternalVariantID != original.ExternalVariantID || latest.InventoryItemGID != original.InventoryItemGID ||
 		latest.LocationGID != original.LocationGID || !latest.InventoryTracked || !latest.InventoryTrackedOK ||
 		!latest.ListingActive || !latest.VariantActive || latest.ProductStatus != "active" || latest.QuantityBasis != "ats" ||
@@ -670,7 +686,7 @@ func (a *ShopifyAdapter) setQuantity(ctx context.Context, record ListingRecord, 
 
 const inventoryReadQuery = `query OctoFlowInventoryRead($id: ID!, $locationID: ID!) {
   inventoryItem(id: $id) {
-    id tracked
+    id tracked sku variant { id product { id status } }
     inventoryLevel(locationId: $locationID) {
       location { id }
       quantities(names: ["available", "committed", "reserved", "damaged", "quality_control", "safety_stock", "incoming", "on_hand"]) { name quantity }
@@ -714,6 +730,15 @@ func (a *ShopifyAdapter) readStockRecordPhase(ctx context.Context, record Listin
 	}
 	var response struct {
 		InventoryItem *struct {
+			ID      string `json:"id"`
+			SKU     string `json:"sku"`
+			Variant *struct {
+				ID      string `json:"id"`
+				Product struct {
+					ID     string `json:"id"`
+					Status string `json:"status"`
+				} `json:"product"`
+			} `json:"variant"`
 			Tracked        bool `json:"tracked"`
 			InventoryLevel *struct {
 				Location struct {
@@ -731,6 +756,12 @@ func (a *ShopifyAdapter) readStockRecordPhase(ctx context.Context, record Listin
 	if response.InventoryItem == nil || !response.InventoryItem.Tracked || response.InventoryItem.InventoryLevel == nil ||
 		response.InventoryItem.InventoryLevel.Location.ID != record.LocationGID {
 		return syncing.ChannelStockSnapshot{}, &syncing.RefusedError{Channel: "shopify", Reason: "Shopify inventory item is not tracked at the configured location"}
+	}
+	if record.CoreSKU != record.ExternalSKU {
+		i := response.InventoryItem
+		if i.ID != record.InventoryItemGID || i.SKU != record.ExternalSKU || i.Variant == nil || i.Variant.ID != record.ExternalVariantID || i.Variant.Product.ID != record.ExternalProductID || i.Variant.Product.Status != "ACTIVE" {
+			return syncing.ChannelStockSnapshot{}, &syncing.RefusedError{Channel: "shopify", Reason: "REMOTE_ALIAS_IDENTITY_CHANGED"}
+		}
 	}
 	states := make(map[string]int64, len(response.InventoryItem.InventoryLevel.Quantities))
 	for _, quantity := range response.InventoryItem.InventoryLevel.Quantities {

@@ -1,0 +1,67 @@
+{
+  "article_indices": [
+    0,
+    159,
+    1480,
+    19599,
+    53892,
+    69763
+  ],
+  "requests_per_policy": 70087,
+  "all_scalar_counters_match": true,
+  "sha256": {
+    "prepare_models.py": "4f21053c1fdba969c8d5450bd198d70131a092c49cd3bd5e58c855f9d3bc7f8f",
+    "simulate_features.py": "0c6bd1cebb33771750352966466b305b4f43e81c4f65effd4363faa5ce355d59",
+    "audit.py": "828b0c32d510f163b26660546c45a136986bd63d496c2eb77ef460285663cf3c",
+    "results.json": "465497381e23913768660bf716fc342b83529165bd3a5c7d4ba51152051cd16e",
+    "comparison.csv": "c0c217665db5827ac5f0a1a621ca81bbd05c5c8f5c2ebcb870058b8ff95fe886",
+    "differences.csv": "e423cafb7f7fc2edf80013b6e22dce87e732186bbcc887d106def0b8946bdb1d",
+    "../stock_mode_go/bridge_test.go": "97196df9b34e5f1d191077f7ff21a899647037463ee188a6fdf5e10fbf4ae999",
+    "../stock_mode_go/replay.py": "799a458296c161d60f35c207eb13443742f5f47c3d6edb3558f20f63cb52ae02",
+    "../stock_mode_go/results.json": "1ccddcf2bd3247a333e6ff2ec54ff99b566a46a16fe1a98bf69dd830d222ee61",
+    "../feature_ablation/extended.py": "d82c658f2142adedd3a12263575130161afc0a15e88534ee7a188388fd359aa1",
+    "../feature_ablation/results.json": "07da5030e29058e4e8cef81f793c71f6d11b0a804d2a644f33d28418527bde77"
+  },
+  "backend": "180ca63cee082b89f23b29eb048a04221c178e99",
+  "golden_cases": 369,
+  "service_parity_cases": 2048,
+  "model_hashes_verified": 48,
+  "reference_matches": [
+    "12",
+    "shared",
+    "private"
+  ],
+  "windows_checked": [
+    "cold",
+    "early",
+    "feb_apr",
+    "apr_jun",
+    "jun_jul",
+    "jul_sep",
+    "all",
+    "eligible",
+    "last224",
+    "period_01",
+    "period_02",
+    "period_03",
+    "period_04",
+    "period_05",
+    "period_06",
+    "period_07",
+    "period_08"
+  ],
+  "previous_windows": [
+    "cold",
+    "early",
+    "feb_apr",
+    "apr_jun",
+    "jun_jul",
+    "jul_sep",
+    "all",
+    "eligible",
+    "last224"
+  ],
+  "totals_reconciled": true,
+  "comparison_rows": 102,
+  "difference_rows": 85
+}

@@ -1,0 +1,43 @@
+PASS R1 snapshot-preserved-0: VALID
+PASS R1 snapshot-preserved-2: VALID
+PASS R1 snapshot-preserved-3: VALID
+PASS R1 r1-woo-add-preserve-35: VALID
+PASS R1 r1-woo-add-47-over-budget: QUOTA_EXCEEDED
+PASS R1 r1-omit-preserved-listing: BUDGET_INCOMPLETE
+PASS R1 r1-duplicate-preserved-listing: BUDGET_INCOMPLETE
+PASS R1 r1-alter-preserved-quota: BUDGET_STALE
+PASS R1 r1-stale-quota-revision: BUDGET_STALE
+PASS R2 r2-stale-lazada-member: CONNECTION_CHANGED
+PASS R2 r2-stale-shopify-candidate-target: CONNECTION_CHANGED
+PASS R2 r2-new-preview-old-coverage: CONNECTION_CHANGED
+PASS R2 r2-target-wrong-seller: SCOPE_MISMATCH
+PASS R2 r2-preserved-other-session: SCOPE_MISMATCH
+PASS R2 r2-member-other-session: SCOPE_MISMATCH
+PASS R2 r2-candidate-target-other-session: SCOPE_MISMATCH
+PASS R3 r3-reuse-woo-candidate-for-lazada-l: CANDIDATE_SOURCE_MISMATCH
+PASS R3 r3-manual-core-link: VALID
+PASS R3 r3-manual-target-size-conflict: HARD_ATTRIBUTE_CONFLICT
+PASS R3 r3-stale-candidate-session-revision: STALE_REVISION
+PASS R3 r3-set-other-session: SCOPE_MISMATCH
+PASS R3 r3-set-source-changed: CANDIDATE_SOURCE_MISMATCH
+PASS R4 r4-mixed-pending-ready-to-ship: VALID
+PASS R4 r4-mixed-cannot-takeover: MIXED_ITEM_STATUSES
+PASS R4 r4-verified-single-status: VALID
+PASS R4 r4-missing-status-staged: VALID
+PASS R4 r4-missing-status-not-proof: ITEM_STATUS_UNVERIFIED
+PASS R4 r4-unknown-status-staged: VALID
+PASS R4 r4-unknown-status-not-proof: ITEM_STATUS_UNVERIFIED
+PASS R4 r4-omitted-item-status: SCHEMA_INVALID
+PASS R4 r4-unknown-claimed-known: ITEM_STATUS_UNVERIFIED
+PASS R2 r2-quota-evidence-stale-generation: CONNECTION_CHANGED
+PASS R2 r2-coverage-outside-budget-scope: SCOPE_MISMATCH
+PASS R3 r3-manual-external-link: VALID
+PASS R4 r4-header-cannot-reopen-delivered-item: OPEN_OBLIGATION_UNPROVEN
+PASS source audit: 40 source hashes, 35 SKU check locations
+PASS schema 2.0.0: 36 valid, 49 rejected as expected; all JSON parsed
+PASS R1: 4 valid, 5 rejected with expected reason
+PASS R2: 0 valid, 9 rejected with expected reason
+PASS R3: 2 valid, 5 rejected with expected reason
+PASS R4: 4 valid, 6 rejected with expected reason
+PASS design traces: four accounts, two Lazada sellers, multi-line/unresolved, replay after refresh, open order during session, 50->47, existing Core preserved
+Runtime/DB/remote write safety: NOT_RUN (design validation only)

@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -48,16 +49,21 @@ func Encode(w http.ResponseWriter, body any) error {
 // the final value, and nulls are rejected rather than decoding to a Go zero: a body
 // that says {"quantity": null} is a client bug, not a request for zero.
 func Object(w http.ResponseWriter, r *http.Request, target any, allowed map[string]bool, fail Failer) bool {
+	return ObjectWithLimit(w, r, target, allowed, fail, MaxBodyBytes)
+}
+
+// ObjectWithLimit lets bounded batch commands use the same validation as smaller writes.
+func ObjectWithLimit(w http.ResponseWriter, r *http.Request, target any, allowed map[string]bool, fail Failer, limit int64) bool {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/json" || (r.Header.Get("Content-Encoding") != "" && r.Header.Get("Content-Encoding") != "identity") {
 		fail(415, "UNSUPPORTED_MEDIA_TYPE", "Use application/json without content encoding")
 		return false
 	}
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxBodyBytes))
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	if err != nil {
 		var large *http.MaxBytesError
 		if errors.As(err, &large) {
-			fail(413, "PAYLOAD_TOO_LARGE", "Command body exceeds 16 KiB")
+			fail(413, "PAYLOAD_TOO_LARGE", fmt.Sprintf("Command body exceeds %d KiB", limit/1024))
 		} else {
 			fail(400, "VALIDATION_ERROR", "Cannot read JSON command")
 		}

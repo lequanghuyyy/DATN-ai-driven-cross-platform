@@ -1,0 +1,4 @@
+rq,version,population,status,n_observed,n_pairs,manual_errors_median,ai_errors_median,manual_active_median_s,ai_active_median_s,paired_savings_median_percent,completion_manual,completion_ai,notes
+RQ1,1.0.1,all_attempts,NOT_RUN,0,0,,,,,,,,No human participants measured; failed attempts belong only to all_attempts
+RQ1,1.0.1,correct_attempts,NOT_RUN,0,0,,,,,,,,No human participants measured; failed attempts belong only to all_attempts
+RQ1,1.0.1,paired_complete,NOT_RUN,0,0,,,,,,,,No human participants measured; failed attempts belong only to all_attempts

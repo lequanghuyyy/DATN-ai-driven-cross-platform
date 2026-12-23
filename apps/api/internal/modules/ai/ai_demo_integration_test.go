@@ -190,3 +190,75 @@ SELECT o.id, pv.id, gen_random_uuid(), pv.sku, 'history', $3, 100000, $5 FROM o,
 		t.Fatal(err)
 	}
 }
+
+func TestResetTodayForgetsOnlyTheRunningPeriodAndKeepsAppliedAdvice(t *testing.T) {
+	d := fixture(t)
+	ctx := context.Background()
+	for i := 1; i <= 40; i++ {
+		sellRecent(t, d, i, 3, "delivered")
+	}
+	if _, err := seed.ApplyAIDemo(ctx, d.Pool, "development", seed.AIDemoOptions{TopVariants: 1}); err != nil {
+		t.Fatal(err)
+	}
+	var variant string
+	if err := d.Pool.QueryRow(ctx, `SELECT id::text FROM product_variants WHERE sku = $1`, flowSKU).Scan(&variant); err != nil {
+		t.Fatal(err)
+	}
+	// the period the service itself would use right now, and the one before it
+	today := skuCutoff(time.Now())
+	yesterday := today.AddDate(0, 0, -1)
+	forecast := func(period time.Time) string {
+		t.Helper()
+		var id string
+		if err := d.Pool.QueryRow(ctx, `INSERT INTO ai_sku_forecasts (variant_id, period_start, period_end, strategy, status, method, expected, periods_usable, listing_ids, channel_codes)
+			VALUES ($1::uuid, $2, $2::timestamptz + interval '24 hours', 'poisson', 'ok', 'poisson', 2, 28, '{}', '{}') RETURNING id::text`, variant, period).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	advice := func(period time.Time, forecastID string, submitted bool) {
+		t.Helper()
+		status, by, at := "suggested", any(nil), any(nil)
+		if submitted {
+			status, by, at = "submitted", "seller", time.Now()
+		}
+		if _, err := d.Pool.Exec(ctx, `INSERT INTO ai_sku_mode_decisions (variant_id, period_start, forecast_id, strategy, mode_at_decision, recommended_mode, reason, status, applied_by, applied_at)
+			VALUES ($1::uuid, $2, $3::uuid, 'suggest', 'split', 'shared', 'cost_rule', $4, $5, $6)`, variant, period, forecastID, status, by, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := forecast(yesterday)
+	advice(yesterday, old, false)
+	advice(today, forecast(today), false)
+
+	// without the option nothing is forgotten
+	if report, err := seed.ApplyAIDemo(ctx, d.Pool, "development", seed.AIDemoOptions{TopVariants: 1}); err != nil || report.Reset != 0 {
+		t.Fatalf("a plain run must keep the forecasts: %+v, %v", report, err)
+	}
+	if n := count(t, d, `SELECT count(*) FROM ai_sku_forecasts`); n != 2 {
+		t.Fatalf("forecasts = %d, want 2", n)
+	}
+
+	report, err := seed.ApplyAIDemo(ctx, d.Pool, "development", seed.AIDemoOptions{TopVariants: 1, ResetToday: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Reset != 1 {
+		t.Fatalf("one forecast of the running period was expected to go, got %d", report.Reset)
+	}
+	if n := count(t, d, `SELECT count(*) FROM ai_sku_forecasts WHERE id = '`+old+`'`); n != 1 {
+		t.Fatal("the forecast of an earlier period must stay: it is what the scoreboard is built from")
+	}
+	if n := count(t, d, `SELECT count(*) FROM ai_sku_mode_decisions`); n != 1 {
+		t.Fatalf("only the earlier period's advice should remain, found %d rows", n)
+	}
+
+	// advice that already became a plan survives a reset, with its link to the removed forecast cleared
+	advice(today, forecast(today), true)
+	if report, err = seed.ApplyAIDemo(ctx, d.Pool, "development", seed.AIDemoOptions{TopVariants: 1, ResetToday: true}); err != nil || report.Reset != 1 {
+		t.Fatalf("second reset: %+v, %v", report, err)
+	}
+	if n := count(t, d, `SELECT count(*) FROM ai_sku_mode_decisions WHERE status = 'submitted' AND forecast_id IS NULL`); n != 1 {
+		t.Fatalf("the applied advice must be kept, found %d", n)
+	}
+}

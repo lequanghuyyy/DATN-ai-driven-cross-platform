@@ -38,7 +38,7 @@ afterEach(() => {
 
 async function renderPanel(canChange: boolean) {
   render(<AiSettingsPanel mode="default" canChange={canChange} />);
-  await waitFor(() => expect(screen.getByRole('heading', { name: 'Chọn mô hình cho từng tính năng' })).toBeInTheDocument());
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'Chọn cách AI làm việc' })).toBeInTheDocument());
 }
 
 describe('AiSettingsPanel', () => {
@@ -63,7 +63,9 @@ describe('AiSettingsPanel', () => {
     })]));
     await renderPanel(true);
     expect(screen.getByRole('radio', { name: /Cách A/ })).toBeDisabled();
-    expect(screen.getByText(/Chưa dùng được: Chưa kết nối dịch vụ giám sát/)).toBeInTheDocument();
+    expect(screen.getByText(/Chưa dùng được: Chưa kết nối dịch vụ theo dõi đồng bộ/)).toBeInTheDocument();
+    // The server setting to fix it stays out of the sentence, in the tooltip.
+    expect(screen.getByText(/Chưa dùng được:/)).toHaveAttribute('title', 'Cấu hình máy chủ: AI_SYNC_HEALTH_URL');
     // The SELECTED choice cannot run: the screen says so rather than looking configured.
     expect(screen.getByText('chưa chạy được')).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Lựa chọn đang dùng chưa chạy được');
@@ -79,7 +81,25 @@ describe('AiSettingsPanel', () => {
     })]));
     await renderPanel(true);
     expect(screen.getByRole('radio', { name: /LSTM nhỏ/ })).toBeDisabled();
-    expect(screen.getByText(/Chưa dùng được: Dịch vụ dự báo chưa nạp trọng số LSTM/)).toBeInTheDocument();
+    expect(screen.getByText(/Chưa dùng được: Dịch vụ dự báo chưa nạp mô hình LSTM/)).toBeInTheDocument();
+  });
+
+  it('shows the first sentence of a description and keeps the rest one click away', async () => {
+    getAiSettings.mockResolvedValue(settings([feature({
+      key: 'daily_sku_forecast', label: 'Dự báo bán trong ngày (24 giờ)', default: 'poisson', selected: 'poisson',
+      options: [
+        { key: 'poisson', label: 'Mô hình học máy (Poisson)', description: 'Học từ lịch sử bán. Sai số ngang trung bình 7 ngày (0,373 so với 0,369).', available: true },
+        { key: 'mean7', label: 'Trung bình 7 ngày', description: 'Đơn giản, dùng để so sánh', available: true },
+      ],
+    })]));
+    await renderPanel(true);
+    const poisson = screen.getByRole('radio', { name: /Mô hình học máy \(Poisson\)/ });
+    expect(poisson).toBeChecked();
+    expect(poisson).toHaveAccessibleName(/Học từ lịch sử bán\./);
+    expect(poisson).not.toHaveAccessibleName(/0,373/);
+    const details = screen.getByText('Chi tiết').closest('details')!;
+    expect(details).toHaveTextContent('Sai số ngang trung bình 7 ngày (0,373 so với 0,369).');
+    expect(screen.getAllByText('Chi tiết')).toHaveLength(1); // a one-sentence description has nothing to open
   });
 
   it('leaves everything read-only for someone who is not an administrator', async () => {
@@ -106,7 +126,7 @@ describe('AiSettingsPanel', () => {
     setAiSetting.mockResolvedValue(feature({ key: 'allocation', selected: 'b', saved: true }));
     const onChanged = vi.fn();
     render(<AiSettingsPanel mode="default" canChange onChanged={onChanged} />);
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Chọn mô hình cho từng tính năng' })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Chọn cách AI làm việc' })).toBeInTheDocument());
     fireEvent.click(screen.getByRole('radio', { name: /Cách B/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Lưu lựa chọn' }));
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
@@ -170,5 +190,58 @@ describe('AiSettingsPanel', () => {
     render(<AiSettingsPanel mode="default" canChange />);
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(screen.queryByRole('radio')).toBeNull();
+  });
+
+  it('keeps the calibrated weight out of the form and saves only the delay in seconds', async () => {
+    const stockMode = (overrides: Partial<AiFeatureSetting> = {}) => feature({
+      key: 'stock_mode', label: 'Chế độ tồn kho từng sản phẩm', default: 'suggest', selected: 'suggest',
+      options: [
+        { key: 'suggest', label: 'Chỉ gợi ý, tôi tự bấm áp dụng', description: 'So hai cách.', available: true },
+        { key: 'auto', label: 'Tự áp dụng mỗi sáng', description: 'Tự đổi.', available: true },
+        { key: 'off', label: 'Tắt', description: 'Không tính.', available: true },
+      ],
+      ...overrides,
+    });
+    getAiSettings.mockResolvedValue(settings([stockMode()]));
+    setAiSetting.mockResolvedValue(stockMode({ selected: 'auto', saved: true }));
+    await renderPanel(true);
+    expect(screen.queryByLabelText(/Bán trùng một cái thì thiệt gấp mấy lần/)).toBeNull();
+    const delay = screen.getByLabelText(/mất khoảng bao nhiêu phút/) as HTMLInputElement;
+    expect(delay.value).toBe('5');
+    expect(screen.getByRole('button', { name: 'Lưu lựa chọn' })).toBeDisabled();
+
+    fireEvent.change(delay, { target: { value: '2000' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('Nhập số phút từ 0 đến 1440');
+    expect(screen.getByRole('button', { name: 'Lưu lựa chọn' })).toBeDisabled();
+    fireEvent.change(delay, { target: { value: '60' } });
+
+    // Letting the AI act by itself is said plainly before it is saved.
+    expect(screen.queryByRole('note')).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: /Tự áp dụng mỗi sáng/ }));
+    expect(screen.getByRole('note')).toHaveTextContent('từ 08:00 đến trước 09:00');
+    expect(screen.getByRole('note')).toHaveTextContent('Gợi ý tính muộn cần duyệt thủ công');
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu lựa chọn' }));
+    await waitFor(() => expect(setAiSetting).toHaveBeenCalledWith('stock_mode', 'auto', { delay_seconds: 3600 }));
+  });
+
+  it('ignores legacy weights, shows saved delay, hides it when the feature is off, and explains an option that cannot run', async () => {
+    getAiSettings.mockResolvedValue(settings([feature({
+      key: 'stock_mode', label: 'Chế độ tồn kho từng sản phẩm', default: 'suggest', selected: 'suggest', saved: true, params: { coefficient: 8, delay_seconds: 30 },
+      options: [
+        { key: 'suggest', label: 'Chỉ gợi ý, tôi tự bấm áp dụng', description: 'So hai cách.', available: true },
+        { key: 'auto', label: 'Tự áp dụng mỗi sáng', description: 'Tự đổi.', available: false, reason: 'no_allocation_engine' },
+        { key: 'off', label: 'Tắt', description: 'Không tính.', available: true },
+      ],
+    })]));
+    await renderPanel(true);
+    expect(screen.queryByLabelText(/Bán trùng một cái thì thiệt gấp mấy lần/)).toBeNull();
+    expect((screen.getByLabelText(/mất khoảng bao nhiêu phút/) as HTMLInputElement).value).toBe('0.5');
+    expect(screen.getByRole('radio', { name: /Tự áp dụng mỗi sáng/ })).toBeDisabled();
+    expect(screen.getByText('Chưa dùng được: Máy chủ này chưa nối bộ phân bổ với gợi ý')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: /Tắt/ }));
+    expect(screen.queryByLabelText(/mất khoảng bao nhiêu phút/)).toBeNull();
+    setAiSetting.mockResolvedValue(feature({ key: 'stock_mode', selected: 'off', saved: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu lựa chọn' }));
+    await waitFor(() => expect(setAiSetting).toHaveBeenCalledWith('stock_mode', 'off', undefined));
   });
 });

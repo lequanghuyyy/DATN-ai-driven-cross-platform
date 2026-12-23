@@ -15,15 +15,17 @@ export PGOPTIONS="-c search_path=ai_demo"
 
 Nếu có thể tạo database riêng thì đặt `DB_NAME` sang database đó và bỏ `PGOPTIONS`.
 
+**Lưu ý khi gộp AI-01 với AI-03.** Nhánh này giữ các migration AI-03 đến `00148`. Năm migration từ nhánh AI-01 được đánh số lại từ `00124–00128` thành `00149–00153`. Có thể chạy `dbtool up` trên schema mới hoặc schema theo lịch sử AI-03. Nếu đã chạy các migration AI-01 theo số cũ trên một schema riêng, hãy giữ nguyên schema đó và tạo schema mới để chạy thử bản gộp. Goose chỉ nhận diện phiên bản theo số nên có thể bỏ qua các bước AI-03 trùng số.
+
 ## 1. Dữ liệu
 
 ```bash
 cd apps/api
-go run ./cmd/dbtool up                          # áp migration tới 00110
+go run ./cmd/dbtool up                          # áp các migration còn thiếu, gồm AI-01 đến 00153
 go run ./cmd/dbtool seed-hm                     # danh mục H&M: 120 sản phẩm, 183 biến thể
-go run ./cmd/dbtool seed-hm-history --sales PATH/sales_daily.csv --end 2026-11-21   # đơn quá khứ (doanh số H&M thật, dịch ngày)
+go run ./cmd/dbtool seed-hm-history --sales PATH/sales_daily.csv --end 2026-11-21   # đơn quá khứ (doanh số H&M thật, dịch ngày); thêm --fill-gap để không trống các ngày cuối, --replace để nhập lại
 go run ./cmd/dbtool seed-hm-stock --weeks 3     # tồn đầu kỳ
-go run ./cmd/dbtool seed-ai-demo --variants 8   # 3 kênh mô phỏng, đơn chia theo kênh, lịch sử giao hàng bịa (có gắn nhãn demo)
+go run ./cmd/dbtool seed-ai-demo --variants 8   # 3 kênh mô phỏng, đơn chia theo kênh, lịch sử giao hàng bịa (có gắn nhãn demo); thêm --reset-today nếu nhập lịch sử sau 8:00 sáng
 # tuỳ chọn: giả lập một kênh bị lỗi để xem chốt chặn của AI
 go run ./cmd/dbtool seed-ai-demo --variants 8 --degrade shop-c
 # Trên 2 kênh thật đã kết nối (Shopify, WooCommerce), bỏ 3 kênh mô phỏng; dữ liệu đơn và giao hàng là dữ liệu tổng hợp:
@@ -56,6 +58,10 @@ npm run dev            # http://127.0.0.1:5173
 
 Python dùng môi trường có `torch` (ví dụ `.venv-gpu`). Bỏ `SHOP_LSTM_PATH` thì lựa chọn LSTM bị khoá kèm lý do.
 
+Mô hình 24 giờ (Poisson và LightGBM, dùng cho gợi ý tồn chung / chia riêng) có sẵn trong `apps/ai/models/` khi pull về; không cần cài. Thiếu tệp thì gợi ý vẫn chạy bằng trung bình 7 ngày, và lựa chọn LightGBM bị khoá kèm lý do. Thay bằng mô hình huấn luyện lại: xem `docs/ai/stock-mode/README.md` mục 5.
+
+Dữ liệu bán dùng để bơm demo (`seed-hm-history --sales .../sales_daily.csv`) không có trong repo vì thuộc bộ dữ liệu H&M; máy nào cần thì lấy tệp `ml-forecasting/data/shop_hm/sales_daily.csv` từ người có nó.
+
 ## 3. Thử gì
 
 Đăng nhập quản trị, vào **Trợ lý AI**:
@@ -64,6 +70,7 @@ Python dùng môi trường có `torch` (ví dụ `.venv-gpu`). Bỏ `SHOP_LSTM_
 2. **Chia hàng:** chọn một trong 8 SKU, tạo đề xuất, xem trước. Với `--degrade shop-c`, shop-c bị loại và hàng dồn cho hai kênh còn lại.
 3. **Giám sát đồng bộ:** đổi giữa "Isolation Forest + luật" và "Độ trễ và tỉ lệ lỗi từng kênh".
 4. **Hàng đệm:** chọn "Động theo độ trễ đo thật"; gợi ý vẫn bằng 0 vì độ trễ đo được (khoảng 2 phút) chưa tới ngưỡng 60 phút của EX03.
+5. **Tồn chung / chia riêng** dùng [quy trình demo hai kênh H&M](stock-mode/README.md#6-demo-hm-với-hai-kênh-mô-phỏng). Khởi tạo riêng với `seed-ai-demo --hm-simulated --variants 20` trên dữ liệu H&M mới. Luồng này cho phép xác nhận, gửi số tồn và đọc lại kết quả. Kịch bản ba kênh ở mục 1 phục vụ các màn hình phân bổ và giám sát. Hai kịch bản dùng các liên kết kênh khác nhau, hãy chọn một cho cùng bộ SKU.
 
 ## 4. Giới hạn của môi trường này (không phải của AI)
 

@@ -1,0 +1,29 @@
+{
+ "schema_version": "sku24h.dispersion.v1",
+ "formula": "alpha(mu) = exp(clip(a + b*log(mu), -12, 4)); phương sai NB2 = mu + alpha*mu^2",
+ "dispersion": {
+  "mean7": [
+   -0.08208188849227852,
+   -0.388882233345005
+  ],
+  "poisson": [
+   -0.19057625010148244,
+   -0.47121174253525694
+  ]
+ },
+ "meta": {
+  "source": "hm",
+  "label": "ai01_protocol_2026-12-19",
+  "from": "ml-forecasting/ai01/out/hm_models/phan_tan.json",
+  "from_sha256": "a768f2b7ada4cae58efb47c0b3e4d119d8dcc312cf27ad986492a171e8232a21",
+  "research_names": {
+   "mean7": "tb7",
+   "poisson": "pois"
+  },
+  "dispersion_form": {
+   "mean7": "mu",
+   "poisson": "mu"
+  },
+  "note": "Độ phân tán NB2 mặc định (H&M) của nghiên cứu ai01: ước lượng trên 28 ngày cuối của tập train, dạng (const|mu) chọn bằng NLL trên validation. mean7 = TB7 của nghiên cứu; poisson = hồi quy Poisson của nghiên cứu (hm_models/pois.json), không phải artifact models/sku24h_hm.json. Khi tệp đi kèm của LightGBM nạp được thì dùng số trong tệp đó; tệp này là mặc định cho máy không có thư mục models/."
+ }
+}

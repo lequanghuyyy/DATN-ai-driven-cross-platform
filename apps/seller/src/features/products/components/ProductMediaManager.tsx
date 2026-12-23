@@ -7,6 +7,7 @@ import type { ProductApiDetail } from '../product.detail.api';
 import { PRODUCT_IMAGE_ACCEPT, prepareProductImage } from '../product.image';
 import { newIdempotencyKey } from '../product.write';
 import { productColorLabel } from '../product.colors';
+import { CatalogImagePicker } from './CatalogImagePicker';
 
 type Preview = { media: ProductMedia; url: string };
 type PendingImage = { id: string; file: File; url: string; width: number; height: number; adjusted: boolean; error?: string; expectedVersion?: number };
@@ -17,7 +18,7 @@ export function ProductMediaManager({ product, canWrite, disabledReason, onUpdat
 }) {
   const [collection, setCollection] = useState<ProductMediaCollection | null>(null);
   const [previews, setPreviews] = useState<Preview[]>([]);
-  const [scopeId, setScopeId] = useState('');
+  const [selectedScope, setScopeId] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingImage[]>([]);
   const [preparing, setPreparing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -61,15 +62,21 @@ export function ProductMediaManager({ product, canWrite, disabledReason, onUpdat
     return () => { active = false; urls.forEach(URL.revokeObjectURL); };
   }, [product.id, product.productVersion, refreshRevision]);
 
+  const colors = [...new Set([...product.variants.map((variant) => variant.color), ...previews.map(({ media }) => media.color_code ?? '')].filter(Boolean))];
+  const hasLegacyImages = previews.some(({ media }) => !media.color_code && !media.variant_id);
+  const variantScopes = product.variants.filter((variant) => previews.some(({ media }) => media.variant_id === variant.id && !media.color_code));
+  const scopes = [...colors.map((color) => `color:${color}`), ...variantScopes.map((variant) => variant.id)];
+  if (hasLegacyImages) scopes.push('');
+  const scopeId = selectedScope !== null && scopes.includes(selectedScope) ? selectedScope : scopes[0] ?? '';
   const colorCode = scopeId.startsWith('color:') ? scopeId.slice(6) : '';
   const variantId = colorCode ? '' : scopeId;
   const scopedPreviews = useMemo(() => previews.filter(({ media }) => colorCode ? media.color_code === colorCode : (media.variant_id ?? '') === variantId && !media.color_code).sort((a, b) => a.media.position - b.media.position), [previews, colorCode, variantId]);
   const locked = busy || preparing;
   const scopeName = colorCode ? `màu ${productColorLabel(colorCode)}` : product.variants.find((variant) => variant.id === variantId)?.sku ?? 'sản phẩm';
-  const colors = [...new Set([...product.variants.map((variant) => variant.color), ...previews.map(({ media }) => media.color_code ?? '')].filter(Boolean))];
 
   const chooseFiles = async (files: File[]) => {
-    if (!canWrite || locked || !collection || !files.length) return;
+    if (!scopeId || !canWrite || locked || !collection || !files.length) return;
+    setScopeId(scopeId);
     setPreparing(true); setError(null); setNotice(null);
     const room = Math.max(0, Math.min(100 - collection.media.length - pending.length, 50 - scopedPreviews.length - pending.length));
     const accepted: PendingImage[] = [];
@@ -101,7 +108,7 @@ export function ProductMediaManager({ product, canWrite, disabledReason, onUpdat
   };
 
   const upload = async () => {
-    if (!collection || !pending.length || locked || !canWrite) return;
+    if (!scopeId || selectedScope !== scopeId || !collection || !pending.length || locked || !canWrite) return;
     setBusy(true); setError(null); setNotice(null);
     let next = collection, uploaded = 0;
     try {
@@ -167,23 +174,25 @@ export function ProductMediaManager({ product, canWrite, disabledReason, onUpdat
     <div className="flex flex-wrap items-end justify-between gap-3">
       <label className="grid min-w-0 gap-1 font-body text-body-sm font-semibold text-on-surface">Nhóm ảnh
         <select aria-label="Nhóm ảnh" value={scopeId} disabled={locked || pending.length > 0} onChange={(event) => { setScopeId(event.target.value); setError(null); setNotice(null); }} className="min-h-11 w-full max-w-full rounded-control border border-outline-variant bg-pure-white px-3 font-normal sm:min-w-64">
-          <option value="">Ảnh chung của sản phẩm</option>
+          {!scopes.length && <option value="">Chưa có màu sản phẩm</option>}
           {colors.map((color) => <option key={color} value={`color:${color}`}>Màu {productColorLabel(color)} · {product.variants.filter((variant) => variant.color === color).length} size</option>)}
-          {product.variants.filter((variant) => previews.some(({ media }) => media.variant_id === variant.id)).map((variant) => <option key={variant.id} value={variant.id}>Ảnh riêng đã có · {variant.sku}</option>)}
+          {variantScopes.map((variant) => <option key={variant.id} value={variant.id}>Ảnh riêng đã có · {variant.sku}</option>)}
+          {hasLegacyImages && <option value="">Ảnh cũ chưa phân màu</option>}
         </select>
       </label>
       <span className="font-body text-caption text-graphite">{scopedPreviews.length}/50 ảnh trong nhóm · {collection?.media.length ?? '…'}/100 ảnh sản phẩm</span>
     </div>
-    <p className="-mt-2 text-caption text-graphite">{colorCode ? `Ảnh màu ${productColorLabel(colorCode)} dùng chung cho tất cả size cùng màu. Khi chưa có ảnh màu, các SKU dùng ảnh chung sản phẩm.` : 'Ảnh chung dùng cho ảnh tổng quan, bảng size hoặc hướng dẫn. Chọn một màu để thêm bộ ảnh dùng chung cho các size của màu đó.'}</p>
+    <p className="-mt-2 text-caption text-graphite">{colorCode ? `Ảnh màu ${productColorLabel(colorCode)} dùng chung cho tất cả size cùng màu.` : variantId ? `Ảnh riêng của SKU ${scopeName}.` : hasLegacyImages ? 'Đây là các ảnh đã lưu trước đây. Chọn một màu để thêm ảnh mới.' : 'Thêm màu sản phẩm trước khi tải ảnh.'}</p>
+    {canWrite && scopeId && <CatalogImagePicker key={product.id} productId={product.id} disabled={locked || !collection} choose={chooseFiles} />}
     {pending.length ? <p className="-mt-3 text-caption text-graphite">Tải lên hoặc bỏ các ảnh đã chọn trước khi chuyển nhóm ảnh.</p> : null}
 
-    {canWrite ? <div onDragOver={(event) => { event.preventDefault(); if (!locked && collection) setDragging(true); }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }} onDrop={(event) => { event.preventDefault(); setDragging(false); void chooseFiles(Array.from(event.dataTransfer.files)); }} className={`grid justify-items-center gap-2 rounded-card border-2 border-dashed p-5 text-center transition-colors sm:p-7 ${dragging ? 'border-carbon bg-surface-container' : 'border-outline-variant bg-surface-container-low/50'}`}>
+    {canWrite && scopeId ? <div onDragOver={(event) => { event.preventDefault(); if (!locked && collection) setDragging(true); }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }} onDrop={(event) => { event.preventDefault(); setDragging(false); void chooseFiles(Array.from(event.dataTransfer.files)); }} className={`grid justify-items-center gap-2 rounded-card border-2 border-dashed p-5 text-center transition-colors sm:p-7 ${dragging ? 'border-carbon bg-surface-container' : 'border-outline-variant bg-surface-container-low/50'}`}>
       <span aria-hidden="true" className="material-symbols-outlined text-3xl text-graphite">add_photo_alternate</span>
       <p className="font-body text-body-sm font-semibold text-on-surface">Kéo thả ảnh vào đây hoặc chọn từ thiết bị</p>
       <p className="max-w-lg text-caption text-graphite">JPG, PNG, WebP hoặc AVIF. Ảnh lớn được tối ưu về tối đa 5 MB trước khi tải lên.</p>
       <input ref={fileInput} aria-label="Chọn ảnh sản phẩm" type="file" accept={PRODUCT_IMAGE_ACCEPT} multiple disabled={locked || !collection} className="sr-only" onChange={(event) => { const files = Array.from(event.target.files ?? []); event.target.value = ''; void chooseFiles(files); }} />
       <Button variant="secondary" disabled={locked || !collection} loading={preparing} loadingLabel="Đang đọc ảnh…" onClick={() => fileInput.current?.click()}>Chọn ảnh</Button>
-    </div> : <p className="text-caption text-graphite">{disabledReason}</p>}
+    </div> : !canWrite && <p className="text-caption text-graphite">{disabledReason}</p>}
 
     {error ? <p role="alert" className="rounded-control border border-error/20 bg-error-container/30 p-3 text-body-sm text-error">{error}</p> : null}
     {notice ? <p role="status" className="rounded-control bg-badge-progress-bg p-3 text-body-sm text-badge-progress-text">{notice}</p> : null}
@@ -203,7 +212,7 @@ export function ProductMediaManager({ product, canWrite, disabledReason, onUpdat
     </section> : null}
 
     {!collection && !error ? <p role="status" className="text-body-sm text-graphite">Đang tải thư viện ảnh…</p> : null}
-    {collection && !scopedPreviews.length ? <div className="rounded-card border border-outline-variant/60 p-6 text-center"><p className="font-body text-body-sm font-semibold text-on-surface">Chưa có ảnh cho {scopeName}</p><p className="mt-1 text-caption text-graphite">Thêm ảnh rõ nét để khách dễ nhận biết sản phẩm.</p></div> : null}
+    {collection && scopeId && !scopedPreviews.length ? <div className="rounded-card border border-outline-variant/60 p-6 text-center"><p className="font-body text-body-sm font-semibold text-on-surface">Chưa có ảnh cho {scopeName}</p><p className="mt-1 text-caption text-graphite">Thêm ảnh rõ nét để khách dễ nhận biết sản phẩm.</p></div> : null}
     {scopedPreviews.length ? <ol className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Thứ tự ảnh">
       {scopedPreviews.map(({ media, url }, index) => <li key={media.id} className="grid min-w-0 content-start gap-3 rounded-card border border-outline-variant bg-pure-white p-3">
         <div className="relative">{url ? <img src={url} alt={`Ảnh sản phẩm ${index + 1}`} className="aspect-square w-full rounded-control bg-surface-container-low object-contain" /> : <div className="grid aspect-square place-content-center rounded-control bg-surface-container text-caption text-graphite">Không tải được ảnh</div>}{media.is_primary ? <span className="absolute bottom-2 left-2 rounded-full bg-carbon px-2 py-1 text-caption font-semibold text-pure-white">Ảnh đại diện</span> : null}</div>

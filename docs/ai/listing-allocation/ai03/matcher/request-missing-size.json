@@ -1,0 +1,157 @@
+{
+  "candidate_scopes": [
+    {
+      "candidate_ids": [
+        "tmp-target-M",
+        "tmp-target-L"
+      ],
+      "source_snapshot_id": "tmp-source-M"
+    }
+  ],
+  "connections": [
+    {
+      "channel": "woocommerce",
+      "connection_id": "conn-woo",
+      "generation": "3"
+    },
+    {
+      "channel": "shopify",
+      "connection_id": "conn-shopify",
+      "generation": "2"
+    },
+    {
+      "channel": "core",
+      "connection_id": "conn-core",
+      "generation": "1"
+    }
+  ],
+  "mode": "cross_channel",
+  "request_id": "fixture-request-1",
+  "schema_version": "1.0.0",
+  "session_id": "fixture-session",
+  "session_revision": "7",
+  "shop_id": "fixture-shop",
+  "snapshots": [
+    {
+      "attribute_sources": {
+        "color": {
+          "source": "option",
+          "verified": true
+        },
+        "pack": {
+          "source": "option",
+          "verified": true
+        }
+      },
+      "channel": "woocommerce",
+      "connection_generation": "3",
+      "connection_id": "conn-woo",
+      "features": {
+        "brand": "Orchard Studio",
+        "category": "APPAREL",
+        "color": "navy",
+        "description": "Synthetic product example, no customer data.",
+        "gtin": null,
+        "model": null,
+        "pack": 1,
+        "size": null,
+        "size_state": "missing",
+        "size_system": "INT",
+        "sku": "DEMO-NAVY-M",
+        "title": "Áo thun navy"
+      },
+      "image": {
+        "content_sha256": null,
+        "level": "parent",
+        "state": "missing"
+      },
+      "listing_kind": "single",
+      "snapshot_digest": "5982852424a8ffa3cac21cf18dcf6159bf28a886e1e8d03404bb505885b6992d",
+      "snapshot_id": "tmp-source-M"
+    },
+    {
+      "attribute_sources": {
+        "color": {
+          "source": "option",
+          "verified": true
+        },
+        "pack": {
+          "source": "option",
+          "verified": true
+        },
+        "size": {
+          "source": "option",
+          "verified": true
+        }
+      },
+      "channel": "shopify",
+      "connection_generation": "2",
+      "connection_id": "conn-shopify",
+      "features": {
+        "brand": "Orchard Studio",
+        "category": "APPAREL",
+        "color": "navy",
+        "description": "Synthetic product example, no customer data.",
+        "gtin": null,
+        "model": null,
+        "pack": 1,
+        "size": "M",
+        "size_state": "verified",
+        "size_system": "INT",
+        "sku": "DEMO-NAVY-M",
+        "title": "Áo thun navy M"
+      },
+      "image": {
+        "content_sha256": null,
+        "level": "parent",
+        "state": "missing"
+      },
+      "listing_kind": "single",
+      "snapshot_digest": "7d25bd11d0afb2bbdd8e6d45d85da4d2fd819fdad077b62b3f442f6c805f9ac9",
+      "snapshot_id": "tmp-target-M"
+    },
+    {
+      "attribute_sources": {
+        "color": {
+          "source": "option",
+          "verified": true
+        },
+        "pack": {
+          "source": "option",
+          "verified": true
+        },
+        "size": {
+          "source": "option",
+          "verified": true
+        }
+      },
+      "channel": "shopify",
+      "connection_generation": "2",
+      "connection_id": "conn-shopify",
+      "features": {
+        "brand": "Orchard Studio",
+        "category": "APPAREL",
+        "color": "navy",
+        "description": "Synthetic product example, no customer data.",
+        "gtin": null,
+        "model": null,
+        "pack": 1,
+        "size": "L",
+        "size_state": "verified",
+        "size_system": "INT",
+        "sku": "DEMO-NAVY-L",
+        "title": "Áo thun navy L"
+      },
+      "image": {
+        "content_sha256": null,
+        "level": "parent",
+        "state": "missing"
+      },
+      "listing_kind": "single",
+      "snapshot_digest": "386a317ca8de1da70bea77c16e5b55085f9ac680ae08f23e5086cf18a820afaa",
+      "snapshot_id": "tmp-target-L"
+    }
+  ],
+  "top_k": 5,
+  "verified_snapshot_ids": []
+}

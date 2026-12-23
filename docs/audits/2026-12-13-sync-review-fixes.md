@@ -6,6 +6,8 @@ Cách làm: đọc mã theo ba mảng, sửa lỗi xác nhận được, mỗi l
 
 ## Đã sửa (có test)
 
+> Sau khi gộp với AI-03, hai migration `00125` và `00126` trong bảng dưới đây lần lượt mang số `00150` và `00151`. Xem [hướng dẫn nâng cấp](../ai/RUN_LOCAL.md).
+
 | # | Lỗi | Sửa | Test |
 |---|---|---|---|
 | 2 | `ChangeFeed` quét **toàn bộ** `sync_events` và `orders` mỗi giây, hai map trong bộ nhớ lớn mãi | Chỉ quét cửa sổ 15 phút + các sự kiện còn chờ; map dựng lại từ kết quả. Migration `00125` thêm chỉ mục | `TestChangeFeedScansOnlyTheRecentWindowAndStaysBounded` |

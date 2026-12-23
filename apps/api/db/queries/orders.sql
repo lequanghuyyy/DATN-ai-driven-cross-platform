@@ -54,8 +54,8 @@ SELECT o.id::text, o.reference, o.external_id, o.channel_code, o.status, o.payme
                'unit_price_minor', i.unit_price_minor, 'line_total_minor', i.line_total_minor)
             ORDER BY i.sku)
             FROM order_items i WHERE i.order_id = o.id), '[]'::jsonb
-       ) AS items
-FROM orders o
+       ) AS items, origin.source::text AS data_origin, COALESCE(origin.batch_id,'')::text AS data_batch
+FROM orders o JOIN order_data_origin origin ON origin.order_id=o.id
 WHERE o.id = sqlc.arg(order_id)::text::uuid;
 
 -- name: ListOrders :many

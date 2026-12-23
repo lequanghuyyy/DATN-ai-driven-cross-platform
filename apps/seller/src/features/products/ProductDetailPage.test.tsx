@@ -2,8 +2,10 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, expect, it, vi } from 'vitest';
 import { ProductDetailPage } from './ProductDetailPage';
 
-vi.mock('../../api/products', () => ({
-  getProduct: vi.fn().mockResolvedValue({ id: 'product', product_version: 1, name: 'Product', currency: 'VND', variants: [] }),
+vi.mock('../../api/products', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../api/products')>(),
+  listProductPublications: vi.fn().mockResolvedValue({ channels: [] }),
+  getProduct: vi.fn().mockResolvedValue({ id: 'product', product_version: 1, name: 'Product', status: 'active', currency: 'VND', variants: [] }),
 }));
 vi.mock('../shared/useSystemSnapshot', () => ({ useSystemSnapshot: () => ({ snapshot: { system: { catalog_write_available: true } } }) }));
 vi.mock('../realtime/RealtimeProvider', () => ({ useRealtimeRefresh: () => {} }));
@@ -19,7 +21,7 @@ vi.mock('../inventory/components/ProductAllocationPanel', () => ({ ProductAlloca
 afterEach(() => { cleanup(); window.history.replaceState({}, '', '/'); });
 
 async function toggleDisclosure(title: string, open: boolean) {
-  const summary = screen.getByText(title, { selector: 'summary', exact: false });
+  const summary = screen.getByText(title, { selector: 'summary > span' }).closest('summary')!;
   const disclosure = summary.closest('details')!;
   fireEvent.click(summary);
   await waitFor(() => expect(disclosure.open).toBe(open));
@@ -31,19 +33,24 @@ it('retains product, Tiki, price and allocation drafts across tabs and disclosur
   render(<ProductDetailPage id="product" mode="default" canManageCatalog />);
   const product = await screen.findByLabelText('Product draft');
   fireEvent.change(product, { target: { value: 'Edited product' } });
-  fireEvent.click(screen.getByRole('tab', { name: 'Kênh bán & quản lý' }));
   expect(screen.queryByLabelText('Channel price draft')).not.toBeInTheDocument();
-  await toggleDisclosure('Giá và hiện diện trên kênh', true);
+  fireEvent.click(screen.getByRole('tab', { name: 'Kênh bán & quản lý' }));
   const price = await screen.findByLabelText('Channel price draft');
   fireEvent.change(price, { target: { value: '790000' } });
+  fireEvent.click(screen.getByRole('tab', { name: 'Hiện diện trên kênh' }));
   await toggleDisclosure('Tiki', true);
   const tiki = await screen.findByLabelText('Tiki draft');
   fireEvent.change(tiki, { target: { value: 'Category draft' } });
+  expect(screen.getAllByRole('heading', { name: 'Đăng và đồng bộ' })).toHaveLength(1);
+  fireEvent.click(screen.getByRole('tab', { name: 'Lịch sử' }));
+  await screen.findByText('Chưa có kênh bán để xem lịch sử.');
+  expect(tiki).not.toBeVisible();
+  fireEvent.click(screen.getByRole('tab', { name: 'Hiện diện trên kênh' }));
   await toggleDisclosure('Tiki', false);
   await toggleDisclosure('Tiki', true);
   expect(screen.getByLabelText('Tiki draft')).toBe(tiki);
   expect(tiki).toHaveValue('Category draft');
-  await toggleDisclosure('Phân bổ tồn đa kênh', true);
+  fireEvent.click(screen.getByRole('tab', { name: 'Phân bổ tồn' }));
   const allocation = await screen.findByLabelText('Allocation draft');
   fireEvent.change(allocation, { target: { value: '4' } });
   fireEvent.click(screen.getByRole('tab', { name: 'Thông tin sản phẩm' }));
@@ -55,7 +62,8 @@ it('retains product, Tiki, price and allocation drafts across tabs and disclosur
   expect(price).toHaveValue('790000');
   expect(screen.getByLabelText('Allocation draft')).toBe(allocation);
   expect(allocation).toHaveValue('4');
-  await toggleDisclosure('Phân bổ tồn đa kênh', false);
+  fireEvent.click(screen.getByRole('tab', { name: 'Giá' }));
+  expect(allocation).not.toBeVisible();
   fireEvent.click(screen.getByRole('tab', { name: 'Thông tin sản phẩm' }));
   fireEvent.click(screen.getByRole('button', { name: 'Điều chỉnh tồn theo kênh' }));
   await waitFor(() => expect(allocation).toBeVisible());

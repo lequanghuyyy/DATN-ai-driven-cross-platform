@@ -258,7 +258,7 @@ func (s shopifyFulfillmentService) coreOrder(ctx context.Context, orderID string
 	}
 	rows, err := tx.Query(ctx, `SELECT oi.variant_id::text,v.sku,COALESCE(l.external_variant_id,''),oi.quantity
 		FROM order_items oi JOIN product_variants v ON v.id=oi.variant_id
-		LEFT JOIN channel_listings l ON l.channel_id=$2::uuid AND l.variant_id=oi.variant_id AND l.listed=true
+		LEFT JOIN channel_listings l ON l.channel_id=$2::uuid AND l.variant_id=oi.variant_id AND l.listed=true AND listing_identity_verified(l.id) AND (l.external_sku=v.sku OR onboarding_variant_write_allowed(l.channel_id,l.variant_id))
 		WHERE oi.order_id=$1::uuid ORDER BY oi.variant_id`, orderID, core.ChannelID)
 	if err != nil {
 		return coreFulfillmentOrder{}, err

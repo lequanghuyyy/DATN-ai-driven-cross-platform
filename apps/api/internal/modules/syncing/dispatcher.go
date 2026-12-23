@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 // PushRequest is one delivery: "this channel should show this many units of this SKU".
@@ -227,10 +228,10 @@ func (d *Dispatcher) Run(ctx context.Context) error {
 	if d == nil || d.pool == nil || d.deliverer == nil || d.policy == nil {
 		return ErrUnavailable
 	}
-	// Abandoned leases are returned first so a restart makes progress immediately instead of
-	// waiting out the dead process's deadline.
+	// Reclaim expired lease metadata without changing retry authorization. A
+	// restart must preserve next_attempt_at; claim selects only work already due.
 	if _, err := d.pool.Exec(ctx, `UPDATE sync_events
-		SET lease_until = NULL, next_attempt_at = clock_timestamp()
+		SET lease_until = NULL
 		WHERE state IN ('pending','failed') AND lease_until IS NOT NULL AND lease_until < clock_timestamp()`); err != nil {
 		return err
 	}
@@ -426,6 +427,9 @@ func (d *Dispatcher) deliverUnderVariantLease(ctx context.Context, event dbgen.C
 			}
 			fail := func(cause error) error { return d.failChannelJob(ctx, job.ID, event, cause) }
 			block := func(cause error) error { return d.blockChannelJob(ctx, job.ID, event, cause) }
+			if e := writegate.Check(ctx, d.pool, writegate.Target{ChannelID: listing.ChannelID, ListingID: listing.ID, VariantID: event.VariantID}); e != nil {
+				return block(&RefusedError{Channel: listing.ChannelCode, Reason: e.Error()})
+			}
 			if resyncListingID != "" {
 				capability, ok := d.deliverer.(InventoryWriteCapability)
 				if !ok || !capability.InventoryWriteEnabled(ctx, listing.ChannelID) {
@@ -502,7 +506,7 @@ func (d *Dispatcher) deliverUnderVariantLease(ctx context.Context, event dbgen.C
 			if err := verifyVariant(ctx); err != nil {
 				return fail(fmt.Errorf("variant allocation lease lost before channel push: %w", err))
 			}
-			result, pushErr := d.deliverer.Push(ctx, req)
+			result, pushErr := pushWithPermission(ctx, d.pool, d.deliverer, req)
 			if pushErr != nil {
 				if evidenceErr := recordAttemptEvidence(ctx, d.pool, req, result, pushErr); evidenceErr != nil {
 					return fail(evidenceErr)

@@ -45,6 +45,7 @@ type PreviewInput struct {
 }
 
 type CreateInput struct {
+	AllocationSnapshot     string             `json:"allocation_snapshot,omitempty"`
 	ExpectedProductVersion int64              `json:"expected_product_version"`
 	VariantIDs             []string           `json:"variant_ids"`
 	Channels               []ChannelSelection `json:"channels"`
@@ -112,6 +113,9 @@ type AllocationItem struct {
 }
 
 type VariantAllocation struct {
+	DefaultShared   bool             `json:"default_shared"`
+	AvailableOnline int64            `json:"available_online"`
+	POSRevision     int64            `json:"pos_revision"`
 	VariantID       string           `json:"variant_id"`
 	SKU             string           `json:"sku"`
 	AvailableToSell int64            `json:"available_to_sell"`
@@ -123,6 +127,7 @@ type VariantAllocation struct {
 }
 
 type Preview struct {
+	AllocationSnapshot string              `json:"allocation_snapshot"`
 	ProductID          string              `json:"product_id"`
 	ProductName        string              `json:"product_name"`
 	Currency           string              `json:"currency"`

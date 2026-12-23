@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/hmcatalog"
 	"strings"
 	"time"
 
@@ -17,7 +18,17 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/tiki"
 )
 
+type ShopifyVisibilityReader interface {
+	PublicationVisibility(ctx context.Context, channelID, productID, publicationID string) (status string, published bool, err error)
+}
+
+func (s *Service) WithShopifyVisibility(reader ShopifyVisibilityReader) *Service {
+	s.visibility = reader
+	return s
+}
+
 type Service struct {
+	visibility                        ShopifyVisibilityReader
 	pool                              *pgxpool.Pool
 	shopifyDraftEnabled               bool
 	shopifyPublicationEnabled         bool
@@ -39,6 +50,11 @@ func NewService(pool *pgxpool.Pool, shopifyDraftEnabled bool, lifecycleFlags ...
 	return service
 }
 
+// ShopifyPublishingEnabled covers the full draft, inventory and publish workflow.
+func (s *Service) ShopifyPublishingEnabled() bool {
+	return s != nil && s.shopifyDraftEnabled && s.shopifyPublicationEnabled && s.shopifyInventoryActivationEnabled
+}
+
 func (s *Service) List(ctx context.Context, productID string) (PublicationCollection, error) {
 	if s == nil || s.pool == nil {
 		return PublicationCollection{}, ErrUnavailable
@@ -56,7 +72,7 @@ func (s *Service) List(ctx context.Context, productID string) (PublicationCollec
 	rows, err := s.pool.Query(ctx, `
 		SELECT c.id::text,c.code,c.name,c.environment,CASE WHEN c.code='lazada' THEN COALESCE(lz.status,c.status) ELSE c.status END,
 			COALESCE(CASE c.code
-				WHEN 'shopify' THEN CASE WHEN pub.product_version=$2 THEN pub.publication_state END
+				WHEN 'shopify' THEN COALESCE(active.state,CASE WHEN pub.product_version=$2 OR pub.publication_state IN ('published','unpublished') THEN pub.publication_state END)
 				WHEN 'tiki' THEN pub.publication_state
 				WHEN 'lazada' THEN CASE lp.state
 					WHEN 'not_exported' THEN 'not_exported'
@@ -131,7 +147,7 @@ func (s *Service) List(ctx context.Context, productID string) (PublicationCollec
 			$2,
 			COALESCE(lp.remote_item_id,pub.remote_product_id,job.remote_product_id,wp.remote_product_id::text,map.remote_product_ids,''),
 			COALESCE(pub.remote_listing_id,ep.remote_listing_id,''),
-			COALESCE(pub.remote_publication_id,''),
+			COALESCE(pub.remote_publication_id,''),COALESCE(active.operation,''),
 			COALESCE(CASE c.code WHEN 'shopify' THEN CASE WHEN pub.product_version=$2 THEN pub.last_error_code END
 				WHEN 'lazada' THEN lp.last_error_code
 				WHEN 'tiki' THEN pub.last_error_code
@@ -157,7 +173,13 @@ func (s *Service) List(ctx context.Context, productID string) (PublicationCollec
 		JOIN shops sh ON sh.id=c.shop_id
 		LEFT JOIN lazada_connections lz ON lz.channel_id=c.id
 		LEFT JOIN channel_product_publications pub ON pub.channel_id=c.id AND pub.product_id=$1::uuid
-		LEFT JOIN lazada_product_publications lp ON lp.channel_id=c.id AND lp.product_id=$1::uuid
+		LEFT JOIN LATERAL (
+            SELECT r.operation,r.state FROM channel_publication_requests r
+            WHERE c.code='shopify' AND r.channel_id=c.id AND r.product_id=$1::uuid
+                AND r.state IN ('queued','publishing','sync_pending')
+            ORDER BY r.created_at DESC LIMIT 1
+        ) active ON true
+        LEFT JOIN lazada_product_publications lp ON lp.channel_id=c.id AND lp.product_id=$1::uuid
 		LEFT JOIN ebay_product_publications ep ON ep.channel_id=c.id AND ep.product_id=$1::uuid
 		LEFT JOIN woocommerce_product_publications wp ON wp.channel_id=c.id AND wp.product_id=$1::uuid
 		LEFT JOIN LATERAL (
@@ -174,7 +196,7 @@ func (s *Service) List(ctx context.Context, productID string) (PublicationCollec
  WHEN 'shopify' THEN COALESCE(l.inventory_tracking_enabled AND l.external_inventory_item_id IS NOT NULL AND l.external_location_id IS NOT NULL,false)
 					WHEN 'ebay' THEN l.external_offer_id IS NOT NULL AND l.external_marketplace_id IS NOT NULL AND l.merchant_location_key IS NOT NULL
 					WHEN 'woocommerce' THEN COALESCE(l.woocommerce_stock_managed,false)
-					WHEN 'lazada' THEN COALESCE(l.external_verified_at IS NOT NULL AND l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL AND l.external_sku=v.sku AND l.quantity_basis='ats',false)
+					WHEN 'lazada' THEN COALESCE(l.external_verified_at IS NOT NULL AND l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL AND listing_identity_verified(l.id) AND l.quantity_basis='ats',false)
 					ELSE false END)::bigint AS tracking_ready_variants,
 				count(DISTINCT l.external_product_id) FILTER (WHERE l.external_product_id IS NOT NULL)::bigint AS remote_products,
 				string_agg(DISTINCT l.external_product_id, ', ' ORDER BY l.external_product_id) FILTER (WHERE l.external_product_id IS NOT NULL) AS remote_product_ids,
@@ -197,7 +219,7 @@ func (s *Service) List(ctx context.Context, productID string) (PublicationCollec
 		if err := rows.Scan(&item.ChannelID, &item.ChannelCode, &item.ChannelName, &item.Environment,
 			&item.ConnectionState, &item.PublicationState, &item.MappingState, &item.CatalogSyncState,
 			&item.InventorySyncState, &item.AllocationStates, &item.InventoryTrackingReady, &item.ReadyToSell, &item.ProductVersion, &item.RemoteProductID, &item.RemoteListingID,
-			&item.RemotePublicationID, &item.LastErrorCode, &updated, &item.CanCreateDraft,
+			&item.RemotePublicationID, &item.ActiveOperation, &item.LastErrorCode, &updated, &item.CanCreateDraft,
 			&item.CanPublish, &item.CanUnpublish, &item.CanActivateInventory, &configuration); err != nil {
 			return PublicationCollection{}, err
 		}
@@ -241,11 +263,31 @@ func (s *Service) Preview(ctx context.Context, productID string, input ActionInp
 		}
 		input.RetryRequestID = previous
 	}
-	result, err := s.preflight(ctx, s.pool, productID, input)
+	result, err := s.preflight(ctx, s.pool, productID, input, s.visibility)
 	return result, err
 }
 
-func (s *Service) preflight(ctx context.Context, q queryer, productID string, input ActionInput) (Preview, error) {
+// Scope a withdrawal retry to the selected destination in this transaction.
+// Create also needs the context for the enqueue guard. A preview never commits it.
+func canWithdrawShopify(ctx context.Context, q queryer, channelID, productID, publicationID string) (bool, error) {
+	if pool, ok := q.(*pgxpool.Pool); ok {
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			return false, err
+		}
+		defer rollback(tx)
+		q = tx
+	}
+	var destination string
+	if err := q.QueryRow(ctx, "SELECT set_config('octoflow.withdrawal_publication',$1,true)", publicationID).Scan(&destination); err != nil {
+		return false, err
+	}
+	var allowed bool
+	err := q.QueryRow(ctx, "SELECT onboarding_product_write_allowed($1::uuid,$2::uuid)", channelID, productID).Scan(&allowed)
+	return allowed, err
+}
+
+func (s *Service) preflight(ctx context.Context, q queryer, productID string, input ActionInput, visibility ShopifyVisibilityReader) (Preview, error) {
 	if input.RetryRequestID != "" && (!validUUID(input.RetryRequestID) || input.Operation != OperationDraft || input.ConfigurationOnly) {
 		return Preview{}, ErrInvalid
 	}
@@ -281,12 +323,30 @@ func (s *Service) preflight(ctx context.Context, q queryer, productID string, in
 	if actualVersion != input.ExpectedProductVersion {
 		return Preview{}, ErrStaleProductVersion
 	}
+	if input.Operation != OperationUnpublish {
+		issue, err := hmcatalog.Check(ctx, q, productID)
+		if err != nil {
+			return Preview{}, err
+		}
+		if issue.Code != "" {
+			result.addIssue(issue.Code, issue.Message, issue.Field)
+		}
+	}
 	result.ProductVersion = actualVersion
 	if input.TikiSpec != nil && (channelCode != "tiki" || (input.Operation != OperationDraft && input.Operation != OperationCatalogSync)) {
 		return Preview{}, ErrInvalid
 	}
 	if input.RetryRequestID != "" && channelCode != "tiki" {
 		return Preview{}, ErrInvalid
+	}
+	if (channelCode == "tiki" || channelCode == "shopify") && input.Operation != OperationUnpublish {
+		var allowed bool
+		if err := q.QueryRow(ctx, `SELECT onboarding_product_write_allowed($1::uuid,$2::uuid) OR ($3::bool AND onboarding_first_draft($1,$2))`, input.ChannelID, productID, input.Operation == OperationDraft).Scan(&allowed); err != nil {
+			return Preview{}, err
+		}
+		if !allowed {
+			result.addIssue("ONBOARDING_WRITE_BLOCKED", "Channel write approval is required for the linked SKUs.", "channel_id")
+		}
 	}
 	if channelCode == "tiki" {
 		if productStatus != "active" || !productActive {
@@ -381,6 +441,9 @@ func (s *Service) preflight(ctx context.Context, q queryer, productID string, in
 			}
 		}
 	}
+	if channelCode == "shopify" && input.Operation == OperationPublish && productStatus != "active" {
+		result.addIssue("PRODUCT_NOT_PUBLISHABLE", "Activate the Core product before publishing.", "product_id")
+	}
 	if input.Operation != OperationUnpublish && (productStatus == "archived" || !productActive ||
 		input.Operation == OperationDraft && productStatus != "active") {
 		result.addIssue("PRODUCT_NOT_PUBLISHABLE", "Restore or activate this product before sending it to a sales channel.", "product_id")
@@ -405,7 +468,7 @@ func (s *Service) preflight(ctx context.Context, q queryer, productID string, in
 	if variantCount == 0 {
 		result.addIssue("PRODUCT_VARIANTS_REQUIRED", "Add at least one valid SKU variant before creating a channel product.", "variants")
 	}
-	if invalidVariants > 0 {
+	if invalidVariants > 0 && input.Operation != OperationUnpublish {
 		result.addIssue("PRODUCT_VARIANTS_INCOMPLETE", "Complete each variant SKU, color, size, and non-negative price before exporting.", "variants")
 	}
 	if channelCode == "shopify" && (input.Operation == OperationDraft || input.Operation == OperationCatalogSync) {
@@ -476,6 +539,9 @@ func (s *Service) preflight(ctx context.Context, q queryer, productID string, in
 		}
 		switch input.Operation {
 		case OperationPublish, OperationInventoryActivate:
+			if input.Operation == OperationPublish && publicationState == "published" && remotePublicationID != input.PublicationID {
+				result.addIssue("SHOPIFY_OTHER_DESTINATION", "Withdraw the current managed destination before changing destinations.", "publication_id")
+			}
 			if input.Operation == OperationPublish && (mappingState == "conflict" || mappingState == "unmapped") {
 				result.addIssue("MAPPING_CONFLICT", "Resolve the SKU mapping before publishing.", "mapping")
 			}
@@ -491,8 +557,24 @@ func (s *Service) preflight(ctx context.Context, q queryer, productID string, in
 				result.addIssue("SHOPIFY_INVENTORY_MAPPING_REQUIRED", "Export the product first and verify a unique Shopify InventoryItem ID for every Core SKU.", "mapping")
 			}
 		case OperationUnpublish:
+			if channelCode == "shopify" && publicationState == "published" && remotePublicationID != "" && input.PublicationID == remotePublicationID {
+				allowed, err := canWithdrawShopify(ctx, q, input.ChannelID, productID, input.PublicationID)
+				if err != nil {
+					return Preview{}, err
+				}
+				if !allowed {
+					result.addIssue("ONBOARDING_WRITE_BLOCKED", "Channel write approval is required for the linked SKUs.", "channel_id")
+				}
+			}
 			if publicationState != "published" || remotePublicationID == "" || input.PublicationID != remotePublicationID {
-				result.addIssue("SHOPIFY_PUBLICATION_NOT_OWNED", "Select the publication currently managed by OctoFlow before unpublishing.", "publication_id")
+				// A live read can explain a blocked preview, but never grants ownership.
+				// Create runs inside a transaction and always passes a nil reader.
+				if channelCode == "shopify" && visibility != nil && channelStatus == "connected" && hasConnection && environment == "sandbox" && remoteProductID != "" && catalogState == "verified" && shopifyPublicationGIDPattern.MatchString(input.PublicationID) && !remoteOwnershipConflict && remoteProducts <= 1 && duplicateRemoteVariants == 0 {
+					status, published, err := visibility.PublicationVisibility(ctx, input.ChannelID, remoteProductID, input.PublicationID)
+					result.addVisibilityIssue(status, published, err)
+				} else {
+					result.addIssue("SHOPIFY_PUBLICATION_NOT_OWNED", "No matching managed publication was found.", "publication_id")
+				}
 			}
 		}
 	}
@@ -505,6 +587,19 @@ func (s *Service) preflight(ctx context.Context, q queryer, productID string, in
 	}
 	result.Ready = len(result.Issues) == 0
 	return result, nil
+}
+
+func (p *Preview) addVisibilityIssue(status string, published bool, err error) {
+	switch {
+	case err != nil:
+		p.addIssue("SHOPIFY_VISIBILITY_UNKNOWN", "Could not verify the selected Shopify publication.", "publication_id")
+	case published:
+		p.addIssue("SHOPIFY_PUBLICATION_NOT_OWNED", "The selected publication does not match a managed listing.", "publication_id")
+	case status == "DRAFT":
+		p.addIssue("SHOPIFY_DRAFT_HIDDEN", "This Shopify draft is not published on the selected destination.", "publication_id")
+	default:
+		p.addIssue("SHOPIFY_ALREADY_HIDDEN", "This product is not published on the selected destination.", "publication_id")
+	}
 }
 
 func (p *Preview) addIssue(code, message, field string) {
@@ -543,6 +638,12 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 		return RequestResult{}, err
 	}
 	defer rollback(tx)
+	var currentVersion int64
+	if err := tx.QueryRow(ctx, `SELECT shopify_sync_version FROM products WHERE id=$1::uuid FOR UPDATE`, productID).Scan(&currentVersion); errors.Is(err, pgx.ErrNoRows) {
+		return RequestResult{}, ErrNotFound
+	} else if err != nil {
+		return RequestResult{}, err
+	}
 	if previous, found, err := findByRequestKey(ctx, tx, requestKey); err != nil {
 		return RequestResult{}, err
 	} else if found {
@@ -558,12 +659,6 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 			return RequestResult{}, err
 		}
 		return result, nil
-	}
-	var currentVersion int64
-	if err := tx.QueryRow(ctx, `SELECT shopify_sync_version FROM products WHERE id=$1::uuid FOR UPDATE`, productID).Scan(&currentVersion); errors.Is(err, pgx.ErrNoRows) {
-		return RequestResult{}, ErrNotFound
-	} else if err != nil {
-		return RequestResult{}, err
 	}
 	if currentVersion != input.ExpectedProductVersion {
 		return RequestResult{}, ErrStaleProductVersion
@@ -581,6 +676,20 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 	}
 	if input.RetryRequestID != "" && connector != "tiki" {
 		return RequestResult{}, ErrInvalid
+	}
+	if connector == "shopify" {
+		// Serialize opposing actions with the product lock held above. A new key
+		// after a finished cycle is a new intent, even on the same revision.
+		var busy bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM channel_publication_requests
+            WHERE channel_id=$1::uuid AND product_id=$2::uuid
+            AND state IN ('queued','publishing','sync_pending')
+            AND (operation<>$3 OR product_version<>$4))`, input.ChannelID, productID, string(input.Operation), currentVersion).Scan(&busy); err != nil {
+			return RequestResult{}, err
+		}
+		if busy {
+			return RequestResult{}, ErrIdempotencyConflict
+		}
 	}
 	if input.Operation == OperationCatalogSync {
 		var activeID string
@@ -628,7 +737,7 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 			return RequestResult{}, ErrNotRetryable
 		}
 	}
-	preview, err := s.preflight(ctx, tx, productID, input)
+	preview, err := s.preflight(ctx, tx, productID, input, nil)
 	if err != nil {
 		return RequestResult{}, err
 	}
@@ -721,7 +830,8 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 			(SELECT remote_product_id FROM shopify_product_sync_jobs WHERE id=$6::uuid),NULL,NULLIF($7,''))
 		ON CONFLICT(channel_id,product_id) DO UPDATE SET
 			publication_state=CASE WHEN $8 IN ('publish','unpublish','inventory_activate')
-				OR (EXCLUDED.publication_state='preflight_failed' AND EXISTS(SELECT 1 FROM channels c WHERE c.id=$1::uuid AND c.code='tiki'))
+				OR ($8 IN ('draft','catalog_sync') AND channel_product_publications.remote_publication_id IS NOT NULL AND channel_product_publications.publication_state IN ('published','unpublished'))
+                OR (EXCLUDED.publication_state='preflight_failed' AND EXISTS(SELECT 1 FROM channels c WHERE c.id=$1::uuid AND c.code='tiki'))
 				THEN channel_product_publications.publication_state ELSE EXCLUDED.publication_state END,
 			mapping_state=CASE WHEN EXCLUDED.mapping_state='unmapped' THEN channel_product_publications.mapping_state ELSE EXCLUDED.mapping_state END,
 			catalog_sync_state=CASE WHEN EXCLUDED.catalog_sync_state='not_synced'
@@ -877,7 +987,7 @@ func (s *Service) Retry(ctx context.Context, productID, channelID, requestKey st
 	if originalVersion != version || (originalState != "sync_failed" && originalState != "blocked") || jobID == "" {
 		return RequestResult{}, ErrNotRetryable
 	}
-	preview, err := s.preflight(ctx, tx, productID, ActionInput{ChannelID: channelID, Operation: OperationDraft, ExpectedProductVersion: version})
+	preview, err := s.preflight(ctx, tx, productID, ActionInput{ChannelID: channelID, Operation: OperationDraft, ExpectedProductVersion: version}, nil)
 	if err != nil {
 		return RequestResult{}, err
 	}
@@ -898,7 +1008,7 @@ func (s *Service) Retry(ctx context.Context, productID, channelID, requestKey st
 		}
 		return result, nil
 	}
-	if _, err := tx.Exec(ctx, `UPDATE shopify_product_sync_jobs SET state='pending',attempt_count=0,safe_error_code=NULL,
+	if _, err := tx.Exec(ctx, `UPDATE shopify_product_sync_jobs SET first_draft=true,state='pending',attempt_count=0,safe_error_code=NULL,
 		next_attempt_at=clock_timestamp(),lease_until=NULL,finished_at=NULL,verified_at=NULL,updated_at=clock_timestamp()
 		WHERE id=$1::uuid`, jobID); err != nil {
 		return RequestResult{}, err
@@ -1001,7 +1111,10 @@ func findByOperationVersion(ctx context.Context, q queryer, productID string, in
 	var found keyedRequest
 	err := q.QueryRow(ctx, `SELECT id::text,fingerprint FROM channel_publication_requests
 		WHERE channel_id=$1::uuid AND product_id=$2::uuid AND operation=$3 AND product_version=$4
-			AND state <> 'preflight_failed'`,
+			AND state <> 'preflight_failed'
+            AND (operation NOT IN ('publish','unpublish') OR selected_publication_id IS NULL
+                 OR state IN ('queued','publishing','sync_pending'))
+            ORDER BY created_at DESC LIMIT 1`,
 		input.ChannelID, productID, string(input.Operation), input.ExpectedProductVersion).Scan(&found.id, &found.fingerprint)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return keyedRequest{}, false, nil
@@ -1010,8 +1123,10 @@ func findByOperationVersion(ctx context.Context, q queryer, productID string, in
 }
 
 func ensureShopifyDraftJob(ctx context.Context, tx pgx.Tx, channelID, productID string, version int64) (string, string, int, error) {
-	if _, err := tx.Exec(ctx, `INSERT INTO shopify_product_sync_jobs(channel_id,product_id,product_version)
-		VALUES($1::uuid,$2::uuid,$3) ON CONFLICT(channel_id,product_id,product_version) DO NOTHING`, channelID, productID, version); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO shopify_product_sync_jobs(channel_id,product_id,product_version,first_draft)
+		SELECT $1::uuid,$2::uuid,$3::bigint,true WHERE NOT EXISTS(
+			SELECT FROM shopify_product_sync_jobs WHERE channel_id=$1::uuid AND product_id=$2::uuid AND product_version=$3)
+		ON CONFLICT(channel_id,product_id,product_version) DO NOTHING`, channelID, productID, version); err != nil {
 		return "", "", 0, err
 	}
 	var id, state string
@@ -1023,7 +1138,7 @@ func ensureShopifyDraftJob(ctx context.Context, tx pgx.Tx, channelID, productID 
 		return "", "", 0, err
 	}
 	if state == "failed" || state == "blocked" || state == "conflict" || state == "superseded" {
-		if _, err := tx.Exec(ctx, `UPDATE shopify_product_sync_jobs SET state='pending',attempt_count=0,safe_error_code=NULL,
+		if _, err := tx.Exec(ctx, `UPDATE shopify_product_sync_jobs SET first_draft=true,state='pending',attempt_count=0,safe_error_code=NULL,
 			lease_until=NULL,next_attempt_at=clock_timestamp(),finished_at=NULL,verified_at=NULL,updated_at=clock_timestamp()
 			WHERE id=$1::uuid`, id); err != nil {
 			return "", "", 0, err
@@ -1048,7 +1163,7 @@ func ensureShopifyCatalogJob(ctx context.Context, tx pgx.Tx, channelID, productI
 		return "", "", 0, err
 	}
 	if state != "pending" && state != "processing" && state != "retrying" {
-		if _, err := tx.Exec(ctx, `UPDATE shopify_product_sync_jobs SET state='pending',attempt_count=0,safe_error_code=NULL,
+		if _, err := tx.Exec(ctx, `UPDATE shopify_product_sync_jobs SET first_draft=false,state='pending',attempt_count=0,safe_error_code=NULL,
 			lease_until=NULL,next_attempt_at=clock_timestamp(),finished_at=NULL,verified_at=NULL,updated_at=clock_timestamp()
 			WHERE id=$1::uuid`, id); err != nil {
 			return "", "", 0, err

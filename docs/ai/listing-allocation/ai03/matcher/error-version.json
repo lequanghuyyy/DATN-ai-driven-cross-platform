@@ -1,0 +1,11 @@
+{
+  "body": {
+    "error": {
+      "code": "UNSUPPORTED_SCHEMA_VERSION",
+      "manual_required": true,
+      "retryable": false
+    },
+    "schema_version": "1.0.0"
+  },
+  "http_status": 422
+}

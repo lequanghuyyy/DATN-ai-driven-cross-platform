@@ -1,0 +1,4307 @@
+{
+  "version": "1.0.0",
+  "source": "self-authored synthetic evidence, no marketplace or H&M records",
+  "snapshots": {
+    "base": {
+      "listing_id": "base",
+      "channel": "shopify",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "same_vi": {
+      "listing_id": "same_vi",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "  TRẮNG  ",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "fullwidth": {
+      "listing_id": "fullwidth",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "ＡＢ－１２",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "cream": {
+      "listing_id": "cream",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "kem",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "beige": {
+      "listing_id": "beige",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "beige",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "black": {
+      "listing_id": "black",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "black",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "navy": {
+      "listing_id": "navy",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "xanh navy",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "unknown_color": {
+      "listing_id": "unknown_color",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "ivory",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "eu39": {
+      "listing_id": "eu39",
+      "channel": "tiki",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU39",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "us40": {
+      "listing_id": "us40",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "US40",
+          "source": "option",
+          "verified": true,
+          "system": "US",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "uk40": {
+      "listing_id": "uk40",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "UK40",
+          "source": "option",
+          "verified": true,
+          "system": "UK",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "cm40": {
+      "listing_id": "cm40",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "40,00",
+          "source": "option",
+          "verified": true,
+          "system": "CM",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "eu_decimal": {
+      "listing_id": "eu_decimal",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "ＥＵ ０４０.００",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "unknown_system": {
+      "listing_id": "unknown_system",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "40",
+          "source": "option",
+          "verified": true,
+          "system": "",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "bad_system": {
+      "listing_id": "bad_system",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "M",
+          "source": "option",
+          "verified": true,
+          "system": "invented",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "alpha_m": {
+      "listing_id": "alpha_m",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "M",
+          "source": "option",
+          "verified": true,
+          "system": "INT",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "alpha_l": {
+      "listing_id": "alpha_l",
+      "channel": "lazada",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "L",
+          "source": "option",
+          "verified": true,
+          "system": "INT",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "free": {
+      "listing_id": "free",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "FREE",
+          "source": "option",
+          "verified": true,
+          "system": "source_convention",
+          "size_state": "convention"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "free_claimed": {
+      "listing_id": "free_claimed",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "FREE",
+          "source": "option",
+          "verified": true,
+          "system": "INT",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "one_size": {
+      "listing_id": "one_size",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "one size",
+          "source": "option",
+          "verified": true,
+          "system": "ONE_SIZE",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "synthetic_size": {
+      "listing_id": "synthetic_size",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "synthetic"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "missing_size": {
+      "listing_id": "missing_size",
+      "channel": "lazada",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "missing_color": {
+      "listing_id": "missing_color",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "missing_pack": {
+      "listing_id": "missing_pack",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "bad_gtin": {
+      "listing_id": "bad_gtin",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333932",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "bad_gtin_chars": {
+      "listing_id": "bad_gtin_chars",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "400638133393X",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "gtin8": {
+      "listing_id": "gtin8",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "96385074",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "gtin_upc": {
+      "listing_id": "gtin_upc",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "036000291452",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "gtin_ean_equivalent": {
+      "listing_id": "gtin_ean_equivalent",
+      "channel": "lazada",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "0036000291452",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "gtin_spacing": {
+      "listing_id": "gtin_spacing",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006-3813 33931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "no_gtin": {
+      "listing_id": "no_gtin",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "pack2": {
+      "listing_id": "pack2",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "pack of 2",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "pack1_en": {
+      "listing_id": "pack1_en",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 piece",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "unknown_pack": {
+      "listing_id": "unknown_pack",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "box",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "other_brand": {
+      "listing_id": "other_brand",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "Different",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "other_model": {
+      "listing_id": "other_model",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-13",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "unverified": {
+      "listing_id": "unverified",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "white",
+          "source": "option",
+          "verified": false
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "description_only": {
+      "listing_id": "description_only",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "white",
+          "source": "description",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "title_conflict": {
+      "listing_id": "title_conflict",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "White shoes size EU39",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "color_title_conflict": {
+      "listing_id": "color_title_conflict",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Black shoes size EU40",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "navy_title": {
+      "listing_id": "navy_title",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Navy blue size EU40",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "navy",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "option_internal": {
+      "listing_id": "option_internal",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "white",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "color",
+          "raw": "black",
+          "source": "manual",
+          "verified": true
+        }
+      ]
+    },
+    "ambiguous_hard": {
+      "listing_id": "ambiguous_hard",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "White shoes size EU40",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "black",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "no_sku": {
+      "listing_id": "no_sku",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "price_only": {
+      "listing_id": "price_only",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 99999,
+      "quantity": 0,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "combo_kind": {
+      "listing_id": "combo_kind",
+      "channel": "woocommerce",
+      "listing_kind": "combo",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "unknown_kind": {
+      "listing_id": "unknown_kind",
+      "channel": "woocommerce",
+      "listing_kind": "unknown",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "same_channel": {
+      "listing_id": "same_channel",
+      "channel": "shopify",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "other_lazada": {
+      "listing_id": "other_lazada",
+      "channel": "lazada",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "lazada_second": {
+      "listing_id": "lazada_second",
+      "channel": "lazada",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "tiki": {
+      "listing_id": "tiki",
+      "channel": "tiki",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "invalid_channel": {
+      "listing_id": "invalid_channel",
+      "channel": "untrusted",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "missing_id": {
+      "listing_id": "",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "EU",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "title_only": {
+      "listing_id": "title_only",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "White shoes size EU40",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    },
+    "mixed_size_system": {
+      "listing_id": "mixed_size_system",
+      "channel": "woocommerce",
+      "listing_kind": "single",
+      "external_sku": "  SKU/Á-００１  ",
+      "external_product_id": "000120",
+      "external_variant_id": "000003",
+      "title": "Demo item",
+      "images": [
+        "parent-image"
+      ],
+      "price": 100,
+      "quantity": 9,
+      "attributes": [
+        {
+          "name": "Thương hiệu",
+          "raw": "ACME & Co",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Model",
+          "raw": "AB-12",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Màu sắc",
+          "raw": "Trắng",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "Kích cỡ",
+          "raw": "EU40",
+          "source": "option",
+          "verified": true,
+          "system": "US",
+          "size_state": "verified"
+        },
+        {
+          "name": "Quy cách",
+          "raw": "1 chiếc",
+          "source": "option",
+          "verified": true
+        },
+        {
+          "name": "EAN",
+          "raw": "4006381333931",
+          "source": "option",
+          "verified": true
+        }
+      ]
+    }
+  },
+  "pairs": {
+    "white_trang": [
+      "base",
+      "same_vi"
+    ],
+    "unicode_punctuation": [
+      "base",
+      "fullwidth"
+    ],
+    "white_cream": [
+      "base",
+      "cream"
+    ],
+    "white_beige": [
+      "base",
+      "beige"
+    ],
+    "cream_beige": [
+      "cream",
+      "beige"
+    ],
+    "sku_exact_color_conflict": [
+      "base",
+      "black"
+    ],
+    "same_parent_image_size_conflict": [
+      "base",
+      "eu39"
+    ],
+    "eu_us": [
+      "base",
+      "us40"
+    ],
+    "eu_uk": [
+      "base",
+      "uk40"
+    ],
+    "eu_cm": [
+      "base",
+      "cm40"
+    ],
+    "size_decimal": [
+      "base",
+      "eu_decimal"
+    ],
+    "no_size": [
+      "base",
+      "missing_size"
+    ],
+    "no_color": [
+      "base",
+      "missing_color"
+    ],
+    "no_pack": [
+      "base",
+      "missing_pack"
+    ],
+    "unknown_system": [
+      "base",
+      "unknown_system"
+    ],
+    "free_is_not_verified": [
+      "base",
+      "free"
+    ],
+    "free_self_convention": [
+      "free",
+      "free_claimed"
+    ],
+    "synthetic_not_physical_verification": [
+      "base",
+      "synthetic_size"
+    ],
+    "bad_gtin": [
+      "base",
+      "bad_gtin"
+    ],
+    "bad_gtin_chars": [
+      "base",
+      "bad_gtin_chars"
+    ],
+    "different_valid_gtin": [
+      "base",
+      "gtin8"
+    ],
+    "gtin_spacing": [
+      "base",
+      "gtin_spacing"
+    ],
+    "optional_gtin_missing": [
+      "base",
+      "no_gtin"
+    ],
+    "pack_units": [
+      "base",
+      "pack1_en"
+    ],
+    "combo_pack": [
+      "base",
+      "pack2"
+    ],
+    "unknown_pack": [
+      "base",
+      "unknown_pack"
+    ],
+    "brand_conflict": [
+      "base",
+      "other_brand"
+    ],
+    "model_conflict": [
+      "base",
+      "other_model"
+    ],
+    "unverified_color": [
+      "base",
+      "unverified"
+    ],
+    "description_never_verifies": [
+      "base",
+      "description_only"
+    ],
+    "title_option_size": [
+      "base",
+      "title_conflict"
+    ],
+    "title_option_color": [
+      "base",
+      "color_title_conflict"
+    ],
+    "internal_reliable_conflict": [
+      "base",
+      "option_internal"
+    ],
+    "ambiguous_cannot_hide_conflict": [
+      "base",
+      "ambiguous_hard"
+    ],
+    "sku_missing": [
+      "base",
+      "no_sku"
+    ],
+    "ignore_price_quantity": [
+      "base",
+      "price_only"
+    ],
+    "combo_kind": [
+      "base",
+      "combo_kind"
+    ],
+    "kind_not_verified": [
+      "base",
+      "unknown_kind"
+    ],
+    "same_channel": [
+      "base",
+      "same_channel"
+    ],
+    "invalid_channel": [
+      "base",
+      "invalid_channel"
+    ],
+    "missing_id": [
+      "base",
+      "missing_id"
+    ],
+    "title_only": [
+      "base",
+      "title_only"
+    ],
+    "mixed_system_evidence": [
+      "base",
+      "mixed_size_system"
+    ],
+    "upc_ean_equivalence": [
+      "gtin_upc",
+      "gtin_ean_equivalent"
+    ],
+    "alpha_size_conflict": [
+      "alpha_m",
+      "alpha_l"
+    ],
+    "unknown_color": [
+      "base",
+      "unknown_color"
+    ]
+  },
+  "groups": {
+    "valid_four": [
+      "base",
+      "same_vi",
+      "other_lazada",
+      "tiki"
+    ],
+    "bridge_conflict": [
+      "base",
+      "missing_size",
+      "eu39"
+    ],
+    "duplicate_channel": [
+      "base",
+      "other_lazada",
+      "lazada_second"
+    ],
+    "duplicate_member": [
+      "base",
+      "same_vi",
+      "base"
+    ],
+    "single": [
+      "base"
+    ],
+    "empty": [],
+    "combo": [
+      "base",
+      "combo_kind"
+    ],
+    "review_only": [
+      "base",
+      "missing_size"
+    ]
+  },
+  "expected": {
+    "normalizations": [
+      {
+        "snapshot": "same_vi",
+        "field": "color",
+        "value": "white",
+        "state": "known",
+        "trusted": true,
+        "warnings": []
+      },
+      {
+        "snapshot": "fullwidth",
+        "field": "model",
+        "value": "ab 12",
+        "state": "known",
+        "trusted": true,
+        "warnings": []
+      },
+      {
+        "snapshot": "base",
+        "field": "brand",
+        "value": "acme co",
+        "state": "known",
+        "trusted": true,
+        "warnings": []
+      },
+      {
+        "snapshot": "cream",
+        "field": "color",
+        "value": "cream",
+        "state": "known",
+        "trusted": true,
+        "warnings": []
+      },
+      {
+        "snapshot": "beige",
+        "field": "color",
+        "value": "beige",
+        "state": "known",
+        "trusted": true,
+        "warnings": []
+      },
+      {
+        "snapshot": "navy",
+        "field": "color",
+        "value": "navy",
+        "state": "known",
+        "trusted": true,
+        "warnings": []
+      },
+      {
+        "snapshot": "unknown_color",
+        "field": "color",
+        "value": "ivory",
+        "state": "ambiguous",
+        "trusted": false,
+        "warnings": []
+      },
+      {
+        "snapshot": "eu39",
+        "field": "size",
+        "value": "eu:39",
+        "state": "known",
+        "trusted": true,
+        "warnings": []
+      },
+      {
+        "snapshot": "base",
+        "field": "size",
+        "value": "eu:40",
+        "state": "known",
+        "trusted": true,
+        "warnings": []
+      },
+      {
+        "snapshot": "us40",
+        "field": "size",
+        "value": "us:40",
+        "state": "known",
+        "trusted": true,
+        "warnings": []
+      },
+      {
+        "snapshot": "uk40",
+        "field": "size",
+        "value": "uk:40",
+        "state": "known",
+        "trusted": true,
+        "warnings": []
+      },
+      {
+        "snapshot": "cm40",
+        "field": "size",
+        "value": "cm:40",
+        "state": "known",
+        "trusted": true,
+        "warnings": []
+      },
+      {
+        "snapshot": "eu_decimal",
+        "field": "size",
+        "value": "eu:40",
+        "state": "known",
+        "trusted": true,
+        "warnings": []
+      },
+      {
+        "snapshot": "unknown_system",
+        "field": "size",
+        "value": "40",
+        "state": "ambiguous",
+        "trusted": false,
+        "warnings": []
+      },
+      {
+        "snapshot": "bad_system",
+        "field": "size",
+        "value": "m",
+        "state": "ambiguous",
+        "trusted": false,
+        "warnings": []
+      },
+      {
+        "snapshot": "alpha_m",
+        "field": "size",
+        "value": "alpha:m",
+        "state": "known",
+        "trusted": true,
+        "warnings": []
+      },
+      {
+        "snapshot": "alpha_l",
+        "field": "size",
+        "value": "alpha:l",
+        "state": "known",
+        "trusted": true,
+        "warnings": []
+      },
+      {
+        "snapshot": "free",
+        "field": "size",
+        "value": "convention:free",
+        "state": "ambiguous",
+        "trusted": false,
+        "warnings": []
+      },
+      {
+        "snapshot": "free_claimed",
+        "field": "size",
+        "value": "convention:free",
+        "state": "ambiguous",
+        "trusted": false,
+        "warnings": []
+      },
+      {
+        "snapshot": "one_size",
+        "field": "size",
+        "value": "one_size:one",
+        "state": "known",
+        "trusted": true,
+        "warnings": []
+      },
+      {
+        "snapshot": "missing_size",
+        "field": "size",
+        "value": "",
+        "state": "missing",
+        "trusted": false,
+        "warnings": []
+      },
+      {
+        "snapshot": "synthetic_size",
+        "field": "size",
+        "value": "eu:40",
+        "state": "known",
+        "trusted": false,
+        "warnings": []
+      },
+      {
+        "snapshot": "bad_gtin",
+        "field": "gtin",
+        "value": "4006381333932",
+        "state": "ambiguous",
+        "trusted": false,
+        "warnings": [
+          "INVALID_GTIN"
+        ]
+      },
+      {
+        "snapshot": "bad_gtin_chars",
+        "field": "gtin",
+        "value": "400638133393X",
+        "state": "ambiguous",
+        "trusted": false,
+        "warnings": [
+          "INVALID_GTIN"
+        ]
+      },
+      {
+        "snapshot": "gtin8",
+        "field": "gtin",
+        "value": "00000096385074",
+        "state": "known",
+        "trusted": true,
+        "warnings": []
+      },
+      {
+        "snapshot": "gtin_upc",
+        "field": "gtin",
+        "value": "00036000291452",
+        "state": "known",
+        "trusted": true,
+        "warnings": []
+      },
+      {
+        "snapshot": "gtin_ean_equivalent",
+        "field": "gtin",
+        "value": "00036000291452",
+        "state": "known",
+        "trusted": true,
+        "warnings": []
+      },
+      {
+        "snapshot": "gtin_spacing",
+        "field": "gtin",
+        "value": "04006381333931",
+        "state": "known",
+        "trusted": true,
+        "warnings": []
+      },
+      {
+        "snapshot": "pack2",
+        "field": "pack",
+        "value": "2",
+        "state": "known",
+        "trusted": true,
+        "warnings": []
+      },
+      {
+        "snapshot": "pack1_en",
+        "field": "pack",
+        "value": "1",
+        "state": "known",
+        "trusted": true,
+        "warnings": []
+      },
+      {
+        "snapshot": "title_conflict",
+        "field": "size",
+        "value": "eu:40",
+        "state": "ambiguous",
+        "trusted": false,
+        "warnings": [
+          "ATTRIBUTE_EVIDENCE_CONFLICT",
+          "TITLE_OPTION_CONFLICT"
+        ]
+      },
+      {
+        "snapshot": "color_title_conflict",
+        "field": "color",
+        "value": "white",
+        "state": "ambiguous",
+        "trusted": false,
+        "warnings": [
+          "ATTRIBUTE_EVIDENCE_CONFLICT",
+          "TITLE_OPTION_CONFLICT"
+        ]
+      },
+      {
+        "snapshot": "option_internal",
+        "field": "color",
+        "value": "black",
+        "state": "ambiguous",
+        "trusted": false,
+        "warnings": [
+          "ATTRIBUTE_EVIDENCE_CONFLICT"
+        ]
+      },
+      {
+        "snapshot": "unverified",
+        "field": "color",
+        "value": "white",
+        "state": "known",
+        "trusted": false,
+        "warnings": []
+      },
+      {
+        "snapshot": "navy_title",
+        "field": "color",
+        "value": "navy",
+        "state": "known",
+        "trusted": true,
+        "warnings": []
+      },
+      {
+        "snapshot": "title_only",
+        "field": "color",
+        "value": "white",
+        "state": "known",
+        "trusted": false,
+        "warnings": []
+      },
+      {
+        "snapshot": "title_only",
+        "field": "size",
+        "value": "eu:40",
+        "state": "known",
+        "trusted": false,
+        "warnings": []
+      }
+    ],
+    "pairs": {
+      "white_trang": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "match",
+          "size": "match",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": false,
+        "requires_review": false,
+        "eligible": true,
+        "reason_codes": []
+      },
+      "unicode_punctuation": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "match",
+          "size": "match",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": false,
+        "requires_review": false,
+        "eligible": true,
+        "reason_codes": []
+      },
+      "white_cream": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "conflict",
+          "size": "match",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": true,
+        "requires_review": false,
+        "eligible": false,
+        "reason_codes": [
+          "COLOR_CONFLICT"
+        ]
+      },
+      "white_beige": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "conflict",
+          "size": "match",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": true,
+        "requires_review": false,
+        "eligible": false,
+        "reason_codes": [
+          "COLOR_CONFLICT"
+        ]
+      },
+      "cream_beige": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "conflict",
+          "size": "match",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": true,
+        "requires_review": false,
+        "eligible": false,
+        "reason_codes": [
+          "COLOR_CONFLICT",
+          "DUPLICATE_CHANNEL"
+        ]
+      },
+      "sku_exact_color_conflict": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "conflict",
+          "size": "match",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": true,
+        "requires_review": false,
+        "eligible": false,
+        "reason_codes": [
+          "COLOR_CONFLICT"
+        ]
+      },
+      "same_parent_image_size_conflict": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "match",
+          "size": "conflict",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": true,
+        "requires_review": false,
+        "eligible": false,
+        "reason_codes": [
+          "SIZE_CONFLICT"
+        ]
+      },
+      "eu_us": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "match",
+          "size": "ambiguous",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": false,
+        "requires_review": true,
+        "eligible": false,
+        "reason_codes": [
+          "SIZE_SYSTEM_UNCOMPARABLE"
+        ]
+      },
+      "eu_uk": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "match",
+          "size": "ambiguous",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": false,
+        "requires_review": true,
+        "eligible": false,
+        "reason_codes": [
+          "SIZE_SYSTEM_UNCOMPARABLE"
+        ]
+      },
+      "eu_cm": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "match",
+          "size": "ambiguous",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": false,
+        "requires_review": true,
+        "eligible": false,
+        "reason_codes": [
+          "SIZE_SYSTEM_UNCOMPARABLE"
+        ]
+      },
+      "size_decimal": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "match",
+          "size": "match",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": false,
+        "requires_review": false,
+        "eligible": true,
+        "reason_codes": []
+      },
+      "no_size": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "match",
+          "size": "missing",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": false,
+        "requires_review": true,
+        "eligible": false,
+        "reason_codes": [
+          "REQUIRED_SIZE_MISSING"
+        ]
+      },
+      "no_color": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "missing",
+          "size": "match",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": false,
+        "requires_review": true,
+        "eligible": false,
+        "reason_codes": [
+          "REQUIRED_COLOR_MISSING"
+        ]
+      },
+      "no_pack": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "match",
+          "size": "match",
+          "pack": "missing",
+          "gtin": "match"
+        },
+        "hard_conflict": false,
+        "requires_review": true,
+        "eligible": false,
+        "reason_codes": [
+          "REQUIRED_PACK_MISSING"
+        ]
+      },
+      "unknown_system": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "match",
+          "size": "ambiguous",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": false,
+        "requires_review": true,
+        "eligible": false,
+        "reason_codes": [
+          "SIZE_SYSTEM_UNCOMPARABLE"
+        ]
+      },
+      "free_is_not_verified": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "match",
+          "size": "ambiguous",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": false,
+        "requires_review": true,
+        "eligible": false,
+        "reason_codes": [
+          "SIZE_SYSTEM_UNCOMPARABLE"
+        ]
+      },
+      "free_self_convention": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "match",
+          "size": "ambiguous",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": true,
+        "requires_review": false,
+        "eligible": false,
+        "reason_codes": [
+          "DUPLICATE_CHANNEL",
+          "SIZE_AMBIGUOUS"
+        ]
+      },
+      "synthetic_not_physical_verification": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "match",
+          "size": "ambiguous",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": false,
+        "requires_review": true,
+        "eligible": false,
+        "reason_codes": [
+          "SIZE_UNVERIFIED"
+        ]
+      },
+      "bad_gtin": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "match",
+          "size": "match",
+          "pack": "match",
+          "gtin": "ambiguous"
+        },
+        "hard_conflict": false,
+        "requires_review": true,
+        "eligible": false,
+        "reason_codes": [
+          "GTIN_AMBIGUOUS",
+          "INVALID_GTIN"
+        ]
+      },
+      "bad_gtin_chars": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "match",
+          "size": "match",
+          "pack": "match",
+          "gtin": "ambiguous"
+        },
+        "hard_conflict": false,
+        "requires_review": true,
+        "eligible": false,
+        "reason_codes": [
+          "GTIN_AMBIGUOUS",
+          "INVALID_GTIN"
+        ]
+      },
+      "different_valid_gtin": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "match",
+          "size": "match",
+          "pack": "match",
+          "gtin": "conflict"
+        },
+        "hard_conflict": true,
+        "requires_review": false,
+        "eligible": false,
+        "reason_codes": [
+          "GTIN_CONFLICT"
+        ]
+      },
+      "gtin_spacing": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "match",
+          "size": "match",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": false,
+        "requires_review": false,
+        "eligible": true,
+        "reason_codes": []
+      },
+      "optional_gtin_missing": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "match",
+          "size": "match",
+          "pack": "match",
+          "gtin": "missing"
+        },
+        "hard_conflict": false,
+        "requires_review": false,
+        "eligible": true,
+        "reason_codes": []
+      },
+      "pack_units": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "match",
+          "size": "match",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": false,
+        "requires_review": false,
+        "eligible": true,
+        "reason_codes": []
+      },
+      "combo_pack": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "match",
+          "size": "match",
+          "pack": "conflict",
+          "gtin": "match"
+        },
+        "hard_conflict": true,
+        "requires_review": false,
+        "eligible": false,
+        "reason_codes": [
+          "COMBO_UNSUPPORTED",
+          "PACK_CONFLICT"
+        ]
+      },
+      "unknown_pack": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "match",
+          "size": "match",
+          "pack": "ambiguous",
+          "gtin": "match"
+        },
+        "hard_conflict": false,
+        "requires_review": true,
+        "eligible": false,
+        "reason_codes": [
+          "PACK_AMBIGUOUS"
+        ]
+      },
+      "brand_conflict": {
+        "fields": {
+          "brand": "conflict",
+          "model": "match",
+          "color": "match",
+          "size": "match",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": true,
+        "requires_review": false,
+        "eligible": false,
+        "reason_codes": [
+          "BRAND_CONFLICT"
+        ]
+      },
+      "model_conflict": {
+        "fields": {
+          "brand": "match",
+          "model": "conflict",
+          "color": "match",
+          "size": "match",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": true,
+        "requires_review": false,
+        "eligible": false,
+        "reason_codes": [
+          "MODEL_CONFLICT"
+        ]
+      },
+      "unverified_color": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "ambiguous",
+          "size": "match",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": false,
+        "requires_review": true,
+        "eligible": false,
+        "reason_codes": [
+          "COLOR_UNVERIFIED"
+        ]
+      },
+      "description_never_verifies": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "ambiguous",
+          "size": "match",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": false,
+        "requires_review": true,
+        "eligible": false,
+        "reason_codes": [
+          "COLOR_UNVERIFIED"
+        ]
+      },
+      "title_option_size": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "match",
+          "size": "ambiguous",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": false,
+        "requires_review": true,
+        "eligible": false,
+        "reason_codes": [
+          "SIZE_AMBIGUOUS",
+          "TITLE_OPTION_CONFLICT"
+        ]
+      },
+      "title_option_color": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "ambiguous",
+          "size": "match",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": false,
+        "requires_review": true,
+        "eligible": false,
+        "reason_codes": [
+          "COLOR_AMBIGUOUS",
+          "TITLE_OPTION_CONFLICT"
+        ]
+      },
+      "internal_reliable_conflict": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "conflict",
+          "size": "match",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": true,
+        "requires_review": false,
+        "eligible": false,
+        "reason_codes": [
+          "COLOR_CONFLICT",
+          "COLOR_EVIDENCE_CONFLICT"
+        ]
+      },
+      "ambiguous_cannot_hide_conflict": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "conflict",
+          "size": "match",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": true,
+        "requires_review": false,
+        "eligible": false,
+        "reason_codes": [
+          "COLOR_CONFLICT",
+          "TITLE_OPTION_CONFLICT"
+        ]
+      },
+      "sku_missing": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "match",
+          "size": "match",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": false,
+        "requires_review": true,
+        "eligible": false,
+        "reason_codes": [
+          "EXTERNAL_SKU_MISSING"
+        ]
+      },
+      "ignore_price_quantity": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "match",
+          "size": "match",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": false,
+        "requires_review": false,
+        "eligible": true,
+        "reason_codes": []
+      },
+      "combo_kind": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "match",
+          "size": "match",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": true,
+        "requires_review": false,
+        "eligible": false,
+        "reason_codes": [
+          "COMBO_UNSUPPORTED"
+        ]
+      },
+      "kind_not_verified": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "match",
+          "size": "match",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": false,
+        "requires_review": true,
+        "eligible": false,
+        "reason_codes": [
+          "LISTING_KIND_UNVERIFIED"
+        ]
+      },
+      "same_channel": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "match",
+          "size": "match",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": true,
+        "requires_review": false,
+        "eligible": false,
+        "reason_codes": [
+          "DUPLICATE_CHANNEL"
+        ]
+      },
+      "invalid_channel": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "match",
+          "size": "match",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": true,
+        "requires_review": false,
+        "eligible": false,
+        "reason_codes": [
+          "INVALID_IDENTITY"
+        ]
+      },
+      "missing_id": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "match",
+          "size": "match",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": true,
+        "requires_review": false,
+        "eligible": false,
+        "reason_codes": [
+          "INVALID_IDENTITY"
+        ]
+      },
+      "title_only": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "ambiguous",
+          "size": "ambiguous",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": false,
+        "requires_review": true,
+        "eligible": false,
+        "reason_codes": [
+          "COLOR_UNVERIFIED",
+          "SIZE_UNVERIFIED"
+        ]
+      },
+      "mixed_system_evidence": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "match",
+          "size": "ambiguous",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": false,
+        "requires_review": true,
+        "eligible": false,
+        "reason_codes": [
+          "SIZE_SYSTEM_UNCOMPARABLE"
+        ]
+      },
+      "upc_ean_equivalence": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "match",
+          "size": "match",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": false,
+        "requires_review": false,
+        "eligible": true,
+        "reason_codes": []
+      },
+      "alpha_size_conflict": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "match",
+          "size": "conflict",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": true,
+        "requires_review": false,
+        "eligible": false,
+        "reason_codes": [
+          "SIZE_CONFLICT"
+        ]
+      },
+      "unknown_color": {
+        "fields": {
+          "brand": "match",
+          "model": "match",
+          "color": "ambiguous",
+          "size": "match",
+          "pack": "match",
+          "gtin": "match"
+        },
+        "hard_conflict": false,
+        "requires_review": true,
+        "eligible": false,
+        "reason_codes": [
+          "COLOR_AMBIGUOUS"
+        ]
+      }
+    },
+    "groups": {
+      "valid_four": {
+        "hard_conflict": false,
+        "requires_review": false,
+        "eligible": true,
+        "reason_codes": [],
+        "pair_count": 6
+      },
+      "bridge_conflict": {
+        "hard_conflict": true,
+        "requires_review": false,
+        "eligible": false,
+        "reason_codes": [
+          "REQUIRED_SIZE_MISSING",
+          "SIZE_CONFLICT"
+        ],
+        "pair_count": 3
+      },
+      "duplicate_channel": {
+        "hard_conflict": true,
+        "requires_review": false,
+        "eligible": false,
+        "reason_codes": [
+          "DUPLICATE_CHANNEL"
+        ],
+        "pair_count": 3
+      },
+      "duplicate_member": {
+        "hard_conflict": true,
+        "requires_review": false,
+        "eligible": false,
+        "reason_codes": [
+          "DUPLICATE_CHANNEL",
+          "DUPLICATE_LISTING"
+        ],
+        "pair_count": 3
+      },
+      "single": {
+        "hard_conflict": false,
+        "requires_review": true,
+        "eligible": false,
+        "reason_codes": [
+          "GROUP_TOO_SMALL"
+        ],
+        "pair_count": 0
+      },
+      "empty": {
+        "hard_conflict": false,
+        "requires_review": true,
+        "eligible": false,
+        "reason_codes": [
+          "GROUP_TOO_SMALL"
+        ],
+        "pair_count": 0
+      },
+      "combo": {
+        "hard_conflict": true,
+        "requires_review": false,
+        "eligible": false,
+        "reason_codes": [
+          "COMBO_UNSUPPORTED"
+        ],
+        "pair_count": 1
+      },
+      "review_only": {
+        "hard_conflict": false,
+        "requires_review": true,
+        "eligible": false,
+        "reason_codes": [
+          "REQUIRED_SIZE_MISSING"
+        ],
+        "pair_count": 1
+      }
+    }
+  }
+}

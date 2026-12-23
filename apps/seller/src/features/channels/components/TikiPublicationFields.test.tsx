@@ -18,14 +18,14 @@ beforeEach(() => {
   api.product.mockResolvedValue({ name: 'Áo Octo', category: 'Áo thun', brand: 'Octo', attributes: { origin: 'Việt Nam' } });
   api.options.mockImplementation(async (_id, query) => {
     switch (query.resource) {
-      case 'setup': return { models: ['backorder'], warehouses: [{ id: '42', name: 'Kho Hà Nội' }] };
+      case 'setup': return { models: ['dropship'], warehouses: [{ id: '42', name: 'Kho Hà Nội' }] };
       case 'categories': return { choices: [{ id: '9007199254740993', name: 'Áo thun' }], has_more: false };
       case 'attributes': return { category_name: 'Áo thun', attributes: [
         { id: '603', code: 'brand', display_name: 'Thương hiệu', is_required: true, input_type: 'select', data_type: 'varchar' },
         { id: '11', code: 'origin', display_name: 'Xuất xứ', is_required: true, input_type: 'text', data_type: 'varchar' },
       ] };
       case 'values': return { choices: [{ id: '9007199254740994', name: 'Octo', code: 'brand' }], has_more: false };
-      case 'brand': return { brand: { name: 'Octo', is_active: true, is_document_required: false } };
+      case 'brand': return { brand: { name: 'OEM', is_active: true, is_document_required: false } };
       case 'documents': return { documents_status: 'verified', brand_required: true, documents: [{ id: '8', type: 'category', name: 'Giấy chứng nhận' }] };
     }
   });
@@ -35,6 +35,7 @@ afterEach(() => { cleanup(); vi.resetAllMocks(); });
 it('removes a saved category blocked for individual sellers and allows selecting an eligible replacement', async () => {
   api.product.mockResolvedValue({ name: 'Khăn Pill', category: 'Khăn', attributes: {} });
   api.options.mockImplementation(async (_id, query) => {
+    if (query.resource === 'setup') return { models: ['dropship'] };
     if (query.resource === 'categories') return { choices: [{ id: '23250', name: 'Khăn mặt' }], has_more: false };
     if (query.resource === 'attributes') {
       if (query.category_id === '54488') throw new ApiRequestError({ code: 'TIKI_CATEGORY_INDIVIDUAL_NOT_ALLOWED', message: 'Danh mục chưa mở cho cá nhân', request_id: 'request' }, 409);
@@ -48,7 +49,7 @@ it('removes a saved category blocked for individual sellers and allows selecting
   await screen.findByText(/Danh mục đã lưu chưa mở cho tài khoản cá nhân/);
   expect(screen.queryByRole('option', { name: 'Danh mục đã lưu' })).not.toBeInTheDocument();
   expect(screen.getByLabelText('Danh mục Tiki').querySelector('option[value="54488"]')).toBeNull();
-  expect(JSON.parse(screen.getByTestId('spec').textContent!)).toMatchObject({ category_id: '', brand_id: '', certificates: [] });
+  expect(JSON.parse(screen.getByTestId('spec').textContent!)).toMatchObject({ category_id: '', brand_id: '111461', certificates: [] });
   expect(JSON.parse(screen.getByTestId('spec').textContent!).attributes.color).toBeUndefined();
   expect(ready).toHaveBeenLastCalledWith(false);
   await screen.findByRole('option', { name: 'Khăn mặt' });
@@ -72,8 +73,8 @@ it('retains an eligible saved category after verifying it even outside the curre
 it('fills exact references and Core attributes while keeping documents a seller input', async () => {
   render(<Form />);
   await waitFor(() => expect(screen.getByLabelText('Danh mục Tiki')).toHaveValue('9007199254740993'));
-  await waitFor(() => expect(screen.getByLabelText('Thương hiệu Tiki *')).toHaveValue('Octo'));
-  await waitFor(() => expect(JSON.parse(screen.getByTestId('spec').textContent!).brand_id).toBe('9007199254740994'));
+  expect(await screen.findByText('OEM')).toBeInTheDocument();
+  await waitFor(() => expect(JSON.parse(screen.getByTestId('spec').textContent!).brand_id).toBe('111461'));
   expect(screen.queryByLabelText('Mô hình giao hàng')).not.toBeInTheDocument();
   expect(screen.queryByLabelText('Kho lấy hàng')).not.toBeInTheDocument();
   expect(screen.queryByLabelText('Xuất xứ *')).not.toBeInTheDocument();
@@ -81,7 +82,7 @@ it('fills exact references and Core attributes while keeping documents a seller 
   expect(screen.getByLabelText('Giấy chứng nhận')).toHaveValue('');
   fireEvent.change(screen.getByLabelText('Giấy chứng nhận'), { target: { value: 'https://media.example.org/certificate.png' } });
   const spec = JSON.parse(screen.getByTestId('spec').textContent!);
-  expect(spec.brand_id).toBe('9007199254740994');
+  expect(spec.brand_id).toBe('111461');
   expect(spec.certificates).toEqual([{ document_id: '8', type: 'category', url: 'https://media.example.org/certificate.png' }]);
   expect(spec.initial_state).toBe('inactive');
 });
@@ -169,100 +170,105 @@ it('hides seller defaults, expiry and optional attributes while submitting no ex
 it('requires a brand certificate even when requiredDocs is unavailable', async () => {
   const original = api.options.getMockImplementation()!;
   api.options.mockImplementation(async (id, query) => query.resource === 'brand'
-    ? { brand: { name: 'Octo', is_active: true, is_document_required: true } }
+    ? { brand: { name: 'OEM', is_active: true, is_document_required: true } }
     : query.resource === 'documents' ? { documents_status: 'permission_denied' } : original(id, query));
   const ready = vi.fn();
   render(<Form onDocumentsReadyChange={ready} />);
-  const certificate = await screen.findByLabelText('Chứng từ thương hiệu Octo *');
+  const certificate = await screen.findByLabelText('Chứng từ thương hiệu OEM *');
   expect(ready).toHaveBeenLastCalledWith(false);
   fireEvent.change(certificate, { target: { value: 'https://media.example.org/brand.png' } });
   await waitFor(() => expect(ready).toHaveBeenLastCalledWith(true));
   expect(JSON.parse(screen.getByTestId('spec').textContent!).certificates).toEqual([{ type: 'brand', url: 'https://media.example.org/brand.png' }]);
 });
 
-it('blocks an inactive brand and does not choose a random brand when Core is empty', async () => {
-  api.product.mockResolvedValue({ name: 'Khăn Pill', category: 'Áo thun', attributes: {} });
+it('blocks an inactive OEM without changing the brand', async () => {
   const original = api.options.getMockImplementation()!;
   api.options.mockImplementation(async (id, query) => query.resource === 'brand'
-    ? { brand: { name: 'Octo', is_active: false, is_document_required: false } }
-    : query.resource === 'documents' ? { documents_status: 'permission_denied' } : original(id, query));
+    ? { brand: { name: 'OEM', is_active: false, is_document_required: false } } : original(id, query));
   const ready = vi.fn();
   render(<Form onDocumentsReadyChange={ready} />);
-  const brand = await screen.findByLabelText('Thương hiệu Tiki *');
-  await waitFor(() => expect(document.querySelector('datalist option[value="Octo"]')).not.toBeNull());
-  expect(brand).toHaveValue('');
-  expect(JSON.parse(screen.getByTestId('spec').textContent!).brand_id).toBe('');
-  expect(ready).toHaveBeenLastCalledWith(false);
-  fireEvent.change(brand, { target: { value: 'Octo' } });
   await screen.findByText(/đang ngừng hoạt động trên Tiki/);
-  await waitFor(() => expect(ready).toHaveBeenLastCalledWith(false));
-});
-
-it('clears the previous brand certificate when selecting a different brand', async () => {
-  const original = api.options.getMockImplementation()!;
-  api.options.mockImplementation(async (id, query) => {
-    if (query.resource === 'brand') return { brand: { name: query.q, is_active: true, is_document_required: true } };
-    if (query.resource === 'documents') return { documents_status: 'permission_denied' };
-    if (query.resource === 'values') return { choices: [{ id: '1', name: 'Octo', code: 'brand' }, { id: '2', name: 'Other', code: 'brand' }], has_more: false };
-    return original(id, query);
-  });
-  const ready = vi.fn();
-  render(<Form onDocumentsReadyChange={ready} />);
-  fireEvent.change(await screen.findByLabelText('Chứng từ thương hiệu Octo *'), { target: { value: 'https://media.example.org/octo.png' } });
-  await waitFor(() => expect(ready).toHaveBeenLastCalledWith(true));
-  fireEvent.change(screen.getByLabelText('Thương hiệu Tiki *'), { target: { value: 'Other' } });
-  expect(await screen.findByLabelText('Chứng từ thương hiệu Other *')).toHaveValue('');
-  expect(JSON.parse(screen.getByTestId('spec').textContent!).certificates).toEqual([]);
-  await waitFor(() => expect(ready).toHaveBeenLastCalledWith(false));
-});
-
-it('selects the exact OEM entry without losing its ID among whitespace variants', async () => {
-  api.product.mockResolvedValue({ name: 'Fixture towel', category: 'Áo thun', attributes: {} });
-  const original = api.options.getMockImplementation()!;
-  api.options.mockImplementation(async (id, query) => {
-    if (query.resource === 'values') return { choices: [
-      { id: '561415', name: '\tOEM', code: 'brand' }, { id: '579813', name: ' OEM', code: 'brand' },
-      ...Array.from({ length: 21 }, (_, i) => ({ id: String(1000 + i), name: `Fixture OEM ${i}`, code: 'brand' })),
-      { id: '111461', name: 'OEM', code: 'brand' },
-    ], has_more: false };
-    if (query.resource === 'brand') return { brand: { name: 'OEM', is_active: true, is_document_required: false } };
-    if (query.resource === 'documents') return { documents_status: 'permission_denied' };
-    return original(id, query);
-  });
-  const ready = vi.fn();
-  render(<Form onDocumentsReadyChange={ready} />);
-  const input = await screen.findByLabelText('Thương hiệu Tiki *');
-  await waitFor(() => expect(document.querySelector('datalist option[value="OEM"]')).not.toBeNull());
   expect(ready).toHaveBeenLastCalledWith(false);
-  fireEvent.change(input, { target: { value: 'OEM' } });
-  await waitFor(() => expect(JSON.parse(screen.getByTestId('spec').textContent!)).toMatchObject({ brand_id: '111461', attributes: { brand: 'OEM' } }));
-  await waitFor(() => expect(ready).toHaveBeenLastCalledWith(true));
-  fireEvent.change(input, { target: { value: '\tOEM' } });
-  await waitFor(() => expect(JSON.parse(screen.getByTestId('spec').textContent!)).toMatchObject({ brand_id: '561415', attributes: { brand: '\tOEM' } }));
-  fireEvent.change(input, { target: { value: 'Unknown OEM fixture' } });
-  expect(JSON.parse(screen.getByTestId('spec').textContent!).brand_id).toBe('');
-  await waitFor(() => expect(ready).toHaveBeenLastCalledWith(false));
+  expect(screen.queryByLabelText('Thương hiệu Tiki *')).toBeNull();
 });
 
-it('offers an explicit OEM selection when paginated suggestions arrive after typing', async () => {
-  api.product.mockResolvedValue({ name: 'Fixture towel', category: 'Áo thun', attributes: {} });
-  const original = api.options.getMockImplementation()!;
-  api.options.mockImplementation(async (id, query) => {
-    if (query.resource === 'values') return { choices: query.q === 'OEM' ? [
-      { id: '561415', name: '\tOEM', code: 'brand' }, { id: '579813', name: ' OEM', code: 'brand' },
-      { id: '111461', name: 'OEM', code: 'brand' },
-    ] : [], has_more: true };
-    if (query.resource === 'brand') return { brand: { name: 'OEM', is_active: true, is_document_required: false } };
-    if (query.resource === 'documents') return { documents_status: 'permission_denied' };
-    return original(id, query);
-  });
+it('keeps canonical OEM and discards unrelated brand certificates but not category documents', () => {
+  const category = { type: 'category' as const, document_id: '8', url: 'https://media.example.org/doc.jpg' };
+  const result = withTikiDefaults({ ...empty, brand_id: '561415', attributes: { brand: ' OEM' },
+    certificates: [category, { type: 'brand', url: 'https://media.example.org/old.jpg' }] });
+  expect(result).toMatchObject({ brand_id: '111461', attributes: { brand: 'OEM' }, certificates: [category] });
+});
+
+it('searches in Vietnamese for a generic H&M category and keeps optional public images', async () => {
+  api.product.mockResolvedValueOnce({ name: 'Samantha', category: 'APPAREL', description: 'Blouse in woven fabric.' });
+  render(<Form />);
+  await screen.findByDisplayValue('Áo kiểu');
+  await waitFor(() => expect(api.options).toHaveBeenCalledWith('channel', expect.objectContaining({ q: 'Áo kiểu' }), expect.anything()));
+  expect(JSON.parse(screen.getByTestId('spec').textContent!).category_id).toBe('');
+  fireEvent.change(screen.getByLabelText('Liên kết ảnh HTTPS thay thế'), { target: { value: 'https://example.org/image.jpg' } });
+  expect(JSON.parse(screen.getByTestId('spec').textContent!).image_urls).toEqual(['https://example.org/image.jpg']);
+});
+
+it('requires missing Tiki measurements and fills only blank fields with sample values', async () => {
   const ready = vi.fn();
-  render(<Form onDocumentsReadyChange={ready} />);
-  fireEvent.change(await screen.findByLabelText('Thương hiệu Tiki *'), { target: { value: 'OEM' } });
-  const choose = await screen.findByRole('button', { name: 'Chọn OEM' });
-  expect(JSON.parse(screen.getByTestId('spec').textContent!).brand_id).toBe('');
+  api.options.mockImplementation(async (_, query) => {
+    if (query.resource === 'attributes') return { attributes: ['product_height', 'product_length', 'product_width', 'product_weight_kg'].map((code) =>
+      ({ id: code, code, is_required: true, input_type: 'text' })) };
+    if (query.resource === 'brand') return { brand: { name: 'OEM', is_active: true, is_document_required: false } };
+    if (query.resource === 'documents') return { documents_status: 'verified', documents: [] };
+    if (query.resource === 'setup') return { models: ['dropship'] };
+    return {};
+  });
+  render(<Form initialSpec={{ ...empty, category_id: '67159' }} onDocumentsReadyChange={ready} />);
+  const weight = await screen.findByLabelText('Trọng lượng (kg) *');
   expect(ready).toHaveBeenLastCalledWith(false);
-  fireEvent.click(choose);
-  await waitFor(() => expect(JSON.parse(screen.getByTestId('spec').textContent!)).toMatchObject({ brand_id: '111461', attributes: { brand: 'OEM' } }));
+  fireEvent.change(weight, { target: { value: '0,5' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Điền số đo mẫu cho ô trống' }));
+  expect(JSON.parse(screen.getByTestId('spec').textContent!).attributes).toMatchObject({
+    product_height: '5', product_length: '30', product_width: '20', product_weight_kg: '0.5',
+  });
   await waitFor(() => expect(ready).toHaveBeenLastCalledWith(true));
+  fireEvent.change(weight, { target: { value: '0' } });
+  expect(ready).toHaveBeenLastCalledWith(false);
+  for (const label of ['Cao (cm) *', 'Rộng (cm) *', 'Dài (cm) *']) {
+    fireEvent.change(screen.getByLabelText(label), { target: { value: '120' } });
+  }
+  fireEvent.change(weight, { target: { value: '5' } });
+  expect(screen.getAllByText('288 kg')).toHaveLength(2);
+  expect(screen.getByRole('alert')).toHaveTextContent('Vượt giới hạn 10 kg');
+  expect(ready).toHaveBeenLastCalledWith(false);
+  const replace = screen.getByRole('button', { name: 'Thay số đo nhập tay bằng mẫu thử' });
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+  try {
+    fireEvent.click(replace);
+    expect(weight).toHaveValue('5');
+    fireEvent.click(replace);
+    expect(weight).toHaveValue('0.3');
+    expect(screen.queryByText(/Vượt giới hạn/)).toBeNull();
+    expect(screen.getAllByText('0,5 kg')).toHaveLength(2);
+    await waitFor(() => expect(ready).toHaveBeenLastCalledWith(true));
+  } finally { confirm.mockRestore(); }
+});
+
+it('validates category-specific numbers and allows optional text without enabling invalid drafts', async () => {
+  const ready = vi.fn();
+  api.options.mockImplementation(async (_, query) => {
+    if (query.resource === 'attributes') return { attributes: [
+      { id: '1', code: 'pieces', display_name: 'Số chiếc', input_type: 'text', data_type: 'int', is_required: true },
+      { id: '2', code: 'notes', display_name: 'Lưu ý', input_type: 'textarea', is_required: false },
+    ] };
+    if (query.resource === 'setup') return { models: ['dropship'] };
+    if (query.resource === 'brand') return { brand: { name: 'OEM', is_active: true, is_document_required: false } };
+    if (query.resource === 'documents') return { documents_status: 'verified', documents: [] };
+    return {};
+  });
+  render(<Form initialSpec={{ ...empty, category_id: '9' }} onDocumentsReadyChange={ready} />);
+  const input = await screen.findByLabelText('Số chiếc *');
+  fireEvent.change(input, { target: { value: '2.5' } });
+  expect(ready).toHaveBeenLastCalledWith(false);
+  fireEvent.change(input, { target: { value: '2' } });
+  await waitFor(() => expect(ready).toHaveBeenLastCalledWith(true));
+  fireEvent.click(screen.getByRole('button', { name: /Hiện thông tin không bắt buộc/ }));
+  fireEvent.change(screen.getByLabelText('Lưu ý'), { target: { value: 'Giặt tay' } });
+  expect(JSON.parse(screen.getByTestId('spec').textContent!).attributes).toMatchObject({ pieces: '2', notes: 'Giặt tay' });
 });

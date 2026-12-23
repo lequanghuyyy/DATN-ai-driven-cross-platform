@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 // InventoryWriteCapability is deliberately separate from the stock reader: comparing remote
@@ -105,13 +106,13 @@ func (s *InventoryResyncService) ProductInventory(ctx context.Context, channelID
 		COALESCE(c.code,''),COALESCE(c.name,''),COALESCE(sh.name,''),COALESCE(c.status,''),
 		COALESCE(l.external_sku,''),COALESCE(l.external_product_id,''),COALESCE(l.external_variant_id,''),
 		COALESCE(l.external_inventory_item_id,''),COALESCE((SELECT warehouse_id FROM tiki_listing_metadata WHERE listing_id=l.id),l.external_location_id,''),COALESCE(l.listed,false),COALESCE(l.allocation_state,'excluded'),
-		CASE c.code WHEN 'tiki' THEN EXISTS(SELECT 1 FROM tiki_listing_metadata tm JOIN tiki_connections tc ON tc.channel_id=tm.channel_id WHERE tm.listing_id=l.id AND tm.scope_generation=tc.generation AND tm.scope_verified_at IS NOT NULL AND tm.warehouse_id IS NOT NULL) WHEN 'lazada' THEN COALESCE(l.external_verified_at IS NOT NULL AND l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL AND l.external_sku=v.sku AND l.quantity_basis='ats',false)
+		CASE c.code WHEN 'tiki' THEN EXISTS(SELECT 1 FROM tiki_listing_metadata tm JOIN tiki_connections tc ON tc.channel_id=tm.channel_id WHERE tm.listing_id=l.id AND tm.scope_generation=tc.generation AND tm.scope_verified_at IS NOT NULL AND tm.warehouse_id IS NOT NULL) WHEN 'lazada' THEN COALESCE(l.external_verified_at IS NOT NULL AND l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL AND listing_identity_verified(l.id) AND l.quantity_basis='ats',false)
 			WHEN 'woocommerce' THEN COALESCE(l.woocommerce_stock_managed,false)
 			ELSE COALESCE(l.inventory_tracking_enabled,false) END,COALESCE(l.quantity_basis,''),
 		l.external_verified_at,l.target_at,l.reported_at,e.verified_at,e.created_at,
 		COALESCE(l.listed AND l.allocation_state='participating' AND
-			((c.code='lazada' AND l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL AND l.external_sku=v.sku) OR
-			 (c.code='woocommerce' AND l.woocommerce_stock_managed AND NULLIF(l.external_product_id,'') IS NOT NULL AND NULLIF(l.external_variant_id,'') IS NOT NULL AND l.external_sku=v.sku) OR
+			((c.code='lazada' AND l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL AND listing_identity_verified(l.id)) OR
+			 (c.code='woocommerce' AND l.woocommerce_stock_managed AND NULLIF(l.external_product_id,'') IS NOT NULL AND NULLIF(l.external_variant_id,'') IS NOT NULL AND listing_identity_verified(l.id)) OR
 			 (c.code='tiki' AND EXISTS(SELECT 1 FROM tiki_listing_metadata tm JOIN tiki_connections tc ON tc.channel_id=tm.channel_id WHERE tm.listing_id=l.id AND tm.scope_generation=tc.generation AND tm.scope_verified_at IS NOT NULL AND tm.warehouse_id IS NOT NULL)) OR
  (c.code NOT IN ('lazada','tiki','woocommerce') AND l.inventory_tracking_enabled AND l.external_inventory_item_id IS NOT NULL AND l.external_location_id IS NOT NULL))
 			AND l.external_verified_at IS NOT NULL
@@ -322,6 +323,9 @@ func (s *InventoryResyncService) RequestInventoryResync(ctx context.Context, cha
 	}
 	if !s.capability.InventoryWriteEnabled(ctx, channelID) {
 		return InventoryResyncRequest{}, ErrResyncUnavailable
+	}
+	if e := writegate.Check(ctx, tx, writegate.Target{ChannelID: channelID, ListingID: listingID}); e != nil {
+		return InventoryResyncRequest{}, ErrResyncConflict
 	}
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, listingID); err != nil {
 		return InventoryResyncRequest{}, err

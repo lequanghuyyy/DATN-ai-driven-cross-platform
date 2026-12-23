@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 const shopifyLifecycleLease = 2 * time.Minute
@@ -152,6 +153,13 @@ func (w *ShopifyLifecycleWorker) claim(ctx context.Context) (shopifyLifecycleJob
 }
 
 func (w *ShopifyLifecycleWorker) process(ctx context.Context, job shopifyLifecycleJob) error {
+	ctx = writegate.Bind(ctx, w.Pool, writegate.Target{ChannelID: job.ChannelID, ProductID: job.ProductID})
+	if err := writegate.CheckContext(ctx); err != nil {
+		if writegate.IsBlocked(err) {
+			return w.finish(ctx, job, "blocked", "ONBOARDING_WRITE_BLOCKED", "", "")
+		}
+		return err
+	}
 	var currentVersion int64
 	err := w.Pool.QueryRow(ctx, `SELECT shopify_sync_version FROM products WHERE id=$1::uuid`, job.ProductID).Scan(&currentVersion)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -251,7 +259,7 @@ func (w *ShopifyLifecycleWorker) process(ctx context.Context, job shopifyLifecyc
 					AND NOT EXISTS (SELECT 1 FROM product_variants v LEFT JOIN channel_listings l
 						ON l.variant_id=v.id AND l.channel_id=$1::uuid
 						WHERE v.product_id=$2::uuid AND NOT COALESCE(l.listed AND l.allocation_state='participating'
-							AND l.external_product_id=$3 AND l.external_sku=v.sku,false))`, job.ChannelID, job.ProductID, remoteProductID)
+							AND l.external_product_id=$3 AND listing_identity_verified(l.id),false))`, job.ChannelID, job.ProductID, remoteProductID)
 				if err != nil {
 					return w.completeErr(ctx, job, err)
 				}
@@ -299,8 +307,15 @@ func (w *ShopifyLifecycleWorker) process(ctx context.Context, job shopifyLifecyc
 		return w.finish(ctx, job, "published", "", remoteProductID, job.PublicationID)
 	case "unpublish":
 		publicationID := job.PublicationID
-		if !publicationGIDPattern.MatchString(publicationID) || publicationID != storedPublicationID {
+		if publicationState != "published" || !publicationGIDPattern.MatchString(publicationID) || publicationID != storedPublicationID {
 			return w.completeErr(ctx, job, &ClientError{Code: "REMOTE_OWNERSHIP_CONFLICT"})
+		}
+		var expired bool
+		if err := w.Pool.QueryRow(ctx, `SELECT started_at <= clock_timestamp()-interval '30 minutes' FROM channel_publication_requests WHERE id=$1::uuid`, job.ID).Scan(&expired); err != nil {
+			return err
+		}
+		if expired {
+			return w.finish(ctx, job, "blocked", "ALLOCATION_REBALANCING_TIMEOUT", "", "")
 		}
 		ready, err := syncing.RequestProductAllocationWithdrawal(ctx, w.Pool, job.ChannelID, job.ProductID, job.ID)
 		if err != nil {
@@ -318,10 +333,6 @@ func (w *ShopifyLifecycleWorker) process(ctx context.Context, job shopifyLifecyc
 		}
 		if err := w.Adapter.client.UnpublishProduct(ctx, remoteProductID, publicationID); err != nil {
 			return w.completeErr(ctx, job, err)
-		}
-		if _, err := w.Pool.Exec(ctx, `UPDATE channel_listings SET listed=false,allocation_state='excluded',pushed_on_hand=NULL,reported_on_hand=NULL,
-			updated_at=clock_timestamp() WHERE channel_id=$1::uuid AND variant_id IN (SELECT id FROM product_variants WHERE product_id=$2::uuid)`, job.ChannelID, job.ProductID); err != nil {
-			return err
 		}
 		return w.finish(ctx, job, "unpublished", "", remoteProductID, publicationID)
 	case "inventory_activate":
@@ -428,7 +439,7 @@ func (w *ShopifyLifecycleWorker) validatePublishMappings(ctx context.Context, jo
 		return err
 	}
 	var count, ready int64
-	err = w.Pool.QueryRow(ctx, `SELECT count(*),count(*) FILTER (WHERE l.external_sku=v.sku AND
+	err = w.Pool.QueryRow(ctx, `SELECT count(*),count(*) FILTER (WHERE listing_identity_verified(l.id) AND
 		l.inventory_tracking_enabled=true AND l.external_location_id=$3)
 		FROM product_variants v LEFT JOIN channel_listings l ON l.channel_id=$2::uuid AND l.variant_id=v.id
 		WHERE v.product_id=$1::uuid`, job.ProductID, job.ChannelID, w.Adapter.config.LocationGID).Scan(&count, &ready)
@@ -456,20 +467,23 @@ func (w *ShopifyLifecycleWorker) enableListings(ctx context.Context, job shopify
 		return err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	rows, err := tx.Query(ctx, `SELECT l.variant_id::text,v.sku FROM channel_listings l
+	rows, err := tx.Query(ctx, `SELECT l.variant_id::text,v.sku,l.listed FROM channel_listings l
 		JOIN product_variants v ON v.id=l.variant_id
 	WHERE l.channel_id=$1::uuid AND l.variant_id IN (SELECT id FROM product_variants WHERE product_id=$2::uuid AND is_active)
-		AND l.external_product_id=$3 AND l.inventory_tracking_enabled=true AND l.external_location_id=$4 AND l.external_sku=v.sku
+		AND l.external_product_id=$3 AND l.inventory_tracking_enabled=true AND l.external_location_id=$4 AND listing_identity_verified(l.id)
 		AND (NOT l.listed OR l.allocation_state NOT IN ('joining','participating'))
 	ORDER BY l.variant_id FOR UPDATE OF l`, job.ChannelID, job.ProductID, remoteProductID, w.Adapter.config.LocationGID)
 	if err != nil {
 		return err
 	}
-	type membershipVariant struct{ id, sku string }
+	type membershipVariant struct {
+		id, sku   string
+		wasListed bool
+	}
 	joining := make([]membershipVariant, 0)
 	for rows.Next() {
 		var item membershipVariant
-		if err := rows.Scan(&item.id, &item.sku); err != nil {
+		if err := rows.Scan(&item.id, &item.sku, &item.wasListed); err != nil {
 			rows.Close()
 			return err
 		}
@@ -486,7 +500,7 @@ func (w *ShopifyLifecycleWorker) enableListings(ctx context.Context, job shopify
 		reported_at=CASE WHEN l.allocation_state='participating' THEN l.reported_at ELSE clock_timestamp() END,
 		external_verified_at=clock_timestamp(),updated_at=clock_timestamp()
 		FROM product_variants v WHERE l.channel_id=$1::uuid AND l.variant_id=v.id AND v.product_id=$2::uuid
-		AND l.external_product_id=$3 AND l.inventory_tracking_enabled=true AND l.external_location_id=$4 AND l.external_sku=v.sku`,
+		AND l.external_product_id=$3 AND l.inventory_tracking_enabled=true AND l.external_location_id=$4 AND listing_identity_verified(l.id)`,
 		job.ChannelID, job.ProductID, remoteProductID, w.Adapter.config.LocationGID)
 	if err != nil {
 		return err
@@ -500,6 +514,7 @@ func (w *ShopifyLifecycleWorker) enableListings(ctx context.Context, job shopify
 	}
 	for _, item := range joining {
 		if err := outbox.RecordMembershipChange(ctx, tx, outbox.MembershipChange{
+			Published: !item.wasListed && job.Operation == "publish",
 			ChannelID: job.ChannelID, VariantID: item.id, SKU: item.sku, Operation: outbox.OpListed,
 			Source: outbox.SourceChannel, CorrelationID: job.ID,
 		}); err != nil {
@@ -592,14 +607,22 @@ func (w *ShopifyLifecycleWorker) finish(ctx context.Context, job shopifyLifecycl
 		return err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	_, err = tx.Exec(ctx, `UPDATE channel_publication_requests SET state=$2::text,last_error_code=NULLIF($3,''),
+	completed, err := tx.Exec(ctx, `UPDATE channel_publication_requests SET state=$2::text,last_error_code=NULLIF($3,''),
 		remote_product_id=COALESCE(NULLIF($4,''),remote_product_id),selected_publication_id=COALESCE(NULLIF($5,''),selected_publication_id),
 		lease_until=NULL,finished_at=CASE WHEN $2::text IN ('sync_pending','publishing') THEN NULL ELSE clock_timestamp() END,
 		verified_at=CASE WHEN $2::text IN ('published','unpublished','verified') THEN clock_timestamp() ELSE verified_at END,
 		next_attempt_at=CASE WHEN $2::text='sync_pending' THEN clock_timestamp()+LEAST(1800,power(2,LEAST(attempt_count,10))::int)*interval '1 second' ELSE next_attempt_at END,
-		updated_at=clock_timestamp() WHERE id=$1::uuid`, job.ID, requestState, code, remoteProductID, publicationID)
+		updated_at=clock_timestamp() WHERE id=$1::uuid AND state='publishing' AND attempt_count=$6`, job.ID, requestState, code, remoteProductID, publicationID, job.Attempt)
 	if err != nil {
 		return err
+	}
+	if completed.RowsAffected() != 1 {
+		return errors.New("Shopify publication lease lost")
+	}
+	if publicationState == "unpublished" {
+		if err := syncing.CompleteProductWithdrawal(ctx, tx, job.ChannelID, job.ProductID); err != nil {
+			return err
+		}
 	}
 	_, err = tx.Exec(ctx, `UPDATE channel_publication_attempts SET state=$2,safe_error_code=NULLIF($3,''),finished_at=clock_timestamp()
 		WHERE correlation_id=$1::uuid AND attempt_number=$4`, job.CorrelationID, requestState, code, job.Attempt)
@@ -607,8 +630,9 @@ func (w *ShopifyLifecycleWorker) finish(ctx context.Context, job shopifyLifecycl
 		return err
 	}
 	if publicationState != "" {
-		_, err = tx.Exec(ctx, `UPDATE channel_product_publications SET publication_state=$3,
-			remote_product_id=COALESCE(NULLIF($4,''),remote_product_id),remote_publication_id=COALESCE(NULLIF($5,''),remote_publication_id),
+		_, err = tx.Exec(ctx, `UPDATE channel_product_publications SET publication_state=$3::text,
+			inventory_sync_state=CASE WHEN $3::text='unpublished' THEN 'not_synced' ELSE inventory_sync_state END,
+            remote_product_id=COALESCE(NULLIF($4,''),remote_product_id),remote_publication_id=COALESCE(NULLIF($5,''),remote_publication_id),
 			last_error_code=NULLIF($6,''),updated_at=clock_timestamp() WHERE channel_id=$1::uuid AND product_id=$2::uuid`,
 			job.ChannelID, job.ProductID, publicationState, remoteProductID, publicationID, code)
 	} else if job.Operation == "unpublish" || job.Operation == "publish" {

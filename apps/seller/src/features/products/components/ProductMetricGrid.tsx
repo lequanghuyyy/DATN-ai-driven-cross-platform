@@ -1,4 +1,5 @@
 import { MetricCard } from '../../../components/common/MetricCard';
+import { Capacitor } from '@capacitor/core';
 import type { DataSource } from '../../shared/useApiPage';
 import type { Metric } from '../../../types/metric';
 import type { ProductApiRow } from '../product.api';
@@ -27,6 +28,10 @@ export function ProductMetricGrid({ rows, source }: { rows: ProductApiRow[]; sou
     // sellable is exactly the row a shopkeeper needs on this card.
     { id: 'out-of-stock', label: 'Hết hàng', value: counter.format(summary.outOfStock), detail: 'Không còn sản phẩm nào để bán', icon: 'block', tone: 'danger' },
   ];
+
+  if (Capacitor.isNativePlatform()) return <dl className="grid grid-cols-4 divide-x divide-sandstone rounded-control border border-sandstone bg-channel-paper py-2" aria-label="Chỉ số sản phẩm">
+    {live.map((metric, index) => <div key={metric.id} className="min-w-0 px-2 text-center"><dt className="font-body text-caption text-graphite" title={metric.label}>{['Đã tải', 'Biến thể', 'Sắp hết', 'Hết hàng'][index]}</dt><dd className="mt-1 font-display text-lg font-bold tabular-nums text-on-surface">{metric.value}</dd></div>)}
+  </dl>;
 
   return (
     <section className="grid grid-cols-2 gap-3.5 md:grid-cols-4" aria-label="Chỉ số sản phẩm">

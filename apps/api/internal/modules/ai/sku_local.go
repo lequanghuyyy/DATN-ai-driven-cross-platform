@@ -23,6 +23,35 @@ type SKUForecastDist struct {
 	P10      float64 `json:"p10"`
 	P50      float64 `json:"p50"`
 	P90      float64 `json:"p90"`
+	// Distribution is "poisson" or "nb2"; Dispersion is the NB2 alpha (variance = mean + alpha*mean^2), 0 for Poisson.
+	// Both are absent in answers from a forecast service older than the stock-mode rule.
+	Distribution string  `json:"distribution,omitempty"`
+	Dispersion   float64 `json:"dispersion,omitempty"`
+}
+
+// SKUForecastShadow keeps alternate distributions for evaluation. Only the published result drives stock decisions.
+type SKUForecastShadow struct {
+	Mean7   *SKUForecastDist `json:"mean7"`
+	Poisson *SKUForecastDist `json:"poisson"`
+	Mean7NB *SKUForecastDist `json:"mean7_nb,omitempty"`
+	LgbmNB  *SKUForecastDist `json:"lgbm_nb,omitempty"`
+}
+
+// SKUForecastTrace identifies the published value independently of the other methods computed alongside it.
+type SKUForecastTrace struct {
+	RequestedMethod string `json:"requested_method,omitempty"`
+	ModelVersion    string `json:"model_version,omitempty"`
+	ModelSHA256     string `json:"model_sha256,omitempty"`
+	FallbackReason  string `json:"fallback_reason,omitempty"`
+	SchemaVersion   string `json:"schema_version,omitempty"`
+}
+
+// Keep trace data in the existing JSONB snapshot. Old rows only contain the method keys.
+type skuForecastSnapshot struct {
+	SKUForecastShadow
+	Trace        SKUForecastTrace `json:"trace"`
+	Distribution string           `json:"distribution,omitempty"`
+	Dispersion   float64          `json:"dispersion,omitempty"`
 }
 
 // SKUForecastResult is what /forecast/skus returned for one item. Status is ok, insufficient_history or error.
@@ -38,19 +67,15 @@ type SKUForecastResult struct {
 	Status            string `json:"status"`
 	Error             string `json:"error,omitempty"`
 	Method            string `json:"method,omitempty"`
-	FallbackReason    string `json:"fallback_reason,omitempty"`
 	PeriodsUsable     int    `json:"periods_usable"`
 	LowConfidence     bool   `json:"low_confidence"`
-	SchemaVersion     string `json:"schema_version,omitempty"`
+	SKUForecastTrace
 	SKUForecastDist
-	Shadow struct {
-		Mean7   *SKUForecastDist `json:"mean7"`
-		Poisson *SKUForecastDist `json:"poisson"`
-	} `json:"shadow"`
+	Shadow SKUForecastShadow `json:"shadow"`
 }
 
 // ForecastSKUs asks the Python service for the 24-hour total of each item. Results are matched by key, never by
-// position. method is auto, mean7 or poisson.
+// position. method is auto, mean7, poisson or lgbm_nb.
 func (p *LocalProvider) ForecastSKUs(ctx context.Context, cutoff, method string, items []SKUForecastItem) (map[string]SKUForecastResult, error) {
 	if p == nil {
 		return nil, ErrProviderFailed

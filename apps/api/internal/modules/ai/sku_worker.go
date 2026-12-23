@@ -18,11 +18,18 @@ type SKUWorkerReport struct {
 	Failed      int
 	Provisional int
 	Frozen      int
+	// Stock mode advice (AI-01): how many SKUs got their advice in this pass, and in auto mode how many changes
+	// were handed to the allocation engine or could not be.
+	ModeAdvised int
+	ModeApplied int
+	ModeFailed  int
 }
 
-// RunSKUForecastPass publishes the forecast of the current 08:00 period for every SKU that shares stock across two
-// or more channels, then updates provisional labels and freezes the ones that are 48 hours old. It is idempotent: a
-// second pass in the same period changes nothing, and a SKU whose forecast is already stored is left alone.
+// RunSKUForecastPass publishes the forecast of the current 08:00 period for each catalogue or listed SKU,
+// including SKUs with no eligible transfer, stores the stock-mode advice built on it, then updates provisional labels and freezes the ones
+// that are 48 hours old. It is idempotent: a second pass in the same period changes nothing, and a SKU whose forecast
+// or advice is already stored is left alone. Only when an administrator chose "auto" does the pass also hand the
+// advised mode changes to the allocation engine.
 func (s *Service) RunSKUForecastPass(ctx context.Context) (SKUWorkerReport, error) {
 	if s == nil || s.repo == nil || dbgen.Missing(s.repo.db) {
 		return SKUWorkerReport{}, ErrInconsistent
@@ -32,8 +39,9 @@ func (s *Service) RunSKUForecastPass(ctx context.Context) (SKUWorkerReport, erro
 	report := SKUWorkerReport{Period: cutoff}
 	// A pass that starts well after 08:00 still publishes, but the row says so: its inputs are as of the cutoff,
 	// not as of the moment it ran, and nobody should read it as an on-time forecast.
-	catchUp := now.After(cutoff.Add(skuApprovalWindow))
-	ids, err := s.repo.queries.SKUForecastCandidates(ctx)
+	catchUp := !now.Before(cutoff.Add(skuApprovalWindow))
+	modes := s.loadStockModeEnv(ctx, now)
+	ids, scope, err := s.candidates(ctx, false)
 	if err != nil {
 		return report, err
 	}
@@ -47,11 +55,9 @@ func (s *Service) RunSKUForecastPass(ctx context.Context) (SKUWorkerReport, erro
 			slog.Warn("sku forecast inputs failed", "variant_id", id, "error", err.Error())
 			continue
 		}
-		if len(in.listings) < 2 || len(in.listings) > SKUMaxListings || in.quotaUnknown {
-			report.Skipped++
-			continue
-		}
-		if _, err := s.ensureSKUForecast(ctx, in, catchUp); err != nil {
+		modes.catchUp = catchUp || !s.now().Before(cutoff.Add(skuApprovalWindow))
+		forecast, err := s.ensureSKUForecast(ctx, in, modes.catchUp)
+		if err != nil {
 			report.Failed++
 			if !errors.Is(err, errSKUForecastUnavailable) {
 				slog.Warn("sku forecast publish failed", "variant_id", id, "error", err.Error())
@@ -59,12 +65,31 @@ func (s *Service) RunSKUForecastPass(ctx context.Context) (SKUWorkerReport, erro
 			continue
 		}
 		report.Published++
+		if modes.selected == StockModeOff || scope != nil && (len(in.listings) < 2 || len(in.listings) > SKUMaxListings || !scope[id].matches(forecast.ListingIds, forecast.ChannelCodes, cutoff)) {
+			continue
+		}
+		if created, err := s.ensureStockModeAdvice(ctx, in, forecast, modes, false); err != nil {
+			report.ModeFailed++
+			slog.Warn("stock mode advice failed", "variant_id", id, "error", err.Error())
+		} else if created {
+			report.ModeAdvised++
+		}
 	}
-	pending, err := s.repo.queries.SKUForecastsToLabel(ctx, dbgen.SKUForecastsToLabelParams{Now: pgtype.Timestamptz{Time: now, Valid: true}, RowLimit: 500})
+	if modes.selected == StockModeAuto && s.modeApplier != nil && now.Before(cutoff.Add(skuApprovalWindow)) {
+		applied, err := s.applyPendingStockModes(ctx, cutoff)
+		report.ModeApplied, report.ModeFailed = applied.Submitted, report.ModeFailed+len(applied.Failed)
+		if err != nil && ctx.Err() == nil {
+			slog.Warn("stock mode auto apply failed", "error", err.Error())
+		}
+	}
+	pending, err := s.repo.queries.SKUForecastsToLabel(ctx, dbgen.SKUForecastsToLabelParams{ScopeIds: scope.ids(false, true), Now: pgtype.Timestamptz{Time: now, Valid: true}, RowLimit: 500})
 	if err != nil {
 		return report, err
 	}
 	for _, f := range pending {
+		if scope != nil && !scope[f.VariantID].matches(f.ListingIds, f.ChannelCodes, f.PeriodStart.Time) {
+			continue
+		}
 		var variant, row pgtype.UUID
 		if variant.Scan(f.VariantID) != nil || row.Scan(f.ID) != nil {
 			continue
@@ -99,8 +124,9 @@ func (s *Service) RunSKUForecastWorker(ctx context.Context, interval time.Durati
 			slog.Warn("sku forecast pass failed", "error", err.Error())
 			return
 		}
-		if r.Published+r.Failed+r.Frozen > 0 {
-			slog.Info("sku forecast pass", "period", r.Period.Format(time.RFC3339), "published", r.Published, "skipped", r.Skipped, "failed", r.Failed, "provisional", r.Provisional, "frozen", r.Frozen)
+		if r.Published+r.Failed+r.Frozen+r.ModeApplied+r.ModeFailed > 0 {
+			slog.Info("sku forecast pass", "period", r.Period.Format(time.RFC3339), "published", r.Published, "skipped", r.Skipped, "failed", r.Failed,
+				"provisional", r.Provisional, "frozen", r.Frozen, "mode_advised", r.ModeAdvised, "mode_applied", r.ModeApplied, "mode_failed", r.ModeFailed)
 		}
 	}
 	run()

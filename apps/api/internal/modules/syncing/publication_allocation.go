@@ -4,6 +4,7 @@ import (
 	"context"
 	"sort"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
@@ -191,4 +192,17 @@ func ProductAllocationWithdrawalReady(ctx context.Context, pool *pgxpool.Pool, c
 		return false, err
 	}
 	return !pending, nil
+}
+
+// CompleteProductWithdrawal runs after verified zero stock and remote removal.
+// Keep SKU identities and audit evidence. Even a quantity of zero is invalid
+// for an unlisted SKU, so clear the entire live snapshot in the same statement.
+func CompleteProductWithdrawal(ctx context.Context, tx pgx.Tx, channelID, productID string) error {
+	_, err := tx.Exec(ctx, `UPDATE channel_listings l SET
+        listed=false, allocation_state='excluded',
+        pushed_on_hand=NULL, reported_on_hand=NULL, pushed_quantity=NULL, reported_quantity=NULL,
+        pushed_at=NULL, reported_at=NULL, target_quantity=NULL, target_at=NULL, updated_at=clock_timestamp()
+        FROM product_variants v WHERE l.channel_id=$1::uuid AND v.id=l.variant_id AND v.product_id=$2::uuid`,
+		channelID, productID)
+	return err
 }

@@ -1,0 +1,9 @@
+# Kế hoạch trước khi tính p cho bốn phương pháp
+
+Đã xem kết quả gộp cũ và chọn LightGBM 22 cột sau nghiên cứu đặc trưng. Đây là kiểm định hồi cứu cho lựa chọn cố định, không huấn luyện hay chọn lại model. Giữ quy trình [kiểm định đặc trưng](../feature_significance/PLAN.md).
+
+- Thứ tự Mean7 làm trơn, hồi quy Poisson, hồi quy NB2, LightGBM 22 cột hiệu chỉnh NB2. So sánh cả 6 cặp B trừ A theo thứ tự này. Số âm là B giảm mất mát. LightGBM 12 cột chỉ kiểm tra tính tái lập của sổ Go cũ, loại khỏi mọi kiểm định.
+- Chính, Holm 5% chung 42 giả thuyết. Dự báo 224 ngày trên 20.859.823 lượt mã-ngày, mỗi cặp 3 giả thuyết về sai số tuyệt đối (MAE và WAPE chung tử), Brier, NLL. Mô phỏng 734 ngày gồm khởi động trên 31.788.324 yêu cầu, mỗi cặp 4 giả thuyết về tổng bán vượt, chặn khi còn hàng, hụt giao so với luôn chung và đổi chế độ. Giao thành công có chênh lệch đối dấu với hụt giao.
+- Phụ, Holm riêng 5% chung 42 giả thuyết cho dự báo có bán trong tối đa 28 ngày trước và mô phỏng 224 ngày cuối đủ lịch sử. Không trộn với chính.
+- 49.999 lượt bootstrap khối tròn ghép cặp theo ngày bằng PCG64, SeedSequence([19830921, số ngày, độ dài khối]). Dùng đồng thời bốn phương pháp trong một ngày. Chọn đều có hoàn lại điểm bắt đầu các khối liên tiếp, vòng qua cuối chuỗi, nối và cắt đủ số ngày. Không đặt lại tồn khi chuyển đợt trong chuỗi gốc. Chỉ lấy mẫu lại kết quả ngày sau khi đã chạy. Chính 14 ngày, độ nhạy 7 và 28, Holm riêng từng độ dài. Kết quả đứng vững khi đạt ngưỡng ở cả ba, không chọn theo p.
+- H0 kỳ vọng chênh lệch tử số ngày bằng 0. T là tổng chênh lệch tử số. p hai phía bằng (1 + số lần |T* − T| ≥ |T|) / 50.000. Bác bỏ khi p Holm ≤ 0,05. Tính lại tỷ số từ tổng tử và tổng mẫu mỗi lượt. WAPE tính theo điểm phần trăm. KTC 95% riêng từng cặp, không đồng thời, dùng phân vị 2,5% và 97,5% nội suy tuyến tính. Kiểm tra số gốc, cặp ngày và hai đối chứng trước khi suy luận, đối chiếu độc lập bootstrap và Holm.

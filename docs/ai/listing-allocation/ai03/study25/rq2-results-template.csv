@@ -1,0 +1,2 @@
+version,mode,cohort,components,delta_precision,delta_ci_low,delta_ci_high,ci_status,ci_reason,notes
+1.0.1,,,,,null,null,NOT_ESTABLISHED,NOT_RUN,Fill only from frozen reanalysis; never infer certainty from missing CI

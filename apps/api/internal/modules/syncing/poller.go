@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 // Poller is the periodic baseline. It reads committed PostgreSQL snapshots and talks only to
@@ -76,6 +77,12 @@ func (p *Poller) Step(ctx context.Context) (int, error) {
 	}
 	processed := 0
 	for _, candidate := range rows {
+		if e := writegate.Check(ctx, p.pool, writegate.Target{ChannelID: candidate.ChannelID, ListingID: candidate.ListingID, VariantID: candidate.VariantID}); e != nil {
+			if errors.Is(e, writegate.ErrBlocked) {
+				continue
+			}
+			return processed, e
+		}
 		variantID := candidate.VariantID
 		err := withAllocationVariantLease(ctx, p.pool, variantID, func(verifyVariant func(context.Context) error) error {
 			if err := verifyVariant(ctx); err != nil {
@@ -201,7 +208,7 @@ func (p *Poller) pushCandidateUnderLeaseWithVariant(ctx context.Context, row dbg
 		Version: row.Version, EventID: fmt.Sprintf("poll-%d", attempt.ID),
 		AllocationRevision: row.CurrentAllocationRevision, AttemptCount: 1, ChannelCode: row.ChannelCode,
 	}
-	result, err := p.deliverer.Push(ctx, req)
+	result, err := pushWithPermission(ctx, p.pool, p.deliverer, req)
 	if err != nil {
 		if evidenceErr := recordAttemptEvidence(ctx, p.pool, req, result, err); evidenceErr != nil {
 			return true, evidenceErr

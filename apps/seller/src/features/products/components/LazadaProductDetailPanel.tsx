@@ -90,15 +90,15 @@ function LazadaConnectedProductPanel({ product, canWrite, selectedChannelId }: {
     {!loading && error ? <ErrorState error={error} retry={() => setAttempt((value) => value + 1)} /> : null}
 
     {!loading && !error && connected && channelId ? <>
-      <header className="flex flex-wrap items-end justify-between gap-3 border-b border-outline-variant/60 pb-4">
-        <div><p className="font-body text-caption font-semibold uppercase tracking-[0.12em] text-octo-ember">HIỆN DIỆN TRÊN KÊNH</p><h2 className="mt-1 font-display text-xl font-bold text-on-surface">Đăng và đồng bộ</h2></div>
-        <StatusBadge tone="success">Lazada đã kết nối</StatusBadge>
-      </header>
+      <div><StatusBadge tone="success">Lazada đã kết nối</StatusBadge></div>
       <LazadaPublicationPanel
+        inlineHistory={false}
         channelId={channelId}
         productId={product.id}
         currency={product.currency}
         canWrite={mayWrite}
+        managedWarehouse={status?.managed_warehouse}
+        visibilityEnabled={Boolean(status?.inventory_write_enabled && status.write_enabled)}
         refreshToken={refreshToken}
         onEditFields={openSetup}
         onStartPublish={openSetup}

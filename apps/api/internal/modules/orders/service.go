@@ -2252,8 +2252,9 @@ LEFT JOIN LATERAL (
 	args = append(args, cursorPlacedAt, cursorID, int32(limit+1))
 	listSQL := `SELECT o.id::text, o.reference, o.external_id, o.channel_code, o.status, o.payment_status,
        o.shop_id, o.channel_id, o.fulfillment_status, o.customer_name, o.customer_phone,
-       o.currency, o.item_count, o.total_minor, o.placed_at, o.updated_at, o.cancelled_reason
-FROM orders o
+       o.currency, o.item_count, o.total_minor, o.placed_at, o.updated_at, o.cancelled_reason,
+       origin.source, COALESCE(origin.batch_id,'')
+FROM orders o JOIN order_data_origin origin ON origin.order_id=o.id
 WHERE ($1::text IS NULL OR o.status = $1::text)
   AND ($2::text IS NULL OR o.channel_code = $2::text)
   AND ($3::text IS NULL OR o.fulfillment_status = $3::text)
@@ -2274,12 +2275,15 @@ LIMIT $9::integer`
 	orders := make([]Order, 0, limit)
 	for rows.Next() {
 		var row dbgen.ListOrdersRow
+		var source, batch string
 		if err := rows.Scan(&row.OID, &row.Reference, &row.ExternalID, &row.ChannelCode, &row.Status, &row.PaymentStatus,
 			&row.ShopID, &row.ChannelID, &row.FulfillmentStatus, &row.CustomerName, &row.CustomerPhone,
-			&row.Currency, &row.ItemCount, &row.TotalMinor, &row.PlacedAt, &row.UpdatedAt, &row.CancelledReason); err != nil {
+			&row.Currency, &row.ItemCount, &row.TotalMinor, &row.PlacedAt, &row.UpdatedAt, &row.CancelledReason, &source, &batch); err != nil {
 			return OrderList{}, err
 		}
-		orders = append(orders, toListOrder(row))
+		order := toListOrder(row)
+		order.DataOrigin, order.DataBatch = source, batch
+		orders = append(orders, order)
 	}
 	if err := rows.Err(); err != nil {
 		return OrderList{}, err
@@ -2414,6 +2418,7 @@ func decodeOrderRow(row dbgen.GetOrderRow) (Order, error) {
 		TotalMinor: row.TotalMinor, PlacedAt: row.PlacedAt, UpdatedAt: row.UpdatedAt,
 		CancelledReason: row.CancelledReason,
 	}, nil)
+	o.DataOrigin, o.DataBatch = row.DataOrigin, row.DataBatch
 	if !validUUID(o.ID) {
 		return o, inventory.ErrInconsistent
 	}

@@ -1,4 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { href, navigate } from '../../app/routes';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { Button } from '../../components/ui/Button';
@@ -156,7 +157,7 @@ export function InventoryPage({ mode = 'default' }: { mode?: DemoMode }) {
       <InventoryHeader canUseLiveActions={source === 'api'} selectedCount={selectedIds.size} busy={exportBusy} onExportAll={() => void downloadCsv('all')} onExportSelected={() => void downloadCsv('selected')} onBulkAdjust={() => { setActionMessage(null); setBulkOpen(true); }} />
       {actionMessage ? <p role="status" className="font-body text-body-sm text-on-surface-variant">{actionMessage}</p> : null}
       <InventoryBulkAdjustmentModal open={bulkOpen} rows={selectedRows} onClose={() => setBulkOpen(false)} onCommitted={() => { setBulkOpen(false); setSelectedIds(new Set()); page.refresh(); }} />
-      <InventoryAllocationBanner />
+      {Capacitor.isNativePlatform() ? null : <InventoryAllocationBanner />}
       <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center">
         {/* Offered only when we KNOW the API failed, not whenever the fixture is on screen:
             a retry button that appears on a screen that never tried the API would invite the

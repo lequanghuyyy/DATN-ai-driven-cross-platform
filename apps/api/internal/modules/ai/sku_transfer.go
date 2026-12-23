@@ -39,6 +39,8 @@ const (
 	SKUBlockNewSKU          = "new_sku_reference_only"
 	SKUBlockForecast        = "forecast_unavailable"
 	SKUBlockScope           = "scope_too_large"
+	// SKUBlockSharedStock: the SKU is in shared-stock mode, where no listing owns a part that could be moved.
+	SKUBlockSharedStock = "shared_stock_mode"
 	// SKUMaxListings: the first version moves quota among 2-4 listings and never drops one to fit.
 	SKUMaxListings = 4
 )

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -17,15 +19,16 @@ import (
 )
 
 const (
-	skuPeriodHour       = 8 // periods start at 08:00 Asia/Ho_Chi_Minh
-	skuApprovalWindow   = 60 * time.Minute
-	skuQuotaUnknown     = int64(-1)
-	SKUReasonQuotaUnset = "quota_unknown"
-	SKUReasonStarted    = "period_already_started"
-	SKUReasonLate       = "approval_window_closed"
-	SKUReasonUsed       = "transfer_already_used_in_period"
-	SKUReasonNotInSync  = "allocation_not_in_sync"
-	SKUBlockScopeChange = "forecast_scope_mismatch"
+	skuPeriodHour            = 8 // periods start at 08:00 Asia/Ho_Chi_Minh
+	skuApprovalWindow        = 60 * time.Minute
+	skuQuotaUnknown          = int64(-1)
+	SKUReasonQuotaUnset      = "quota_unknown"
+	SKUReasonStarted         = "period_already_started"
+	SKUReasonLate            = "approval_window_closed"
+	SKUReasonUsed            = "transfer_already_used_in_period"
+	SKUReasonNotInSync       = "allocation_not_in_sync"
+	SKUBlockDuplicateChannel = "duplicate_channel"
+	SKUBlockScopeChange      = "forecast_scope_mismatch"
 )
 
 var (
@@ -111,7 +114,15 @@ func (s *Service) skuLocal() *LocalProvider {
 
 // skuInputs is everything known at the cutoff for one variant. History starts no earlier than the variant's first
 // order: days before it are unknown, not zero, so a product created yesterday has one period of history, not 28.
+// WithHMDemo is wired only after the server verifies the isolated database.
+func (s *Service) WithHMDemo() *Service { s.hmDemo = true; return s }
+
+func (s *Service) WithOperationalScope() *Service { s.operationalScope = true; return s }
+
 type skuInputs struct {
+	demoDelay     *float64
+	demoBatch     string
+	invalidQuota  bool
 	variant       pgtype.UUID
 	variantID     string
 	sku           string
@@ -127,10 +138,17 @@ type skuInputs struct {
 	quotaUnknown  bool
 	notInSync     bool
 	hasOrders     bool
+	// stockMode is how the listings hold this variant's stock right now: "split" (each its own part) or "shared".
+	stockMode string
+	// held is online stock the seller withdrew from the channels; the engine keeps it off them.
+	held int64
 }
 
 func (s *Service) gatherSKUInputs(ctx context.Context, variantID string, cutoff time.Time) (*skuInputs, error) {
-	in := &skuInputs{variantID: variantID, cutoff: cutoff, perChannel: map[string][]float64{}}
+	if err := s.checkOperational(ctx, variantID, cutoff, false); err != nil {
+		return nil, err
+	}
+	in := &skuInputs{variantID: variantID, cutoff: cutoff, listingIDs: []string{}, channelCodes: []string{}, perChannel: map[string][]float64{}}
 	if err := in.variant.Scan(variantID); err != nil {
 		return nil, ErrValidation
 	}
@@ -143,10 +161,11 @@ func (s *Service) gatherSKUInputs(ctx context.Context, variantID string, cutoff 
 	}
 	in.sku = stock.SKU
 	in.ats = max(0, stock.OnHand-stock.Reserved-stock.SafetyBuffer)
-	if stock.PosMode == "dedicated" {
-		in.pos = stock.PosQuota
-	}
-	in.budget = max(0, in.ats-in.pos)
+	// Reserve the planned POS remainder and keep seller-withdrawn stock off the channels.
+	in.pos = stock.PosPlanningRemaining
+	in.held = stock.HeldOnline
+	in.budget = max(0, in.ats-in.pos-in.held)
+	in.stockMode = stock.StockMode
 	if in.listings, err = s.repo.queries.VariantSKUTransferListings(ctx, in.variant); err != nil {
 		return nil, err
 	}
@@ -162,29 +181,59 @@ func (s *Service) gatherSKUInputs(ctx context.Context, variantID string, cutoff 
 			in.quota += l.Quota
 		}
 	}
+	if s.hmDemo && len(in.listings) == 0 {
+		// Imported daily aggregates without an online assignment are a separate
+		// demand series. They cannot contribute sales shares for real channels.
+		in.channelCodes = []string{"hm-history"}
+	}
+	if in.stockMode == StockModeShared {
+		for _, l := range in.listings {
+			if l.Quota > in.budget {
+				in.invalidQuota = true
+			}
+		}
+	} else if in.quota > in.budget {
+		in.invalidQuota = true
+	}
 	sort.Strings(in.listingIDs)
 	sort.Strings(in.channelCodes)
-	first, err := s.repo.queries.VariantFirstOrderAt(ctx, in.variant)
-	if err != nil {
+	in.channelCodes = slices.Compact(in.channelCodes)
+	if err := s.loadSKUHistory(ctx, in); err != nil {
 		return nil, err
 	}
+	return in, nil
+}
+
+// Build only the series covered by the forecast. A past forecast keeps its original channel scope.
+func (s *Service) loadSKUHistory(ctx context.Context, in *skuInputs) error {
+	if s.hmDemo {
+		if found, err := s.demoSeries(ctx, in); found || err != nil {
+			return err
+		}
+	}
+	cutoff := in.cutoff
+	first, err := s.repo.queries.VariantFirstOrderAt(ctx, dbgen.VariantFirstOrderAtParams{
+		VariantID: in.variant, ChannelCodes: in.channelCodes})
+	if err != nil {
+		return err
+	}
 	if !first.Valid {
-		return in, nil
+		return nil
 	}
 	in.hasOrders = true
 	in.n = min(skuLookback, int(cutoff.Sub(skuCutoff(first.Time.UTC())).Hours()/24))
 	if in.n < 1 {
 		in.n = 0
-		return in, nil
+		return nil
 	}
 	start := cutoff.AddDate(0, 0, -in.n)
 	rows, err := s.repo.queries.VariantChannelPeriodUnits(ctx, dbgen.VariantChannelPeriodUnitsParams{VariantID: in.variant,
 		Since: pgtype.Timestamptz{Time: start, Valid: true}, Until: pgtype.Timestamptz{Time: cutoff, Valid: true}})
 	if err != nil {
-		return nil, err
+		return err
 	}
-	for _, l := range in.listings {
-		in.perChannel[l.ChannelCode] = make([]float64, in.n)
+	for _, code := range in.channelCodes {
+		in.perChannel[code] = make([]float64, in.n)
 	}
 	in.total = make([]float64, in.n)
 	for _, r := range rows {
@@ -199,7 +248,7 @@ func (s *Service) gatherSKUInputs(ctx context.Context, variantID string, cutoff 
 			in.total[idx] += float64(r.Units)
 		}
 	}
-	return in, nil
+	return nil
 }
 
 func sameStrings(a, b []string) bool {
@@ -230,34 +279,77 @@ func (s *Service) ensureSKUForecast(ctx context.Context, in *skuInputs, catchUp 
 	}
 	params := dbgen.InsertSKUForecastParams{VariantID: in.variant, PeriodStart: period, Strategy: SKUTransferStrategy, Status: "insufficient_history",
 		PeriodsUsable: int32(in.n), ListingIds: in.listingIDs, ChannelCodes: in.channelCodes, Shadow: []byte("{}"), CatchUp: catchUp}
-	if in.n >= 1 {
+	if in.n >= skuMinCommon {
 		local := s.skuLocal()
 		if local == nil {
 			return dbgen.GetSKUForecastByPeriodRow{}, errSKUForecastUnavailable
 		}
 		wd := (int(in.cutoff.Weekday()) + 6) % 7
-		out, err := local.ForecastSKUs(ctx, in.cutoff.Format("2006-01-02"), "auto", []SKUForecastItem{{Key: in.variantID, History: in.total, Weekday: wd}})
+		method, _ := s.selection(ctx, FeatureDailySKUForecast)
+		out, err := local.ForecastSKUs(ctx, in.cutoff.Format("2006-01-02"), method, []SKUForecastItem{{Key: in.variantID, History: in.total, Weekday: wd}})
+		if ctx.Err() != nil {
+			return dbgen.GetSKUForecastByPeriodRow{}, ctx.Err()
+		}
+		f := out[in.variantID]
 		if err != nil {
-			slog.Warn("sku forecast failed", "error", err.Error())
-			return dbgen.GetSKUForecastByPeriodRow{}, errSKUForecastUnavailable
+			f = mean7Fallback(in, "forecast_service_unavailable")
+		} else if !validSKUAnswer(f, method, in.n) {
+			f = mean7Fallback(in, "invalid_forecast_response")
 		}
-		f, ok := out[in.variantID]
-		if !ok || f.Status == "error" {
-			return dbgen.GetSKUForecastByPeriodRow{}, errSKUForecastUnavailable
+		f.RequestedMethod = method
+		if f.Method == SKUForecastMean7 && method != f.Method && f.FallbackReason == "" {
+			f.FallbackReason = method + "_unavailable"
+			if method == SKUForecastLGBM {
+				f.FallbackReason = "lgbm_unavailable"
+			}
 		}
-		params.PeriodsUsable = int32(f.PeriodsUsable)
-		if f.Status == "ok" {
-			shadow, _ := json.Marshal(f.Shadow)
-			params.Status, params.Method = "ok", pgtype.Text{String: f.Method, Valid: true}
-			params.Expected = pgtype.Float8{Float64: f.Expected, Valid: true}
-			params.P10, params.P50, params.P90 = pgtype.Float8{Float64: f.P10, Valid: true}, pgtype.Float8{Float64: f.P50, Valid: true}, pgtype.Float8{Float64: f.P90, Valid: true}
-			params.LowConfidence, params.Shadow = f.LowConfidence, shadow
+		shadow, err := json.Marshal(skuForecastSnapshot{SKUForecastShadow: f.Shadow, Trace: f.SKUForecastTrace,
+			Distribution: f.Distribution, Dispersion: f.Dispersion})
+		if err != nil {
+			return dbgen.GetSKUForecastByPeriodRow{}, err
 		}
+		params.Status, params.Method = "ok", pgtype.Text{String: f.Method, Valid: true}
+		params.Expected = pgtype.Float8{Float64: f.Expected, Valid: true}
+		params.P10, params.P50, params.P90 = pgtype.Float8{Float64: f.P10, Valid: true}, pgtype.Float8{Float64: f.P50, Valid: true}, pgtype.Float8{Float64: f.P90, Valid: true}
+		params.LowConfidence, params.Shadow = f.LowConfidence || in.n < skuLookback, shadow
 	}
 	if _, err := s.repo.queries.InsertSKUForecast(ctx, params); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return dbgen.GetSKUForecastByPeriodRow{}, err
 	}
 	return get()
+}
+
+func validSKUAnswer(f SKUForecastResult, requested string, n int) bool {
+	if f.Status != "ok" || f.PeriodsUsable != n || !(f.Expected > 0) || math.IsInf(f.Expected, 0) ||
+		f.P10 < 0 || f.P10 > f.P50 || f.P50 > f.P90 || (f.Method != requested && f.Method != SKUForecastMean7) {
+		return false
+	}
+	if f.Method == SKUForecastLGBM {
+		return f.Distribution == "nb2" && f.Dispersion > 0 && !math.IsInf(f.Dispersion, 0) &&
+			(f.ModelVersion != stockModeRelease && f.ModelSHA256 != stockModeReleaseSHA || isStockModeRelease(&f))
+	}
+	return f.Dispersion == 0
+}
+
+// A configured service can fail before it returns its own fallback. Publish the same smoothed
+// Mean7 and Poisson quantiles in that case. The demand tail is monotone in the integer cutoff.
+func mean7Fallback(in *skuInputs, reason string) SKUForecastResult {
+	total := 0.5
+	for _, units := range in.total[len(in.total)-7:] {
+		total += units
+	}
+	mu := total / 7
+	quantile := func(p float64) float64 {
+		hi := int(mu + 12*math.Sqrt(mu) + 10)
+		return float64(sort.Search(hi, func(i int) bool {
+			tail, _ := demandTail(mu, 0, int64(i+1))
+			return tail <= 1-p
+		}))
+	}
+	d := SKUForecastDist{Expected: mu, Distribution: "poisson", P10: quantile(.1), P50: quantile(.5), P90: quantile(.9)}
+	return SKUForecastResult{Key: in.variantID, Status: "ok", Method: SKUForecastMean7, PeriodsUsable: in.n,
+		SKUForecastDist: d, Shadow: SKUForecastShadow{Mean7: &d},
+		SKUForecastTrace: SKUForecastTrace{ModelVersion: "mean7_smoothed.v1", SchemaVersion: "sku24h.v1", FallbackReason: reason}}
 }
 
 func forecastView(r dbgen.GetSKUForecastByPeriodRow) *SKUForecastResult {
@@ -268,12 +360,13 @@ func forecastView(r dbgen.GetSKUForecastByPeriodRow) *SKUForecastResult {
 	if r.Status != "ok" {
 		f.Needed = skuMinCommon
 	}
-	var shadow struct {
-		Mean7   *SKUForecastDist `json:"mean7"`
-		Poisson *SKUForecastDist `json:"poisson"`
-	}
-	if json.Unmarshal(r.Shadow, &shadow) == nil {
-		f.Shadow.Mean7, f.Shadow.Poisson = shadow.Mean7, shadow.Poisson
+	var snapshot skuForecastSnapshot
+	if json.Unmarshal(r.Shadow, &snapshot) == nil {
+		f.Shadow, f.SKUForecastTrace = snapshot.SKUForecastShadow, snapshot.Trace
+		f.Distribution, f.Dispersion = snapshot.Distribution, snapshot.Dispersion
+		if f.Distribution == "" && r.Method == SKUForecastLGBM && f.Shadow.LgbmNB != nil && f.Shadow.LgbmNB.Expected == f.Expected {
+			f.Distribution, f.Dispersion = f.Shadow.LgbmNB.Distribution, f.Shadow.LgbmNB.Dispersion
+		}
 	}
 	if r.ActualProvisional.Valid {
 		v := r.ActualProvisional.Int64
@@ -302,6 +395,8 @@ func (s *Service) ProposeSKUTransfer(ctx context.Context, variantID, actor strin
 	if err != nil {
 		return SKUTransferResult{}, err
 	}
+	// POSDedicated (pos_dedicated_quota) carries what the engine keeps for a dedicated POS when it plans, which is what
+	// the POS has not sold yet; the name is older than that meaning and kept for compatibility.
 	res := SKUTransferResult{VariantID: variantID, SKU: in.sku, PeriodStart: cutoff.Format(time.RFC3339), PeriodEnd: cutoff.Add(24 * time.Hour).Format(time.RFC3339),
 		ApprovalUntil: cutoff.Add(skuApprovalWindow).Format(time.RFC3339), Channels: []SKUChannelView{}, Advisory: skuAdvisory,
 		ATS: in.ats, POSDedicated: in.pos, OnlineBudget: in.budget, QuotaTotal: in.quota}
@@ -321,8 +416,15 @@ func (s *Service) ProposeSKUTransfer(ctx context.Context, variantID, actor strin
 	if len(in.listings) > SKUMaxListings {
 		return blocked(SKUBlockScope)
 	}
+	if len(in.channelCodes) != len(in.listings) {
+		return blocked(SKUBlockDuplicateChannel)
+	}
 	if in.quotaUnknown {
 		return blocked(SKUReasonQuotaUnset)
+	}
+	if in.stockMode == StockModeShared {
+		// Every listing shows the whole stock, so there are no parts to move between channels.
+		return blocked(SKUBlockSharedStock)
 	}
 	row, err := s.ensureSKUForecast(ctx, in, now.After(cutoff.Add(skuApprovalWindow)))
 	if errors.Is(err, errSKUForecastUnavailable) {
@@ -332,7 +434,7 @@ func (s *Service) ProposeSKUTransfer(ctx context.Context, variantID, actor strin
 		return SKUTransferResult{}, err
 	}
 	res.ForecastID, res.Forecast = row.ID, forecastView(row)
-	if !sameStrings(row.ListingIds, in.listingIDs) {
+	if !sameStrings(row.ListingIds, in.listingIDs) || !sameStrings(row.ChannelCodes, in.channelCodes) {
 		// The listings changed after the forecast was published. Do not re-split a total that described another set.
 		return blocked(SKUBlockScopeChange)
 	}
@@ -566,7 +668,7 @@ func (s *Service) PreviewSKUTransfer(ctx context.Context, proposalID, actor stri
 	if err != nil {
 		return nil, err
 	}
-	if in.quotaUnknown || in.notInSync || in.budget != proposal.OnlineBudget || in.quota != proposal.QuotaTotal || len(in.listings) != len(proposal.Channels) {
+	if len(in.channelCodes) != len(in.listings) || in.quotaUnknown || in.notInSync || in.budget != proposal.OnlineBudget || in.quota != proposal.QuotaTotal || len(in.listings) != len(proposal.Channels) {
 		return nil, ErrSKUStale
 	}
 	quotas := map[string]int64{}

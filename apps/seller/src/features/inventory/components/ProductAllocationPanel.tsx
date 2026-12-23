@@ -36,12 +36,14 @@ import {
   allocationStepStatusLabel,
   allocationStepStatusTone,
   channelCodeLabel,
+  isSharedPlan,
+  onlineCommitted,
   summarizeAllocationPreview,
   type AllocationPreviewSummary,
   type StatusTone,
 } from '../allocation.presentation';
 
-type PolicyMode = 'current' | 'equal' | 'weighted';
+type PolicyMode = 'current' | 'equal' | 'weighted' | 'shared';
 type BusyAction = 'preview' | 'execute' | 'progress' | null;
 
 const allocationErrorMessages: Record<string, string> = {
@@ -174,6 +176,7 @@ function signedDelta(value: number | null | undefined): string {
 }
 
 function policyLabel(preview: AllocationPlanPreview): string {
+  if (isSharedPlan(preview)) return 'Tồn chung: kênh nào cũng hiện toàn bộ hàng online';
   const entries = Object.entries(preview.policy.weights);
   if (preview.policy.type === 'equal' || entries.length === 0) return 'Chia đều';
   return `Theo trọng số: ${entries.map(([code, weight]) => `${channelCodeLabel(code)} ${weight.toLocaleString('vi-VN')}`).join(' · ')}`;
@@ -423,10 +426,13 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
   const applying = execution?.status === 'applying';
   const locked = applying || transitionSignals.length > 0;
 
-  const currentTotal = useMemo(() => channelViews.reduce((total, view) => total + (view.row?.target_quantity ?? 0), 0), [channelViews]);
+  // In shared stock mode every channel shows the same units, so the commitment is the largest figure, not the sum.
+  const sharedNow = posState?.stock_mode === 'shared';
+  const currentTotal = useMemo(() => onlineCommitted(channelViews.map((view) => view.row?.target_quantity ?? 0), sharedNow), [channelViews, sharedNow]);
   const previewByListing = useMemo(() => new Map((preview?.items ?? []).map((item) => [item.listing_id, item])), [preview]);
   const summary = useMemo(() => preview ? summarizeAllocationPreview(preview) : null, [preview]);
-  const projectedTotal = preview ? preview.items.reduce((total, item) => item.will_participate ? total + item.proposed_quantity : total, 0) : null;
+  const sharedPlanned = preview ? isSharedPlan(preview) : false;
+  const projectedTotal = summary ? summary.projectedTotal : null;
   const coreAts = posState?.available_to_sell ?? variant?.availableToSell ?? 0;
   const physicalOnHand = posState?.on_hand;
   const currentReserved = posState?.reserved;
@@ -522,7 +528,9 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
   const adjustmentAmount = Number(adjustmentQuantity);
   const sourceTarget = channelViews.find(({ row }) => row?.listing_id === sourceListing)?.row?.target_quantity;
   let adjustmentProblem = '';
-  if (adjustmentType) {
+  if (adjustmentType && sharedNow) {
+    adjustmentProblem = 'Sản phẩm đang ở chế độ tồn chung: kênh nào cũng hiện toàn bộ hàng, nên không có phần riêng của từng kênh để điều chỉnh. Hãy chuyển sang chia đều hoặc theo trọng số trước.';
+  } else if (adjustmentType) {
     if (!/^[1-9]\d*$/.test(adjustmentQuantity) || !Number.isSafeInteger(adjustmentAmount) ||
       (adjustmentType !== 'add' && !selectedListingIds.includes(sourceListing)) ||
       (adjustmentType !== 'withdraw' && !selectedListingIds.includes(destinationListing)) || sourceListing === destinationListing) {
@@ -555,6 +563,7 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
       if (adjustmentType) input.adjustment = { type: adjustmentType, quantity: Number(adjustmentQuantity),
         ...(adjustmentType !== 'add' ? { source_listing_id: sourceListing } : {}),
         ...(adjustmentType !== 'withdraw' ? { destination_listing_id: destinationListing } : {}) };
+      else if (policyMode === 'shared') input.stock_mode = 'shared';
       else if (policyMode === 'equal') input.weights = {};
       else if (policyMode === 'weighted' && parsedWeights) input.weights = parsedWeights;
       const plan = await previewAllocation(input);
@@ -694,10 +703,10 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
         <Stat label="Quota WooCommerce" value={allocationQuantity(targetForChannel('woocommerce'))} detail={preview ? 'Mục tiêu xem trước' : 'Số lượng đã phân bổ cho kênh'} />
         {hasLazadaChannel ? <Stat label="Quota Lazada" value={lazadaListingExists ? allocationQuantity(targetForChannel('lazada')) : '—'} detail={lazadaListingExists ? lazadaRow?.write_enabled ? (preview ? 'Mục tiêu xem trước' : 'Số lượng đã phân bổ cho kênh') : 'Đã có listing; ghi tồn Lazada chưa được cấp quyền' : 'Ghép SKU Lazada trước khi lập quota'} tone={lazadaListingExists && !lazadaRow?.write_enabled ? 'danger' : 'default'} /> : null}
         {tikiChannel ? <Stat label="Quota Tiki" value={tikiChannel.error ? '—' : tikiListingExists ? allocationQuantity(targetForChannel('tiki')) : '—'} detail={tikiChannel.error ? 'Chưa tải được tồn Tiki; hãy làm mới dữ liệu' : !tikiListingExists ? 'Chờ Tiki duyệt sản phẩm hoặc ghép SKU trước khi phân bổ' : !tikiChannel.row?.write_enabled ? 'Chưa bật quyền ghi tồn Tiki' : preview ? 'Số lượng dự kiến gửi theo kế hoạch' : 'Số lượng Core phân bổ cho Tiki'} tone={tikiChannel.error || tikiListingExists && !tikiChannel.row?.write_enabled ? 'danger' : 'default'} /> : null}
-        <Stat label="Tổng quota hiện tại" value={allocationQuantity(currentTotal)} detail="Tổng số lượng đã phân bổ cho các kênh" />
-        <Stat label="Tổng quota dự kiến" value={projectedTotal === null ? '—' : allocationQuantity(projectedTotal)} detail={projectedTotal === null ? 'Chưa có kế hoạch xem trước' : 'Theo kế hoạch đang xem trước'} />
+        <Stat label="Tổng quota hiện tại" value={allocationQuantity(currentTotal)} detail={sharedNow ? 'Tồn chung: các kênh cùng hiện số này, không cộng lại' : 'Tổng số lượng đã phân bổ cho các kênh'} />
+        <Stat label="Tổng quota dự kiến" value={projectedTotal === null ? '—' : allocationQuantity(projectedTotal)} detail={projectedTotal === null ? 'Chưa có kế hoạch xem trước' : sharedPlanned ? 'Tồn chung: các kênh cùng hiện số này' : 'Theo kế hoạch đang xem trước'} />
         <Stat label={unallocated !== null && unallocated < 0 ? 'Vượt ngân sách online' : 'Chưa phân bổ'} value={allocationQuantity(unallocated !== null && unallocated < 0 ? -unallocated : unallocated)} detail="Hàng dành cho online trừ số lượng đã phân bổ" tone={unallocated !== null && unallocated < 0 ? 'danger' : 'default'} />
-        <Stat label="Trạng thái phân bổ" value={allocationStatus.label} detail={preview ? (adjustmentType ? 'Điều chỉnh theo kênh' : policyLabel(preview)) : 'Theo trạng thái sản phẩm trên các kênh'} />
+        <Stat label="Trạng thái phân bổ" value={allocationStatus.label} detail={preview ? (adjustmentType ? 'Điều chỉnh theo kênh' : policyLabel(preview)) : sharedNow ? 'Đang ở chế độ tồn chung' : 'Theo trạng thái sản phẩm trên các kênh'} />
         <Stat label="Xác minh gần nhất" value={allocationDateTime(latestVerifiedAt)} detail="Lần đọc lại tồn gần nhất từ kênh online" />
       </dl> : null}
 
@@ -748,11 +757,12 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
       {!adjustmentType ? <>
       <fieldset className="grid gap-3">
         <legend className="font-body text-sm font-semibold text-on-surface">Chính sách phân bổ</legend>
-        <div className="grid gap-2 sm:grid-cols-3">
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
           {([
-            { value: 'current', label: 'Theo chính sách hiện tại', description: 'Dùng trọng số của kế hoạch đã hoàn tất gần nhất; nếu chưa có, chia đều.' },
+            { value: 'current', label: 'Theo chính sách hiện tại', description: sharedNow ? 'Giữ chế độ tồn chung đang dùng.' : 'Dùng trọng số của kế hoạch đã hoàn tất gần nhất; nếu chưa có, chia đều.' },
             { value: 'equal', label: 'Chia đều', description: 'Chia ngân sách online đều cho các kênh được chọn.' },
             { value: 'weighted', label: 'Theo trọng số', description: 'Chia hàng theo trọng số của từng kênh. Kênh chưa có trọng số sẽ không nhận thêm hàng.' },
+            { value: 'shared', label: 'Tồn chung', description: 'Kênh nào cũng hiện toàn bộ hàng online. Bán được đến cái cuối, nhưng hai kênh có thể cùng bán một cái.' },
           ] as const).map((option) => <label key={option.value} className={`grid cursor-pointer gap-1 rounded-control border px-3 py-3 font-body text-body-sm transition-colors focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary ${policyMode === option.value ? 'border-carbon bg-carbon text-pure-white' : 'border-outline-variant bg-warm-alabaster text-on-surface hover:border-carbon'}`}>
             <span className="flex items-center gap-2"><input type="radio" name="allocation-policy" value={option.value} checked={policyMode === option.value} disabled={locked || busy !== null} onChange={() => changePolicy(option.value)} className="size-4 accent-current" /> <strong>{option.label}</strong></span>
             <span className={`text-caption leading-5 ${policyMode === option.value ? 'text-pure-white/75' : 'text-graphite'}`}>{option.description}</span>

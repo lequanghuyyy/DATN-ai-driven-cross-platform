@@ -722,3 +722,23 @@ func (c *APIClient) UpdateStock(ctx context.Context, productID, variationID, qua
 func urlValuesPage(page, perPage int) url.Values {
 	return url.Values{"page": {strconv.Itoa(page)}, "per_page": {strconv.Itoa(perPage)}}
 }
+
+// Check active, pending, private and draft SKUs, including variations. The
+// ownership lookup checks slug and trash separately. Only an empty list passes.
+func (c *APIClient) checkNewSKU(ctx context.Context, sku string) error {
+	if strings.TrimSpace(sku) == "" || strings.Contains(sku, ",") {
+		return &ClientError{Code: "INVALID_REQUEST"}
+	}
+	var items []json.RawMessage
+	response, err := c.getPath(ctx, []string{"products"}, url.Values{"sku": {sku}, "status": {"any"}, "per_page": {"1"}}, &items)
+	if err != nil {
+		return err
+	}
+	if items == nil || response == nil {
+		return &ClientError{Code: "INVALID_RESPONSE"}
+	}
+	if len(items) > 0 || response.Header.Get("X-WP-Total") != "0" {
+		return &ClientError{Code: "PRODUCT_OWNERSHIP_CONFLICT"}
+	}
+	return nil
+}

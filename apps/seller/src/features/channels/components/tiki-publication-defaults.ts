@@ -17,8 +17,8 @@ export function withTikiDefaults(spec?: TikiPublicationSpec): TikiPublicationSpe
   return {
     category_id: '', option_attributes: [], ...spec,
     brand_id: tikiOEMBrand.id,
-    certificates: (spec?.certificates ?? []).filter((certificate) => certificate.type !== 'brand'),
+    certificates: (spec?.certificates ?? []).filter((cert) => cert.type !== 'brand' || spec?.brand_id === tikiOEMBrand.id && spec.attributes.brand === tikiOEMBrand.name),
     attributes: { ...spec?.attributes, brand: tikiOEMBrand.name, Organization_name: 'octoflow', Organization_address: 'Octoflow', origin: 'Việt Nam' },
-    image_urls: [], operation_model: spec?.operation_model || 'dropship', warehouse_ids: ['425372'], initial_state: 'inactive',
+    image_urls: spec?.image_urls ?? [], operation_model: spec?.operation_model || 'dropship', warehouse_ids: ['425372'], initial_state: 'inactive',
   };
 }

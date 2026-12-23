@@ -25,6 +25,8 @@ import { OrderReturnsTab } from './components/OrderReturnsTab';
 import { OrderPrintDocuments, type OrderPrintKind } from './components/OrderPrintDocuments';
 import { toOrderApiRow, type ApiOrderTransitionTarget } from './order.api';
 import type { Order } from './order.types';
+import { UnifiedOrdersEntry } from './unified/UnifiedOrdersEntry';
+import { unifiedHref } from './unified/unified-orders.logic';
 
 type DetailTab = 'overview' | 'audit' | 'returns';
 
@@ -65,6 +67,10 @@ const DETAIL_TABS = [
 ];
 
 export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
+  return new URLSearchParams(location.search).get('view') === 'unified'
+    ? <UnifiedOrdersEntry id={id} /> : <CurrentOrderDetailPage id={id} mode={mode} />;
+}
+function CurrentOrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
   const auth = useAuth();
   const loadFixture = useMemo(() => getOrder, []);
   const page = useApiPage<ReturnType<typeof toOrderApiRow>, Order>(
@@ -258,6 +264,7 @@ export function OrderDetailPage({ id, mode }: { id: string; mode: DemoMode }) {
 
   return (
     <section className="mx-auto flex w-full max-w-[1280px] flex-col gap-6 py-6 sm:py-8">
+      {row?.shopId ? <a className="font-body text-body-sm font-semibold underline" href={`${unifiedHref({ shopId: row.shopId, sessionId: '', channelId:'',state:'',source:'all',from:'',to:'',search:'',sku:'',status:'',datasetRevision:'',unresolvedOnly:false },'orders',id)}&legacy_core_id=${encodeURIComponent(id)}`}>Xem identity logic, lịch sử và chứng cứ gốc</a> : null}
       {/* Screen Loading / Error / Empty States */}
       {page.loading ? <LoadingState label="Đang tải dữ liệu chi tiết đơn hàng…" /> : null}
       {!page.loading && page.fixtureError ? <ErrorState error={page.fixtureError} retry={page.refresh} /> : null}

@@ -151,6 +151,11 @@ func TestPOSQuotaIsNeverGivenToOnlineChannels(t *testing.T) {
 	if proposal.OnlineBudget != 70 || sum != 70 {
 		t.Fatalf("online budget %d, quotas %d; the 30 dedicated to POS must stay out", proposal.OnlineBudget, sum)
 	}
+	in.HeldOnline = 15
+	proposal, err = ProposeAllocation(AllocationRecentShare, in)
+	if err != nil || proposal.OnlineBudget != 55 {
+		t.Fatalf("held online units returned to the budget: %+v %v", proposal, err)
+	}
 	in.POSDedicated = 500 // more than ATS
 	proposal, err = ProposeAllocation(AllocationRecentShare, in)
 	if err != nil {

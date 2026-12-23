@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 const apiBase = "https://api.lazada.vn/rest"
@@ -32,6 +33,7 @@ var banSeconds = regexp.MustCompile(`(?i)ban will last ([0-9]+) seconds?`)
 
 type APIError struct {
 	Code       string
+	HTTPStatus int
 	Retryable  bool
 	RetryAfter time.Duration
 }
@@ -131,29 +133,42 @@ func (c *Client) call(ctx context.Context, base, method, path, token string, bus
 	if method == http.MethodPost {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
+	if method == http.MethodPost && base == c.apiBase {
+		if err := writegate.CheckContext(ctx); err != nil {
+			return err
+		}
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return &APIError{Code: "TRANSPORT_ERROR", Retryable: true}
 	}
 	defer resp.Body.Close()
-	return c.readResponse(resp, target)
+	return c.readAPIResponse(resp, target, path)
 }
 
 func (c *Client) readResponse(resp *http.Response, target any) error {
+	return c.readAPIResponse(resp, target, "")
+}
+
+func (c *Client) readAPIResponse(resp *http.Response, target any, path string) error {
 	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
-		return &APIError{Code: "THROTTLED_OR_UNAVAILABLE", Retryable: true}
+		return &APIError{Code: "THROTTLED_OR_UNAVAILABLE", Retryable: true, HTTPStatus: resp.StatusCode}
 	}
 	if resp.StatusCode != http.StatusOK {
-		return &APIError{Code: "HTTP_REJECTED"}
+		return &APIError{Code: "HTTP_REJECTED", HTTPStatus: resp.StatusCode}
 	}
-	limited := io.LimitReader(resp.Body, 4<<20)
+	limited := io.LimitReader(resp.Body, (4<<20)+1)
 	data, err := io.ReadAll(limited)
 	if err != nil {
 		return ErrRemote
 	}
+	if len(data) > 4<<20 {
+		return &APIError{Code: "RESPONSE_TOO_LARGE"}
+	}
 	var envelope struct {
 		Code    json.RawMessage `json:"code"`
 		Message string          `json:"message"`
+		Detail  json.RawMessage `json:"detail"`
 	}
 	if err := json.Unmarshal(data, &envelope); err != nil {
 		return &APIError{Code: "INVALID_RESPONSE"}
@@ -168,6 +183,9 @@ func (c *Client) readResponse(resp *http.Response, target any) error {
 			return !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_')
 		}) >= 0 {
 			code = "API_REJECTED"
+		}
+		if code == "500" && (path == "/product/create" || path == "/product/update") {
+			code = productRejectionCode(envelope.Detail, envelope.Message)
 		}
 		apiErr := &APIError{Code: code, Retryable: code == "ApiCallLimit" || code == "SellerCallLimit" || code == "E1002" || code == "901" || code == "1000"}
 		if code == "AppCallLimit" {
@@ -341,6 +359,9 @@ func (c *Client) postMultipart(ctx context.Context, path, token string, business
 			return ErrRemote
 		}
 		req.Header.Set("Content-Type", writer.FormDataContentType())
+		if err := writegate.CheckContext(ctx); err != nil {
+			return err
+		}
 		resp, err := c.http.Do(req)
 		if err != nil {
 			return &APIError{Code: "TRANSPORT_ERROR", Retryable: true}

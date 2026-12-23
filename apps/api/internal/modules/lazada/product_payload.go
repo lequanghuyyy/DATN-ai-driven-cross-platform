@@ -63,6 +63,23 @@ func packageValuesComplete(length, width, height, weight string) bool {
 	return validPositiveMeasure(length) && validPositiveMeasure(width) && validPositiveMeasure(height) && validPositiveMeasure(weight)
 }
 
+func validatedPackages(core corePublicationProduct, saved persistedSpecification) []string {
+	if saved.Stale || saved.CoreVersion != core.Version {
+		return nil
+	}
+	byID := make(map[string]SKUSpec)
+	for _, sku := range saved.Spec.SKUs {
+		byID[sku.VariantID] = sku
+	}
+	var ids []string
+	for _, variant := range core.Variants {
+		if _, ok := resolvePublishPackage(core, variant, byID[variant.ID]); ok {
+			ids = append(ids, variant.ID)
+		}
+	}
+	return ids
+}
+
 // resolvePublishPackage prefers the seller-confirmed package snapshot. When the seller has
 // not entered one, Core catalogue metadata is used so the normal publishing flow does not ask
 // for dimensions the catalogue already knows. Manual values without an explicit source are
@@ -186,8 +203,12 @@ func categorySaleProps(attributes []categoryAttribute) []string {
 
 func readyImages(images ProductImageState, variantID string) []string {
 	urls := []string{}
-	for _, image := range images.Items {
-		if image.Status != "ready" || image.VariantID != variantID || strings.TrimSpace(image.LazadaURL) == "" {
+	items := images.Items
+	if variantID == "" {
+		items = productGallery(items)
+	}
+	for _, image := range items {
+		if image.Status != "ready" || (variantID != "" && image.VariantID != variantID) || strings.TrimSpace(image.LazadaURL) == "" {
 			continue
 		}
 		urls = append(urls, image.LazadaURL)
@@ -639,7 +660,7 @@ func (product remoteProductDetail) subStatus() string {
 type remoteProductPage struct {
 	Data *struct {
 		Products []remoteProductDetail `json:"products"`
-		Total    int                   `json:"total_products"`
+		Total    *int                  `json:"total_products"`
 	} `json:"data"`
 }
 

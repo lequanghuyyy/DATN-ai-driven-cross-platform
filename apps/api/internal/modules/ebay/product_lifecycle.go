@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/hmcatalog"
 	"net"
 	"net/url"
 	"regexp"
@@ -274,6 +275,13 @@ func (s *EbayProductLifecycle) Queue(ctx context.Context, channelID, productID, 
 	}
 	if actualVersion != input.ExpectedProductVersion {
 		return EbayProductJob{}, ErrProductLifecycleStale
+	}
+	if input.Operation != EbayProductWithdraw {
+		if issue, err := hmcatalog.Check(ctx, tx, productID); err != nil {
+			return EbayProductJob{}, err
+		} else if issue.Code != "" {
+			return EbayProductJob{}, ErrProductLifecycleNotReady
+		}
 	}
 	if productStatus == "archived" {
 		return EbayProductJob{}, ErrProductLifecycleNotReady

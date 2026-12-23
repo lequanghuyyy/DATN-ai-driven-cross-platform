@@ -1,0 +1,29 @@
+{
+  "schema_version": "2.0.0",
+  "kind": "Coverage",
+  "scope": {
+    "shop_id": "10000000-0000-4000-8000-000000000001",
+    "channel_id": "10000000-0000-4000-8000-000000000100",
+    "seller_id": "seller-sh",
+    "platform": "shopify",
+    "connection_generation": "1",
+    "environment": "fixture"
+  },
+  "session_id": "10000000-0000-4000-8000-000000000002",
+  "coverage_id": "10000000-0000-4000-8000-000000000510",
+  "resource": "catalog",
+  "requested_window": null,
+  "observed_windows": [],
+  "status": "complete",
+  "gaps": [],
+  "pages_read": 1,
+  "expected_total": 1,
+  "records_read": 1,
+  "next_cursor": null,
+  "watermark": "fixture-catalog-complete",
+  "constraints": [
+    "coverage is limited to requested window and current permission"
+  ],
+  "checked_at": "2026-12-13T03:00:00Z",
+  "session_revision": "1"
+}

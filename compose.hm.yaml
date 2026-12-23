@@ -1,0 +1,82 @@
+name: hm-unified
+x-env: &env
+  APP_ENV: development
+  HM_DEMO: "true"
+  DB_HOST: db
+  DB_NAME: hm_demo
+  DB_USER: hm_demo
+  DB_PASSWORD: ${HM_DB_PASSWORD:?Run prepare_demo.py first}
+  DB_SSLMODE: disable
+  DB_MAX_CONNS: "15"
+  DB_TIMEOUT: 10s
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: hm_demo
+      POSTGRES_USER: hm_demo
+      POSTGRES_PASSWORD: ${HM_DB_PASSWORD:?Run prepare_demo.py first}
+    volumes: [hm_pg:/var/lib/postgresql/data]
+    networks: [default, test-db]
+    ports: ["127.0.0.1:15439:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hm_demo -d hm_demo"]
+      interval: 3s
+      timeout: 4s
+      retries: 30
+  migrate:
+    build: { context: ., dockerfile: apps/api/Dockerfile, target: dbtools }
+    environment: *env
+    command: [up]
+    depends_on:
+      db: { condition: service_healthy }
+  init:
+    build: { context: ., dockerfile: apps/api/Dockerfile, target: dbtools }
+    environment:
+      <<: *env
+      AUTH_PASSWORD: ${HM_ADMIN_PASSWORD:?Run prepare_demo.py first}
+    command: [init-hm-demo]
+    volumes:
+      - ./.hm-demo/images:/hm/images:ro
+      - ./.hm-demo/sales_daily.csv:/hm/sales.csv:ro
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+  forecast:
+    build: { context: apps/ai, target: forecast }
+    read_only: true
+    tmpfs: ["/tmp:size=32m,mode=1777"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8092/health')"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+  sync-health:
+    build: { context: apps/ai, target: sync-health }
+    read_only: true
+    tmpfs: ["/tmp:size=32m,mode=1777"]
+  api:
+    build: { context: ., dockerfile: apps/api/Dockerfile, target: runtime }
+    environment:
+      <<: *env
+      HTTP_ADDR: 0.0.0.0:8080
+      WEB_ORIGINS: http://localhost:15179,http://127.0.0.1:15179
+      AI_LOCAL_URL: http://forecast:8092
+      AI_SYNC_HEALTH_URL: http://sync-health:8091
+      INVENTORY_SYNC_MODE: eda
+      ORDER_LOAD_ENABLED: "true"
+    depends_on:
+      init: { condition: service_completed_successfully }
+      forecast: { condition: service_healthy }
+      sync-health: { condition: service_started }
+  web:
+    build: { context: ., dockerfile: apps/seller/Dockerfile, args: { VITE_HM_DEMO: "true" } }
+    networks: [default, browser]
+    ports: ["127.0.0.1:15179:8080"]
+    depends_on: [api]
+volumes:
+  hm_pg:
+networks:
+  browser: {}
+  test-db: {}
+  default:
+    internal: true

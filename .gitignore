@@ -28,12 +28,74 @@ evidence/mobile/
 # Locally installed agent skill bundles (tooling only, not app source)
 /.agents/
 apps/ai/artifacts/**/*.joblib
-apps/ai/**/__pycache__/
+# Ngoại lệ: mô hình giám sát đồng bộ mà dịch vụ nạp mặc định (được kiểm sha256 theo iforest.json trước khi mở pickle).
+!apps/ai/artifacts/sync_health/iforest.joblib
+**/__pycache__/
 .pytest_cache/
 apps/ai/data/
-apps/ai/models/
+# Mô hình 24 giờ: chỉ commit đúng các tệp dịch vụ dự báo nạp mặc định (forecast/sku24h/serve24.py); các bản thử khác giữ ở máy.
+apps/ai/models/*
+!apps/ai/models/sku24h_hm.json
+!apps/ai/models/sku24h_lgbm_hm.txt
+!apps/ai/models/sku24h_lgbm_hm.json
 apps/ai/results/
+# AI-03 generated test reports and archived run snapshots
+/docs/ai/listing-allocation/ai03/**/AI03-*-results*.json
+/docs/ai/listing-allocation/ai03/**/AI03-*-evidence*.json
+/docs/ai/listing-allocation/ai03/**/AI03-*-sku-audit*.json
+/docs/ai/listing-allocation/ai03/**/AI03-25-rq2.json
+/docs/ai/listing-allocation/ai03/demo26/**/AT01-22.json
+/docs/ai/listing-allocation/ai03/demo26/**/DEPENDENCIES.json
+/docs/ai/listing-allocation/ai03/demo26/**/AT01-22.csv
+/docs/ai/listing-allocation/ai03/progress/AI03-*-r*-review-results.txt
+/docs/ai/listing-allocation/ai03/progress/AI03-*-validation.csv
+/docs/ai/listing-allocation/ai03/progress/AI03-*-feature-importance.csv
+/docs/ai/listing-allocation/ai03/progress/AI03-*-comparison.csv
+/docs/ai/listing-allocation/ai03/progress/AI03-*-comparison.png
+/docs/ai/listing-allocation/ai03/progress/AI03-*-reliability.png
+/docs/ai/listing-allocation/ai03/**/AI03-25-rq2.csv
 apps/ai/.venv*/
 # Ảnh sản phẩm H&M (thuộc H&M / điều khoản cuộc thi Kaggle): sinh lại bằng scripts/catalog-hm, không commit
 apps/seller/public/catalog/
 octoflow_hm_products/
+
+# Local AI-03 progress notes, test reports and implementation logs
+/docs/ai/listing-allocation/ai03/progress/AI03-*.md
+/docs/ai/listing-allocation/ai03/demo26/**/AT01-22.md
+/docs/ai/listing-allocation/ai03/demo26/**/CHANNELS.md
+/docs/ai/listing-allocation/ai03/demo26/**/DEBTS.md
+/docs/ai/listing-allocation/ai03/demo26/archive/*/AI03-26.md
+/docs/ai/listing-allocation/ai03/study25/archive/*/AI03-25.md
+/docs/mobile/mobile-density-verification.md
+/docs/integrations/shopify-webhook-url-update-2026-12-17.md
+.hm-demo/
+
+# Only publish reviewed research outputs and dataset instructions.
+/datasets/**
+!/datasets/hm-original/
+!/datasets/hm-original/README.md
+!/datasets/hm-original/download.py
+!/datasets/hm-original/source.json
+/research/**
+!/research/**/
+!/research/**/README.md
+!/research/ai-evaluation/**/combined_summary.csv
+!/research/ai-evaluation/**/paired_*.csv
+!/research/ai-evaluation/**/hm_backtest.json
+!/research/ai-evaluation/**/sim_totals.json
+!/research/ai-evaluation/**/manifest.json
+!/research/ai-evaluation/**/*.py
+!/research/ai-evaluation/**/*.go.txt
+!/research/ai-evaluation/**/database-audit.sql
+!/research/ai-training/**/TRAINING_REPORT.md
+!/research/ai-training/**/summary.json
+!/research/ai-training/**/train-stdout.json
+!/research/ai-training/**/model/model.json
+!/research/ai-training/**/model/report.json
+!/research/allocation/**/*.py
+!/research/allocation/**/pilot.json
+!/research/allocation/**/review/PROTOCOL.md
+!/research/allocation/**/review/*_forecast.json
+!/research/allocation/**/review/*_prediction.npz
+!/research/allocation/**/review/cell_*.npz
+!/research/hm-demo/daily_units.csv

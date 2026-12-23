@@ -37,7 +37,7 @@ export function DashboardPage() {
     return () => controller.abort();
   }, [attempt]);
 
-  return <section className="mx-auto flex w-full max-w-[1200px] flex-col gap-8 py-8">
+  return <section className="mx-auto flex w-full max-w-[1200px] flex-col gap-8 py-8 native:gap-4 native:py-4">
     <DashboardHeader onRefresh={refresh} refreshing={reportLoading || eventsLoading} />
     {reportLoading ? <LoadingState label="Đang tổng hợp dữ liệu cửa hàng…" /> : reportError ? <ErrorState error={reportError} retry={refresh} /> : report ? <>
       <KpiGrid summary={report} />

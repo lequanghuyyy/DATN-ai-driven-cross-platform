@@ -11,6 +11,7 @@ import {
 import { ErrorState } from '../../../components/common/ScreenState';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { Button } from '../../../components/ui/Button';
+import { Modal } from '../../../components/ui/Modal';
 import { Card } from '../../../components/ui/Card';
 import { formatMinor } from '../../../lib/money';
 import { newIdempotencyKey } from '../../products/product.write';
@@ -106,8 +107,11 @@ export function LazadaPublicationPanel({
   productId,
   currency = 'VND',
   canWrite,
+  visibilityEnabled = false,
+  managedWarehouse,
   refreshToken = 0,
   compact = false,
+  inlineHistory = true,
   onPublicationChange,
   onEditFields,
   onStartPublish,
@@ -116,8 +120,11 @@ export function LazadaPublicationPanel({
   productId: string;
   currency?: string;
   canWrite: boolean;
+  visibilityEnabled?: boolean;
+  managedWarehouse?: string;
   refreshToken?: number;
   compact?: boolean;
+  inlineHistory?: boolean;
   onPublicationChange?: (publication: LazadaPublication) => void;
   onEditFields?: () => void;
   onStartPublish?: () => void;
@@ -126,7 +133,16 @@ export function LazadaPublicationPanel({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
   const [attempt, setAttempt] = useState(0);
-  const [busy, setBusy] = useState<'retry' | 'update' | null>(null);
+  type Visibility = 'deactivate' | 'reactivate';
+  const [confirm, setConfirm] = useState<Visibility | null>(null);
+  const [busy, setBusy] = useState<'retry' | 'update' | Visibility | null>(null);
+  const job = publication?.latest_job;
+  const visibilityJob = job?.operation === 'deactivate' || job?.operation === 'reactivate';
+  const changing = visibilityJob && lazadaPublicationIsProcessing(job.state);
+  const visibilityFailed = visibilityJob && job.state === 'blocked';
+  const progress = job?.last_error_code === 'ALLOCATION_REBALANCING' ? 'Đang thu hồi tồn kho'
+    : job?.last_error_code === 'QC_PENDING' ? 'Đang chờ Lazada duyệt'
+    : job?.operation === 'deactivate' ? 'Đang ẩn khỏi Lazada' : 'Đang đăng bán lại';
   const [actionError, setActionError] = useState('');
   const [message, setMessage] = useState('');
   const [history, setHistory] = useState<LazadaPublicationHistory | null>(null);
@@ -159,13 +175,13 @@ export function LazadaPublicationPanel({
   }, [attempt, load, refreshToken]);
 
   useEffect(() => {
-    if (!publication || !lazadaPublicationIsProcessing(publication.state)) return;
+    if (!changing && !lazadaPublicationIsProcessing(publication?.state ?? '')) return;
     const controller = new AbortController();
     const timer = window.setInterval(() => {
       if (document.visibilityState !== 'hidden') void load(controller.signal, true);
     }, 3000);
     return () => { controller.abort(); window.clearInterval(timer); };
-  }, [load, publication?.state]);
+  }, [changing, load, publication?.state]);
 
   const steps = useMemo(() => publication ? timeline(publication) : [], [publication]);
   // An imported listing can exist without a publication row (or with a row whose
@@ -184,23 +200,23 @@ export function LazadaPublicationPanel({
     }
   }, [channelId, productId]);
 
-  const act = async (kind: 'retry' | 'update') => {
+  const act = async (kind: 'retry' | 'update' | Visibility) => {
     if (!publication || !canWrite || busy) return;
+    setConfirm(null);
     setBusy(kind);
     setActionError('');
     setMessage('');
     try {
-      const key = newIdempotencyKey(`lazada-${kind === 'retry' ? 'retry' : 'update'}`);
+      const key = newIdempotencyKey(`lazada-${kind}`);
       const result = kind === 'retry'
         ? await retryLazadaPublication(channelId, productId, key)
-        // No expected versions: the backend uses the durable publication/Core versions
-        // rather than a value that may have gone stale while this panel was open.
-        : await publishLazadaProduct(channelId, productId, { operation: 'update' }, key);
+        : await publishLazadaProduct(channelId, productId, kind === 'update' ? { operation: kind }
+          : { operation: kind, confirm: true, expected_product_version: publication.product_version }, key);
       setPublication(result.publication);
       publicationChangeRef.current?.(result.publication);
       setHistory(null);
       if (historyOpen) void refreshHistory();
-      setMessage(kind === 'retry'
+      if (kind === 'update' || kind === 'retry') setMessage(kind === 'retry'
         ? 'Đã tiếp nhận yêu cầu thử lại an toàn. Trạng thái sẽ tiếp tục được cập nhật.'
         : 'Đã tiếp nhận yêu cầu cập nhật listing Lazada hiện có.');
     } catch (cause) {
@@ -234,8 +250,13 @@ export function LazadaPublicationPanel({
   if (!publication) return null;
 
   const qc = qcLabel(publication.qc_status);
+  const lookupFailed = publication.state === 'needs_reconciliation' && job?.operation === 'create' &&
+    !job.submitted_at && !publication.remote_item_id && publication.last_error_code === 'INVALID_RESPONSE';
   const canRetry = canWrite && publication.can_retry;
-  const canUpdate = canWrite && publication.can_update && !publication.can_retry;
+  const canUpdate = canWrite && !changing && !visibilityFailed && publication.can_update && !publication.can_retry;
+  const visibility: Visibility | null = canWrite && visibilityEnabled && !changing && publication.remote_item_id && publication.mapping_state === 'mapped'
+    ? publication.state === 'live' ? 'deactivate' : publication.state === 'inactive' && visibilityJob ? 'reactivate' : null
+    : null;
   const canCreate = canWrite && publication.can_create && !imported;
 
   return <div className="grid gap-4">
@@ -244,7 +265,8 @@ export function LazadaPublicationPanel({
         <div className="min-w-0">
           <p className="font-body text-caption font-semibold uppercase tracking-[0.13em] text-octo-ember">TRẠNG THÁI LAZADA</p>
           <div className="mt-1 flex flex-wrap items-center gap-2">
-            <StatusBadge tone={lazadaPublicationTone(publication.state)} live={lazadaPublicationIsProcessing(publication.state)}>{lazadaPublicationStateLabel(publication.state)}</StatusBadge>
+            <StatusBadge tone={changing ? 'warning' : visibilityFailed ? 'danger' : lazadaPublicationTone(publication.state)} live={changing || lazadaPublicationIsProcessing(publication.state)}>{changing ? progress : visibilityFailed ? (job.operation === 'reactivate' ? 'Đã ẩn khỏi Lazada' : 'Cần kiểm tra') : lazadaPublicationStateLabel(publication.state)}</StatusBadge>
+            {managedWarehouse && <span className="text-xs text-graphite">Kho OctoFlow · <strong className="font-mono text-on-surface">{managedWarehouse}</strong></span>}
             {publication.remote_item_id ? <span className="text-xs text-graphite">Mã sản phẩm Lazada: <strong className="font-mono text-on-surface">{publication.remote_item_id}</strong></span> : null}
           </div>
         </div>
@@ -273,16 +295,19 @@ export function LazadaPublicationPanel({
       </ProductChannelNotice> : null}
 
       {['failed', 'blocked', 'needs_reconciliation', 'superseded'].includes(publication.state) ? <ProductChannelNotice kind="warning">
-        <strong className="block">{publication.state === 'needs_reconciliation' ? 'Cần đối soát với Lazada' : 'Chưa thể hoàn tất đăng Lazada'}</strong>
-        <span className="mt-1 block">{lazadaErrorText(publication.last_error_code || publication.qc_reason_code)}</span>
-        {publication.state === 'needs_reconciliation' ? <span className="mt-1 block">Hệ thống sẽ đọc lại catalog Lazada trước khi gửi lại; không tự tạo sản phẩm trùng.</span> : null}
+        <strong className="block">{lookupFailed ? 'Chưa kiểm tra được SKU trên Lazada' : publication.state === 'needs_reconciliation' ? 'Cần đối soát với Lazada' : 'Chưa thể hoàn tất đăng Lazada'}</strong>
+        <span className="mt-1 block">{lazadaErrorText(lookupFailed ? 'SKU_LOOKUP_INCOMPLETE' : publication.last_error_code || publication.qc_reason_code)}</span>
+        {!lookupFailed && publication.state === 'needs_reconciliation' ? <span className="mt-1 block">Hệ thống sẽ đọc lại catalog Lazada trước khi gửi lại; không tự tạo sản phẩm trùng.</span> : null}
       </ProductChannelNotice> : null}
 
-      {publication.state === 'live' ? <ProductChannelNotice kind="success">
+      {visibilityFailed ? <ProductChannelNotice kind="warning">
+        {lazadaErrorText(job.last_error_code)} <code>{job.last_error_code}</code>
+      </ProductChannelNotice> : null}
+      {!changing && !visibilityFailed && publication.state === 'live' ? <ProductChannelNotice kind="success">
         Lazada đã xác nhận sản phẩm đang bán và OctoFlow đã xác minh đủ SKU.
       </ProductChannelNotice> : null}
 
-      {!compact && publication.state !== 'not_exported' ? <div className="grid gap-2" aria-label="Tiến trình đăng Lazada">
+      {!compact && !changing && !visibilityFailed && publication.state !== 'not_exported' ? <div className="grid gap-2" aria-label="Tiến trình đăng Lazada">
         <p className="text-xs font-semibold text-graphite">Tiến trình</p>
         <ol className="grid gap-2">
           {steps.map((step, index) => <li key={step.label} className="grid grid-cols-[24px_minmax(0,1fr)] gap-2">
@@ -323,38 +348,39 @@ export function LazadaPublicationPanel({
         <div className="flex flex-wrap gap-2">
           {onEditFields && (publication.state === 'qc_rejected' || publication.state === 'needs_reconciliation' || publication.state === 'failed' || publication.state === 'blocked') ? <Button size="sm" variant="secondary" onClick={onEditFields}>Sửa thông tin Lazada</Button> : null}
           {canRetry ? <Button size="sm" loading={busy === 'retry'} disabled={Boolean(busy)} onClick={() => void act('retry')}>Thử lại an toàn</Button> : null}
+          {visibility ? <Button size="sm" variant={visibility === 'deactivate' ? 'secondary' : 'primary'} loading={busy === visibility} disabled={Boolean(busy)} onClick={() => setConfirm(visibility)}>
+            {visibility === 'deactivate' ? 'Ẩn khỏi kênh' : 'Đăng bán lại'}
+          </Button> : null}
           {canUpdate ? <Button size="sm" loading={busy === 'update'} disabled={Boolean(busy)} onClick={() => void act('update')}>Cập nhật từ Core</Button> : null}
           {canCreate && onStartPublish ? <Button size="sm" onClick={onStartPublish}>Thiết lập đăng Lazada</Button> : null}
         </div>
-        <p className="text-xs leading-5 text-graphite">Chỉ trạng thái “Đang bán” mới là đăng thành công. Tạo listing không đồng bộ tồn kho Lazada.</p>
+
       </div>
     </Card>
 
-    <div className="rounded-lg border border-outline-variant bg-pure-white p-3">
+    <Modal open={confirm !== null} onClose={() => setConfirm(null)}
+      title={confirm === 'deactivate' ? 'Ẩn khỏi Lazada?' : 'Đăng bán lại trên Lazada?'}
+      footer={<><Button variant="ghost" onClick={() => setConfirm(null)}>Hủy</Button>
+        <Button variant={confirm === 'deactivate' ? 'danger' : 'primary'} disabled={!confirm || confirm !== visibility || Boolean(busy)}
+          onClick={() => confirm && void act(confirm)}>Xác nhận</Button></>}>
+      <p className="text-sm text-graphite">{managedWarehouse
+        ? confirm === 'deactivate'
+          ? 'Sản phẩm sẽ ẩn trên toàn gian hàng Lazada. Số lượng tại từng kho được giữ nguyên.'
+          : `Sản phẩm cũ sẽ mở bán lại trên toàn gian hàng Lazada. OctoFlow chỉ kiểm tra và đồng bộ tồn kho ${managedWarehouse}. Các kho khác vẫn có thể bán theo số tồn hiện có.`
+        : confirm === 'deactivate'
+        ? 'Với Lazada nhiều kho, OctoFlow giữ nguyên tồn từng kho và chỉ thu hồi phân bổ sau khi xác nhận đã ẩn. Với một kho, hệ thống thu hồi tồn trước khi ẩn.'
+        : 'OctoFlow kiểm tra tồn trước khi mở lại sản phẩm cũ. Nếu chưa đối soát được tồn từng kho, sản phẩm vẫn được ẩn.'}</p>
+    </Modal>
+    {inlineHistory && <div className="rounded-lg border border-outline-variant bg-pure-white p-3">
       <div className="flex justify-end">
         <Button size="sm" variant="ghost" aria-expanded={historyOpen} aria-controls={`lazada-publication-history-${productId}`} onClick={() => void openHistory()}>{historyOpen ? 'Ẩn lịch sử' : 'Xem lịch sử'}</Button>
       </div>
       {historyOpen ? <div id={`lazada-publication-history-${productId}`} className="mt-3 grid gap-3">
         {historyLoading ? <p className="text-xs text-graphite">Đang tải lịch sử…</p> : null}
         {historyError ? <p role="alert" className="text-sm text-error">{historyError}</p> : null}
-        {history?.jobs.length ? <div className="overflow-x-auto rounded-lg border border-outline-variant/50">
-          <table className="w-full min-w-[560px] text-left text-xs">
-            <thead className="bg-surface-container-low text-graphite"><tr><th className="p-2">Thời điểm</th><th className="p-2">Thao tác</th><th className="p-2">Trạng thái</th><th className="p-2">Mã sản phẩm</th><th className="p-2">Lỗi</th></tr></thead>
-            <tbody className="divide-y divide-outline-variant/40">{history.jobs.map((job) => <tr key={job.id}>
-              <td className="p-2 text-graphite">{formatTime(job.created_at)}</td>
-              <td className="p-2">{job.operation === 'create' ? 'Tạo mới' : job.operation === 'update' ? 'Cập nhật' : 'Đối soát'}</td>
-              <td className="p-2"><StatusBadge tone={lazadaPublicationTone(job.state)}>{lazadaPublicationStateLabel(job.state)}</StatusBadge></td>
-              <td className="p-2 font-mono">{job.remote_item_id || '—'}</td>
-              <td className="p-2 text-graphite">{job.last_error_code ? lazadaErrorText(job.last_error_code) : '—'}</td>
-            </tr>)}</tbody>
-          </table>
-        </div> : !historyLoading && !historyError ? <p className="text-xs text-graphite">Chưa có lần gửi Lazada nào cho sản phẩm này.</p> : null}
-        {history?.events.length ? <details className="rounded-lg border border-outline-variant/50 p-3">
-          <summary className="cursor-pointer text-xs font-semibold text-on-surface">Sự kiện xác minh gần đây · {history.events.length}</summary>
-          <ol className="mt-2 grid gap-2">{history.events.slice(0, 20).map((event) => <li key={event.id} className="border-l-2 border-outline-variant pl-2"><p className="text-xs font-semibold text-on-surface">{lazadaEventText(event.event_code)}</p><p className="text-xs text-graphite">{formatTime(event.created_at)} · {lazadaPublicationStateLabel(event.state)}</p></li>)}</ol>
-        </details> : null}
+        {history && <LazadaHistoryRows history={history} />}
       </div> : null}
-    </div>
+    </div>}
   </div>;
 }
 
@@ -362,4 +388,25 @@ function formatTime(value?: string): string {
   if (!value) return '—';
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short' });
+}
+
+export function LazadaHistoryRows({ history }: { history: LazadaPublicationHistory }) {
+  return <>
+    {history.jobs.length ? <div className="overflow-x-auto rounded-lg border border-outline-variant/50">
+      <table className="w-full min-w-[560px] text-left text-xs">
+        <thead className="bg-surface-container-low text-graphite"><tr><th className="p-2">Thời điểm</th><th className="p-2">Thao tác</th><th className="p-2">Trạng thái</th><th className="p-2">Mã sản phẩm</th><th className="p-2">Lỗi</th></tr></thead>
+        <tbody className="divide-y divide-outline-variant/40">{history.jobs.map((job) => <tr key={job.id}>
+          <td className="p-2 text-graphite">{formatTime(job.created_at)}</td>
+          <td className="p-2">{job.operation === 'deactivate' ? 'Ẩn khỏi kênh' : job.operation === 'reactivate' ? 'Đăng bán lại' : job.operation === 'create' ? 'Tạo mới' : job.operation === 'update' ? 'Cập nhật' : 'Đối soát'}</td>
+          <td className="p-2"><StatusBadge tone={lazadaPublicationTone(job.state)}>{lazadaPublicationStateLabel(job.state)}</StatusBadge></td>
+          <td className="p-2 font-mono">{job.remote_item_id || '—'}</td>
+          <td className="p-2 text-graphite">{job.last_error_code ? lazadaErrorText(job.last_error_code) : '—'}</td>
+        </tr>)}</tbody>
+      </table>
+    </div> : <p className="text-xs text-graphite">Chưa có lần gửi Lazada nào cho sản phẩm này.</p>}
+    {history.events.length ? <details className="rounded-lg border border-outline-variant/50 p-3">
+      <summary className="cursor-pointer text-xs font-semibold text-on-surface">Sự kiện xác minh gần đây · {history.events.length}</summary>
+      <ol className="mt-2 grid gap-2">{history.events.slice(0, 20).map((event) => <li key={event.id} className="border-l-2 border-outline-variant pl-2"><p className="text-xs font-semibold text-on-surface">{lazadaEventText(event.event_code)}</p><p className="text-xs text-graphite">{formatTime(event.created_at)} · {lazadaPublicationStateLabel(event.state)}</p></li>)}</ol>
+    </details> : null}
+  </>;
 }

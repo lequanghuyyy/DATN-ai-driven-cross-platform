@@ -851,7 +851,7 @@ func (w *EbayProductSyncWorker) publish(ctx context.Context, job ebayProductJob,
 		return "", err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	rows, err := tx.Query(ctx, `SELECT l.variant_id::text,v.sku FROM channel_listings l
+	rows, err := tx.Query(ctx, `SELECT l.variant_id::text,v.sku,l.listed FROM channel_listings l
 		JOIN product_variants v ON v.id=l.variant_id
 		WHERE l.channel_id=$1::uuid AND v.product_id=$2::uuid AND v.is_active
 		AND (NOT l.listed OR l.allocation_state NOT IN ('joining','participating'))
@@ -859,11 +859,14 @@ func (w *EbayProductSyncWorker) publish(ctx context.Context, job ebayProductJob,
 	if err != nil {
 		return "", err
 	}
-	type membershipVariant struct{ id, sku string }
+	type membershipVariant struct {
+		id, sku   string
+		wasListed bool
+	}
 	joining := make([]membershipVariant, 0)
 	for rows.Next() {
 		var item membershipVariant
-		if err := rows.Scan(&item.id, &item.sku); err != nil {
+		if err := rows.Scan(&item.id, &item.sku, &item.wasListed); err != nil {
 			rows.Close()
 			return "", err
 		}
@@ -882,6 +885,7 @@ func (w *EbayProductSyncWorker) publish(ctx context.Context, job ebayProductJob,
 	}
 	for _, item := range joining {
 		if err := outbox.RecordMembershipChange(ctx, tx, outbox.MembershipChange{
+			Published: !item.wasListed && job.Operation == string(EbayProductPublish),
 			ChannelID: job.ChannelID, VariantID: item.id, SKU: item.sku, Operation: outbox.OpListed,
 			Source: outbox.SourceChannel, CorrelationID: job.ID,
 		}); err != nil {

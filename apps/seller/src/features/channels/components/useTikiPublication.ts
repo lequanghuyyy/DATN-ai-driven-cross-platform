@@ -15,7 +15,7 @@ export function useTikiPublication(productId: string, productVersion: number, ch
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<string | { queuedId: string }>('');
   const [channel, setChannel] = useState<ProductChannelPublication>();
   const revision = useRef(0);
   const requestKey = useRef('');
@@ -107,7 +107,7 @@ export function useTikiPublication(productId: string, productVersion: number, ch
         delete submitKeys.current[key];
         setPreview(null);
       }
-      setNotice(result.state === 'queued' ? 'Đã xếp hàng. Theo dõi kết quả từ Tiki bên dưới; chưa xác nhận thành công.' : `Backend trả về: ${result.state}. Xem lịch sử để biết lý do.`);
+      setNotice(result.state === 'queued' ? { queuedId: result.id } : `Backend trả về: ${result.state}. Xem lịch sử để biết lý do.`);
       const collection = await listProductPublications(productId);
       if (current === revision.current) setChannel(collection.channels.find((item) => item.channel_id === channelId));
       notifyChannelChanged({ channelId, productId, kind: 'catalog' });
@@ -125,5 +125,8 @@ export function useTikiPublication(productId: string, productVersion: number, ch
     } catch (cause) { setError(cause); }
     finally { setBusy(false); }
   };
-  return { spec, change, channel, preview, retryRequestId, loading, loaded, busy, error, notice, inspect, submit, reconnect, reload: () => setReload((value) => value + 1) };
+  const settled = typeof notice !== 'string' && delivery && (!delivery.request_id || delivery.request_id === notice.queuedId)
+    && ['failed', 'verified', 'superseded', 'unknown'].includes(delivery.state);
+  return { spec, change, channel, preview, retryRequestId, loading, loaded, busy, error,
+    notice: typeof notice === 'string' ? notice : settled ? '' : 'Đã xếp hàng. Theo dõi kết quả xử lý từ Tiki.', inspect, submit, reconnect, reload: () => setReload((value) => value + 1) };
 }

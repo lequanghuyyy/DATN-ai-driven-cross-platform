@@ -39,7 +39,8 @@ func TestSettingsStartAtTheDefaultsAndSaysSo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{FeatureDemandForecast: ForecastAuto, FeatureAllocation: AllocationFixed, FeatureSyncMonitor: MonitorIsolationForest, FeatureBuffer: BufferOff}
+	want := map[string]string{FeatureDemandForecast: ForecastAuto, FeatureDailySKUForecast: SKUForecastLGBM, FeatureAllocation: AllocationFixed, FeatureSyncMonitor: MonitorIsolationForest, FeatureBuffer: BufferOff,
+		FeatureStockMode: StockModeSuggest}
 	if len(settings.Features) != len(want) {
 		t.Fatalf("features = %d, want %d", len(settings.Features), len(want))
 	}
@@ -55,6 +56,9 @@ func TestSettingsStartAtTheDefaultsAndSaysSo(t *testing.T) {
 	}
 	if f := featureByKey(t, settings, FeatureSyncMonitor); f.Ready || f.Reason != "no_sync_monitor_configured" {
 		t.Fatalf("iforest monitor with no service must not claim to be ready: %+v", f)
+	}
+	if f := featureByKey(t, settings, FeatureStockMode); f.Ready || f.Reason != "needs_local_forecast_service" {
+		t.Fatalf("stock mode advice reads the 24-hour forecast and must not claim to be ready without it: %+v", f)
 	}
 	if f := featureByKey(t, settings, FeatureAllocation); !f.Ready {
 		t.Fatalf("allocation needs only the database and must be ready: %+v", f)

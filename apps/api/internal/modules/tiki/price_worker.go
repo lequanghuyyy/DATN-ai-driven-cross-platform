@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 // PriceWorker consumes immutable shared price intents. A sending intent is only reconciled,
@@ -57,6 +58,14 @@ func (w *PriceWorker) Step(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	ctx = writegate.Bind(ctx, w.Repo.pool, writegate.Target{ChannelID: channel, VariantID: variant})
+	if err := writegate.CheckContext(ctx); err != nil {
+		if !writegate.IsBlocked(err) {
+			return true, err
+		}
+		_, saveErr := conn.Exec(ctx, `UPDATE channel_price_sync_jobs SET state=CASE WHEN state='queued' THEN 'failed' ELSE 'unknown' END,safe_error_code='ONBOARDING_WRITE_BLOCKED',updated_at=clock_timestamp() WHERE id=$1::uuid`, id)
+		return true, errors.Join(err, saveErr)
+	}
 	var locked bool
 	if err = conn.QueryRow(ctx, `SELECT pg_try_advisory_lock(hashtextextended($1,117))`, id).Scan(&locked); err != nil || !locked {
 		return false, err
@@ -98,10 +107,10 @@ func (w *PriceWorker) Step(ctx context.Context) (bool, error) {
 			return nil
 		}
 		if state != "sending" {
-			err := tx.QueryRow(ctx, `SELECT l.external_product_id,v.sku,m.tiki_sku,(SELECT count(*) FROM channel_listings x WHERE x.channel_id=l.channel_id AND x.variant_id=l.variant_id)
+			err := tx.QueryRow(ctx, `SELECT l.external_product_id,l.external_sku,m.tiki_sku,(SELECT count(*) FROM channel_listings x WHERE x.channel_id=l.channel_id AND x.variant_id=l.variant_id)
 			FROM channel_listings l JOIN tiki_listing_metadata m ON m.listing_id=l.id JOIN product_variants v ON v.id=l.variant_id
 			JOIN products p ON p.id=v.product_id WHERE l.channel_id=$1::uuid AND l.variant_id=$2::uuid AND l.external_verified_at IS NOT NULL
-			AND l.external_sku=v.sku AND m.seller_sku=v.sku AND v.is_active AND p.is_active AND p.currency='VND'
+			AND listing_identity_verified(l.id) AND m.seller_sku=l.external_sku AND v.is_active AND p.is_active AND p.currency='VND'
 			AND NOT EXISTS (SELECT 1 FROM tiki_mapping_issues i WHERE i.channel_id=l.channel_id AND i.remote_product_id=l.external_product_id AND i.resolved_at IS NULL)
 			FOR SHARE OF l,m,v,p`, channel, variant).Scan(&remote, &sku, &tikiSKU, &mappings)
 			if err != nil {

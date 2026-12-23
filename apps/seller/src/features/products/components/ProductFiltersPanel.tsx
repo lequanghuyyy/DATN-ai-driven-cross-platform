@@ -1,4 +1,6 @@
 import { categoryLabel } from '../../../lib/category';
+import { Capacitor } from '@capacitor/core';
+import type { ReactNode } from 'react';
 import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
 import { Card } from '../../../components/ui/Card';
@@ -39,16 +41,17 @@ export function ProductFiltersPanel({ apiCategories = [], filters, onChange, sou
     : categoryOptions.filter((option) => option !== 'all');
 
   return (
-    <Card className="grid gap-4 p-4">
+    <Card className="grid gap-4 p-4 native:grid-cols-[minmax(0,1fr)_auto] native:gap-2 native:p-2">
       <Input
-        label="Tìm kiếm"
+        label={Capacitor.isNativePlatform() ? undefined : 'Tìm kiếm'}
+        aria-label={Capacitor.isNativePlatform() ? 'Tìm kiếm' : undefined}
         value={filters.query}
         onChange={(event) => onChange({ ...filters, query: event.target.value })}
-        placeholder={isApi ? 'Tên sản phẩm, SKU, thương hiệu hoặc danh mục…' : 'Tên sản phẩm, SKU, thương hiệu hoặc danh mục…'}
+        placeholder={Capacitor.isNativePlatform() ? 'Tìm tên, SKU, thương hiệu…' : 'Tên sản phẩm, SKU, thương hiệu hoặc danh mục…'}
         maxLength={isApi ? 64 : undefined}
         leading={<span className="material-symbols-outlined text-xl">search</span>}
       />
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <CatalogFiltersGroup active={filters.category !== 'all' || filters.status !== 'all' || (!isApi && (filters.channel !== 'all' || filters.inventory !== 'all'))}>
         <Select label="Danh mục" value={filters.category} onChange={(event) => onChange({ ...filters, category: event.target.value })}>
           {/* 'all' is written out here rather than read off `categories`, because the API list
               is built from the ROWS and a category with no row behind it simply is not in it.
@@ -69,7 +72,15 @@ export function ProductFiltersPanel({ apiCategories = [], filters, onChange, sou
             {inventoryOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
           </Select>
         )}
-      </div>
+      </CatalogFiltersGroup>
     </Card>
   );
+}
+
+function CatalogFiltersGroup({ active, children }: { active: boolean; children: ReactNode }) {
+  if (Capacitor.isNativePlatform()) return <details className="relative">
+    <summary className="min-h-11 cursor-pointer content-center px-1 font-body text-body-sm font-semibold text-on-surface">Bộ lọc{active ? ' •' : ''}</summary>
+    <div className="absolute right-0 top-full z-20 mt-2 grid w-[min(18rem,calc(100vw-3rem))] grid-cols-2 gap-2 rounded-control border border-sandstone bg-pure-white p-3 shadow-card">{children}</div>
+  </details>;
+  return <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">{children}</div>;
 }

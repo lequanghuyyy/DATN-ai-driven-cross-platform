@@ -7,6 +7,7 @@ Mọi bộ dữ liệu ở đây là **mô phỏng** trừ khi ghi khác; số l
 |---|---|---|
 | `sync_health/` | Sync Health Monitor: luật tay, Isolation Forest, LOF, bộ kết hợp | Xong, xem `docs/ai/sync-health-monitor/` |
 | `forecast/` | Dịch vụ dự báo nhu cầu 7 ngày (SES + cổng chọn mô hình), `ex02.py` so sánh naive/ARIMA/LSTM | Dịch vụ xong, EX02 đã chạy (LSTM là ứng viên của cổng), xem `docs/ai/forecast/` |
+| `sku_matching/` | AI03-02: chuẩn bị dataset listing, chia family/ảnh trước sinh cặp, manifest và kiểm rò rỉ | Pipeline offline v0.1.2; xem [hướng dẫn](sku_matching/README.md), dữ liệu H&M dẫn xuất chỉ lưu local trong đường dẫn gitignored |
 | `buffer/` | Policy Dynamic Safety Buffer (tham chiếu) và mô phỏng EX03 | Xong, xem `docs/ai/buffer/` |
 | `reservation_lock/` | Reservation Lock: phát hiện sóng đơn (Poisson / IF) và vòng đời session lock | Xong, xem `docs/ai/reservation-lock/` |
 
@@ -17,7 +18,7 @@ pip install -r requirements.txt
 python -m pytest -q                                  # 104 test
 python -m sync_health.evaluate --out ../../docs/ai/sync-health-monitor/results.json --save-model artifacts/sync_health/iforest.joblib
 ```
-Seed cố định nên kết quả và artifact tái tạo được (khoảng 35 giây). File `*.joblib` không commit (pickle, 5,7MB); chỉ commit `iforest.json` (manifest + sha256).
+Seed cố định nên kết quả và artifact tái tạo được (khoảng 35 giây). `artifacts/sync_health/iforest.joblib` (pickle, khoảng 5,5 MB) có trong git cùng `iforest.json` (manifest + sha256); dịch vụ kiểm sha256 trước khi mở. Chạy lại lệnh trên sẽ ghi đè cả hai tệp; các `*.joblib` khác không commit.
 `Monitor.load` từ chối nạp nếu sha256 không khớp manifest.
 
 ## Dùng
@@ -48,7 +49,14 @@ cd apps/ai
 SHOP_MODEL_DIR=artifacts/forecast/shop-hm uvicorn forecast.serve:app --port 8090
 #    thêm SHOP_LSTM_PATH=artifacts/forecast/lstm/lstm_hm.pt để người bán chọn được LSTM (cạnh file phải có lstm_hm.json ghi sha256)
 
-# 2b. dịch vụ giám sát đồng bộ (artifact .joblib không commit: tạo bằng `python -m sync_health.evaluate ... --save-model artifacts/sync_health/iforest.joblib`)
+#    Dự báo 24 giờ dùng POST /forecast/skus. auto chọn LightGBM 22 đặc trưng + NB2, dự phòng Mean7.
+#    Bản hm_x22_last_walk_f0 gồm models/sku24h_lgbm_hm.txt và .json từ e10b47a1, 240 cây, α = 0,2425366.
+#    Có thể đặt SKU24H_LGBM trỏ đến tệp cây khác. Khởi động lại dịch vụ để nạp cả cặp tệp.
+#    GET /health liệt kê sku24h_methods. Kiểm tra method, model_version, model_sha256 và fallback_reason
+#    trong kết quả từng SKU để xác định phương pháp thực dùng. Go giữ nguyên dự báo đã chốt trong kỳ.
+#    Mặc định chỉ gợi ý. Go dùng k = 5 cho đúng bản bàn giao và giữ cấu hình cũ cho các nguồn khác.
+
+# 2b. dịch vụ giám sát đồng bộ (artifacts/sync_health/iforest.joblib có sẵn trong git; tạo lại bằng `python -m sync_health.evaluate ... --save-model artifacts/sync_health/iforest.joblib`)
 uvicorn sync_health.serve:app --port 8091
 
 # 3. API Go trỏ tới các dịch vụ

@@ -146,13 +146,14 @@ type Recommendation struct {
 	Model       string `json:"model"`
 	// Ready is true only when a provider answered this request. It is never true because
 	// a fallback ran.
-	Ready           bool          `json:"ready"`
-	Reason          string        `json:"reason,omitempty"`
-	GeneratedAt     time.Time     `json:"generated_at"`
-	Source          string        `json:"source"`
-	CategoryOptions []string      `json:"category_options"`
-	Observations    []Observation `json:"observations"`
-	Forecasts       []Forecast    `json:"forecasts"`
+	Ready              bool          `json:"ready"`
+	Reason             string        `json:"reason,omitempty"`
+	GeneratedAt        time.Time     `json:"generated_at"`
+	Source             string        `json:"source"`
+	CategoryOptions    []string      `json:"category_options"`
+	Observations       []Observation `json:"observations"`
+	AllocationVariants []Observation `json:"allocation_variants,omitempty"`
+	Forecasts          []Forecast    `json:"forecasts"`
 
 	ModelVersion string `json:"model_version,omitempty"`
 	// RequestedMethod is the method the seller selected for this feature. What actually answered is in
@@ -169,14 +170,17 @@ type Recommendation struct {
 }
 
 type Service struct {
-	repo            *Repository
-	provider        Provider
-	fallback        Provider
-	timeout         time.Duration
-	buffer          BufferConfig
-	monitor         *SyncMonitor
-	now             func() time.Time
-	transferPreview TransferPreviewer
+	operationalScope bool
+	hmDemo           bool
+	repo             *Repository
+	provider         Provider
+	fallback         Provider
+	timeout          time.Duration
+	buffer           BufferConfig
+	monitor          *SyncMonitor
+	now              func() time.Time
+	transferPreview  TransferPreviewer
+	modeApplier      StockModeApplier
 }
 
 func NewService(db dbgen.DBTX, provider Provider, timeout time.Duration) *Service {

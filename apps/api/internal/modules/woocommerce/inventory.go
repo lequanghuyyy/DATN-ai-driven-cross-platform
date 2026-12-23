@@ -16,6 +16,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/listingidentity"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 type InventoryAdapter struct {
@@ -25,6 +27,7 @@ type InventoryAdapter struct {
 }
 
 type inventoryListing struct {
+	MappingRevision                                                                 string
 	listingID, channelID, channelCode, environment, channelStatus, connectionStatus string
 	storeOrigin, coreSKU, externalSKU, externalProductID, externalVariantID         string
 	variantID, quantityBasis, productStatus                                         string
@@ -66,6 +69,9 @@ func (a *InventoryAdapter) Channel(ctx context.Context, channelID string) (strin
 }
 
 func (a *InventoryAdapter) Push(ctx context.Context, req syncing.PushRequest) (syncing.PushResult, error) {
+	if a != nil {
+		ctx = writegate.Bind(ctx, a.pool, writegate.Target{ChannelID: req.ChannelID, ListingID: req.ListingID, VariantID: req.VariantID})
+	}
 	result := syncing.PushResult{EvidenceAvailable: true, VerificationStatus: "BLOCKED", EvidenceErrorCode: "WRITE_DISABLED"}
 	if a == nil || !a.config.Enabled || !a.config.InventoryWriteEnabled || a.config.AppEnvironment == "production" || a.client == nil || a.pool == nil {
 		return result, &syncing.RefusedError{Channel: "woocommerce", Reason: "WooCommerce inventory writes are disabled or unavailable"}
@@ -220,6 +226,11 @@ func (a *InventoryAdapter) loadListing(ctx context.Context, listingID string) (i
 		value := reported.Int64
 		state.reportedQuantity = &value
 	}
+	relation, err := listingidentity.Resolve(ctx, a.pool, listingidentity.Request{ChannelID: state.channelID, ListingID: state.listingID, VariantID: state.variantID, ExternalProductID: state.externalProductID, ExternalVariantID: state.externalVariantID, ObservedSKU: state.externalSKU})
+	if err != nil {
+		return state, err
+	}
+	state.MappingRevision = relation.Revision
 	return state, nil
 }
 
@@ -390,7 +401,7 @@ func (a *InventoryAdapter) assertCurrent(ctx context.Context, old inventoryListi
 	if err != nil {
 		return err
 	}
-	if !validWooPushState(fresh, req) || fresh.externalSKU != old.externalSKU || fresh.externalProductID != old.externalProductID || fresh.externalVariantID != old.externalVariantID {
+	if !validWooPushState(fresh, req) || fresh.MappingRevision != old.MappingRevision || fresh.externalSKU != old.externalSKU || fresh.externalProductID != old.externalProductID || fresh.externalVariantID != old.externalVariantID {
 		return &syncing.SupersededError{Channel: "woocommerce", Reason: "WooCommerce mapping or Core inventory allocation changed during delivery"}
 	}
 	return nil

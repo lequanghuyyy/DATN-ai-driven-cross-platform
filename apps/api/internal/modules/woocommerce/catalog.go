@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/listingidentity"
 	"math/big"
 	"sort"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 const (
@@ -266,6 +268,18 @@ func (s *Service) planMappings(ctx context.Context, commit bool) (MappingReport,
 	result := MappingReport{RemoteProducts: productCount, RemoteListings: len(remote), Issues: make([]MappingIssue, 0), RefreshedAt: time.Now().UTC()}
 	for _, row := range remote {
 		seen[row.Identity] = struct{}{}
+		_, imported, resolveErr := listingidentity.PreserveImported(ctx, queryer, listingidentity.Request{ShopID: shopID, ChannelID: channelID, ExternalProductID: strconv.FormatInt(row.ProductID, 10), ExternalVariantID: row.Identity, ObservedSKU: row.SKU})
+		if resolveErr != nil {
+			return result, resolveErr
+		}
+		if imported {
+			result.WouldMap++
+			if commit {
+				result.Mapped++
+			}
+			continue
+		}
+
 		old, hadOld := stored[row.Identity]
 		var issue *MappingIssue
 		if hadOld && (old.externalSKU != row.SKU || old.externalProductID != strconv.FormatInt(row.ProductID, 10) || old.externalVariantID != row.Identity) {
@@ -501,16 +515,24 @@ func deactivateWooListing(ctx context.Context, q mappingQueryer, channelID, list
 	if err != nil {
 		return err
 	}
+	if listed {
+		if err := writegate.Check(ctx, q, writegate.Target{ChannelID: channelID, VariantID: variantID, ListingID: listingID}); err != nil {
+			return err
+		}
+	}
+
+	if listed && allocationState != "excluded" {
+		if err := outbox.RecordMembershipChange(ctx, q, outbox.MembershipChange{
+			ChannelID: channelID, VariantID: variantID, ListingID: listingID, SKU: sku,
+			Operation: outbox.OpDelisted, Source: outbox.SourceChannel,
+		}); err != nil {
+			return err
+		}
+	}
 	if _, err := q.Exec(ctx, `UPDATE channel_listings SET listed=false,external_verified_at=NULL,woocommerce_stock_managed=NULL,
 		pushed_on_hand=NULL,reported_on_hand=NULL,pushed_quantity=NULL,reported_quantity=NULL,target_quantity=NULL,target_at=NULL,
 		updated_at=clock_timestamp() WHERE id=$1::uuid AND channel_id=$2::uuid`, listingID, channelID); err != nil {
 		return err
-	}
-	if listed && allocationState != "excluded" {
-		return outbox.RecordMembershipChange(ctx, q, outbox.MembershipChange{
-			ChannelID: channelID, VariantID: variantID, SKU: sku,
-			Operation: outbox.OpDelisted, Source: outbox.SourceChannel,
-		})
 	}
 	return nil
 }

@@ -27,9 +27,30 @@ assert.equal(upstreamHeaders({ method: 'POST', headers: { authorization: 'Bearer
 assert.equal(upstreamHeaders({ method: 'POST', headers: { authorization: signature } }, '/api/v1/webhooks/shopify').authorization, undefined);
 assert.equal(upstreamHeaders({ method: 'POST', headers: { cookie: 'session=private' } }, '/api/v1/webhooks/lazada').cookie, undefined);
 
+const lazadaOnly = process.argv.includes('--lazada-only');
+const lazadaShopify = process.argv.includes('--lazada-shopify');
+assert(!(lazadaOnly && lazadaShopify), 'Choose one callback gateway mode');
+function exposed(method, path) {
+  if (!allowed(method, path)) return false;
+  const lazadaPath = path === '/api/v1/webhooks/lazada' ||
+    path === '/api/v1/integrations/lazada/oauth/callback';
+  if (lazadaOnly) return lazadaPath;
+  if (lazadaShopify) return lazadaPath || path === '/api/v1/webhooks/shopify';
+  return true;
+}
+if (lazadaShopify) {
+  assert(exposed('POST', '/api/v1/webhooks/shopify'));
+  assert(exposed('POST', '/api/v1/webhooks/lazada'));
+  assert(exposed('GET', '/api/v1/integrations/lazada/oauth/callback'));
+  for (const path of ['/api/v1/webhooks/woocommerce', '/api/v1/integrations/ebay/oauth/callback', '/api/v1/auth/me', '/api/v1/products']) {
+    assert(!exposed('GET', path));
+    assert(!exposed('POST', path));
+  }
+  assert(!exposed('GET', '/api/v1/webhooks/shopify'));
+}
 http.createServer((request, response) => {
   const path = (request.url || '').split('?')[0];
-  if (!allowed(request.method, path)) {
+  if (!exposed(request.method, path)) {
     response.writeHead(404, { 'Cache-Control': 'no-store' }).end();
     return;
   }

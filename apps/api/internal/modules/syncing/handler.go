@@ -144,7 +144,7 @@ func (h Handler) PreviewAllocation(w http.ResponseWriter, r *http.Request) {
 	}
 	var request AllocationPreviewRequest
 	if !httpjson.Object(w, r, &request, map[string]bool{
-		"variant_id": true, "listing_ids": true, "weights": true, "pos_revision": true,
+		"variant_id": true, "listing_ids": true, "weights": true, "stock_mode": true, "pos_revision": true,
 		"desired_pos_mode": true, "desired_pos_quota": true, "adjustment": true,
 	}, fail) {
 		return

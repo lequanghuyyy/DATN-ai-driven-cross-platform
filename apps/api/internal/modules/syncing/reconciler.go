@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 // Reconciler periodically compares fresh Core allocations with independent adapter read-backs.
@@ -191,6 +192,14 @@ func (r *Reconciler) listCandidates(ctx context.Context) ([]reconciliationCandid
 }
 
 func (r *Reconciler) reconcileOne(ctx context.Context, runID string, old reconciliationCandidate, target int64, readOnly bool) (bool, error) {
+	if !readOnly {
+		if e := writegate.Check(ctx, r.pool, writegate.Target{ChannelID: old.channelID, VariantID: old.variantID, ListingID: old.listingID}); e != nil {
+			if errors.Is(e, writegate.ErrBlocked) {
+				return false, nil
+			}
+			return false, e
+		}
+	}
 	var repaired bool
 	err := withAllocationVariantLease(ctx, r.pool, old.variantID, func(verifyVariant func(context.Context) error) error {
 		open, err := allocationVariantOpen(ctx, r.pool, old.variantID)
@@ -384,7 +393,7 @@ func (r *Reconciler) reconcileOne(ctx context.Context, runID string, old reconci
 				_ = r.finishAttempt(ctx, attemptID, staleReconciliationState(capability), nil, err.Error())
 				return err
 			}
-			result, pushErr := r.deliverer.Push(ctx, request)
+			result, pushErr := pushWithPermission(ctx, r.pool, r.deliverer, request)
 			if pushErr != nil || !result.Accepted {
 				if evidenceErr := recordAttemptEvidence(ctx, r.pool, request, result, pushErr); evidenceErr != nil {
 					return evidenceErr
@@ -482,7 +491,7 @@ func (r *Reconciler) recordShopifyBaseline(ctx context.Context, current reconcil
 		AND b.variant_id=v.id AND b.version=$4 AND a.variant_id=v.id AND a.core_version=$4 AND a.current_revision=$5
 		AND l.target_version=$4 AND l.target_allocation_revision=$5
 		AND l.listed AND l.allocation_state IN ('participating','leaving') AND l.quantity_basis='ats'
-		AND l.external_verified_at IS NOT NULL AND l.external_sku=v.sku
+		AND l.external_verified_at IS NOT NULL AND listing_identity_verified(l.id)
 		AND l.external_inventory_item_id IS NOT NULL AND l.external_location_id IS NOT NULL
 		AND l.inventory_tracking_enabled AND l.reported_at IS NULL AND l.reported_quantity IS NULL
 		AND EXISTS(SELECT 1 FROM shopify_order_poll_cursors p WHERE p.channel_id=c.id

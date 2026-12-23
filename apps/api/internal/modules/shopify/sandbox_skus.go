@@ -4,10 +4,13 @@ import (
 	"context"
 	"crypto/sha1"
 	"fmt"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/listingidentity"
 	"math/big"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 type sandboxProductVariant struct {
@@ -97,54 +100,9 @@ func (a *ShopifyAdapter) EnsureSandboxSKUs(ctx context.Context, report Verificat
 	if err != nil {
 		return report, err
 	}
-	// Preflight every stable custom ID before the first mutation. Existing targets must be an
-	// exact match; a collision is never overwritten.
-	existing := make([]bool, len(products))
-	for i := range products {
-		remote, observation, found, readErr := a.productByCustomID(ctx, products[i].ID)
-		if readErr != nil {
-			if persistErr := a.updateProductWriteOutcome(ctx, &report, observation, readErr); persistErr != nil {
-				return report, persistErr
-			}
-			return report, readErr
-		}
-		if !found {
-			continue
-		}
-		if !sameSandboxProduct(products[i], remote) {
-			return report, fmt.Errorf("a Shopify product already uses the sandbox identifier but does not match the four canonical SKUs; no product was changed")
-		}
-		existing[i] = true
-	}
-	var writeObservation APIObservation
-	created := false
-	for i, product := range products {
-		if existing[i] {
-			continue
-		}
-		if _, observation, writeErr := a.client.SetProductObserved(ctx, product); writeErr != nil {
-			if persistErr := a.updateProductWriteOutcome(ctx, &report, observation, writeErr); persistErr != nil {
-				return report, persistErr
-			}
-			return report, writeErr
-		} else {
-			writeObservation, created = observation, true
-		}
-		readback, _, found, readErr := a.productByCustomID(ctx, product.ID)
-		if readErr != nil {
-			failure := fmt.Errorf("product mutation succeeded but Shopify read-back could not be completed: %s", safeShopifyError(readErr))
-			if persistErr := a.updateProductWriteOutcome(ctx, &report, writeObservation, failure); persistErr != nil {
-				return report, persistErr
-			}
-			return report, readErr
-		}
-		if !found || !sameSandboxProduct(product, readback) {
-			failure := fmt.Errorf("Shopify product mutation was not confirmed by an exact product read-back")
-			if persistErr := a.updateProductWriteOutcome(ctx, &report, writeObservation, failure); persistErr != nil {
-				return report, persistErr
-			}
-			return report, failure
-		}
+	writeObservation, created, err := a.ensureSandboxProducts(ctx, &report, products)
+	if err != nil {
+		return report, err
 	}
 	verified, err := a.VerifyCapabilities(ctx)
 	if err != nil {
@@ -228,6 +186,7 @@ func (a *ShopifyAdapter) sandboxCoreProducts(ctx context.Context) ([]coreProduct
 		if len(variants) != len(grouped[id]) {
 			return nil, fmt.Errorf("Core product did not contain every canonical variant")
 		}
+		product.CoreID = id
 		product.ID = sandboxIdentifier(a.config.ShopDomain, id, variants)
 		product.Title = truncateMessage("OctoFlow sandbox SKU test - "+product.Title, 190)
 		product.Description = "Development Store listing used to verify the four canonical OctoFlow SKUs. This draft is not published and inventory is not changed."
@@ -323,3 +282,68 @@ func scopeMap(items []string) map[string]struct{} {
 }
 
 func ptrTime(value time.Time) *time.Time { return &value }
+
+// This is the same guarded write/readback sequence used by EnsureSandboxSKUs.
+func (a *ShopifyAdapter) ensureSandboxProducts(ctx context.Context, report *VerificationReport, products []coreProductExport) (APIObservation, bool, error) {
+	// Preflight every stable custom ID before the first mutation. Existing targets must be an
+	// exact match; a collision is never overwritten.
+	existing := make([]bool, len(products))
+	for i := range products {
+		remote, observation, found, readErr := a.productByCustomID(ctx, products[i].ID)
+		if readErr != nil {
+			if persistErr := a.updateProductWriteOutcome(ctx, report, observation, readErr); persistErr != nil {
+				return APIObservation{}, false, persistErr
+			}
+			return APIObservation{}, false, readErr
+		}
+		if !found {
+			continue
+		}
+		if !sameSandboxProduct(products[i], remote) {
+			return APIObservation{}, false, fmt.Errorf("a Shopify product already uses the sandbox identifier but does not match the four canonical SKUs; no product was changed")
+		}
+		existing[i] = true
+	}
+	var writeObservation APIObservation
+	created := false
+	for i, product := range products {
+		connection, err := a.repo.ConnectionByDomain(ctx, a.config.ShopDomain)
+		if err != nil {
+			return APIObservation{}, false, err
+		}
+		productCtx := writegate.Bind(ctx, a.repo.pool, writegate.Target{ChannelID: connection.ChannelID, ProductID: product.CoreID})
+		if e := listingidentity.CatalogRewriteAllowed(ctx, a.repo.pool, connection.ChannelID, product.CoreID); e != nil {
+			return APIObservation{}, false, e
+		}
+		if err := writegate.CheckContext(productCtx); err != nil {
+			return APIObservation{}, false, err
+		}
+		if existing[i] {
+			continue
+		}
+		if _, observation, writeErr := a.client.SetProductObserved(productCtx, product); writeErr != nil {
+			if persistErr := a.updateProductWriteOutcome(ctx, report, observation, writeErr); persistErr != nil {
+				return APIObservation{}, false, persistErr
+			}
+			return APIObservation{}, false, writeErr
+		} else {
+			writeObservation, created = observation, true
+		}
+		readback, _, found, readErr := a.productByCustomID(productCtx, product.ID)
+		if readErr != nil {
+			failure := fmt.Errorf("product mutation succeeded but Shopify read-back could not be completed: %s", safeShopifyError(readErr))
+			if persistErr := a.updateProductWriteOutcome(ctx, report, writeObservation, failure); persistErr != nil {
+				return APIObservation{}, false, persistErr
+			}
+			return APIObservation{}, false, readErr
+		}
+		if !found || !sameSandboxProduct(product, readback) {
+			failure := fmt.Errorf("Shopify product mutation was not confirmed by an exact product read-back")
+			if persistErr := a.updateProductWriteOutcome(ctx, report, writeObservation, failure); persistErr != nil {
+				return APIObservation{}, false, persistErr
+			}
+			return APIObservation{}, false, failure
+		}
+	}
+	return writeObservation, created, nil
+}

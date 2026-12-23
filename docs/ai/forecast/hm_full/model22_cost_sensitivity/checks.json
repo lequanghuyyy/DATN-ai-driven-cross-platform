@@ -1,0 +1,32 @@
+{
+  "requests": 31788324,
+  "all_17_windows": true,
+  "controls_daily_strata": 2936,
+  "legacy_mean7_windows_per_k": 9,
+  "score_rows": 4896,
+  "exact_envelope_checks": 3248,
+  "tests_checked": 192,
+  "p_and_holm_exact": true,
+  "ci_max_abs_error": 0.0,
+  "sha256": {
+    "analyze.py": "7470026668b817762e26ceb41a57967f259fe97ab9ad7484c1fd743076407d17",
+    "audit.py": "e185b81f3b789e423936d495578406c715561e32e9a75b77da2a7a5d651a4fa9",
+    "bootstrap.py": "4726b3c5985ca8ca9d14c9b627bcd29ff7b8858073cbb30489bd3f0e2eff5f1c",
+    "change-k.png": "106563b51ce04851b6333641c1b1a45fe79a1d89ad2731313c7d84ece8eb6d34",
+    "chart.py": "f0bbe46cff49fd42e54a5aa169869e72bd02c2ceb212d9416eccde9ccbc146ba",
+    "crossings.csv": "fe98d5298c8f36b54b0e2528313cba99fd28bc2fdd590e4af20a52301a4d59aa",
+    "daily_k3.csv": "28cff16ad770aeaf2dd1b444c6677be318480e8ef207321163e7b8121c7e3ddd",
+    "intervals.json": "5452e232089a06d3b99342f7c1fb2960de26f0f295de6021c0096bbdc731e679",
+    "k3_minus_k20.csv": "83b3c75cf2a1fba7790d549569cd0cd315341353905c381b6fdb4d2e717b661a",
+    "new_minus_12.csv": "62edde3e2c672e6ef8c0a23fb7e3ee7edb7adf02c626fb8fbdecac5aeaf03a24",
+    "periods.json": "3a58d38dbd835cdeb5e8b9dbffabb8643e2379d95152a14d521ed762aa8cae5c",
+    "PLAN.md": "9be340c00df8681c3871b3aca54ae4a642e80d9585ceea7c24269dca176ee9b6",
+    "replay3.py": "81cd00c6971b134e062528d6f3ab108b5810b60417a8c4f5b7212fbb83b38db7",
+    "replay_checks.json": "35a6200f4c1bf3b4428cfc3b951dc27da735170b3629cb2d177773358967f60b",
+    "scores.csv": "f694ea5305866ea738b50be1ab8f1cdcd50e245bdb834333876ff1e831097b68",
+    "TABLES.md": "52ced1cda28f19cedc31c160fe4614aee44809454036b4f2e43f846f00d9835e",
+    "tables.py": "cdec3d41fd07ed7fc24c066ee6717100da38fbe1221c01b88292832c29999ce3",
+    "tests.csv": "a410a804217cd892244cc1b39a2ffc0c77b4e45ef1ca84de88115f0e495a41af",
+    "tests.json": "719293375a788797f1fa24a3d24a3cf50744d355c5a6982a735bb43889ecb37f"
+  }
+}

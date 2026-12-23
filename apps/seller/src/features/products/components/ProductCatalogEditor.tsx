@@ -146,7 +146,9 @@ export function ProductCatalogEditor({ product, canWrite, disabledReason, onUpda
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="font-display text-lg font-bold text-on-surface">Thông tin sản phẩm</h2>
-          <p className="mt-1 text-caption text-graphite">Cập nhật danh mục, mô tả và thông số marketplace.</p>
+          <p className="mt-1 text-caption text-graphite">{product.masterSku?.startsWith('HM-')
+              ? 'H&M dùng size FREE và giá quy đổi. Trước khi đăng, kiểm tra giá, ảnh đúng màu và nhập cân nặng (g), dài, rộng, cao (mm) đã đo.'
+              : 'Cập nhật danh mục, mô tả và thông số marketplace.'}</p>
         </div>
         <Button size="sm" variant="secondary" disabled={!canWrite || busy} title={!canWrite ? disabledReason : undefined} aria-expanded={open} onClick={() => setOpen((value) => !value)}>
           {open ? 'Đóng chỉnh sửa' : 'Chỉnh sửa thông tin'}

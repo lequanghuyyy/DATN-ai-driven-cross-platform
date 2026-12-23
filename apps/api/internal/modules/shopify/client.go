@@ -18,6 +18,7 @@ import (
 
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/config"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
 const (
@@ -325,6 +326,7 @@ type graphQLCost struct {
 
 // APIObservation is safe to persist: Shopify response messages and data are intentionally omitted.
 type APIObservation struct {
+	APIVersion            string                 `json:"api_version,omitempty"`
 	HTTPStatus            int                    `json:"http_status,omitempty"`
 	RequestID             string                 `json:"request_id,omitempty"`
 	Errors                []GraphQLErrorEvidence `json:"errors,omitempty"`
@@ -407,16 +409,24 @@ func (c *APIClient) graphqlObservedWithPolicy(ctx context.Context, query string,
 		req.Header.Set("X-Shopify-Access-Token", token)
 		var permit GraphQLRatePermit
 		if c.coordinator != nil {
-			permit, err = c.coordinator.Acquire(ctx, c.config.ShopDomain, c.config.ClientID, operationName, operationHash)
+			permit, err = c.acquireGraphQLPermit(ctx, operationName, operationHash)
 			if err != nil {
 				return nil, observation, err
 			}
 		}
 		requestStarted := c.now()
+		if graphqlNeedsWriteAuthority(query) {
+			if err := writegate.CheckContext(ctx); err != nil {
+				if permit != nil {
+					permit.Close()
+				}
+				return nil, observation, err
+			}
+		}
 		response, err := c.http.Do(req)
 		if err != nil {
 			if permit != nil {
-				_ = permit.Complete(ctx, observation.RateLimit, 0, "", c.now().Sub(requestStarted), "failed", attempt)
+				_ = completeGraphQLPermit(ctx, permit, observation.RateLimit, 0, "", c.now().Sub(requestStarted), "failed", attempt)
 			}
 			if ctx.Err() != nil {
 				return nil, observation, ctx.Err()
@@ -433,11 +443,12 @@ func (c *APIClient) graphqlObservedWithPolicy(ctx context.Context, query string,
 		responseBody, readErr := io.ReadAll(io.LimitReader(response.Body, maxShopifyResponse+1))
 		response.Body.Close()
 		observation.HTTPStatus = response.StatusCode
+		observation.APIVersion = response.Header.Get("X-Shopify-API-Version")
 		observation.RequestID = safeRequestID(response.Header.Get("X-Request-ID"))
 		observation.RetryAfter = safeRetryAfter(response.Header.Get("Retry-After"))
 		if readErr != nil || len(responseBody) > maxShopifyResponse {
 			if permit != nil {
-				_ = permit.Complete(ctx, observation.RateLimit, response.StatusCode, observation.RetryAfter, c.now().Sub(requestStarted), "failed", attempt)
+				_ = completeGraphQLPermit(ctx, permit, observation.RateLimit, response.StatusCode, observation.RetryAfter, c.now().Sub(requestStarted), "failed", attempt)
 			}
 			lastErr = &ClientError{Code: "TEMPORARY", Retryable: true}
 			if retrySafe && attempt+1 < maxHTTPAttempts {
@@ -450,7 +461,7 @@ func (c *APIClient) graphqlObservedWithPolicy(ctx context.Context, query string,
 		}
 		if response.StatusCode == http.StatusUnauthorized && attempt == 0 {
 			if permit != nil {
-				_ = permit.Complete(ctx, observation.RateLimit, response.StatusCode, "", c.now().Sub(requestStarted), "failed", attempt)
+				_ = completeGraphQLPermit(ctx, permit, observation.RateLimit, response.StatusCode, "", c.now().Sub(requestStarted), "failed", attempt)
 			}
 			c.clearToken(token)
 			continue
@@ -458,13 +469,13 @@ func (c *APIClient) graphqlObservedWithPolicy(ctx context.Context, query string,
 		if response.StatusCode == http.StatusTooManyRequests {
 			delay := retryAfter(observation.RetryAfter, c.now(), retryDelayWithJitter(attempt))
 			if permit != nil {
-				_ = permit.Complete(ctx, observation.RateLimit, response.StatusCode, delay.String(), c.now().Sub(requestStarted), "throttled", attempt)
+				_ = completeGraphQLPermit(ctx, permit, observation.RateLimit, response.StatusCode, delay.String(), c.now().Sub(requestStarted), "throttled", attempt)
 			}
 			return nil, observation, &syncing.DeferredError{Reason: "Shopify returned HTTP 429; inventory delivery was deferred", RetryAfter: delay}
 		}
 		if response.StatusCode >= 500 {
 			if permit != nil {
-				_ = permit.Complete(ctx, observation.RateLimit, response.StatusCode, "", c.now().Sub(requestStarted), "failed", attempt)
+				_ = completeGraphQLPermit(ctx, permit, observation.RateLimit, response.StatusCode, "", c.now().Sub(requestStarted), "failed", attempt)
 			}
 			lastErr = oauthError(response.StatusCode, nil)
 			if retrySafe && attempt+1 < maxHTTPAttempts {
@@ -478,14 +489,14 @@ func (c *APIClient) graphqlObservedWithPolicy(ctx context.Context, query string,
 		}
 		if response.StatusCode < 200 || response.StatusCode >= 300 {
 			if permit != nil {
-				_ = permit.Complete(ctx, observation.RateLimit, response.StatusCode, "", c.now().Sub(requestStarted), "failed", attempt)
+				_ = completeGraphQLPermit(ctx, permit, observation.RateLimit, response.StatusCode, "", c.now().Sub(requestStarted), "failed", attempt)
 			}
 			return nil, observation, oauthError(response.StatusCode, nil)
 		}
 		var envelope graphQLResponse
 		if json.Unmarshal(responseBody, &envelope) != nil {
 			if permit != nil {
-				_ = permit.Complete(ctx, observation.RateLimit, response.StatusCode, "", c.now().Sub(requestStarted), "failed", attempt)
+				_ = completeGraphQLPermit(ctx, permit, observation.RateLimit, response.StatusCode, "", c.now().Sub(requestStarted), "failed", attempt)
 			}
 			return nil, observation, &ClientError{Code: "API_REJECTED"}
 		}
@@ -505,7 +516,7 @@ func (c *APIClient) graphqlObservedWithPolicy(ctx context.Context, query string,
 			}
 		}
 		if permit != nil {
-			if err := permit.Complete(ctx, observation.RateLimit, response.StatusCode, throttleRetryAfter, c.now().Sub(requestStarted), outcome, attempt); err != nil {
+			if err := completeGraphQLPermit(ctx, permit, observation.RateLimit, response.StatusCode, throttleRetryAfter, c.now().Sub(requestStarted), outcome, attempt); err != nil {
 				return nil, observation, err
 			}
 		}
@@ -843,4 +854,25 @@ func errorCode(err error) string {
 		return classified.Code
 	}
 	return fmt.Sprintf("%T", err)
+}
+
+// Wait briefly for an in-flight call to release the store lock. No HTTP request
+// has been sent yet. Leave actual throttling and longer delays to the caller.
+func (c *APIClient) acquireGraphQLPermit(ctx context.Context, operation, hash string) (GraphQLRatePermit, error) {
+	for retries := 0; ; retries++ {
+		permit, err := c.coordinator.Acquire(ctx, c.config.ShopDomain, c.config.ClientID, operation, hash)
+		if err == nil {
+			return permit, nil
+		}
+		if permit != nil {
+			permit.Close()
+		}
+		var deferred *syncing.DeferredError
+		if retries >= 5 || !errors.As(err, &deferred) || deferred.Reason != shopifyGraphQLRequestDeferredReason || deferred.RetryAfter <= 0 || deferred.RetryAfter > 200*time.Millisecond {
+			return nil, err
+		}
+		if err := c.wait(ctx, deferred.RetryAfter); err != nil {
+			return nil, err
+		}
+	}
 }

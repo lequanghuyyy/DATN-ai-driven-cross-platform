@@ -1,0 +1,185 @@
+{
+  "product": {
+    "id": 100,
+    "product_id": 100,
+    "sku": "TIKI-100",
+    "original_sku": "EXT-100",
+    "name": "Authored Tiki variant",
+    "description": "Read only fixture",
+    "active": 1,
+    "price": 175000,
+    "master_id": 0,
+    "super_id": 700,
+    "created_at": "2026-10-01 10:00:00",
+    "updated_at": "2026-10-02 10:00:00",
+    "seller": {
+      "id": 5678
+    },
+    "attributes": [
+      {
+        "code": "Color",
+        "name": "Màu sắc",
+        "value": "Đen"
+      },
+      {
+        "code": "metadata",
+        "name": "seller_id",
+        "value": "an option"
+      }
+    ],
+    "images": [
+      {
+        "base_url": "https://images.fixture.invalid/tiki-100.jpg"
+      }
+    ],
+    "inventory": {
+      "inventory_type": "instock",
+      "fulfillment_type": "tiki_delivery",
+      "warehouse_stocks": [
+        {
+          "warehouse_id": 3302,
+          "quantity": 10,
+          "available": 7,
+          "reserved": 2,
+          "sellable": 6
+        },
+        {
+          "warehouse_id": 9999,
+          "quantity": 51,
+          "available": 50,
+          "reserved": 1,
+          "sellable": 49
+        }
+      ]
+    }
+  },
+  "request": {
+    "request_id": "2045489602936406126",
+    "kind": "create_product",
+    "state": "drafted",
+    "created_at": "2026-10-01 10:00:00",
+    "products": [
+      {
+        "id": 279895788,
+        "product_id": 279895788,
+        "sku": "2766514729904",
+        "original_sku": "",
+        "name": "Authored request retains name",
+        "description": "Read only fixture",
+        "active": 1,
+        "price": 0,
+        "master_id": 0,
+        "super_id": 700,
+        "created_at": "2026-10-01 10:00:00",
+        "updated_at": "2026-10-02 10:00:00",
+        "seller": {
+          "id": 5678
+        },
+        "attributes": [
+          {
+            "code": "Color",
+            "name": "Màu sắc",
+            "value": "Đen"
+          },
+          {
+            "code": "metadata",
+            "name": "seller_id",
+            "value": "an option"
+          }
+        ],
+        "images": [
+          {
+            "base_url": "https://images.fixture.invalid/tiki-100.jpg"
+          }
+        ],
+        "inventory": {
+          "inventory_type": "instock",
+          "fulfillment_type": "tiki_delivery",
+          "warehouse_stocks": [
+            {
+              "warehouse_id": 3302,
+              "quantity": 10,
+              "available": 7,
+              "reserved": 2,
+              "sellable": 6
+            },
+            {
+              "warehouse_id": 9999,
+              "quantity": 51,
+              "available": 50,
+              "reserved": 1,
+              "sellable": 49
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "order": {
+    "code": "950030154",
+    "status": "complete",
+    "created_at": "2026-10-16 07:00:00",
+    "updated_at": "2026-10-17 07:00:00",
+    "fulfillment_type": "tiki_delivery",
+    "relation_code": "",
+    "is_rma": false,
+    "status_histories": [
+      {
+        "status": "queueing",
+        "created_at": "2026-10-16 07:00:00",
+        "id": "9007199254740994000"
+      },
+      {
+        "status": "complete",
+        "created_at": "2026-10-17 07:00:00",
+        "id": "9007199254740994001"
+      }
+    ],
+    "invoice": {
+      "grand_total": 150000,
+      "subtotal": 175000,
+      "discount_amount": 25000,
+      "shipping_amount_after_discount": 0,
+      "items_count": 1,
+      "items_quantity": 1
+    },
+    "payment": {
+      "method": "cod",
+      "status": "success"
+    },
+    "seller_warehouse": {
+      "id": 9999
+    },
+    "items": [
+      {
+        "id": "9007199254740993001",
+        "status": "delivered",
+        "product": {
+          "id": 100,
+          "sku": "TIKI-100",
+          "inventory_type": "instock"
+        },
+        "seller": {
+          "id": 5678
+        },
+        "invoice": {
+          "quantity": 1,
+          "price": 175000,
+          "row_total": 150000,
+          "discount_amount": 25000
+        },
+        "confirmation": {
+          "status": "seller_confirmed"
+        }
+      }
+    ],
+    "customer": {
+      "email": "PRIVATE_BUYER_CANARY"
+    },
+    "shipping": {
+      "address": {
+        "full_name": "PRIVATE_BUYER_CANARY"
+      }
+    }
+  }
+}

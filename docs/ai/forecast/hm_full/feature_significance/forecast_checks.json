@@ -1,0 +1,15 @@
+{
+  "original_order_exact": true,
+  "daily_max_score_errors": [
+    1.5092371796754378e-12,
+    8.131273432354647e-13,
+    1.481703648664734e-12,
+    1.067479438177088e-12,
+    6.609157665593557e-13
+  ],
+  "models_matched": 16,
+  "active_mask_verified": true,
+  "ledger_sha256": "0f2f1986d0b582e4a29f00e8d4288c6ed62cc587ce5b5a9c90fbe2e26407d729",
+  "plan_sha256": "ec7d27b3bf7190d462df8d7f4671e4efabb4b23fcd271fdfe49e22c95c865bb9",
+  "reference_sha256": "07da5030e29058e4e8cef81f793c71f6d11b0a804d2a644f33d28418527bde77"
+}

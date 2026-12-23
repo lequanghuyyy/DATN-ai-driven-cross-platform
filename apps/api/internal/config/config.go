@@ -17,18 +17,21 @@ import (
 const DefaultOrderPollInterval = 10 * time.Second
 
 type Config struct {
-	Env           string
-	HTTPAddr      string
-	DBHost        string
-	DBPort        uint16
-	DBName        string
-	DBUser        string
-	DBPassword    string
-	DBSSLMode     string
-	DBMaxConns    int32
-	DBTimeout     time.Duration
-	SweepInterval time.Duration
-	SweepBatch    int32
+	Env                string
+	AIScenarioPreview  bool
+	AIScenarioSKUs     []string
+	AIOperationalScope bool
+	HTTPAddr           string
+	DBHost             string
+	DBPort             uint16
+	DBName             string
+	DBUser             string
+	DBPassword         string
+	DBSSLMode          string
+	DBMaxConns         int32
+	DBTimeout          time.Duration
+	SweepInterval      time.Duration
+	SweepBatch         int32
 	// SyncInterval is how often the outbox dispatcher looks for work, and SyncBatch bounds
 	// one pass. A zero interval disables the dispatcher, which is a one-shot tool's setting
 	// rather than a server's.
@@ -63,11 +66,14 @@ type Config struct {
 	WebViewOrigins   []string
 	AuthSessionTTL   time.Duration
 	OrderLoadEnabled bool
-	Shopify          ShopifyConfig
-	Ebay             EbayConfig
-	WooCommerce      WooCommerceConfig
-	Lazada           LazadaConfig
-	Tiki             TikiConfig
+	// Default-off session/staging coordinator. No connector is enabled by this flag.
+	OnboardingEnabled    bool
+	OnboardingImageHosts []string
+	Shopify              ShopifyConfig
+	Ebay                 EbayConfig
+	WooCommerce          WooCommerceConfig
+	Lazada               LazadaConfig
+	Tiki                 TikiConfig
 	// LLMEncryptionKey encrypts the language-model API key an administrator saves in Settings (32 bytes, base64url in
 	// LLM_ENCRYPTION_KEY). Without it the assistant can still be configured for a keyless local model, but a key cannot be stored.
 	LLMEncryptionKey []byte
@@ -75,6 +81,7 @@ type Config struct {
 
 // LazadaConfig contains server-only credentials. Never serialize or log it.
 type LazadaConfig struct {
+	TestDropshippingChannelID                                                            string
 	Enabled, WriteEnabled, ProductWriteEnabled, InventoryWriteEnabled, OrderWriteEnabled bool
 	AppKey, AppSecret, CallbackURL, Country                                              string
 	TokenEncryptionKey                                                                   []byte
@@ -91,6 +98,7 @@ type ShopifyConfig struct {
 	APIVersion                 string
 	RequestedScopes            []string
 	WriteEnabled               bool
+	InventoryWriteEnabled      bool
 	ProductWriteEnabled        bool
 	PublicationWriteEnabled    bool
 	InventoryActivationEnabled bool
@@ -152,6 +160,15 @@ func From(get func(string) string) (Config, error) {
 	c := Config{Env: value("APP_ENV", "development"), HTTPAddr: value("HTTP_ADDR", "127.0.0.1:8080"), DBHost: value("DB_HOST", "127.0.0.1"), DBName: value("DB_NAME", "datt"), DBUser: value("DB_USER", "datt"), DBPassword: get("DB_PASSWORD"), DBSSLMode: value("DB_SSLMODE", "disable")}
 	if c.Env != "development" && c.Env != "test" && c.Env != "production" {
 		return c, fmt.Errorf("APP_ENV must be development, test or production")
+	}
+	c.AIScenarioPreview = c.Env == "development" && get("AI_SCENARIO_PREVIEW_ENABLED") == "true"
+	c.AIOperationalScope = get("AI_OPERATIONAL_SCOPE_ENABLED") == "true"
+	if c.AIScenarioPreview && c.AIOperationalScope {
+		for _, sku := range strings.Split(get("AI_SCENARIO_EXECUTION_SKUS"), ",") {
+			if sku = strings.TrimSpace(sku); sku != "" && sku != "*" {
+				c.AIScenarioSKUs = append(c.AIScenarioSKUs, sku)
+			}
+		}
 	}
 	if key := strings.TrimSpace(get("LLM_ENCRYPTION_KEY")); key != "" {
 		decoded, err := base64.RawURLEncoding.DecodeString(key)
@@ -281,6 +298,15 @@ func From(get func(string) string) (Config, error) {
 		return c, fmt.Errorf("ORDER_LOAD_ENABLED is forbidden in production")
 	}
 	c.OrderLoadEnabled = loadEnabled
+	c.OnboardingEnabled, err = parseBool(value("ONBOARDING_ENABLED", "false"))
+	if err != nil {
+		return c, fmt.Errorf("ONBOARDING_ENABLED must be true or false")
+	}
+	for _, host := range strings.Split(value("ONBOARDING_IMAGE_HOSTS", ""), ",") {
+		if trimmed := strings.TrimSpace(host); trimmed != "" {
+			c.OnboardingImageHosts = append(c.OnboardingImageHosts, strings.ToLower(trimmed))
+		}
+	}
 	webDefault := "http://localhost:5173,http://127.0.0.1:5173"
 	webViewDefault := "capacitor://localhost,https://localhost"
 	if c.Env == "production" && (value("WEB_ORIGINS", "") == "" || value("WEBVIEW_ORIGINS", "") == "") {
@@ -340,7 +366,7 @@ func From(get func(string) string) (Config, error) {
 }
 
 func parseLazadaConfig(get func(string) string) (LazadaConfig, error) {
-	c := LazadaConfig{AppKey: strings.TrimSpace(get("LAZADA_APP_KEY")), AppSecret: strings.TrimSpace(get("LAZADA_APP_SECRET")), CallbackURL: strings.TrimSpace(get("LAZADA_CALLBACK_URL")), Country: strings.ToLower(strings.TrimSpace(get("LAZADA_COUNTRY")))}
+	c := LazadaConfig{TestDropshippingChannelID: strings.TrimSpace(get("LAZADA_TEST_DROPSHIPPING_CHANNEL_ID")), AppKey: strings.TrimSpace(get("LAZADA_APP_KEY")), AppSecret: strings.TrimSpace(get("LAZADA_APP_SECRET")), CallbackURL: strings.TrimSpace(get("LAZADA_CALLBACK_URL")), Country: strings.ToLower(strings.TrimSpace(get("LAZADA_COUNTRY")))}
 	if c.Country == "" {
 		c.Country = "vn"
 	}
@@ -574,6 +600,10 @@ func parseShopifyConfig(get func(string) string, appEnv string) (ShopifyConfig, 
 	if err != nil {
 		return c, fmt.Errorf("SHOPIFY_WRITE_ENABLED must be true or false")
 	}
+	c.InventoryWriteEnabled, err = parseBool(value("SHOPIFY_INVENTORY_WRITE_ENABLED", "false"))
+	if err != nil {
+		return c, fmt.Errorf("SHOPIFY_INVENTORY_WRITE_ENABLED must be true or false")
+	}
 	c.ProductWriteEnabled, err = parseBool(value("SHOPIFY_PRODUCT_WRITE_ENABLED", "false"))
 	if err != nil {
 		return c, fmt.Errorf("SHOPIFY_PRODUCT_WRITE_ENABLED must be true or false")
@@ -613,6 +643,9 @@ func parseShopifyConfig(get func(string) string, appEnv string) (ShopifyConfig, 
 	if c.WriteEnabled && !c.Enabled {
 		return c, fmt.Errorf("SHOPIFY_WRITE_ENABLED requires SHOPIFY_ENABLED=true")
 	}
+	if c.InventoryWriteEnabled && !c.Enabled {
+		return c, fmt.Errorf("SHOPIFY_INVENTORY_WRITE_ENABLED requires SHOPIFY_ENABLED=true")
+	}
 	if c.ProductWriteEnabled && !c.Enabled {
 		return c, fmt.Errorf("SHOPIFY_PRODUCT_WRITE_ENABLED requires SHOPIFY_ENABLED=true")
 	}
@@ -622,13 +655,13 @@ func parseShopifyConfig(get func(string) string, appEnv string) (ShopifyConfig, 
 	if c.InventoryActivationEnabled && (!c.Enabled || !c.ProductWriteEnabled) {
 		return c, fmt.Errorf("SHOPIFY_INVENTORY_ACTIVATION_ENABLED requires Shopify and product writes to be enabled")
 	}
-	if c.InventoryActivationEnabled && !c.WriteEnabled {
-		return c, fmt.Errorf("SHOPIFY_INVENTORY_ACTIVATION_ENABLED requires SHOPIFY_WRITE_ENABLED so published listings can receive allocated ATS")
+	if c.InventoryActivationEnabled && !c.CanWriteInventory() {
+		return c, fmt.Errorf("SHOPIFY_INVENTORY_ACTIVATION_ENABLED requires SHOPIFY_INVENTORY_WRITE_ENABLED or SHOPIFY_WRITE_ENABLED")
 	}
 	if c.SandboxAllowWrites && (!c.Enabled || (appEnv != "development" && appEnv != "test")) {
 		return c, fmt.Errorf("SHOPIFY_SANDBOX_ALLOW_WRITES requires Shopify enabled in a non-production environment")
 	}
-	if (c.WriteEnabled || c.InventoryActivationEnabled) && c.LocationGID == "" {
+	if c.CanWriteInventory() && c.LocationGID == "" {
 		return c, fmt.Errorf("SHOPIFY_LOCATION_GID is required when Shopify writes are enabled")
 	}
 	if c.Enabled {
@@ -640,6 +673,12 @@ func parseShopifyConfig(get func(string) string, appEnv string) (ShopifyConfig, 
 		}
 	}
 	return c, nil
+}
+
+// The original write switch also enables fulfillment. Inventory-only shops
+// must not start the order progress worker or gain fulfillment permissions.
+func (c ShopifyConfig) CanWriteInventory() bool {
+	return c.WriteEnabled || c.InventoryWriteEnabled
 }
 
 func parseScopeList(raw string) []string {

@@ -1,0 +1,32 @@
+export const listingReviewGroupsStyles = {
+  list: 'overflow-hidden rounded-card border border-line bg-pure-white',
+  header: 'hidden grid-cols-[2rem_minmax(0,1fr)_minmax(8rem,0.6fr)_9rem_13rem] items-center gap-3 border-b border-line bg-surface-container-low px-4 py-3 text-caption font-semibold text-graphite lg:grid',
+  headerProduct: 'col-start-2',
+  headerActions: 'text-right',
+  rows: 'divide-y divide-line',
+  row: 'grid grid-cols-[2rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2 px-3 py-3 hover:bg-surface-container-low sm:px-4 lg:min-h-24 lg:grid-cols-[2rem_minmax(0,1fr)_minmax(8rem,0.6fr)_9rem_13rem]',
+  selection: 'row-span-3 flex min-h-10 cursor-pointer items-start justify-center self-start py-1 lg:row-span-1 lg:items-center lg:self-center lg:py-0',
+  checkbox: 'mt-1 size-4 accent-carbon focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-carbon disabled:cursor-not-allowed lg:mt-0',
+  product: 'min-w-0',
+  title: 'line-clamp-2 break-words font-semibold leading-5 text-on-surface',
+  sku: 'mt-1 truncate font-mono text-caption text-graphite',
+  attributes: 'mt-0.5 truncate text-caption text-graphite',
+  details: 'col-start-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 lg:contents',
+  channels: 'flex min-w-0 flex-wrap items-center gap-1.5',
+  channel: 'max-w-40 truncate rounded-control bg-surface-container-low px-2 py-1 text-caption font-medium text-on-surface-variant',
+  statusCell: 'min-w-0',
+  status: 'inline-flex max-w-full items-center rounded-full px-2 py-1 text-caption font-semibold',
+  note: 'mt-1 truncate text-caption text-graphite',
+  actions: 'col-start-2 flex flex-wrap items-center gap-2 lg:col-start-auto lg:justify-end',
+} as const;
+
+export const reviewStatusStyles = {
+  suggested:'bg-badge-progress-bg text-badge-progress-text',
+  possible:'bg-badge-blocked-bg text-badge-blocked-text',
+  linked: 'bg-badge-progress-bg text-badge-progress-text',
+  approved: 'bg-badge-progress-bg text-badge-progress-text',
+  review: 'bg-badge-blocked-bg text-badge-blocked-text',
+  conflict: 'bg-error-container text-on-error-container',
+  no_match: 'bg-surface-container-low text-on-surface-variant',
+  skipped: 'bg-surface-container-low text-on-surface-variant',
+} as const;

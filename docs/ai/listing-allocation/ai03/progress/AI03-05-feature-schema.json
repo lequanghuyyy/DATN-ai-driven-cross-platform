@@ -1,0 +1,201 @@
+{
+  "attribute_states": "known canonical value comparisons; conflict is a SOFT feature, never a trusted operational override",
+  "bounds": {
+    "brand_ambiguous": [
+      0,
+      1
+    ],
+    "brand_conflict": [
+      0,
+      1
+    ],
+    "brand_match": [
+      0,
+      1
+    ],
+    "brand_missing": [
+      0,
+      1
+    ],
+    "color_ambiguous": [
+      0,
+      1
+    ],
+    "color_conflict": [
+      0,
+      1
+    ],
+    "color_match": [
+      0,
+      1
+    ],
+    "color_missing": [
+      0,
+      1
+    ],
+    "embedding_cosine": [
+      -1,
+      1
+    ],
+    "embedding_missing": [
+      0,
+      1
+    ],
+    "gtin_ambiguous": [
+      0,
+      1
+    ],
+    "gtin_conflict": [
+      0,
+      1
+    ],
+    "gtin_match": [
+      0,
+      1
+    ],
+    "gtin_missing": [
+      0,
+      1
+    ],
+    "model_ambiguous": [
+      0,
+      1
+    ],
+    "model_conflict": [
+      0,
+      1
+    ],
+    "model_match": [
+      0,
+      1
+    ],
+    "model_missing": [
+      0,
+      1
+    ],
+    "model_similarity": [
+      0,
+      1
+    ],
+    "pack_ambiguous": [
+      0,
+      1
+    ],
+    "pack_conflict": [
+      0,
+      1
+    ],
+    "pack_match": [
+      0,
+      1
+    ],
+    "pack_missing": [
+      0,
+      1
+    ],
+    "size_ambiguous": [
+      0,
+      1
+    ],
+    "size_conflict": [
+      0,
+      1
+    ],
+    "size_convention_any": [
+      0,
+      1
+    ],
+    "size_match": [
+      0,
+      1
+    ],
+    "size_missing": [
+      0,
+      1
+    ],
+    "size_system_conflict": [
+      0,
+      1
+    ],
+    "size_system_match": [
+      0,
+      1
+    ],
+    "size_system_missing": [
+      0,
+      1
+    ],
+    "size_unverified_any": [
+      0,
+      1
+    ],
+    "sku_exact_raw": [
+      0,
+      1
+    ],
+    "sku_missing_any": [
+      0,
+      1
+    ],
+    "sku_missing_both": [
+      0,
+      1
+    ],
+    "sku_similarity": [
+      0,
+      1
+    ],
+    "tfidf_cosine": [
+      0,
+      1
+    ],
+    "title_similarity": [
+      0,
+      1
+    ]
+  },
+  "columns": [
+    "tfidf_cosine",
+    "embedding_cosine",
+    "embedding_missing",
+    "title_similarity",
+    "sku_similarity",
+    "sku_exact_raw",
+    "sku_missing_any",
+    "sku_missing_both",
+    "model_similarity",
+    "brand_match",
+    "brand_conflict",
+    "brand_missing",
+    "brand_ambiguous",
+    "model_match",
+    "model_conflict",
+    "model_missing",
+    "model_ambiguous",
+    "color_match",
+    "color_conflict",
+    "color_missing",
+    "color_ambiguous",
+    "size_match",
+    "size_conflict",
+    "size_missing",
+    "size_ambiguous",
+    "pack_match",
+    "pack_conflict",
+    "pack_missing",
+    "pack_ambiguous",
+    "gtin_match",
+    "gtin_conflict",
+    "gtin_missing",
+    "gtin_ambiguous",
+    "size_system_match",
+    "size_system_conflict",
+    "size_system_missing",
+    "size_unverified_any",
+    "size_convention_any"
+  ],
+  "dtype": "float64",
+  "normalization_version": "1.0.1",
+  "null_policy": "similarities=0; missing/ambiguous flags; embedding_missing=1 if unavailable",
+  "version": "1.0.0"
+}

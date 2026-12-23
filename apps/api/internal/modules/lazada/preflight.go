@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/hmcatalog"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -484,6 +485,7 @@ type preflightInput struct {
 	ListingIssues       []PreflightIssue
 	ConnectionReady     bool
 	ConnectionIssues    []PreflightIssue
+	SizeChartIssue      string
 	ProductWriteEnabled bool
 }
 
@@ -530,9 +532,23 @@ func (r *Repository) PreflightProduct(ctx context.Context, channelID, productID 
 	if err != nil {
 		return ProductPreflight{}, err
 	}
+	issue, err := hmcatalog.CheckWithPackages(ctx, r.pool, productID, validatedPackages(core, persisted))
+	if err != nil {
+		return ProductPreflight{}, err
+	}
+	if issue.Code != "" {
+		listingIssues = append(listingIssues, PreflightIssue{Code: issue.Code, Field: issue.Field, VariantID: issue.VariantID})
+	}
 	publicationState, remoteItemID, hasRemoteListing, err := r.productRemoteState(ctx, channelID, productID)
 	if err != nil {
 		return ProductPreflight{}, err
+	}
+	var allowed bool
+	if err := r.pool.QueryRow(ctx, `SELECT onboarding_product_write_allowed($1,$2) OR onboarding_first_draft($1,$2)`, channelID, productID).Scan(&allowed); err != nil {
+		return ProductPreflight{}, err
+	}
+	if !allowed {
+		listingIssues = append(listingIssues, PreflightIssue{Code: "ONBOARDING_WRITE_BLOCKED", Field: "listing"})
 	}
 	if hasRemoteListing {
 		listingIssues = append(listingIssues, PreflightIssue{Code: "LAZADA_LISTING_EXISTS", Field: "listing"})
@@ -596,6 +612,9 @@ func (r *Repository) PreflightProduct(ctx context.Context, channelID, productID 
 						} else {
 							input.Category.AttributesChecked = true
 							input.Category.Attributes = attributes.Data
+							if supportsSizeChart(attributes.Data) {
+								input.SizeChartIssue = client.sizeChartIssue(ctx, token, effectiveNormalValue(core, persisted.Spec, "size_chart"))
+							}
 						}
 					}
 				}
@@ -744,8 +763,12 @@ func evaluatePreflight(input preflightInput) ProductPreflight {
 					continue // The selected brand_id is validated above and sent without a deprecated brand name.
 				}
 				value := normalizeAttributeOption(attribute, effectiveNormalValue(core, spec, attribute.Name))
-				if value == "" && requiredFlag(attribute.Mandatory) {
-					if attribute.Name == "brand_id" || attribute.Name == "brand" {
+				if attribute.Name == "size_chart" && input.SizeChartIssue != "" {
+					add(input.SizeChartIssue, attribute.Name, "")
+				} else if value == "" && requiredFlag(attribute.Mandatory) {
+					if attribute.Name == "size_chart" {
+						add("SIZE_CHART_REQUIRED", attribute.Name, "")
+					} else if attribute.Name == "brand_id" || attribute.Name == "brand" {
 						add("BRAND_REQUIRED", "brand_id", "")
 					} else {
 						add("CATEGORY_ATTRIBUTE_REQUIRED", attribute.Name, "")
