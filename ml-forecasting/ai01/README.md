@@ -8,6 +8,7 @@ Dùng Python của `ml-forecasting/.venv` (đã cài thêm `numba`). Chạy tron
 
 | Bước | Lệnh | Ra gì |
 |---|---|---|
+| 0. Tải và gộp H&M theo ngày | Tải theo [hướng dẫn dataset](../../datasets/README.md), rồi `python a0_gop_hm.py` | `../data/hm_raw/daily_article_channel.parquet` |
 | 1. Gộp dữ liệu | `python a1_du_lieu.py` | `out/hm_panel.npz`, `out/m5_panel.npz` |
 | 2. Train + chấm validation | `python a2_train.py hm val` rồi `python a2_train.py m5 val` | `out/hm_models/`, `out/m5_models/`, `out/*_pred_val.npz`, `out/*_du_bao_val.json` |
 | 3. Thử lưới chính sách trên validation | `python a3_mo_phong.py hm val` (và `m5ca`, `m5tx`, `m5wi`) | `out/*_sim_val.npz`, `out/*_chon.json` |
