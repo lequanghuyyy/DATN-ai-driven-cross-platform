@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LlmProductSuggestion, LlmSettings } from '../../../api/llm';
 import { CreateProductPanel } from './CreateProductPanel';
@@ -22,40 +22,38 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); });
 describe('CreateProductPanel with the AI suggestion box', () => {
   it('fills the form from an AI draft only after "Áp dụng", and saves nothing by itself', async () => {
     render(<CreateProductPanel onClose={vi.fn()} onCreated={vi.fn()} />);
-    expect(screen.getByLabelText('Tên sản phẩm')).toHaveValue('');
+    expect(screen.getByLabelText('Tên sản phẩm *')).toHaveValue('');
 
     fireEvent.click(screen.getByRole('button', { name: 'Gợi ý bằng AI' }));
     fireEvent.change(await screen.findByLabelText(/Mô tả ngắn về sản phẩm/), { target: { value: 'áo thun cotton nam màu đen trắng' } });
     fireEvent.click(screen.getByRole('button', { name: 'Tạo gợi ý' }));
     await screen.findByLabelText('Gợi ý của AI');
-    expect(screen.getByLabelText('Tên sản phẩm')).toHaveValue(''); // a draft on screen is not yet in the form
+    expect(screen.getByLabelText('Tên sản phẩm *')).toHaveValue(''); // a draft on screen is not yet in the form
 
     fireEvent.click(screen.getByRole('button', { name: 'Áp dụng vào biểu mẫu' }));
-    expect(screen.getByLabelText('Tên sản phẩm')).toHaveValue('Áo thun cotton basic');
-    expect(screen.getByLabelText('Master SKU')).toHaveValue('TEE-CORE');
-    expect(screen.getByLabelText('Danh mục')).toHaveValue('Thời trang nam');
-    expect(screen.getByLabelText('Thương hiệu (không bắt buộc)')).toHaveValue('OctoFlow');
-    expect(screen.getByLabelText('Thuộc tính marketplace')).toHaveValue(JSON.stringify({ 'Chất liệu': 'Cotton' }, null, 2));
-    const second = screen.getByRole('group', { name: 'Biến thể 2' });
-    expect(within(second).getByLabelText('SKU')).toHaveValue('TEE-CORE-TRANG-L');
-    expect(within(second).getByLabelText('Giá bán (VND)')).toHaveValue(null); // no price suggested: left for the seller
-    expect(within(screen.getByRole('group', { name: 'Biến thể 1' })).getByLabelText('Giá bán (VND)')).toHaveValue(199000);
-    expect(screen.getByLabelText('Chiều dài (mm, tùy chọn)')).toHaveValue(1500);
-    expect(screen.getByLabelText('Chiều rộng (mm, tùy chọn)')).toHaveValue(1200);
-    expect(screen.getByLabelText('Chiều cao (mm, tùy chọn)')).toHaveValue(300);
-    expect(screen.getByLabelText('Trọng lượng (g, tùy chọn)')).toHaveValue(250);
-    expect(screen.getByLabelText('Tình trạng (tùy chọn)')).toHaveValue('used'); // "second hand" in the note reaches the box
+    expect(screen.getByLabelText('Tên sản phẩm *')).toHaveValue('Áo thun cotton basic');
+    expect(screen.getByLabelText('Danh mục *')).toHaveValue('Thời trang nam');
+    expect(screen.getByLabelText('Thương hiệu')).toHaveValue('OctoFlow');
+    expect(screen.getByLabelText('Thuộc tính bổ sung (JSON)')).toHaveValue(JSON.stringify({ 'Chất liệu': 'Cotton' }, null, 2));
+    // One group per colour, with the SKU, size and price of each variant.
+    expect(screen.getByLabelText('Màu sắc 1 *')).toHaveValue('DEN');
+    expect(screen.getByLabelText('Màu sắc 2 *')).toHaveValue('TRANG');
+    expect(screen.getByLabelText('Size 1.1 *')).toHaveValue('M');
+    expect(screen.getByLabelText('Size 2.1 *')).toHaveValue('L');
+    expect(screen.getAllByLabelText('Mã SKU').map((box) => (box as HTMLInputElement).value)).toEqual(['TEE-CORE-DEN-M', 'TEE-CORE-TRANG-L']);
+    expect(screen.getAllByLabelText('Giá riêng (VND)').map((box) => (box as HTMLInputElement).value)).toEqual(['199000', '']); // no price suggested: left for the seller
+    expect(screen.getByLabelText('Tình trạng')).toHaveValue('used'); // "second hand" in the note reaches the box
     expect(createProduct).not.toHaveBeenCalled();
   });
 
-  it('passes the category and master SKU already typed to the model', async () => {
+  it('passes the category already typed and a master SKU made from the name to the model', async () => {
     render(<CreateProductPanel onClose={vi.fn()} onCreated={vi.fn()} />);
-    fireEvent.change(screen.getByLabelText('Danh mục'), { target: { value: 'Áo' } });
-    fireEvent.change(screen.getByLabelText('Master SKU'), { target: { value: 'MY-TEE' } });
+    fireEvent.change(screen.getByLabelText('Danh mục *'), { target: { value: 'Áo' } });
+    fireEvent.change(screen.getByLabelText('Tên sản phẩm *'), { target: { value: 'Áo thun Đen' } });
     fireEvent.click(screen.getByRole('button', { name: 'Gợi ý bằng AI' }));
     fireEvent.change(await screen.findByLabelText(/Mô tả ngắn về sản phẩm/), { target: { value: 'áo thun' } });
     fireEvent.click(screen.getByRole('button', { name: 'Tạo gợi ý' }));
     await screen.findByLabelText('Gợi ý của AI');
-    expect(suggestProduct).toHaveBeenCalledWith({ hint: 'áo thun', category: 'Áo', master_sku: 'MY-TEE' }, expect.any(AbortSignal));
+    expect(suggestProduct).toHaveBeenCalledWith({ hint: 'áo thun', category: 'Áo', master_sku: 'AO-THUN-DEN' }, expect.any(AbortSignal));
   });
 });

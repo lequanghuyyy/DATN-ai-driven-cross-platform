@@ -36,6 +36,20 @@ export function fmtForecast(value: number): string {
   return (Math.abs(value) < 1 ? fractionalUnits : largerUnits).format(value);
 }
 
+/** A forecast in the words a seller uses: nobody sells 4,29 shirts. */
+export function aboutUnits(value: number): string {
+  if (!Number.isFinite(value)) return '—';
+  if (value <= 0) return '0 cái';
+  return value < 0.5 ? 'chưa tới 1 cái' : `khoảng ${fmt0(value)} cái`;
+}
+
+/** The same rounding for a tight column: "15", "<1", "0". */
+export function shortUnits(value: number): string {
+  if (!Number.isFinite(value)) return '—';
+  if (value <= 0) return '0';
+  return value < 0.5 ? '<1' : fmt0(value);
+}
+
 /** A rounded axis top and its ticks: 0, step, 2·step … ≥ max. Small unit counts get whole-number steps where possible. */
 export function axisTicks(max: number, count = 4): { top: number; ticks: number[] } {
   if (!(max > 0)) return { top: 1, ticks: [0, 1] };

@@ -145,19 +145,18 @@ describe('SkuForecast24h', () => {
     render(<SkuForecast24h />);
     const chart = await screen.findByRole('list', { name: 'Dự báo từng sản phẩm' });
     const tiny = within(chart).getByRole('button', { name: 'HM: AI dự báo 0,0044 cái, bán thật 0' });
-    expect(tiny).toHaveTextContent('0,0044');
+    // The row shows a figure a seller can use; the exact one stays in its name, the tooltip and the table.
+    expect(tiny).toHaveTextContent('<1');
     expect(within(chart).getByRole('button', { name: 'ZERO: AI dự báo 0 cái' })).toBeVisible();
     expect(within(chart).getByRole('button', { name: 'NEW: chưa đủ dữ liệu' })).toBeVisible();
-    expect(screen.getByLabelText('Tóm tắt ngày bán')).toHaveTextContent('0,0044 cái');
     expect(screen.getByLabelText('Độ chính xác kỳ này')).toHaveTextContent('AI dự báo tổng 0,0044 cái, bán thật 0 cái');
-    expect(screen.getByText(/Số lẻ là mức bán trung bình dự kiến/)).toBeVisible();
     fireEvent.focus(tiny);
     expect(chart.parentElement).toHaveTextContent('0,0044 cái');
     const days = await screen.findByRole('list', { name: 'Số bán theo ngày của HM' });
     const last = within(days).getAllByRole('listitem').at(-1)!;
     expect(last).toHaveAccessibleName(/AI dự báo 0,0044$/);
     fireEvent.focus(last);
-    expect(within(screen.getByLabelText('Lịch sử bán của HM')).getAllByText('0,0044 cái')).toHaveLength(2);
+    expect(within(screen.getByLabelText('Lịch sử bán của HM')).getAllByText('0,0044 cái')).toHaveLength(1);
     showTable();
     const table = screen.getByRole('table');
     expect(within(table).getByRole('button', { name: 'Xem lịch sử HM' }).closest('tr')).toHaveTextContent('Dự báo 0,0044 cái');
@@ -173,7 +172,7 @@ describe('SkuForecast24h', () => {
     expect(within(chart).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual([
       'B: AI dự báo 0,0952 cái', 'A: AI dự báo 0,0752 cái', 'C: AI dự báo < 0,0001 cái',
     ]);
-    expect(screen.getByLabelText('Tóm tắt ngày bán')).toHaveTextContent('0,1703 cái');
+    expect(screen.getByLabelText('Tóm tắt ngày bán')).toHaveTextContent('0 cái');
   });
 
   it('clears stale history on filtering, including an empty list and a late response', async () => {
@@ -196,7 +195,7 @@ describe('SkuForecast24h', () => {
     showTable();
     expect(screen.getByRole('button', { name: 'Xem lịch sử AI-DEMO' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.change(search, { target: { value: 'absent' } });
-    expect(screen.getByText('Không tìm thấy SKU phù hợp.')).toBeVisible();
+    expect(screen.getByText('Không tìm thấy sản phẩm phù hợp.')).toBeVisible();
     expect(screen.queryByRole('region', { name: /Lịch sử bán của/ })).toBeNull();
     expect(onContextChange).toHaveBeenLastCalledWith({ date });
     fireEvent.change(search, { target: { value: 'TT-1' } });
@@ -290,7 +289,7 @@ describe('SkuForecast24h', () => {
     getAiSkuForecasts.mockResolvedValue(period({ current: false, next_date: '2026-12-15', items: [lgbm('A', 4, 6, 5), lgbm('B', 2, 1, 2)] }));
     render(<SkuForecast24h />);
     const tiles = await screen.findByRole('group', { name: 'Tóm tắt ngày bán' });
-    expect(tiles).toHaveTextContent('Mô hình học máy (LightGBM)');
+    expect(screen.getByText(/Số chính của ngày này tính bằng/)).toHaveTextContent('Mô hình học máy (LightGBM)');
     // LightGBM misses by (1 + 0) / 2 = 0.5; the 7-day mean by (1 + 1) / 2 = 1. Poisson's figure (9) is not the one compared.
     expect(tiles).toHaveTextContent('0,5 cái');
     expect(tiles).toHaveTextContent('cách kia lệch 1');

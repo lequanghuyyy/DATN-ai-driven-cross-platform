@@ -1,22 +1,36 @@
+import { Button } from '../../../components/ui/Button';
 import { Tabs, type TabItem } from '../../../components/ui/Tabs';
 
-export type AISectionTab = 'recommendations' | 'listing-review' | 'stock-mode' | 'allocation' | 'sync-health' | 'models';
+export type AISectionTab = 'today' | 'recommendations' | 'listing-review' | 'stock-mode' | 'allocation' | 'sync-health' | 'models';
+type MainTab = 'today' | 'recommendations' | 'models';
 
-const tabs: TabItem<AISectionTab>[] = [
-  { value: 'recommendations', label: <span className="flex items-center gap-1.5"><span className="material-symbols-outlined text-base" aria-hidden="true">insights</span>Dự báo</span> },
-  { value: 'listing-review', label: <span className="flex items-center gap-1.5"><span className="material-symbols-outlined text-base" aria-hidden="true">compare_arrows</span>Đối chiếu sản phẩm</span> },
-  { value: 'stock-mode', label: <span className="flex items-center gap-1.5"><span className="material-symbols-outlined text-base" aria-hidden="true">layers</span>Tồn chung / chia riêng</span> },
-  { value: 'allocation', label: <span className="flex items-center gap-1.5"><span className="material-symbols-outlined text-base" aria-hidden="true">swap_horiz</span>Chia hàng giữa kênh</span> },
-  { value: 'sync-health', label: <span className="flex items-center gap-1.5"><span className="material-symbols-outlined text-base" aria-hidden="true">monitor_heart</span>Theo dõi đồng bộ</span> },
-  { value: 'models', label: <span className="flex items-center gap-1.5"><span className="material-symbols-outlined text-base" aria-hidden="true">tune</span>Cài đặt AI</span> },
+const tabs: TabItem<MainTab>[] = [
+  { value: 'today', label: 'Hôm nay' },
+  { value: 'recommendations', label: 'Dự báo' },
+  { value: 'models', label: 'Cài đặt' },
+];
+
+/** Screens a seller opens now and then. They keep their own links, but not a tab each. */
+export const aiTools: { section: Exclude<AISectionTab, MainTab>; icon: string; title: string; text: string }[] = [
+  { section: 'stock-mode', icon: 'list_alt', title: 'Cách bán của từng sản phẩm', text: 'Xem, lọc và duyệt nhiều sản phẩm một lúc.' },
+  { section: 'allocation', icon: 'swap_horiz', title: 'Chia hàng giữa các kênh', text: 'Chọn một sản phẩm, xem mỗi kênh nên giữ bao nhiêu.' },
+  { section: 'listing-review', icon: 'compare_arrows', title: 'Đối chiếu sản phẩm', text: 'Ghép sản phẩm trùng nhau giữa các kênh.' },
+  { section: 'sync-health', icon: 'monitor_heart', title: 'Theo dõi đồng bộ', text: 'Kênh nào đang cập nhật tồn chậm hoặc lỗi.' },
 ];
 
 export function aiSectionFromSearch(search: string): AISectionTab {
   const section = new URLSearchParams(search).get('section');
   if (section === 'failures') return 'models';
-  return tabs.find(tab => tab.value === section)?.value ?? 'recommendations';
+  return tabs.find((tab) => tab.value === section)?.value ?? aiTools.find((tool) => tool.section === section)?.section ?? 'today';
 }
 
 export function AISectionTabs({ value, onChange }: { value: AISectionTab; onChange: (value: AISectionTab) => void }) {
-  return <Tabs items={tabs} value={value} onValueChange={onChange} ariaLabel="Các phần của Trợ lý AI" className="w-fit max-w-full" />;
+  if (!tabs.some((tab) => tab.value === value)) {
+    return (
+      <Button variant="ghost" size="sm" className="-ml-3 self-start" onClick={() => onChange('today')}>
+        <span className="material-symbols-outlined text-lg" aria-hidden="true">arrow_back</span>Hôm nay
+      </Button>
+    );
+  }
+  return <Tabs items={tabs} value={value as MainTab} onValueChange={onChange} ariaLabel="Các phần của Trợ lý AI" className="w-fit max-w-full" />;
 }
