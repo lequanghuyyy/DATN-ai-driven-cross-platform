@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { clsx as cn } from 'clsx';
-import { ProductThumbnail } from '../../../components/common/ProductThumbnail';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { Button } from '../../../components/ui/Button';
 import { ApiRequestError, presentApiError } from '../../../core/api-error';
@@ -9,14 +8,12 @@ import {
   type AiStockMode, type AiStockModeItem, type AiStockModeReport,
 } from '../../../api/ai';
 import { BarRows } from '../charts/BarRows';
-import { aboutUnits, fmt0, fmt1, fmtForecast, pct, viz } from '../charts/ChartKit';
+import { fmt0, fmt1, fmtForecast, pct, viz } from '../charts/ChartKit';
 import { useSkuPagination } from './useSkuPagination';
-import { variantText } from '../../products/product.colors';
-import { useVariantCatalog } from '../useVariantCatalog';
 import { usePeriodReport, type SkuContext, type SkuNavigation } from '../usePeriodReport';
 import { ChannelPreview, StockModeReview, modeLabel, periodText, type Review } from './StockModeReview';
 import { channelCodeLabel } from '../../inventory/allocation.presentation';
-import { hasPreview, isResplit, modeSetting, needsChange } from './stockMode.rules';
+import { StockOverview, hasPreview, isResplit, modeSetting, needsChange } from './StockOverview';
 
 const zone = 'Asia/Ho_Chi_Minh';
 const clock = (iso: string) => new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso));
@@ -47,7 +44,7 @@ const applyErrors: Record<string, string> = {
   paused: 'Kế hoạch đã tạm dừng. Kiểm tra phần Phân bổ trước khi duyệt lại.',
   failed: 'Đồng bộ thất bại. Kiểm tra lỗi từng kênh trong phần Phân bổ rồi tính lại.',
 };
-export function applyError(code?: string) {
+function applyError(code?: string) {
   if (code && applyErrors[code]) return applyErrors[code];
   if (code === 'blocked') return applyErrors.plan_blocked!;
   if (code && (code.toUpperCase().startsWith('STOCK_MODE_') || code === 'VALIDATION_ERROR')) {
@@ -91,7 +88,7 @@ function shortReason(item: AiStockModeItem): string {
 /** The whole reason in one or two plain sentences, built only from the figures the rule used. */
 export function reasonSentence(item: AiStockModeItem): string {
   const stock = `${fmt0(item.stock)} cái`;
-  const expected = item.expected !== null && item.expected !== undefined ? aboutUnits(item.expected) : null;
+  const expected = item.expected !== null && item.expected !== undefined ? `${fmtForecast(item.expected)} cái` : null;
   if (item.reason === 'cost_rule' && !expected) return 'Chưa có số dự báo. Hãy tính lại trước khi duyệt.';
   switch (item.reason) {
     case 'cost_rule': {
@@ -101,14 +98,14 @@ export function reasonSentence(item: AiStockModeItem): string {
           const parts = partsChange(item);
           if (item.status === 'in_effect') return `Đã chia lại phần từng kênh theo dự báo (${parts}).`;
           if (item.status === 'applying') return `Đang chia lại phần từng kênh theo dự báo (${parts}).`;
-          return `Dự báo bán ${expected} trong 24 giờ. Chia lại ${stock} theo sức bán từng kênh (${parts}) để kênh bán chạy ít bị hết phần sớm.`;
+          return `Dự báo bán khoảng ${expected} trong 24 giờ. Chia lại ${stock} theo sức bán từng kênh (${parts}) để kênh bán chạy ít bị hết phần sớm.`;
         }
-        return `Chỉ còn ${stock} mà dự báo bán ${expected} trong 24 giờ. Khả năng bán hết là ${sellOut}. Một đơn mất khoảng ${delayText(item.delay_seconds)} mới tới được các kênh khác, nên hai kênh dễ cùng bán cái cuối. Chia riêng để giảm rủi ro bán trùng.`;
+        return `Chỉ còn ${stock} mà dự báo bán khoảng ${expected} trong 24 giờ. Khả năng bán hết là ${sellOut}. Một đơn mất khoảng ${delayText(item.delay_seconds)} mới tới được các kênh khác, nên hai kênh dễ cùng bán cái cuối. Chia riêng để giảm rủi ro bán trùng.`;
       }
       if ((item.sell_out_chance ?? 0) < 0.05) {
-        return `Còn ${stock}, dự báo bán ${expected} trong 24 giờ. Khả năng bán hết là ${sellOut}, nên rủi ro bán trùng thấp. Để chung thì kênh nào cũng bán được đến cái cuối.`;
+        return `Còn ${stock}, dự báo bán khoảng ${expected} trong 24 giờ. Khả năng bán hết là ${sellOut}, nên rủi ro bán trùng thấp. Để chung thì kênh nào cũng bán được đến cái cuối.`;
       }
-      return `Còn ${stock}, dự báo bán ${expected} trong 24 giờ (khả năng bán hết ${sellOut}). Nếu chia riêng, kênh bán chạy sẽ hết phần sớm và mất ${aboutUnits(item.expected_lost ?? 0)}. Rủi ro bán trùng khi để chung nhỏ hơn thế.`;
+      return `Còn ${stock}, dự báo bán khoảng ${expected} trong 24 giờ (khả năng bán hết ${sellOut}). Nếu chia riêng, kênh bán chạy sẽ hết phần sớm và mất khoảng ${fmtForecast(item.expected_lost ?? 0)} cái. Rủi ro bán trùng khi để chung nhỏ hơn thế.`;
     }
     case 'test_channels':
       return 'SKU có kênh thử. Giữ nguyên vì chưa thể xác minh nhu cầu thực trên tất cả các kênh.';
@@ -184,9 +181,9 @@ const filters: { key: Filter; label: string; matches: (item: AiStockModeItem) =>
   { key: 'failed', label: 'Chưa đổi được', matches: (item) => item.status === 'failed' },
 ];
 const maxBatch = 200;
-export const canApprove = (item: AiStockModeItem) =>
+const available = (item: AiStockModeItem) =>
   needsChange(item) && item.expected != null && Number.isFinite(item.expected) && item.plan_status !== 'completed' && !!item.id && !!item.updated_at && hasPreview(item);
-export const isRunning = (report: AiStockModeReport) =>
+const active = (report: AiStockModeReport) =>
   report.current && Date.now() < Date.parse(report.period_end) && report.setting.selected !== 'off';
 const priority = (item: AiStockModeItem) =>
   item.status === 'failed' ? 0 : needsChange(item) ? 1 : item.status === 'applying' ? 2 : item.reason !== 'cost_rule' ? 3 : 4;
@@ -202,7 +199,6 @@ export function StockModePanel({ canApply = false, onOpenSettings, initial, onCo
   const [busy, setBusy] = useState<'apply' | 'refresh' | null>(null);
   const locked = useRef(false);
   const { data, checking, error, reload, loading } = usePeriodReport(getAiStockModes, date, !!busy);
-  const catalog = useVariantCatalog();
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
@@ -217,7 +213,7 @@ export function StockModePanel({ canApply = false, onOpenSettings, initial, onCo
   const focus = useRef<HTMLTableRowElement>(null);
   const message = useRef<HTMLDivElement>(null);
   const hasReport = !!data;
-  const editable = !!data && canApply && isRunning(data) && !busy && (!date || date === data.date);
+  const editable = !!data && canApply && active(data) && !busy && (!date || date === data.date);
   const mayApply = editable && data.setting.can_apply;
   const disabled = !!busy || checking || loading;
   const selected = mayApply && selection?.report === data ? selection.items : [];
@@ -265,14 +261,14 @@ export function StockModePanel({ canApply = false, onOpenSettings, initial, onCo
 
   async function act(action: 'refresh' | 'apply') {
     if (locked.current || disabled || !editable || !data) return;
-    if (!isRunning(data)) {
+    if (!active(data)) {
       clearSelection();
       setNotice('Kỳ bán đã kết thúc. Hãy kiểm tra gợi ý của kỳ mới.');
       reload();
       return;
     }
     if (action === 'apply' && (!mayApply || review?.report !== data || !review.items.length ||
-        review.items.length > maxBatch || !review.items.every(canApprove))) return;
+        review.items.length > maxBatch || !review.items.every(available))) return;
     locked.current = true;
     setBusy(action);
     setIssues([]);
@@ -326,16 +322,15 @@ export function StockModePanel({ canApply = false, onOpenSettings, initial, onCo
     setPage(next);
     setReview(null);
   });
-  const unselected = shown.filter((item) => canApprove(item) && !selectedIds.has(item.variant_id));
+  const unselected = shown.filter((item) => available(item) && !selectedIds.has(item.variant_id));
   const off = data?.setting.selected === 'off';
-  const pendingCount = items.filter(needsChange).length;
 
   return (
     <section aria-label="Tồn chung hay chia riêng" className="flex min-w-0 flex-col gap-4 font-body text-body-sm text-on-surface">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="font-display text-xl font-bold">{off ? 'Gợi ý đang tắt' : pendingCount ? `${fmt0(pendingCount)} sản phẩm nên đổi` : data ? 'Chưa có sản phẩm cần đổi' : 'Cách bán của từng sản phẩm'}</h2>
+            <h2 className="font-display text-xl font-bold">Tồn chung hay chia riêng</h2>
             {data?.current ? <StatusBadge tone="success">Đang diễn ra</StatusBadge> : null}
           </div>
           {data ? <p className="mt-1 text-on-surface-variant">{periodText(data)}</p> : null}
@@ -357,6 +352,7 @@ export function StockModePanel({ canApply = false, onOpenSettings, initial, onCo
       </div>
       {data && !busy ? (
         <>
+          <StockOverview report={data} />
           <div aria-label="Cài đặt đang dùng" className="flex flex-wrap items-center gap-x-4 gap-y-1 text-on-surface-variant">
             <strong>{modeSetting[data.setting.selected]}</strong>
             {!off ? <span>Đơn về hệ thống sau khoảng <strong>{delayText(data.setting.delay_seconds)}</strong></span> : null}
@@ -383,7 +379,7 @@ export function StockModePanel({ canApply = false, onOpenSettings, initial, onCo
                 <div className="grid gap-3 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="font-display text-lg font-semibold">Danh sách sản phẩm</h3>
-                    <span className="text-caption tabular-nums text-on-surface-variant">{fmt0(filtered.length)} / {fmt0(items.length)} sản phẩm</span>
+                    <span className="text-caption tabular-nums text-on-surface-variant">{fmt0(filtered.length)} / {fmt0(items.length)} SKU</span>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <input type="search" aria-label="Tìm SKU hoặc tên sản phẩm" placeholder="Tìm SKU hoặc tên sản phẩm" value={query}
@@ -401,21 +397,22 @@ export function StockModePanel({ canApply = false, onOpenSettings, initial, onCo
                       })}
                     </div>
                   </div>
+                  {picker}
                   {mayApply && (unselected.length > 0 || selected.length > 0) ? (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-control bg-surface-container-low p-2">
                       {unselected.length > 0 && (
                         <Button size="sm" variant="ghost" disabled={disabled || selected.length + unselected.length > maxBatch}
                           onClick={() => choose([...selected, ...unselected])}>
-                          {selected.length ? `Chọn thêm ${unselected.length} sản phẩm trang này` : `Chọn ${unselected.length} sản phẩm nên đổi`}
+                          {selected.length ? `Chọn thêm ${unselected.length} SKU trang này` : `Chọn ${unselected.length} SKU đang hiện`}
                         </Button>
                       )}
                       {selected.length > 0 && (
                         <div className="ml-auto flex flex-wrap items-center gap-2">
                           <Button size="sm" variant="ghost" disabled={disabled} onClick={() => choose([])}>Bỏ chọn tất cả</Button>
-                          <Button size="sm" disabled={disabled} onClick={() => setReview(selection)}>Áp dụng {selected.length} sản phẩm</Button>
+                          <Button size="sm" disabled={disabled} onClick={() => setReview(selection)}>Duyệt {selected.length} SKU</Button>
                         </div>
                       )}
-                      {filtered.length > maxBatch ? <span className="text-caption text-on-surface-variant">Tối đa 200 sản phẩm mỗi lần</span> : null}
+                      {filtered.length > maxBatch ? <span className="text-caption text-on-surface-variant">Tối đa 200 SKU mỗi lần</span> : null}
                     </div>
                   ) : null}
                 </div>
@@ -433,7 +430,7 @@ export function StockModePanel({ canApply = false, onOpenSettings, initial, onCo
                         const id = item.variant_id;
                         const expanded = open.has(id);
                         const checked = selectedIds.has(id);
-                        const canSelect = mayApply && canApprove(item);
+                        const canSelect = mayApply && available(item);
                         const context = { date: data.date, variantId: id, sku: item.sku };
                         return (
                           <tr key={id} ref={pinned?.variantId === id ? focus : undefined}
@@ -447,11 +444,10 @@ export function StockModePanel({ canApply = false, onOpenSettings, initial, onCo
                                     onChange={() => choose(checked ? selected.filter((row) => row !== item) : [...selected, item])} />
                                 </label>
                               ) : null}
-                              <ProductThumbnail productId={catalog.get(id)?.productId} mediaId={catalog.get(id)?.mediaId} category={catalog.get(id)?.category} className="size-11" />
                               <div className="min-w-0">
                                 {item.product_name ? <p className="font-semibold">{item.product_name}</p> : null}
-                                <p className="font-mono text-caption">{item.sku}{variantText(item.color, item.size) ? <span className="font-body"> · {variantText(item.color, item.size)}</span> : null}</p>
-                                <p className="mt-1 text-caption text-on-surface-variant">Còn {fmt0(item.stock)} cái{item.expected == null ? '' : `, dự báo bán ${aboutUnits(item.expected)}`}</p>
+                                <p className="font-mono text-caption">{[item.sku, item.color, item.size].filter(Boolean).join(' · ')}</p>
+                                <p className="mt-1 text-caption text-on-surface-variant">Còn bán {fmt0(item.stock)} cái · Dự báo 24 giờ {item.expected == null ? '—' : `${fmtForecast(item.expected)} cái`}</p>
                               </div>
                             </td>
                             <td>
@@ -461,11 +457,12 @@ export function StockModePanel({ canApply = false, onOpenSettings, initial, onCo
                                   : item.reason === 'cost_rule' ? <ModeChip mode={item.recommended_mode} strong={item.current_mode !== item.recommended_mode} /> : <span>Giữ nguyên</span>}
                               </div>
                               <p className="mt-1 text-caption text-on-surface-variant">{shortReason(item)}</p>
+                              {item.catch_up ? <p className="mt-1 text-caption font-semibold text-channel-accent-ink">Tính muộn · Không tự áp dụng</p> : null}
                             </td>
                             <td>
                               {reviewed.has(id) ? <p className="mb-1 text-caption font-semibold text-channel-accent-ink">Vừa duyệt</p> : null}
                               <RowStatus item={item} />
-                              {needsChange(item) && !canApprove(item) ? <p className="text-caption text-error">Cần tính lại để kiểm tra số lượng trước khi duyệt.</p> : null}
+                              {needsChange(item) && !available(item) ? <p className="text-caption text-error">Cần tính lại để kiểm tra số lượng trước khi duyệt.</p> : null}
                             </td>
                             <td className="flex flex-wrap items-center gap-1">
                               <Button size="sm" variant="ghost" aria-expanded={expanded} aria-label={`Vì sao ${item.sku}?`}
@@ -477,7 +474,7 @@ export function StockModePanel({ canApply = false, onOpenSettings, initial, onCo
                                 }}>{expanded ? 'Ẩn chi tiết' : 'Vì sao?'}</Button>
                               {canSelect && selected.length === 0 ? (
                                 <Button size="sm" variant="secondary" disabled={disabled} aria-label={`Duyệt riêng ${item.sku}`}
-                                  onClick={() => setReview({ report: data, items: [item] })}>{item.status === 'failed' ? 'Thử lại' : 'Áp dụng'}</Button>
+                                  onClick={() => setReview({ report: data, items: [item] })}>{item.status === 'failed' ? 'Duyệt lại' : 'Duyệt SKU'}</Button>
                               ) : null}
                             </td>
                             {expanded ? (
@@ -493,7 +490,7 @@ export function StockModePanel({ canApply = false, onOpenSettings, initial, onCo
                     </tbody>
                   </table>
                 </div>
-                {pages && <div className="grid gap-3 border-t border-outline-variant p-4">{picker}{pages}</div>}
+                {pages && <div className="border-t border-outline-variant p-4">{pages}</div>}
               </section>
               {mayApply && review?.report === data ? (
                 <StockModeReview review={review} checking={checking} cancel={() => setReview(null)} submit={() => void act('apply')} />
@@ -557,7 +554,7 @@ function RowStatus({ item }: { item: AiStockModeItem }) {
 }
 
 /** Everything the rule read for one product: the two costs it compared, each channel's part, and where the inputs came from. */
-export function Detail({ item }: { item: AiStockModeItem }) {
+function Detail({ item }: { item: AiStockModeItem }) {
   const ruled = item.reason === 'cost_rule' && item.expected_oversold !== null && item.expected_oversold !== undefined
     && item.expected_lost !== null && item.expected_lost !== undefined;
   const sharedCost = ruled ? item.coefficient * (item.expected_oversold as number) : 0;
@@ -589,7 +586,6 @@ export function Detail({ item }: { item: AiStockModeItem }) {
         </div>
       </div>
       <p className="font-body text-caption text-graphite">
-        {item.expected != null ? <>Số dự báo chưa làm tròn: {fmtForecast(item.expected)} cái. </> : null}
         {item.forecast_source ? <>Dự báo từ {sourceLabel[item.forecast_source] ?? item.forecast_source}. </> : null}
         {item.fallback_reason ? 'Đây là dự báo dự phòng do phương pháp đã chọn không khả dụng. ' : ''}
         Độ trễ {delayText(item.delay_seconds)} gồm thời gian nhận đơn {delayText(item.order_delay_seconds)}

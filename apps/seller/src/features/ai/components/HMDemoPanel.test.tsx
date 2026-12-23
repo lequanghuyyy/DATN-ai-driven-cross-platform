@@ -17,17 +17,17 @@ it('keeps the SKU and version and requires a separate stock approval', async () 
   runScenario.mockResolvedValue(result);
   render(<HMDemoPanel selected="v2" onResult={onResult} />);
   expect(demoCatalog).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: 'Thử ngay' }));
-  const channels = await screen.findByLabelText('Số kênh đang bán') as HTMLSelectElement;
+  fireEvent.click(screen.getByText('Mô phỏng H&M'));
+  const channels = await screen.findByLabelText('Kênh mô phỏng') as HTMLSelectElement;
   expect(channels.disabled).toBe(true);
-  fireEvent.change(screen.getByLabelText('Còn lại trong kho'), { target: { value: '21' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Xem AI gợi ý' }));
+  fireEvent.change(screen.getByLabelText('Tồn kho demo'), { target: { value: '21' } });
+  fireEvent.click(screen.getByText('Cập nhật kho demo và dự báo'));
   await waitFor(() => expect(onResult).toHaveBeenCalledWith(result, 'HM-2'));
   expect(runScenario).toHaveBeenCalledWith({
     variant_id: 'v2', previous_batch: 'old', version: 7, from: catalog.earliest, period: catalog.period,
-    channels: 2, share_a: 60, stock: 21, daily: 3, flash: 1, delay: 300,
+    channels: 2, share_a: 60, stock: 21, daily: 3, flash: 1, delay: 120,
   });
-  expect(screen.getByText(/khi hai kênh nhận xong/)).toBeTruthy();
+  expect(screen.getByText(/Chờ hai kênh/)).toBeTruthy();
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
@@ -35,12 +35,12 @@ it('resets edited values when switching SKU and reloads after a rejected run', a
   demoCatalog.mockResolvedValue(catalog);
   runScenario.mockRejectedValue(new Error('conflict'));
   render(<HMDemoPanel onResult={vi.fn()} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Thử ngay' }));
-  expect(await screen.findByLabelText('Còn lại trong kho')).toBeTruthy();
-  fireEvent.change(screen.getByLabelText('Còn lại trong kho'), { target: { value: '99' } });
-  fireEvent.change(screen.getByLabelText('Sản phẩm'), { target: { value: 'v2' } });
-  expect((screen.getByLabelText('Còn lại trong kho') as HTMLInputElement).value).toBe('8');
-  fireEvent.click(screen.getByRole('button', { name: 'Xem AI gợi ý' }));
+  fireEvent.click(screen.getByText('Mô phỏng H&M'));
+  expect(await screen.findByText(/Thiếu ảnh đúng màu/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Tồn kho demo'), { target: { value: '99' } });
+  fireEvent.change(screen.getByLabelText(/Sản phẩm ·/), { target: { value: 'v2' } });
+  expect((screen.getByLabelText('Tồn kho demo') as HTMLInputElement).value).toBe('8');
+  fireEvent.click(screen.getByText('Cập nhật kho demo và dự báo'));
   fireEvent.click(await screen.findByText('Tải lại danh mục'));
   await waitFor(() => expect(demoCatalog).toHaveBeenCalledTimes(2));
   expect(runScenario).toHaveBeenCalledTimes(1);

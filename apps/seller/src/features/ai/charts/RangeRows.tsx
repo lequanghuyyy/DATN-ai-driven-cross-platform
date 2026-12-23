@@ -1,14 +1,10 @@
 import type { ReactNode } from 'react';
 import { clsx as cn } from 'clsx';
-import { TipBox, TipRow, TipTitle, axisTicks, fmtForecast, shortUnits, useChartTip, viz } from './ChartKit';
+import { TipBox, TipRow, TipTitle, axisTicks, fmtForecast, useChartTip, viz } from './ChartKit';
 
 export type RangeRow = {
   key: string;
   label: string;
-  /** The name a seller knows the product by; the label stays in the tooltip and for screen readers. */
-  name?: string | undefined;
-  detail?: string | undefined;
-  media?: ReactNode;
   /** What the AI expects; absent for a row it could not forecast. */
   expected?: number;
   low?: number;
@@ -34,7 +30,7 @@ export function RangeRows({ rows, unit, selected, onSelect, ariaLabel }: { rows:
 
   const tipFor = (r: RangeRow) => (
     <>
-      <TipTitle>{r.name ? `${r.name} · ${r.label}` : r.label}</TipTitle>
+      <TipTitle>{r.label}</TipTitle>
       {r.expected !== undefined ? <TipRow color={viz.forecast} value={`${fmtForecast(r.expected)} ${unit}`} label="AI dự báo" /> : <TipRow value={r.missing ?? '—'} label="" />}
       {r.low !== undefined && r.high !== undefined ? <TipRow color={viz.forecastBand} value={`${fmtForecast(r.low)}–${fmtForecast(r.high)}`} label="khoảng thường gặp" /> : null}
       {r.actual !== undefined ? <TipRow color={viz.actual} value={`${fmtForecast(r.actual)} ${unit}`} label="bán thật" /> : null}
@@ -50,15 +46,7 @@ export function RangeRows({ rows, unit, selected, onSelect, ariaLabel }: { rows:
           const summary = `${r.label}: ${r.expected !== undefined ? `AI dự báo ${fmtForecast(r.expected)} ${unit}` : r.missing ?? 'không có dự báo'}${r.actual !== undefined ? `, bán thật ${fmtForecast(r.actual)}` : ''}`;
           const body = (
             <>
-              {r.name ? (
-                <span className="flex min-w-0 items-center gap-3 text-left font-body">
-                  {r.media}
-                  <span className="min-w-0">
-                    <span className={cn('block truncate text-body-sm text-on-surface', active ? 'font-semibold' : '')}>{r.name}</span>
-                    {r.detail ? <span className="block truncate text-caption text-graphite">{r.detail}</span> : null}
-                  </span>
-                </span>
-              ) : <span className={cn('truncate text-left font-mono text-caption', active ? 'font-bold text-on-surface' : 'text-on-surface-variant')}>{r.label}</span>}
+              <span className={cn('truncate text-left font-mono text-caption', active ? 'font-bold text-on-surface' : 'text-on-surface-variant')}>{r.label}</span>
               <span className="relative col-span-2 row-start-2 h-7 sm:col-span-1 sm:row-start-auto">
                 {ticks.map((t) => <span key={t} aria-hidden="true" className="absolute inset-y-0 w-px" style={{ left: at(t), background: viz.grid }} />)}
                 {r.low !== undefined && r.high !== undefined ? (
@@ -72,11 +60,11 @@ export function RangeRows({ rows, unit, selected, onSelect, ariaLabel }: { rows:
                 ) : null}
               </span>
               <span className={cn('text-right font-body text-body-sm tabular-nums', r.expected !== undefined ? 'font-semibold text-on-surface' : 'text-caption text-graphite')}>
-                {r.expected !== undefined ? shortUnits(r.expected) : r.missing ?? '—'}
+                {r.expected !== undefined ? fmtForecast(r.expected) : r.missing ?? '—'}
               </span>
             </>
           );
-          const cls = cn('grid w-full grid-cols-[minmax(0,1fr)_auto] items-center sm:grid-cols-[minmax(8rem,14rem)_minmax(0,1fr)_3.5rem] gap-x-3 gap-y-0 rounded-md px-2 py-1', active ? 'bg-surface-container-low' : '', onSelect ? 'hover:bg-surface-container-low focus-visible:bg-surface-container-low' : '');
+          const cls = cn('grid w-full grid-cols-[minmax(0,1fr)_auto] items-center sm:grid-cols-[minmax(6.5rem,10rem)_minmax(0,1fr)_5rem] gap-3 rounded-md px-2', active ? 'bg-surface-container-low' : '', onSelect ? 'hover:bg-surface-container-low focus-visible:bg-surface-container-low' : '');
           return (
             <li key={r.key}>
               {onSelect ? (
@@ -91,7 +79,7 @@ export function RangeRows({ rows, unit, selected, onSelect, ariaLabel }: { rows:
           );
         })}
       </ul>
-      <div aria-hidden="true" className="grid grid-cols-[minmax(0,1fr)] gap-3 px-2 pt-1 sm:grid-cols-[minmax(8rem,14rem)_minmax(0,1fr)_3.5rem]">
+      <div aria-hidden="true" className="grid grid-cols-[minmax(0,1fr)] gap-3 px-2 pt-1 sm:grid-cols-[minmax(6.5rem,10rem)_minmax(0,1fr)_5rem]">
         <span className="hidden sm:block" />
         <span className="relative h-4 border-t" style={{ borderColor: viz.axis }}>
           {ticks.map((t, i) => (

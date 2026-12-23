@@ -1,15 +1,24 @@
-import { PageTitle } from '../../../components/common/PageTitle';
-import type { AISectionTab } from './AISectionTabs';
-
-const headings: Partial<Record<AISectionTab, { title: string; description: string }>> = {
-  'stock-mode': { title: 'Cách bán của từng sản phẩm', description: 'Tồn chung: mọi kênh cùng bán từ một số hàng. Chia riêng: mỗi kênh có phần của mình.' },
-  allocation: { title: 'Chia hàng giữa các kênh', description: 'Chọn một sản phẩm để xem mỗi kênh nên giữ bao nhiêu. Xem gợi ý không làm thay đổi tồn kho.' },
-  'listing-review': { title: 'Đối chiếu sản phẩm', description: 'Ghép sản phẩm giống nhau giữa các kênh về một danh mục. Bạn xác nhận trước khi nhập sản phẩm.' },
-  'sync-health': { title: 'Theo dõi đồng bộ', description: 'Kênh nào đang nhận số tồn chậm hoặc báo lỗi.' },
-};
-
-/** The rule that frames every AI screen is said here once: the AI advises, and acts alone only when an administrator allows it. */
-export function AIHeader({ section }: { section: AISectionTab }) {
-  const heading = headings[section] ?? { title: 'Trợ lý AI', description: 'AI dự báo số bán và gợi ý cách bán trên từng kênh. AI chỉ tự áp dụng khi bạn bật.' };
-  return <PageTitle title={heading.title} description={heading.description} />;
+/**
+ * One compact header for every AI tab. The rule that frames the whole screen is said here once, so no tab needs to repeat
+ * it in a box of its own: the AI advises, and the one thing it may do by itself (put a product in its recommended stock
+ * mode each morning) happens only after an administrator switches that on.
+ */
+export function AIHeader({ catalog = false }: { catalog?: boolean }) {
+  return (
+    <header className="flex flex-col gap-4 rounded-card border border-outline-variant bg-channel-paper px-5 py-5 sm:px-6 lg:flex-row lg:items-end lg:justify-between">
+      <div className="min-w-0">
+        <p className="mb-1 font-body text-caption font-bold uppercase tracking-[0.14em] text-channel-accent">Hỗ trợ ra quyết định</p>
+        <h1 className="font-display text-2xl font-bold tracking-tight text-on-surface sm:text-3xl">Trợ lý AI</h1>
+        <p className="mt-2 max-w-2xl font-body text-body-sm leading-6 text-on-surface-variant">
+          {catalog
+            ? 'Tập hợp sản phẩm từ các kênh bán về một danh mục. Xem gợi ý đối chiếu và xác nhận sản phẩm trước khi nhập vào OctoFlow.'
+            : 'Dự báo bán hàng, gợi ý dùng tồn chung hay chia riêng cho từng sản phẩm, phân bổ hàng giữa các kênh và theo dõi đồng bộ tồn kho.'}
+        </p>
+      </div>
+      <p className="flex shrink-0 items-center gap-2 self-start rounded-full bg-carbon px-3 py-1.5 font-body text-caption font-semibold text-pure-white lg:self-auto">
+        <span className="material-symbols-outlined text-base" aria-hidden="true">verified_user</span>
+        {catalog ? 'Bạn xác nhận trước khi nhập sản phẩm' : 'AI chỉ gợi ý, chỉ tự áp dụng khi bạn bật'}
+      </p>
+    </header>
+  );
 }

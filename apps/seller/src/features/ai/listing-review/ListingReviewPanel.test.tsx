@@ -624,8 +624,8 @@ describe('AI03-16 isolated review UI', () => {
     fireEvent.keyDown(screen.getByRole('tab', { name: 'Dự báo' }), {
       key: 'ArrowRight',
     });
-    expect(change).toHaveBeenCalledWith('models');
-    expect(screen.getByRole('tab', { name: 'Cài đặt' })).toHaveFocus();
+    expect(change).toHaveBeenCalledWith('listing-review');
+    expect(screen.getByRole('tab', { name: 'Đối chiếu sản phẩm' })).toHaveFocus();
   });
 });
 const messagesForTest = {

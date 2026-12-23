@@ -37,8 +37,6 @@ const featureIcons: Record<string, string> = {
   stock_mode: 'layers',
 };
 
-const changedAt = (iso: string) => new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(iso));
-
 const penaltyDefault = 3;
 const delayDefaultSeconds = 300;
 
@@ -95,29 +93,20 @@ export function AiSettingsPanel({ mode, canChange, onChanged }: { mode: DemoMode
       : <ErrorState error={new Error('Chưa kết nối máy chủ nên chưa có cài đặt AI để hiển thị.')} retry={settings.refresh} />;
   }
 
-  // Whether the AI may act on its own is the one choice every shop has; how each number is computed is for the curious.
-  const main = live.features.find((feature) => feature.key === 'stock_mode');
-  const others = live.features.filter((feature) => feature !== main);
-  const card = (feature: AiFeatureSetting) => (
-    <FeatureCard key={`${feature.key}-${feature.selected}-${feature.updated_at ?? 'default'}`} feature={feature} canChange={canChange} onSaved={() => { settings.refresh(); onChanged?.(); }} />
-  );
-
   return (
     <section aria-label="Chọn cách AI làm việc" className="flex flex-col gap-4">
       <header className="flex flex-col gap-1">
         <h2 className="font-display text-xl font-bold text-on-surface">Chọn cách AI làm việc</h2>
         <p className="max-w-3xl font-body text-body-sm text-graphite">
-          Phần lớn shop chỉ cần mục đầu tiên. Các cách tính bên dưới đã có sẵn lựa chọn phù hợp.
+          Mỗi tính năng có vài cách tính. Cách bạn chọn được lưu trên máy chủ và dùng cho những lần tính sau. AI chỉ đưa gợi ý; riêng mục "Chế độ tồn kho" có lựa chọn "Tự áp dụng mỗi sáng", và chỉ khi bạn chọn nó thì AI mới tự đổi.
           {canChange ? '' : ' Chỉ quản trị viên được đổi lựa chọn.'}
         </p>
       </header>
-      {main ? card(main) : null}
-      {others.length ? main ? (
-        <details className="group rounded-card border border-metric-ink bg-pure-white" open={others.some((feature) => !feature.ready)}>
-          <summary className="cursor-pointer px-4 py-4 font-body text-body-sm font-semibold text-on-surface sm:px-5">Cách tính của từng tính năng <span className="font-normal text-graphite">(nâng cao, {others.length} mục)</span></summary>
-          <div className="gap-4 px-4 pb-1 sm:px-5 lg:columns-2">{others.map(card)}</div>
-        </details>
-      ) : <div className="gap-4 lg:columns-2">{others.map(card)}</div> : null}
+      <div className="gap-4 lg:columns-2">
+        {live.features.map((feature) => (
+          <FeatureCard key={`${feature.key}-${feature.selected}-${feature.updated_at ?? 'default'}`} feature={feature} canChange={canChange} onSaved={() => { settings.refresh(); onChanged?.(); }} />
+        ))}
+      </div>
     </section>
   );
 }
@@ -244,7 +233,7 @@ function FeatureCard({ feature, canChange, onSaved }: { feature: AiFeatureSettin
           <div className="grid gap-3 rounded-card bg-surface-container-low px-3 py-2.5">
             {draft.option === 'auto' ? (
               <p role="note" className="rounded-card bg-badge-blocked-bg px-3 py-2 font-body text-caption text-badge-blocked-text">
-                Khi bật, AI có thể đổi tồn hiển thị trên các kênh từ 08:00 đến trước 09:00 nếu đủ dữ liệu, chưa phát sinh đơn và các kênh sẵn sàng. SKU thiếu dữ liệu giữ nguyên chế độ. Gợi ý tính muộn cần duyệt thủ công. Xem kết quả ở tab “Hôm nay”.
+                Khi bật, AI có thể đổi tồn hiển thị trên các kênh từ 08:00 đến trước 09:00 nếu đủ dữ liệu, chưa phát sinh đơn và các kênh sẵn sàng. SKU thiếu dữ liệu giữ nguyên chế độ. Gợi ý tính muộn cần duyệt thủ công. Xem kết quả trong “Tồn chung / chia riêng”.
               </p>
             ) : null}
             <div className="grid gap-1">
@@ -260,7 +249,7 @@ function FeatureCard({ feature, canChange, onSaved }: { feature: AiFeatureSettin
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <Button size="sm" onClick={() => void save()} disabled={!canChange || !dirty || penaltyInvalid || delayInvalid} loading={saving} loadingLabel="Đang lưu…">Lưu lựa chọn</Button>
           <Button size="sm" variant="ghost" onClick={() => void loadHistory()}>Xem lịch sử thay đổi</Button>
-          {feature.updated_at ? <span className="font-body text-caption text-graphite">Lần đổi gần nhất: {changedAt(feature.updated_at)}</span> : null}
+          {feature.updated_at ? <span className="font-body text-caption text-graphite">Lần đổi gần nhất: {feature.updated_at.slice(0, 16).replace('T', ' ')}</span> : null}
         </div>
         {historyError ? <p role="alert" className="font-body text-caption text-badge-blocked-text">{historyError}</p> : null}
         {history ? (
@@ -270,7 +259,7 @@ function FeatureCard({ feature, canChange, onSaved }: { feature: AiFeatureSettin
             <ul aria-label={`Lịch sử ${feature.label}`} className="grid gap-1 border-t border-outline-variant pt-2 font-body text-caption text-graphite">
               {history.map((event) => (
                 <li key={event.id}>
-                  {changedAt(event.changed_at)} · {optionLabel(feature, event.previous)} → <strong className="text-on-surface">{optionLabel(feature, event.selected)}</strong>
+                  {event.changed_at.slice(0, 16).replace('T', ' ')} · {optionLabel(feature, event.previous)} → <strong className="text-on-surface">{optionLabel(feature, event.selected)}</strong>
                   {event.changed_by_email ? ` · ${event.changed_by_email}` : ''}
                 </li>
               ))}

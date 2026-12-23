@@ -2,10 +2,8 @@ import type { AiStockMode, AiStockModeItem, AiStockModeReport } from '../../../a
 import { Button } from '../../../components/ui/Button';
 import { Modal } from '../../../components/ui/Modal';
 import { channelCodeLabel } from '../../inventory/allocation.presentation';
-import { isResplit } from './stockMode.rules';
+import { isResplit } from './StockOverview';
 import { fmt0, pct } from '../charts/ChartKit';
-import { variantText } from '../../products/product.colors';
-import { ChannelSplitBar } from './ChannelSplitBar';
 
 export const modeLabel: Record<AiStockMode, string> = { shared: 'Tồn chung', split: 'Chia riêng' };
 const day = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short' });
@@ -62,23 +60,25 @@ export interface Review {
 export function StockModeReview({ review, checking, cancel, submit }: {
   review: Review; checking: boolean; cancel: () => void; submit: () => void;
 }) {
-  const { items } = review;
-  const count = fmt0(items.length);
+  const { report, items } = review;
   return (
-    <Modal open onClose={cancel} className="min-w-0 max-w-2xl overscroll-contain p-4 sm:p-6 [&>footer]:sticky [&>footer]:bottom-0 [&>footer]:bg-pure-white" title={`Áp dụng cho ${count} sản phẩm?`}
-      description="Số tồn trên các kênh sẽ đổi như bên dưới. Hàng trong kho giữ nguyên."
+    <Modal open onClose={cancel} className="min-w-0 overscroll-contain p-4 sm:p-6 [&>footer]:sticky [&>footer]:bottom-0 [&>footer]:bg-pure-white" title={`Duyệt thay đổi cho ${items.length} SKU`}
+      description={periodText(report)}
       footer={<>
         <Button variant="secondary" onClick={cancel}>Hủy</Button>
-        <Button onClick={submit} disabled={checking}>{checking ? 'Đang kiểm tra…' : `Áp dụng ${count} sản phẩm`}</Button>
+        <Button onClick={submit} disabled={checking}>{checking ? 'Đang kiểm tra…' : `Xác nhận ${items.length} SKU`}</Button>
       </>}>
-      <ol aria-label="Sản phẩm đã chọn và số lượng từng kênh" tabIndex={0} className="grid gap-5 focus-visible:outline-2 focus-visible:outline-carbon">
+      <p className="mb-3 font-body text-body-sm">Kiểm tra số lượng trước và sau khi đổi. Xác nhận sẽ gửi yêu cầu cập nhật tồn lên các kênh bán.</p>
+      <ol aria-label="SKU đã chọn và số lượng từng kênh" tabIndex={0} className="grid gap-3 rounded-card focus-visible:outline-2 focus-visible:outline-carbon">
         {items.map((item) => (
-          <li key={item.variant_id} aria-label={item.sku} className="grid min-w-0 gap-3 border-t border-metric-ink pt-4 first:border-t-0 first:pt-0 [overflow-wrap:anywhere]">
-            <div className="font-body">
-              <p className="text-body-sm font-semibold text-on-surface">{item.product_name || item.sku}{variantText(item.color, item.size) ? <span className="font-normal text-graphite"> · {variantText(item.color, item.size)}</span> : null}</p>
-              <p className="text-caption text-graphite">{item.sku} · {isResplit(item) ? 'Giữ chia riêng, chia lại phần từng kênh' : `${modeLabel[item.current_mode]} → ${modeLabel[item.recommended_mode]}`}</p>
-            </div>
-            <ChannelSplitBar item={item} />
+          <li key={item.variant_id} className="min-w-0 rounded-card border border-outline-variant p-3 [overflow-wrap:anywhere]">
+            <p className="font-mono font-bold text-on-surface">{item.sku}</p>
+            <p className="font-body text-body-sm">{[item.product_name, item.color, item.size].filter(Boolean).join(' · ')}</p>
+            <p className="my-2 font-body text-body-sm font-semibold text-channel-accent-ink">
+              {isResplit(item) ? 'Giữ chế độ chia riêng, chia lại phần từng kênh' : `${modeLabel[item.current_mode]} → ${modeLabel[item.recommended_mode]}`}
+            </p>
+            {item.catch_up ? <p className="text-body-sm">Tính muộn, chỉ áp dụng khi bạn duyệt.</p> : null}
+            <ChannelPreview item={item} />
           </li>
         ))}
       </ol>

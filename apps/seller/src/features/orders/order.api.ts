@@ -299,9 +299,6 @@ const channelNames: Record<string, string> = {
   lazada: 'Lazada',
   tiki: 'Tiki',
   web: 'Website',
-  'hm-demo-a': 'Kênh thử A',
-  'hm-demo-b': 'Kênh thử B',
-  'hm-history': 'Lịch sử H&M',
 };
 
 /** Vietnamese name for a stored channel code; an unknown code is shown as stored. */

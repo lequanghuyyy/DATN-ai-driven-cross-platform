@@ -1,8 +1,7 @@
 import { clsx, type ClassValue } from 'clsx';
-import { extendTailwindMerge } from 'tailwind-merge';
+import { extendTailwindMerge, twMerge } from 'tailwind-merge';
+import { Capacitor } from '@capacitor/core';
 
-// The theme's own font sizes must be registered, otherwise `text-caption text-graphite` reads as two colours and the
-// size is dropped.
 const merge = extendTailwindMerge({
   extend: {
     classGroups: {
@@ -12,5 +11,6 @@ const merge = extendTailwindMerge({
 });
 
 export function cn(...inputs: ClassValue[]): string {
-  return merge(clsx(inputs));
+  const classes = clsx(inputs);
+  return Capacitor.isNativePlatform() ? merge(classes) : twMerge(classes);
 }
