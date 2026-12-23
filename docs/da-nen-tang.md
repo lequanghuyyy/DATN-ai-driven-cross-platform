@@ -1,4 +1,4 @@
-# Chạy server không cần Docker và build app đa nền tảng
+# Build app đa nền tảng
 
 Một giao diện React (`apps/seller`) dùng chung cho web, Android, iOS, Windows và macOS. Mọi app kết nối tới cùng một API Go.
 
@@ -11,25 +11,7 @@ Một giao diện React (`apps/seller`) dùng chung cho web, Android, iOS, Windo
 
 ## 1. Chạy server
 
-Cần Node.js 24 và Go. Không cần Docker hay cài PostgreSQL. Lần đầu script tải PostgreSQL 17 portable, goose và tạo `.env`.
-
-```powershell
-node scripts/server.mjs create-admin ban@example.com   # một lần, in mật khẩu ra màn hình
-node scripts/server.mjs --seed                         # các lần sau bỏ --seed
-```
-
-Mở http://127.0.0.1:5173. Nhấn Ctrl+C để dừng tất cả.
-
-| Tùy chọn | Tác dụng |
-|---|---|
-| `--no-web` | Chỉ chạy PostgreSQL và API. Đủ cho app Windows/macOS. |
-| `--ai` | Chạy thêm dự báo (Mean7, Poisson, LightGBM) và giám sát đồng bộ. Cần Python 3.12. |
-| `--external-db` | Dùng PostgreSQL đã cài sẵn theo `POSTGRES_*` trong `.env`. |
-| lệnh `stop` | Dừng PostgreSQL nếu cửa sổ bị đóng đột ngột. |
-
-- Dữ liệu nằm trong `.local/pgdata`, tách biệt với volume của Docker. Xóa thư mục này sẽ mất dữ liệu. Các lệnh `node scripts/db.mjs …` dùng được khi server đang chạy.
-- Nếu báo cổng đang được dùng, tắt bản Docker (`docker compose down`) hoặc đổi `POSTGRES_PORT`, `API_PORT`, `WEB_PORT` trong `.env`.
-- Mô hình ghép SKU (AI-03) và cửa hàng WooCommerce thử nghiệm vẫn chạy bằng Docker Compose.
+Chạy API theo mục [Chạy lần đầu](../README.md#chạy-lần-đầu) trong README. Mặc định API ở `http://127.0.0.1:8080`.
 
 ## 2. Windows và macOS
 
@@ -58,10 +40,9 @@ node scripts/build-app.mjs ios        # chỉ trên máy Mac
 
 ### Thử Android bằng MuMu hoặc máy ảo khác
 
-Không cần điện thoại, cáp USB hay đường hầm. Mở MuMu, rồi chạy ở hai cửa sổ:
+Không cần điện thoại, cáp USB hay đường hầm. Mở MuMu và chạy API, rồi:
 
 ```powershell
-node scripts/server.mjs
 node scripts/android-emulator.mjs     # lần sau thêm --skip-build nếu không sửa code
 ```
 

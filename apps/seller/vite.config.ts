@@ -12,19 +12,16 @@ import tailwindcss from '@tailwindcss/vite';
 // and makes a smaller machine run the same tests correctly instead of intermittently.
 const testWorkers = Math.max(1, Math.min(4, availableParallelism() - 1));
 
-// scripts/server.mjs passes the ports from .env; the defaults match every other tool.
-const apiTarget = `http://127.0.0.1:${process.env.API_PORT || 8080}`;
-
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
-    port: Number(process.env.WEB_PORT || 5173),
+    port: 5173,
     strictPort: true,
     // Development only: lets the app be opened through an ngrok tunnel. A leading dot allows every subdomain.
     allowedHosts: ['.ngrok-free.app', '.ngrok.app', '.ngrok.io'],
     proxy: {
-      '/health': apiTarget,
-      '/api': apiTarget,
+      '/health': 'http://127.0.0.1:8080',
+      '/api': 'http://127.0.0.1:8080',
     },
   },
   test: {

@@ -69,7 +69,7 @@ octoflow_hm_products/
 /docs/mobile/mobile-density-verification.md
 /docs/integrations/shopify-webhook-url-update-2026-12-17.md
 .hm-demo/
-# Native server: portable database, compiled tools and Python environment
+# Local tools and data for this machine (Android SDK, development certificates)
 /.local/
 # Desktop app build output
 /apps/desktop/renderer/

@@ -1,5 +1,5 @@
 // Builds the Android app against the API on this computer, installs it on an emulator (MuMu, Android Studio…)
-// and keeps the HTTPS bridge open. Start the API first: node scripts/server.mjs
+// and keeps the HTTPS bridge open. Start the API first (see README.md).
 import { spawn, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -65,7 +65,7 @@ async function main() {
   const env = existsSync(join(root, '.env')) ? readFileSync(join(root, '.env'), 'utf8') : '';
   const api = `http://127.0.0.1:${env.match(/^API_PORT=(\d+)/m)?.[1] ?? 8080}`;
   const ready = await fetch(`${api}/health/ready`).then(reply => reply.ok, () => false);
-  if (!ready) throw new Error(`API chưa chạy tại ${api}. Mở cửa sổ khác và chạy: node scripts/server.mjs`);
+  if (!ready) throw new Error(`API chưa chạy tại ${api}. Hãy chạy API trước (xem README.md).`);
 
   certificates();
   if (!args.includes('--skip-build') || !existsSync(apk)) {

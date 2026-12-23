@@ -48,20 +48,13 @@ docker/      Cấu hình dịch vụ phát triển cục bộ
 
 - Git
 - Node.js 24.x
-- Go (nếu chạy trực tiếp), hoặc Docker Desktop với Docker Compose (Windows nên bật WSL2/Linux containers)
+- Docker Desktop với Docker Compose (Windows nên bật WSL2/Linux containers)
 
-## Chạy không cần Docker
+Không cần cài Go hoặc PostgreSQL trực tiếp nếu chạy toàn bộ hệ thống bằng Compose.
 
-Cần Node.js 24 và Go. PostgreSQL được tải tự động ở lần đầu.
+Xem [cách build app Windows, macOS, Android, iOS](docs/da-nen-tang.md).
 
-```powershell
-node scripts/server.mjs create-admin ban@example.com
-node scripts/server.mjs --seed
-```
-
-Xem [cách chạy server và build app Windows, macOS, Android, iOS](docs/da-nen-tang.md).
-
-## Chạy lần đầu bằng Docker
+## Chạy lần đầu
 
 Tại thư mục gốc repository:
 

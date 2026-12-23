@@ -70,4 +70,4 @@ for (const key of envKeys) {
 contents = `${lines.join('\n').replace(/\n+$/, '')}\n`;
 writeFileSync(target, contents, { mode: 0o600, flag: existed ? 'w' : 'wx' });
 console.log(`${existed ? 'Updated' : 'Created'} ${fileURLToPath(target)} with local development passwords. Existing non-placeholder values were preserved. Do not commit this file.`);
-console.log(process.argv.includes('--ai03') ? 'Next: docker compose up' : 'Next: node scripts/server.mjs (no Docker) or docker compose up --build -d --wait');
+console.log(process.argv.includes('--ai03') ? 'Next: docker compose up' : 'Next: docker compose up --build -d --wait');
