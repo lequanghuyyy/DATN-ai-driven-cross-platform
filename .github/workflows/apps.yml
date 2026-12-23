@@ -1,7 +1,15 @@
 name: Build apps
 
-# Manual: macOS runners are slow and the phone apps need a server address.
+# macOS runners are slow and use up the Actions quota faster, so this runs by hand, or on this branch
+# when the packaging itself changes. A push builds only what needs a Mac, with a placeholder API address.
 on:
+  push:
+    branches: [feat/cross-platform-apps]
+    paths:
+      - .github/workflows/apps.yml
+      - scripts/build-app.mjs
+      - apps/desktop/**
+      - apps/seller/ios/**
   workflow_dispatch:
     inputs:
       api_url:
@@ -12,14 +20,16 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: apps-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   desktop:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { target: windows, os: windows-latest }
-          - { target: macos, os: macos-26 }
+        include: ${{ fromJSON(github.event_name == 'push' && '[{"target":"macos","os":"macos-26"}]' || '[{"target":"windows","os":"windows-latest"},{"target":"macos","os":"macos-26"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -48,17 +58,15 @@ jobs:
           if-no-files-found: error
 
   mobile:
-    if: inputs.api_url != ''
+    if: github.event_name == 'push' || inputs.api_url != ''
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { target: android, os: ubuntu-latest }
-          - { target: ios, os: macos-26 }
+        include: ${{ fromJSON(github.event_name == 'push' && '[{"target":"ipa","os":"macos-26"}]' || '[{"target":"android","os":"ubuntu-latest"},{"target":"ios","os":"macos-26"},{"target":"ipa","os":"macos-26"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
-      VITE_API_URL: ${{ inputs.api_url }}
+      VITE_API_URL: ${{ inputs.api_url || 'https://api.example.com' }}
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -68,6 +76,14 @@ jobs:
         if: matrix.target == 'android'
         with: { distribution: temurin, java-version: "21" }
       - run: node scripts/build-app.mjs ${{ matrix.target }}
+      - name: Check the IPA
+        if: matrix.target == 'ipa'
+        run: |
+          cd apps/seller/ios/App/build/ipa
+          ls -lh OctoFlow-unsigned.ipa
+          unzip -l OctoFlow-unsigned.ipa | grep -E 'Payload/App.app/(App|Info.plist|public/index.html)$'
+          lipo -archs Payload/App.app/App | grep -q arm64
+          plutil -p Payload/App.app/Info.plist | grep -E 'CFBundle(Identifier|DisplayName|ShortVersionString)|MinimumOSVersion'
       - name: Pack the simulator app
         if: matrix.target == 'ios'
         run: ditto -c -k --keepParent apps/seller/ios/App/build/Build/Products/Debug-iphonesimulator/App.app octoflow-ios-simulator.zip
@@ -77,4 +93,5 @@ jobs:
           path: |
             apps/seller/android/app/build/outputs/apk/debug/app-debug.apk
             octoflow-ios-simulator.zip
+            apps/seller/ios/App/build/ipa/OctoFlow-unsigned.ipa
           if-no-files-found: error

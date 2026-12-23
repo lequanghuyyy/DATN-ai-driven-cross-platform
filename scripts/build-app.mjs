@@ -1,6 +1,6 @@
 // One entry point for the four packaged apps. Every target uses the same React source in apps/seller.
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateNativeApi } from './android-device.mjs';
@@ -50,7 +50,21 @@ const targets = {
       '-destination', 'generic/platform=iOS Simulator', '-derivedDataPath', 'build', 'CODE_SIGNING_ALLOWED=NO', 'build'], join(seller, 'ios', 'App'));
     return 'apps/seller/ios/App/build/Build/Products/Debug-iphonesimulator/App.app';
   },
+  ipa() {
+    if (process.platform !== 'darwin') stop('File IPA cần máy Mac có Xcode, hoặc chạy workflow "Build apps" trên GitHub.');
+    mobile('ios');
+    // Unsigned device build: compiles for a real iPhone, but iOS installs it only after it is signed with an Apple ID.
+    const dir = join(seller, 'ios', 'App');
+    const out = join(dir, 'build', 'ipa');
+    run('xcodebuild', ['-project', 'App.xcodeproj', '-scheme', 'App', '-configuration', 'Release', '-sdk', 'iphoneos',
+      '-destination', 'generic/platform=iOS', '-derivedDataPath', 'build', 'CODE_SIGNING_ALLOWED=NO', 'build'], dir);
+    rmSync(out, { recursive: true, force: true });
+    mkdirSync(join(out, 'Payload'), { recursive: true });
+    cpSync(join(dir, 'build', 'Build', 'Products', 'Release-iphoneos', 'App.app'), join(out, 'Payload', 'App.app'), { recursive: true, verbatimSymlinks: true });
+    run('zip', ['-qry', 'OctoFlow-unsigned.ipa', 'Payload'], out);
+    return 'apps/seller/ios/App/build/ipa/OctoFlow-unsigned.ipa';
+  },
 };
 
-if (!Object.hasOwn(targets, target ?? '')) stop('Cách dùng: node scripts/build-app.mjs windows|macos|android|ios\nAndroid và iOS cần biến VITE_API_URL là địa chỉ HTTPS của API.');
+if (!Object.hasOwn(targets, target ?? '')) stop('Cách dùng: node scripts/build-app.mjs windows|macos|android|ios|ipa\nAndroid và iOS cần biến VITE_API_URL là địa chỉ HTTPS của API.');
 console.log(`Xong: ${targets[target]()}`);

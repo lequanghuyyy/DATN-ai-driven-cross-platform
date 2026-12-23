@@ -7,7 +7,7 @@ Một giao diện React (`apps/seller`) dùng chung cho web, Android, iOS, Windo
 | Windows | Electron (`apps/desktop`) | Windows | `apps/desktop/release/*.exe` (bộ cài và bản portable) |
 | macOS | Electron (`apps/desktop`) | máy Mac hoặc GitHub Actions | `apps/desktop/release/*.dmg` (Apple Silicon và Intel) |
 | Android | Capacitor (`apps/seller/android`) | máy có Android SDK và JDK 21, hoặc GitHub Actions | `app-debug.apk` |
-| iOS | Capacitor (`apps/seller/ios`) | máy Mac có Xcode 26, hoặc GitHub Actions | app cho iOS Simulator |
+| iOS | Capacitor (`apps/seller/ios`) | máy Mac có Xcode 26, hoặc GitHub Actions | app cho iOS Simulator (`ios`) hoặc `OctoFlow-unsigned.ipa` (`ipa`) |
 
 ## 1. Chạy server
 
@@ -33,10 +33,11 @@ App điện thoại gọi thẳng API nên cần **địa chỉ HTTPS** lúc bui
 ```powershell
 $env:VITE_API_URL = "https://dia-chi-api-cua-ban"
 node scripts/build-app.mjs android
-node scripts/build-app.mjs ios        # chỉ trên máy Mac
+node scripts/build-app.mjs ios        # chỉ trên máy Mac, cho Simulator
+node scripts/build-app.mjs ipa        # chỉ trên máy Mac, file IPA chưa ký cho iPhone
 ```
 
-Địa chỉ được ghi vào app, nên đổi địa chỉ thì phải build lại. Cài lên điện thoại Android qua USB: `node scripts/android-device.mjs`. Cài lên iPhone thật: chạy `npm run ios:open` trong `apps/seller`, chọn Team Apple ở **Signing & Capabilities**, rồi bấm Run.
+Địa chỉ được ghi vào app, nên đổi địa chỉ thì phải build lại. Cài lên điện thoại Android qua USB: `node scripts/android-device.mjs`. Cài lên iPhone thật: chạy `npm run ios:open` trong `apps/seller`, chọn Team Apple ở **Signing & Capabilities**, rồi bấm Run. File IPA chưa ký phải được ký bằng Apple ID trước khi cài được lên iPhone.
 
 ### Thử Android bằng MuMu hoặc máy ảo khác
 
