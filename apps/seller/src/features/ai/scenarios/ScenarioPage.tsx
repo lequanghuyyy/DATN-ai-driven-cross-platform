@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { href, navigate } from '../../../app/routes';
 import { Button } from '../../../components/ui/Button';
 import { type Scenario, type Variant } from './scenarioApi';
-import { changePreset, datedDays, dateLabel, manual, names, parseFile, presets, sample, sum, type Preset } from './scenarioData';
+import { changePreset, datedDays, dateLabel, historyLengths, manual, names, parseFile, presets, resizeHistory, sample, sum, type Preset } from './scenarioData';
 import { ScenarioApproval } from './ScenarioApproval';
 import { ScenarioResult } from './ScenarioResult';
 import { useCatalog, useScenario } from './useScenario';
@@ -114,7 +114,12 @@ function ScenarioEditor({ variant, refresh }: { variant: Variant; refresh: () =>
   const output = useRef<HTMLDivElement>(null);
   const direct = data.source === 'manual';
   const imported = data.source === 'hm_user';
+  const length = data.days.length;
+  const lengths = historyLengths.includes(length) ? historyLengths : [length, ...historyLengths];
   const n = variant.channels.length;
+  const receipt = data.simulated_receipt ?? 0;
+  const validReceipt = Number.isInteger(receipt) && receipt >= 0 && receipt <= 10000;
+  const canSample = !direct && n > 1;
   const second = data.channels[0]?.after_day_14 != null;
   const total = sum(data.days.map(d => d.quantity));
   const percent = sum(data.channels.map(c => c.percent ?? 0));
@@ -122,7 +127,22 @@ function ScenarioEditor({ variant, refresh }: { variant: Variant; refresh: () =>
   const invalid = !direct && (percent !== 100 || (second && after !== 100));
   function update(next: Scenario) { clear(); setData(next); }
   function choose(next: Preset) { setPreset(next); update(changePreset(data, next)); }
-  function synthetic(units: number) { setPreset('even'); update(sample(variant, units)); }
+  function synthetic(units: number) {
+    const next = imported ? sample(variant, units) : sample(variant, units, data.target_date, data.days.length);
+    if (direct || imported) setPreset('even');
+    update({ ...next, channels: direct || imported ? next.channels : data.channels, seed: data.seed, simulated_receipt: receipt });
+  }
+  function changeLength(length: number) {
+    if (second && length <= 14) setPreset('custom');
+    update(resizeHistory(data, length));
+  }
+  async function calculate(regenerate = false) {
+    if (invalid || !validReceipt || reading || busy) return;
+    const next = regenerate ? { ...data, seed: (data.seed + 1) % 2147483647 } : data;
+    if (regenerate) setData(next);
+    await run(next);
+    output.current?.scrollIntoView?.({ block: 'nearest' });
+  }
   function changeDay(index: number, value: number, column?: number) {
     const next = structuredClone(data);
     const day = next.days[index];
@@ -148,12 +168,7 @@ function ScenarioEditor({ variant, refresh }: { variant: Variant; refresh: () =>
     } finally { setReading(false); }
   }
   return <>
-    <form onSubmit={async e => {
-      e.preventDefault();
-      if (invalid || reading || busy) return;
-      await run(data);
-      output.current?.scrollIntoView?.({ block: 'nearest' });
-    }}>
+    <form onSubmit={e => { e.preventDefault(); void calculate(); }}>
       <fieldset disabled={reading} className="grid min-w-0 gap-5 lg:grid-cols-2">
         <div className={box}>
           <h2 className="font-display text-lg font-semibold">1. Lịch sử bán</h2>
@@ -169,20 +184,30 @@ function ScenarioEditor({ variant, refresh }: { variant: Variant; refresh: () =>
             }} />
           </label>}
           <p className="mt-2 text-caption text-graphite">{imported ? 'H&M do người dùng cung cấp. Ngày gốc được giữ nguyên. Máy chủ không xác thực tệp CSV.' : direct ? 'Số bán giả định từng kênh. Mở bảng bên dưới để sửa.' : 'Dữ liệu giả lập hoàn toàn. Có thể sửa số bán từng ngày.'}</p>
-          <div className="mt-4 grid grid-cols-2 gap-3">
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
             <label className="min-w-0 font-semibold">Ngày dự báo
               <input type="date" required disabled={imported} min="1900-01-01" max="9999-12-31" className={field} value={data.target_date} onChange={e => update({ ...data, target_date: e.target.value, days: datedDays(e.target.value, data.days.map(d => d.quantity)) })} />
             </label>
-            {!direct && <label className="font-semibold">Mã mẫu (seed)
-              <input className={field} type="number" required min={0} max={2147483646} value={data.seed} onChange={e => update({ ...data, seed: Number(e.target.value) })} />
-            </label>}
+            <label className="min-w-0 font-semibold">Số ngày lịch sử
+              <select className={field} disabled={imported} value={data.days.length} onChange={e => changeLength(Number(e.target.value))}>
+                {lengths.map(days => <option value={days} key={days}>{days} ngày</option>)}
+              </select>
+            </label>
           </div>
           <p className="mt-4 font-semibold">{data.days.length} ngày · {total} chiếc</p>
-          <p className="text-graphite">{dateLabel(data.days[0]?.date ?? "")} – {dateLabel(data.days.at(-1)?.date ?? "")} · Theo ngày nguồn</p>
+          {data.target_date && <p className="text-graphite">{dateLabel(data.days[0]?.date ?? '')} – {dateLabel(data.days.at(-1)?.date ?? '')}{imported && ' · Ngày gốc H&M'}</p>}
+          {canSample && <p className="mt-2 text-caption text-graphite">“Tạo lại lịch sử” phân bổ lại lượt bán theo kênh, giữ nguyên tổng từng ngày.</p>}
+          {canSample && <details className="mt-4 border-t border-outline-variant pt-3">
+            <summary className="cursor-pointer font-semibold">Cài đặt nâng cao</summary>
+            <label className="mt-3 block font-semibold">Mã mẫu (seed)
+              <input className={field} type="number" required min={0} max={2147483646} value={data.seed} onChange={e => update({ ...data, seed: Number(e.target.value) })} />
+            </label>
+            <p className="mt-2 text-caption text-graphite">Giữ nguyên mã, số bán và tỷ lệ để lặp lại cùng lịch sử theo kênh.</p>
+          </details>}
         </div>
         <div className={box}>
           <h2 className="font-display text-lg font-semibold">2. Kịch bản {n} kênh{variant.virtual && ' giả lập'}</h2>
-          {!direct && n > 1 && <label className="mt-3 block font-semibold">Xác suất phát sinh lượt bán
+          {canSample && <label className="mt-3 block font-semibold">Xác suất phát sinh lượt bán
             <select value={preset} className={field} onChange={e => choose(e.target.value as Preset)}>
               {Object.entries(presets).filter(([key]) => n > 2 || key !== 'two').map(([key, p]) => <option key={key} disabled={key === 'switch' && data.days.length <= 14} value={key}>{p.name}</option>)}
             </select>
@@ -200,8 +225,26 @@ function ScenarioEditor({ variant, refresh }: { variant: Variant; refresh: () =>
                 </label>)}
             </div>)}
           </div>
-          {!direct && n > 1 && <p className={invalid ? 'text-error' : 'text-graphite'}>Tổng {percent}%{second && ` / ${after}%`}. {invalid ? 'Mỗi giai đoạn phải đủ 100%.' : 'Các tỷ lệ này dùng để tạo lịch sử bán thử. AI-02 ước tính lại tỷ trọng từ lịch sử đó.'}</p>}
+          {canSample && <p className={invalid ? 'text-error' : 'text-graphite'}>Tổng {percent}%{second && ` / ${after}%`}. {invalid ? 'Mỗi giai đoạn phải đủ 100%.' : 'Các tỷ lệ này dùng để tạo lịch sử bán thử. AI-02 ước tính lại tỷ trọng từ lịch sử đó.'}</p>}
         </div>
+        {n > 1 && <div className={`${box} lg:col-span-2`}>
+          <h2 className="font-display text-lg font-semibold">3. Nhập hàng giả lập</h2>
+          <div className="mt-3 flex flex-wrap items-end gap-3">
+            <label className="min-w-0 font-semibold">Nhập thêm (chiếc)
+              <input className={field} type="number" required min={0} max={10000} value={Number.isNaN(receipt) ? '' : receipt}
+                onChange={e => update({ ...data, simulated_receipt: e.target.valueAsNumber })} />
+            </label>
+            <Button variant="secondary" onClick={() => update({ ...data, simulated_receipt: 100 })}>Thử +100</Button>
+            {receipt !== 0 && <Button variant="ghost" onClick={() => update({ ...data, simulated_receipt: 0 })}>Đặt lại</Button>}
+            {validReceipt && <p className="rounded-control bg-surface-container-low px-4 py-2 tabular-nums sm:ml-auto">
+              {receipt ? 'Tồn giả lập' : 'Tồn online'} <strong>{receipt > 0 && `${variant.budget} + ${receipt} = `}{variant.budget + receipt} chiếc</strong>
+            </p>}
+          </div>
+          {!validReceipt && <p role="alert" className="mt-2 text-error">Nhập số nguyên từ 0 đến 10.000 chiếc.</p>}
+          <p className="mt-3 text-graphite">{receipt === 0
+            ? 'Giữ mức 0 để dùng tồn hiện tại. Nhập thêm để so sánh đề xuất trước và sau khi hàng về.'
+            : 'Chỉ mô phỏng. Không tạo phiếu nhập, lập kế hoạch hoặc đẩy tồn lên kênh.'}</p>
+        </div>}
       </fieldset>
       <details key={data.source} open={direct || undefined} className={`${box} mt-4`}>
         <summary className="cursor-pointer font-semibold">Bảng bán từng ngày · {data.days.length} ngày</summary>
@@ -217,13 +260,17 @@ function ScenarioEditor({ variant, refresh }: { variant: Variant; refresh: () =>
       </details>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
         <span className="text-graphite">Chỉ tính thử. Không tạo đơn, giữ hàng hay gửi hạn mức lên kênh.</span>
-        <Button type="submit" loading={busy} loadingLabel="Đang tính…" disabled={invalid || reading || busy}>Chạy thử</Button>
+        <div className="flex flex-wrap gap-2">
+          {canSample && <Button variant="secondary" disabled={invalid || reading || busy}
+            onClick={e => { if (e.currentTarget.form?.reportValidity()) void calculate(true); }}>Tạo lại lịch sử</Button>}
+          <Button type="submit" loading={busy} loadingLabel="Đang tính…" disabled={invalid || reading || busy}>Chạy thử</Button>
+        </div>
       </div>
     </form>
     <div ref={output} aria-live="polite">
       {error && <p className="text-error" role="alert">{error}</p>}
       {result && <ScenarioResult report={result} />}
-      {!busy && <ScenarioApproval key={result?.read_at ?? 'restore'} variant={variant} report={result} refresh={refresh} />}
+      {!busy && receipt === 0 && <ScenarioApproval key={result?.read_at ?? 'restore'} variant={variant} report={result} refresh={refresh} />}
     </div>
   </>;
 }

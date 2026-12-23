@@ -8736,6 +8736,8 @@ export interface components {
             source: "synthetic" | "hm_user" | "manual";
             dataset_version?: string;
             seed: number;
+            /** @description Extra online units for a preview only. A positive amount disables planning and restoration. */
+            simulated_receipt?: number;
             days: {
                 /** Format: date */
                 date: string;
@@ -8750,6 +8752,12 @@ export interface components {
             }[];
         };
         AIScenarioPreview: {
+            /** @description Initial advice using actual online stock. When present, the top-level advice and detail refer to simulated stock after receipt. */
+            before_receipt?: {
+                /** @enum {string} */
+                recommendation: "shared" | "split";
+                reason: string;
+            };
             review_key?: string;
             /** @enum {string} */
             source: "SIMULATED";

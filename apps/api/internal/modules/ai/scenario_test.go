@@ -49,7 +49,7 @@ func scenarioFixture(n int) (scenarioInput, scenarioVariant, scenarioSnapshot) {
 }
 
 func TestScenarioHistoryBoundaries(t *testing.T) {
-	for _, n := range []int{0, 6, 7, 27, 28, 29} {
+	for _, n := range []int{0, 6, 7, 14, 21, 27, 28, 29} {
 		p, v, snap := scenarioFixture(n)
 		m := &scenarioModel{}
 		r, err := runScenario(t.Context(), p, v, snap, m)
@@ -345,5 +345,23 @@ func TestScenarioFallbackAndShopAccess(t *testing.T) {
 	handler.Preview(w, httptest.NewRequest("POST", "/", bytes.NewReader(body)))
 	if w.Code != 403 {
 		t.Fatal(w.Code)
+	}
+}
+
+func TestScenarioReceiptBoundaries(t *testing.T) {
+	for _, qty := range []string{"-1", "1.2", "10001", "null", `"10"`} {
+		var input scenarioInput
+		if json.Unmarshal([]byte(`{"simulated_receipt":`+qty+`}`), &input) == nil {
+			t.Fatal("accepted receipt", qty)
+		}
+	}
+	p, v, s := scenarioFixture(7)
+	p.SimulatedReceipt = 10000
+	for i := range p.Days {
+		p.Days[i].Quantity = units(0)
+	}
+	result, err := runScenario(t.Context(), p, v, s, nil)
+	if err != nil || result.Forecast != nil || result.BeforeReceipt == nil || result.BeforeReceipt.Reason != SKUBlockNoSalesEvidence || result.Reason != SKUBlockNoSalesEvidence || result.Detail.Stock != 10012 {
+		t.Fatal("receipt must not create demand", err, result.Reason)
 	}
 }

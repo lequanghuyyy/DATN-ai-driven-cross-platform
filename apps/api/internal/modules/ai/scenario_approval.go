@@ -45,7 +45,7 @@ func (a *scenarioApproval) allowed(v scenarioVariant) bool {
 }
 
 func actionable(r scenarioResult) bool {
-	return r.Reason == StockModeReasonRule && r.Forecast != nil && isStockModeRelease(r.Forecast) &&
+	return r.Input.SimulatedReceipt == 0 && r.Reason == StockModeReasonRule && r.Forecast != nil && isStockModeRelease(r.Forecast) &&
 		(r.Recommendation != r.Variant.Mode || r.Detail.Resplit)
 }
 
@@ -116,6 +116,9 @@ func scenarioAllocation(ctx context.Context, p scenarioPlanRequest, v scenarioVa
 	review := scenarioReview{Actor: actor, SKU: v.SKU, Version: v.Version, Previous: v.Mode, Mode: StockModeShared, Source: "restore_shared"}
 	if p.Input.SKU != v.SKU || p.Input.Variant != v.ID || p.Input.Version != v.Version || snap.env.selected == StockModeOff {
 		return req, syncing.ErrAllocationPlanConflict
+	}
+	if p.Input.SimulatedReceipt != 0 {
+		return req, syncing.ErrAllocationPlanBlocked
 	}
 	if p.Restore {
 		if !v.Restorable || v.Mode != StockModeSplit || p.ReviewKey != "" {

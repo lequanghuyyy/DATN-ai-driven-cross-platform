@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"math"
 	"math/rand"
 	"strings"
 	"time"
@@ -36,18 +37,25 @@ type scenarioColumn struct {
 }
 
 type scenarioInput struct {
-	Variant  string           `json:"variant_id"`
-	Version  string           `json:"snapshot_version"`
-	SKU      string           `json:"sku"`
-	Target   string           `json:"target_date"`
-	Source   string           `json:"source"`
-	Dataset  string           `json:"dataset_version,omitempty"`
-	Seed     *int32           `json:"seed"`
-	Days     []scenarioDay    `json:"days"`
-	Channels []scenarioColumn `json:"channels"`
+	SimulatedReceipt scenarioCount    `json:"simulated_receipt,omitempty"`
+	Variant          string           `json:"variant_id"`
+	Version          string           `json:"snapshot_version"`
+	SKU              string           `json:"sku"`
+	Target           string           `json:"target_date"`
+	Source           string           `json:"source"`
+	Dataset          string           `json:"dataset_version,omitempty"`
+	Seed             *int32           `json:"seed"`
+	Days             []scenarioDay    `json:"days"`
+	Channels         []scenarioColumn `json:"channels"`
+}
+
+type scenarioAdvice struct {
+	Recommendation string `json:"recommendation"`
+	Reason         string `json:"reason"`
 }
 
 type scenarioResult struct {
+	BeforeReceipt  *scenarioAdvice      `json:"before_receipt,omitempty"`
 	ReviewKey      string               `json:"review_key,omitempty"`
 	Source         string               `json:"source"`
 	CanApply       bool                 `json:"can_apply"`
@@ -65,6 +73,9 @@ type scenarioResult struct {
 }
 
 func scenarioSeries(p scenarioInput, v scenarioVariant) (*skuInputs, error) {
+	if p.SimulatedReceipt < 0 || p.SimulatedReceipt > 10000 || v.Budget >= math.MaxInt64-int64(p.SimulatedReceipt) {
+		return nil, ErrValidation
+	}
 	target, err := time.Parse(time.DateOnly, p.Target)
 	n := len(p.Days)
 	if err != nil || target.Year() < 1900 || n == 0 || n > skuLookback || len(p.Channels) != len(v.Channels) || len(v.Channels) < 1 || len(v.Channels) > SKUMaxListings || p.SKU != v.SKU ||
@@ -203,9 +214,18 @@ func runScenario(ctx context.Context, p scenarioInput, v scenarioVariant, snap s
 		f.ID = ""
 		res.Forecast = &f
 	}
-	res.Recommendation, res.Reason, res.Detail = calculateStockMode(in, &f, snap.env, false, true)
-	if active == 0 && in.n >= skuMinCommon {
-		res.Reason = SKUBlockNoSalesEvidence
+	advise := func(previousSplit bool) {
+		res.Recommendation, res.Reason, res.Detail = calculateStockMode(in, &f, snap.env, previousSplit, true)
+		if active == 0 && in.n >= skuMinCommon {
+			res.Reason = SKUBlockNoSalesEvidence
+		}
+	}
+	advise(false)
+	if p.SimulatedReceipt > 0 {
+		// Assume the first recommendation was followed, without touching the real snapshot.
+		res.BeforeReceipt = &scenarioAdvice{Recommendation: res.Recommendation, Reason: res.Reason}
+		in.budget += int64(p.SimulatedReceipt)
+		advise(res.Recommendation == StockModeSplit)
 	}
 	return res, nil
 }

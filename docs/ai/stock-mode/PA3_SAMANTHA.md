@@ -2,10 +2,27 @@
 
 PA3 dùng chung dự án Compose `datt` với OctoFlow. **Chạy thử** chỉ tính toán. **Tạo kế hoạch phân bổ thực tế** đọc tồn từ các kênh và lưu kế hoạch. **Duyệt và đẩy tồn lên 4 kênh** có thể thay đổi số lượng bán được trên sàn, kể cả Lazada và Tiki production.
 
+## Demo nhập hàng giả lập
+
+1. Mở [Kiểm thử AI](http://localhost:5173/ai/scenarios), chọn **Kênh đang liên kết**, tìm `HM-634426-WHITE`. Xem tồn online và hạn mức đang hiển thị ở từng kênh.
+2. Chọn **Nhu cầu cao · 40/ngày**, **28 ngày**, **Bán đều**. Trong **Cài đặt nâng cao**, mã mẫu mặc định là 42.
+3. Nhấn **Thử +100** rồi **Chạy thử**. Với 12 chiếc ban đầu, ví dụ kiểm thử cho kết quả như sau.
+
+| Mốc | Tồn online | Dự báo AI-01 cho 24 giờ | Đề xuất |
+|---|---:|---:|---|
+| Trước nhập | 12 | 39,823 | Chia riêng |
+| Sau nhập giả lập | 112 | 39,823 | Tồn chung |
+
+AI-01 chạy một lần. Hệ thống so sánh chi phí bán vượt và mất bán tại hai mức tồn với cùng lịch sử, tỷ trọng và độ trễ. Lần tính thứ hai giả định đã làm theo đề xuất đầu. Khi hai chi phí gần bằng nhau, quy tắc giữ chế độ kỳ trước để tránh đổi qua lại. Thử nhập thêm 1 chiếc thay cho 100 để xem trường hợp vẫn chia riêng. Kết quả tùy dữ liệu và mô hình.
+
+Cột **Hiện tại** lấy từ OctoFlow. **Nếu chung** và **Nếu chia** tính trên tồn sau nhập giả lập. Bốn kênh cùng thấy 112 chiếc trong phương án chung vẫn chỉ có một quỹ 112 chiếc. AI-02 tính hạn mức nếu chia riêng để so sánh.
+
+**Nhập thêm** nhận số nguyên từ 0 đến 10.000 chiếc. Số dương chỉ cộng vào tồn online trong phép tính. Không có phiếu nhập, đơn hàng, thay đổi kho hay yêu cầu ghi lên kênh. API trả `before_receipt`, không cấp `review_key` và chặn lập kế hoạch kể cả `restore_shared`. **Đặt lại** đưa số nhập giả lập về 0 và xóa kết quả. Nếu hàng đã về thật, ghi nhận theo quy trình kho rồi tải lại tồn và chạy thử với mức 0 trước khi cân nhắc duyệt.
+
 ## Duyệt phân bổ thực tế
 
 1. Chọn **Kênh đang liên kết**, tìm `HM-634426-WHITE` hoặc `HM-634426-DARK-GREEN`. Kiểm tra SKU và tồn online. Lịch sử bán chỉ dùng cho kịch bản, không tạo đơn, doanh thu, dự báo hay quyết định AI vận hành.
-2. Chọn **Nhu cầu cao · 40/ngày** rồi **Chạy thử**. AI-01 nhận tổng ngày, AI-02 dùng lịch sử thử theo từng kênh. Kết quả `SIMULATED` luôn có `can_apply=false`. Cột **Nếu chia** chỉ là phương án so sánh. Không duyệt cột này khi AI đề xuất giữ tồn chung.
+2. Đặt **Nhập thêm** về 0, chọn **Nhu cầu cao · 40/ngày** rồi **Chạy thử**. AI-01 nhận tổng ngày, AI-02 dùng lịch sử thử theo từng kênh. Kết quả `SIMULATED` luôn có `can_apply=false`. Cột **Nếu chia** chỉ là phương án so sánh. Không duyệt cột này khi AI đề xuất giữ tồn chung.
 3. Khi có thay đổi được đề xuất, bấm **Tạo kế hoạch phân bổ thực tế**. Máy chủ tính lại bằng mô hình đã phát hành, kiểm tra phiên bản và đọc lại đúng bốn kênh. So sánh tồn hiện tại, hạn mức mới và mức thay đổi của từng kênh. Khi chuyển sang chia riêng, tổng các phần phải bằng tồn online. Khi về tồn chung, mỗi kênh hiển thị cùng một quỹ hàng.
 4. Chỉ khi muốn ghi thật, đánh dấu xác nhận và bấm **Duyệt và đẩy tồn lên 4 kênh** trong 5 phút. Chính quản trị viên đã tạo kế hoạch phải duyệt. Có thể dừng ở bước xem trước mà không thay đổi tồn trên kênh. Không có duyệt tự động từ kịch bản PA3.
 5. Theo dõi mã kế hoạch. OctoFlow kiểm tra lại tồn, xử lý các mức giảm và xác minh trước các mức tăng. Chỉ báo thành công khi kế hoạch hoàn tất và đã đọc lại đủ bốn hạn mức. Nếu kênh bị ngắt, tồn lệch hoặc phát sinh đơn, kiểm tra từng kênh trong phần phân bổ. Có thể đã ghi một phần. Không gửi lại lệnh khi chưa biết kết quả.
@@ -47,7 +64,13 @@ Trong [Kiểm thử AI](http://localhost:5173/ai/scenarios), gõ tên, SKU, màu
 
 - **Kênh đang liên kết** dùng các kênh tham gia phân bổ của SKU trong OctoFlow. Ví dụ, tìm `TT-2` rồi chọn **Nhu cầu cao · 40/ngày** và **Chạy thử**. Một kênh chỉ thử dự báo. Từ hai đến bốn kênh có thể so sánh hai chế độ khi còn tồn và có số bán. Các SKU chưa đồng bộ bị khóa kèm lý do.
 - **Kênh giả lập** cho SKU chưa có kênh tham gia phân bổ. Ví dụ, chọn Disa (`HM-839496-BLACK`), nạp tệp đúng SKU, chọn **Một kênh mạnh** và **Chạy thử**. Bốn kênh mô phỏng dùng mã riêng, không có hạn mức hiện tại hoặc độ trễ đo được. Số tồn online vẫn đọc từ OctoFlow. Không đăng sản phẩm hoặc ghi kết quả sang hai tab vận hành.
-- Hai nhóm đều dùng lịch sử thử. Có thể nhập tay, dùng mẫu 28 ngày, hoặc nạp tệp xuất theo đúng SKU H&M. Không dùng tệp Samantha cho SKU khác. Tổng tỷ lệ mỗi giai đoạn phải bằng 100%.
+- Hai nhóm đều dùng lịch sử thử. Có thể nhập tay, dùng mẫu giả lập hoặc nạp tệp xuất theo đúng SKU H&M. Không dùng tệp Samantha cho SKU khác. Tổng tỷ lệ mỗi giai đoạn phải bằng 100%.
+
+### Điều chỉnh lịch sử
+
+- **Ngày dự báo** mặc định là hôm nay theo giờ Việt Nam. Lịch sử kết thúc vào hôm trước. Tệp H&M giữ nguyên ngày gốc và số ngày trong tệp.
+- **Số ngày lịch sử** mặc định 28, có thể chọn 7, 14, 21 hoặc 28. Rút ngắn sẽ bỏ các ngày cũ nhất. Khi kéo dài, mẫu bán đều tiếp tục dùng số bán đã chọn. Lịch sử nhập tay hoặc có tổng ngày thay đổi được thêm các ngày đầu kỳ với số bán bằng 0. Từ 14 ngày trở xuống chỉ dùng tỷ lệ giai đoạn đầu.
+- **Tạo lại lịch sử** đổi mã mẫu và chạy thử lại với cùng tổng bán từng ngày, ngày dự báo và xác suất theo kênh. Có thể nhập lại mã cũ trong **Cài đặt nâng cao** rồi **Chạy thử** để tái hiện kết quả. Chế độ nhập tay dùng trực tiếp số bán từng kênh.
 
 Xuất thêm tệp từ dữ liệu H&M tại máy, có thể lặp lại `--sku` cho nhiều mã.
 
@@ -61,7 +84,7 @@ py -3 scripts/catalog-hm/export_pa3.py --sku HM-839496-BLACK --sku HM-629758-LIG
 2. Trong **Kênh đang liên kết**, tìm Samantha rồi chọn SKU Trắng hoặc Xanh đậm. Kiểm tra bốn dòng Shopify, WooCommerce, Lazada và Tiki. Khi có cảnh báo về kho hay liên kết, kiểm tra nguồn rồi nhấn **Tải lại kho và liên kết**. Không sửa tồn để ép kịch bản chạy.
 3. Nạp tệp tương ứng trong `.hm-demo/pa3/` tại thư mục dự án. Tệp White là `HM-634426-WHITE-2020-08-19.json` và tệp Dark Green là `HM-634426-DARK-GREEN-2020-08-19.json`. Chọn **Một kênh mạnh**, giữ mã mẫu 42 và nhấn **Chạy thử**.
 4. Mở bảng bán từng ngày để kiểm tra tổng từng hàng. Thử đổi mã mẫu hoặc kênh mạnh. Với cùng chuỗi tổng và ngày đích, dự báo tổng giữ nguyên. Tỷ trọng gần đây và phương án nếu chia có thể thay đổi.
-5. Chọn **Nhu cầu cao · 40/ngày** để thử chuỗi giả lập hoàn toàn. Lựa chọn này đặt lại bốn xác suất bằng nhau. Có thể chọn **Nhập từng kênh** để sửa từng ô thay cho lấy mẫu. Tải JSON trước khi đổi cấu hình nếu muốn giữ kết quả.
+5. Chọn **Nhu cầu cao · 40/ngày** để thử chuỗi giả lập hoàn toàn. Khi rời tệp H&M, giao diện trở lại ngày hiện tại, 28 ngày và bốn xác suất bằng nhau. Đổi giữa hai mức bán giả lập giữ lại tỷ lệ đã chọn. Có thể chọn **Nhập từng kênh** để sửa từng ô thay cho lấy mẫu. Tải JSON trước khi đổi cấu hình nếu muốn giữ kết quả.
 6. Đối chiếu số tồn thực tế bằng [truy vấn chỉ đọc](verify-samantha.sql) theo [kế hoạch](KE_HOACH_PA3_SAMANTHA.md). Bốn dòng cùng hiển thị 12 chiếc khi tồn chung vẫn là một quỹ 12 chiếc.
 
 Tạo lại tệp trên máy có dữ liệu H&M bằng lệnh sau từ thư mục gốc.

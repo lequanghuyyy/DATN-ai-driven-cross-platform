@@ -24642,6 +24642,12 @@
             "minimum": 0,
             "maximum": 2147483646
           },
+          "simulated_receipt": {
+            "type": "integer",
+            "description": "Extra online units for a preview only. A positive amount disables planning and restoration.",
+            "minimum": 0,
+            "maximum": 10000
+          },
           "days": {
             "type": "array",
             "items": {
@@ -24723,6 +24729,15 @@
           "sparse"
         ],
         "properties": {
+          "before_receipt": {
+            "type": "object",
+            "description": "Initial advice using actual online stock. When present, the top-level advice and detail refer to simulated stock after receipt.",
+            "required": ["recommendation", "reason"],
+            "properties": {
+              "recommendation": { "type": "string", "enum": ["shared", "split"] },
+              "reason": { "type": "string" }
+            }
+          },
           "review_key": { "type": "string" },
           "source": {
             "type": "string",

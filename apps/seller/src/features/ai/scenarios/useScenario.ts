@@ -46,7 +46,10 @@ export function useScenario() {
     try {
       const value = await preview(input, request.signal);
       if (value.source !== 'SIMULATED' || value.can_apply !== false || value.variant.variant_id !== input.variant_id
-        || value.variant.snapshot_version !== input.snapshot_version) throw Error('Dữ liệu đã thay đổi. Hãy tải lại.');
+        || value.variant.snapshot_version !== input.snapshot_version
+        || (value.input.simulated_receipt ?? 0) !== (input.simulated_receipt ?? 0)
+        || !!value.before_receipt !== !!input.simulated_receipt
+        || value.detail.stock !== value.variant.budget + (input.simulated_receipt ?? 0)) throw Error('Dữ liệu đã thay đổi. Hãy tải lại.');
       if (!request.signal.aborted) setResult(value);
     } catch (e) {
       if (!request.signal.aborted) setError(e instanceof Error ? e.message : 'Không thể chạy thử.');

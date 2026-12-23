@@ -23,13 +23,29 @@ function distribute(total: number, count: number) {
   return Array.from({ length: count }, (_, i) => Math.floor(total / count) + Number(i < total % count));
 }
 
-export function sample(v: Variant, daily: number): Scenario {
+export const historyLengths = [7, 14, 21, 28];
+
+export function sample(v: Variant, daily: number, target = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }), length = 28): Scenario {
   const weights = distribute(100, v.channels.length);
   return {
     variant_id: v.variant_id, sku: v.sku, snapshot_version: v.snapshot_version,
-    target_date: '2020-08-19', source: 'synthetic', seed: 42,
-    days: datedDays('2020-08-19', Array<number>(28).fill(daily)),
+    target_date: target, source: 'synthetic', seed: 42,
+    days: datedDays(target, Array<number>(length).fill(daily)),
     channels: v.channels.map((c, i) => ({ channel_id: c.channel_id, percent: weights[i] })),
+  };
+}
+
+export function resizeHistory(input: Scenario, length: number): Scenario {
+  const resize = (values: number[], fill: number) =>
+    Array.from({ length }, (_, i) => values[values.length - length + i] ?? fill);
+  const quantities = input.days.map(d => d.quantity);
+  const fill = input.source === 'synthetic' && quantities.every(q => q === quantities[0]) ? quantities[0] ?? 0 : 0;
+  return {
+    ...input,
+    days: datedDays(input.target_date, resize(quantities, fill)),
+    channels: input.channels.map(c => c.daily
+      ? { channel_id: c.channel_id, daily: resize(c.daily, 0) }
+      : length <= 14 ? { channel_id: c.channel_id, percent: c.percent } : c),
   };
 }
 
