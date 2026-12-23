@@ -1,6 +1,6 @@
 # Báo cáo đồ án tốt nghiệp
 
-Đề tài: *Đồng bộ tồn kho đa kênh được dẫn dắt bởi AI ở cấp biến thể SKU*. Nhóm thực hiện: Đào Nguyễn Hoàng và Lê Quang Huy; người hướng dẫn: TS. Lê Văn Vang.
+Đề tài: *Nghiên cứu và xây dựng hệ thống đồng bộ tồn kho đa kênh tích hợp dự báo nhu cầu theo SKU bằng học máy*. Nhóm thực hiện: Đào Nguyễn Hoàng và Lê Quang Huy; người hướng dẫn: TS. Lê Văn Vang.
 
 | File | Nội dung |
 |---|---|
