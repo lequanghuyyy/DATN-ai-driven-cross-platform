@@ -200,7 +200,7 @@ function ScenarioEditor({ variant, refresh }: { variant: Variant; refresh: () =>
                 </label>)}
             </div>)}
           </div>
-          {!direct && n > 1 && <p className={invalid ? 'text-error' : 'text-graphite'}>Tổng {percent}%{second && ` / ${after}%`}. {invalid ? 'Mỗi giai đoạn phải đủ 100%.' : 'Chỉ dùng để sinh lịch sử. AI-02 tính lại tỷ trọng.'}</p>}
+          {!direct && n > 1 && <p className={invalid ? 'text-error' : 'text-graphite'}>Tổng {percent}%{second && ` / ${after}%`}. {invalid ? 'Mỗi giai đoạn phải đủ 100%.' : 'Các tỷ lệ này dùng để tạo lịch sử bán thử. AI-02 ước tính lại tỷ trọng từ lịch sử đó.'}</p>}
         </div>
       </fieldset>
       <details key={data.source} open={direct || undefined} className={`${box} mt-4`}>

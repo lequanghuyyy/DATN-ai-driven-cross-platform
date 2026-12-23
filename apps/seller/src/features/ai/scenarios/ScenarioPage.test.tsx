@@ -1,9 +1,10 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { href, parseRoute } from '../../../app/routes';
+import { ScenarioResult } from './ScenarioResult';
 import { ScenarioLink, ScenarioPage } from './ScenarioPage';
 import { changePreset, manual, parseFile, sample, sum } from './scenarioData';
-import { loadCatalog, preview, type Variant } from './scenarioApi';
+import { loadCatalog, preview, type Preview, type Variant } from './scenarioApi';
 
 vi.mock('./scenarioApi', () => ({ loadCatalog: vi.fn(), preview: vi.fn() }));
 const variant: Variant = {
@@ -17,6 +18,33 @@ const catalog = { read_at: '2020-01-01', items: [variant, { ...variant, variant_
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
 describe('SKU scenarios', () => {
+  it.each(['shared', 'split'] as const)('shows the forecast and per-channel comparison without technical metrics for %s', recommendation => {
+    const expected = 1.0913167;
+    const report: Preview = {
+      source: 'SIMULATED', can_apply: false, read_at: catalog.read_at, generator: 'multinomial-go-v1', sparse: false,
+      variant, input: sample(variant, 1), recommendation, reason: 'cost_rule', missing_delay: [],
+      forecast: {
+        key: variant.variant_id, status: 'ok', method: 'lgbm_nb', expected, p10: 0, p50: 1, p90: 3,
+        model_version: 'hm_x22_last_walk_f0', periods_usable: 28, low_confidence: false,
+      },
+      detail: {
+        stock: 12, expected, dispersion: 0.243, forecast_source: 'lgbm_nb', coefficient: 5,
+        delay_seconds: 300, order_delay_seconds: 300, push_delay_seconds: 0, push_delay_measured: false,
+        gap: 0, expected_oversold: 0, expected_lost: 0, sell_out_chance: 0, previous_split: false, catch_up: false, resplit: false,
+        channels: variant.channels.map(c => ({ listing_id: c.listing_id, channel: c.code, share: 0.25, quota_now: 12, quota_if_split: 3 })),
+      },
+      history_by_channel_id: Object.fromEntries(variant.channels.map((c, i) =>
+        [c.channel_id, Array.from({ length: 28 }, (_, day) => Number(day % 4 === i))])),
+    };
+    render(<ScenarioResult report={report} />);
+    expect(screen.getByText('1,091 chiếc')).toBeInTheDocument();
+    expect(screen.getByText(recommendation === 'shared' ? 'Tồn chung' : 'Chia riêng')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /AI-02 · Hạn mức nếu chia riêng/ })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Đã bán thử (28 ngày)' })).toBeInTheDocument();
+    expect(screen.getAllByRole('cell', { name: '3' })).toHaveLength(4);
+    expect(screen.queryByText(/P10|LightGBM|hm_x22|α =|Chi phí bán vượt|Xác suất bán hết|k =/)).toBeNull();
+  });
+
   it('uses a separate route and hides the link when disabled', async () => {
     expect(parseRoute('/ai/scenarios')).toEqual({ name: 'ai-scenarios' });
     expect(href({ name: 'ai-scenarios' })).toBe('/ai/scenarios');
