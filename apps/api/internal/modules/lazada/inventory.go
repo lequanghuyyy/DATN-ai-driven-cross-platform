@@ -253,6 +253,10 @@ func (a *InventoryAdapter) readRemoteStock(ctx context.Context, state inventoryL
 	if err := a.Client.Get(ctx, "/product/item/get", token, url.Values{"item_id": {state.ItemID}}, &response); err != nil {
 		return syncing.ChannelStockSnapshot{}, err
 	}
+	return stockSnapshot(state, response)
+}
+
+func stockSnapshot(state inventoryListing, response stockResponse) (syncing.ChannelStockSnapshot, error) {
 	if string(response.Data.ID) != state.ItemID || !strings.EqualFold(response.Data.Status, "active") {
 		return syncing.ChannelStockSnapshot{}, &syncing.RefusedError{Channel: "lazada", Reason: "REMOTE_IDENTITY_MISMATCH"}
 	}

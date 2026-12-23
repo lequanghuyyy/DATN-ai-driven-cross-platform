@@ -23,12 +23,21 @@ Mặc định danh sách trống. Xóa giá trị và cập nhật container API
 
 `POST /api/v1/ai/scenarios/plan` tạo kế hoạch từ kịch bản đã tính lại hoặc yêu cầu về tồn chung. `POST /api/v1/ai/scenarios/approve` kiểm tra người tạo, quyền cửa hàng, xác nhận production, SKU, chế độ, thời hạn và phiên bản. Nhật ký `allocation_plans.scenario_review` lưu nguồn, người tạo, chế độ và mã đối chiếu. Đường dẫn thực thi thông thường từ chối kế hoạch PA3. Xem tiến trình qua `GET /api/v1/inventory/allocations/{planId}`.
 
+### Khi Lazada hết hạn truy cập
+
+1. Trong **Kênh bán → Lazada → Cài đặt**, kết nối lại đúng gian hàng. Nếu dùng token nhập tay, cần cấp token còn hiệu lực cho đúng người bán. Không cần gỡ liên kết hay đăng lại sản phẩm.
+2. Chờ lần lấy đơn tự động thành công hoặc dùng **Đơn hàng → Kiểm tra đơn mới**. Quay lại **Kiểm thử AI** và bấm **Tải lại kho và liên kết**. Chạy lại kịch bản nếu phiên bản liên kết đã thay đổi.
+3. Nếu vẫn bị chặn, kiểm tra lỗi lấy đơn, trạng thái từng SKU, hạn mức của kênh và các kế hoạch đang dở. Không đẩy lại số lượng hoặc sửa phiên bản thủ công để bỏ qua cảnh báo.
+
+Khi phiên bản kết nối thay đổi, OctoFlow xác minh lại các sản phẩm đã đăng qua quy trình tạo mới của hệ thống. Toàn bộ biến thể của sản phẩm phải thuộc danh sách `AI_SCENARIO_EXECUTION_SKUS` và đủ điều kiện. Sau khi lấy đơn thành công, máy chủ đọc người bán và sản phẩm từ Lazada. Từng ID, SKU và số có thể bán phải khớp với hạn mức hiện tại của Lazada, kể cả khi đang chia riêng. Hệ thống kiểm tra lại phiên bản trước khi cập nhật bằng chứng xác minh và thêm bản ghi ánh xạ mới cho mọi biến thể trong cùng giao dịch. Lịch sử cũ được giữ nguyên. Bước này không tạo kế hoạch hay gửi yêu cầu thay đổi tồn lên sàn.
+
 ### Kiểm chứng riêng cho luồng duyệt
 
 Kiểm thử trên bản sao PostgreSQL cô lập với dịch vụ dự báo nội bộ, API lập kế hoạch, kiểm tra quyền, CSRF và bộ điều phối của OctoFlow. Bốn máy chủ HTTP cục bộ thay cho các API sàn. Thứ tự hạn mức là Shopify, WooCommerce, Lazada, Tiki.
 
 - **Áo thể thao TT-2** được bổ sung dữ liệu xác minh đăng bán và ánh xạ kênh riêng trên bản sao. Luồng kiểm thử đi từ chia 5/5/5/5 về tồn chung 20, chia lại và trở về tồn chung. Trên màn hình 390 px, với 40 chiếc/ngày và xác suất 35/25/22/18%, AI đề xuất 7/5/4/4. Cả 8 lượt PA3 hoàn tất, 32/32 kết quả đọc lại đúng hạn mức. Một kế hoạch phân bổ thông thường cũng hoàn tất.
-- **Samantha** dùng liên kết gốc trong bản sao. Với mẫu 40 chiếc/ngày chia đều xác suất, kế hoạch xem trước là 3/3/3/3 cho màu Trắng và 1/1/1/2 cho Xanh đậm. Cả hai dừng trước bước duyệt, với đường dẫn ghi bị khóa trong bài thử.
+- **Samantha** dùng liên kết gốc trong bản sao. Sau khi xác minh lại kết nối Lazada, thử mẫu 40 chiếc/ngày với xác suất đều. Trắng chia 3/3/3/3 rồi về tồn chung 12. Xanh đậm chia 1/1/1/2 rồi về tồn chung 5. Cả 16 lần đọc lại từ kênh thử khớp hạn mức. Trên hệ đang dùng, chỉ xác minh lại liên kết và chạy dự báo, không duyệt kế hoạch.
+- **Kết nối lại Lazada** được kiểm tra trong `TestReverifyNativeAfterReconnect` bằng tài khoản giả lập và PostgreSQL cô lập. Các ca bao gồm token nhập tay, OAuth, lỗi lấy đơn, sai người bán, lệch một SKU, thiếu quyền cho một màu, token thay đổi giữa lúc đọc và gọi lại khi hồ sơ đã khớp.
 - **Tình huống bị chặn** gồm thiếu xác nhận, sai SKU, tài khoản nhân viên, CSRF sai, hạn mức tự gửi từ trình duyệt, lệnh trùng, kế hoạch quá hạn, phiên bản liên kết thay đổi và lỗi đọc kênh.
 - Kiểm thử tích hợp này chưa xác minh khả năng ghi trực tiếp lên tài khoản sàn của người dùng.
 

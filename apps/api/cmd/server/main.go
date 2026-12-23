@@ -446,6 +446,18 @@ func run(logger *slog.Logger) error {
 			lazadaInbound = orders.NewInboundService(pool).WithOrderIntake(orderIntake)
 		}
 		lazadaPoller := &lazada.OrderPoller{Pool: pool, Repo: deps.Lazada.Repo, Client: deps.Lazada.Client, Inbound: lazadaInbound, Interval: cfg.OrderPollInterval}
+		if deps.Scenarios != nil && len(cfg.AIScenarioSKUs) > 0 {
+			lazadaPoller.AfterPoll = func(ctx context.Context, channelID string) {
+				ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+				defer cancel()
+				verified, err := deps.Lazada.Repo.ReverifyNativeListings(ctx, deps.Lazada.Client, channelID, cfg.AIScenarioSKUs)
+				if err != nil && ctx.Err() == nil {
+					logger.Warn("Lazada listing re-verification deferred", "channel_id", channelID)
+				} else if verified > 0 {
+					logger.Info("Lazada listings re-verified", "channel_id", channelID, "count", verified)
+				}
+			}
+		}
 		deps.Lazada.OrderPoller = lazadaPoller
 		if deps.OrderPollers == nil {
 			deps.OrderPollers = make(map[string]channels.OrderPoller)
