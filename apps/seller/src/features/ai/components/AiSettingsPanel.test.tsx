@@ -119,7 +119,7 @@ describe('AiSettingsPanel', () => {
     await waitFor(() => expect(setAiSetting).toHaveBeenCalledWith('allocation', 'b', undefined));
     await waitFor(() => expect(screen.getByText('Đang dùng: Cách B')).toBeInTheDocument());
     expect(screen.queryByText('mặc định', { selector: 'span' })).toBeNull();
-    expect(screen.getByText(/Lần đổi gần nhất: 2026-11-18 10:00/)).toBeInTheDocument();
+    expect(screen.getByText(/Lần đổi gần nhất: .*18\/11\/2026/)).toBeInTheDocument();
   });
 
   it('tells the screen that something changed so the forecast can be asked again', async () => {

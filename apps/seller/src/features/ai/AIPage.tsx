@@ -9,10 +9,11 @@ import { categoryLabel } from '../../lib/category';
 import { useApiResource } from '../shared/useApiResource';
 import { AIFailureStates } from './components/AIFailureStates';
 import { ScenarioLink } from './scenarios';
+import { TodayPanel } from './components/TodayPanel';
 import { AIHeader } from './components/AIHeader';
 import { HMDemoPanel } from './components/HMDemoPanel';
 import { isHMDemo } from '../../api/hm-demo';
-import { AISectionTabs, aiSectionFromSearch, type AISectionTab } from './components/AISectionTabs';
+import { AISectionTabs, aiSectionFromSearch, aiTools, type AISectionTab } from './components/AISectionTabs';
 import { AiSettingsPanel } from './components/AiSettingsPanel';
 import { AllocationProposalPanel } from './components/AllocationProposalPanel';
 import { SkuForecast24h } from './components/SkuForecast24h';
@@ -39,6 +40,8 @@ const forecastPreview = 15;
 // A forecast below this many units over the horizon is "hardly sells": hidden by default, never deleted.
 const negligibleUnits = 0.5;
 
+const viDate = (day: string) => day.split('-').reverse().join('/');
+const viDateTime = (iso: string) => new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(iso));
 const count = (value: number) => new Intl.NumberFormat('vi-VN').format(value);
 const units = (value: number) => new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 }).format(value);
 
@@ -339,25 +342,28 @@ export function AIPage({ mode, canChange = false }: { mode: DemoMode; canChange?
 
   return (
     <section className="mx-auto flex w-full max-w-[1240px] flex-col gap-6 py-8">
-      <AIHeader catalog={tab === 'listing-review'} />
+      <AIHeader section={tab} />
       <AISectionTabs value={tab} onChange={selectTab} />
-      {!isHMDemo && canChange && (tab === 'stock-mode' || (tab === 'recommendations' && show24h)) && (
+      {!isHMDemo && canChange && (tab === 'today' || tab === 'stock-mode') && (
         <ScenarioLink variantId={skuContext.variantId} />
       )}
-      {isHMDemo && canChange && (tab === 'recommendations' || tab === 'stock-mode') && (
-        <HMDemoPanel selected={skuContext.variantId} onResult={(result, sku) => {
-          setDemoBatch(result.batch);
-          openSku('stock-mode', { variantId: result.variant_id, sku, date: result.date });
-          forecast.refresh();
-        }} />
-      )}
+      {tab === 'today' ? (
+        <TodayPanel runId={demoBatch} canApply={canChange} focusId={demoBatch ? skuContext.variantId : undefined} onOpenAll={() => selectTab('stock-mode')}
+          onOpenForecast={(context) => openSku('recommendations', context)} onOpenSettings={() => selectTab('models')}
+          tools={<ToolLinks onOpen={selectTab} />}>
+          {isHMDemo && canChange ? <HMDemoPanel selected={skuContext.variantId} onResult={(result, sku) => {
+            setSkuContext({ variantId: result.variant_id, sku, date: result.date });
+            setDemoBatch(result.batch);
+            forecast.refresh();
+          }} /> : null}
+        </TodayPanel>
+      ) : null}
 
       {tab === 'listing-review' ? <Suspense fallback={<LoadingState label="Đang tải đối chiếu sản phẩm…" />}><ListingReviewPanel /></Suspense> : null}
 
       {tab === 'recommendations' ? (
         <div className="flex flex-col gap-5">
           <div className="flex flex-wrap items-center gap-3">
-            <span className="font-body text-body-sm font-semibold text-graphite">Dự báo cho</span>
             <div className="flex max-w-full flex-wrap rounded-control border border-outline-variant bg-surface-container-low p-0.5 font-body text-body-sm font-semibold" role="group" aria-label="Tầm nhìn dự báo">
               {horizonOptions.map((option) => {
                 const active = option.key === '24h' ? show24h : !show24h && String(horizon) === option.key;
@@ -397,8 +403,8 @@ export function AIPage({ mode, canChange = false }: { mode: DemoMode; canChange?
           {isApi ? (ready ? (
             <p aria-label="Trạng thái dự báo" className="rounded-card border border-outline-variant bg-pure-white px-5 py-3 font-body text-body-sm text-on-surface-variant">
               <span className="material-symbols-outlined mr-1.5 align-[-3px] text-base text-badge-progress-text" aria-hidden="true">check_circle</span>
-              <strong className="text-on-surface">Dự báo bởi {live?.provider} · {live?.model}{live?.model_version ? ` (${live.model_version})` : ''}</strong>
-              <span> — cập nhật lúc {live?.generated_at.slice(0, 16).replace('T', ' ')}{live?.as_of ? `, dựa trên lịch sử đến hết ngày ${live.as_of}` : ''}.</span>
+              <strong className="text-on-surface">Dự báo sẵn sàng.</strong>
+              <span>{live?.as_of ? ` Dựa trên số bán đến hết ngày ${viDate(live.as_of)}.` : ''} Mô hình {live?.model}{live?.model_version ? ` (${live.model_version})` : ''}, cập nhật {live ? viDateTime(live.generated_at) : ''}.</span>
               {live?.fallback_from ? <span> Mô hình chính ({live.fallback_from}) không phản hồi nên đang dùng mô hình dự phòng.</span> : null}
               {live?.simulated_training_data ? <span> Mô hình này được huấn luyện trên dữ liệu mô phỏng.</span> : null}
             </p>
@@ -451,11 +457,11 @@ export function AIPage({ mode, canChange = false }: { mode: DemoMode; canChange?
         initial={skuContext} onContextChange={setSkuContext} onOpenForecast={(context) => openSku('recommendations', context)} /> : null}
       {tab === 'allocation' ? <AllocationProposalPanel variants={live?.allocation_variants ?? live?.observations ?? []} /> : null}
       {tab === 'models' ? (
-        <div className="flex flex-col gap-8">
+        <div className="flex flex-col gap-4">
           <AiSettingsPanel mode={mode} canChange={canChange} onChanged={forecast.refresh} />
           {/* The hosted-provider registry is an optional extra and is empty in most deployments. Collapsed, so three
               "not connected" rows do not read as a broken screen above the choices people actually use. */}
-          <details className="rounded-card border border-outline-variant p-4">
+          <details className="rounded-card border border-metric-ink bg-pure-white p-4 sm:px-5">
             <summary className="cursor-pointer font-body text-body-sm font-semibold text-on-surface">Nhà cung cấp mô hình bên ngoài (tuỳ chọn)</summary>
             <div className="mt-4">
               <ModelRegistry
@@ -466,11 +472,28 @@ export function AIPage({ mode, canChange = false }: { mode: DemoMode; canChange?
               />
             </div>
           </details>
-          <AIFailureStates />
+          <details className="rounded-card border border-metric-ink bg-pure-white p-4 sm:px-5">
+            <summary className="cursor-pointer font-body text-body-sm font-semibold text-on-surface">Khi AI gặp sự cố, hệ thống làm gì?</summary>
+            <div className="mt-4"><AIFailureStates /></div>
+          </details>
         </div>
       ) : null}
       {tab === 'sync-health' ? <SyncHealthPanel mode={mode} /> : null}
     </section>
+  );
+}
+
+function ToolLinks({ onOpen }: { onOpen: (section: AISectionTab) => void }) {
+  return (
+    <nav aria-label="Công cụ khác" className="grid gap-1 rounded-card border border-metric-ink bg-pure-white p-2 shadow-metric">
+      <h3 className="px-2 pt-2 font-display text-base font-bold text-on-surface">Công cụ khác</h3>
+      {aiTools.map((tool) => (
+        <button key={tool.section} type="button" onClick={() => onOpen(tool.section)} className="flex items-start gap-3 rounded-control p-2 text-left font-body hover:bg-surface-container-low">
+          <span className="material-symbols-outlined mt-0.5 text-xl text-graphite" aria-hidden="true">{tool.icon}</span>
+          <span className="min-w-0"><span className="block text-body-sm font-semibold text-on-surface">{tool.title}</span><span className="block text-caption text-graphite">{tool.text}</span></span>
+        </button>
+      ))}
+    </nav>
   );
 }
 

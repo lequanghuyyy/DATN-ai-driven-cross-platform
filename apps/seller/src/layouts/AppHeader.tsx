@@ -5,12 +5,12 @@ import { Button } from '../components/ui/Button';
 
 export function AppHeader({ route, user, onLogout }: { route: Route; user?: AuthUser; onLogout?: () => void }) {
   return (
-    <header className="flex min-h-16 flex-wrap items-center justify-between gap-3 border-b border-sandstone py-3 md:min-h-[76px]">
-      <div className="min-w-0"><span className="block font-body text-[9px] font-bold uppercase tracking-[0.16em] text-channel-accent native:text-channel-accent-ink">OctoFlow<span className="native:hidden sm:native:inline"> · Không gian làm việc</span></span><h2 className="mt-0.5 font-display text-lg font-bold leading-6 tracking-tight text-on-surface">{currentNavigationLabel(route)}</h2></div>
-      {user ? <div className="flex min-w-0 items-center gap-2.5 rounded-lg border border-sandstone bg-surface-container-low px-2.5 py-2 sm:gap-3 sm:px-3 native:gap-1.5 native:border-0 native:bg-transparent native:p-0" title={`${user.email} · ${user.role === 'ADMIN' ? 'Quản trị viên' : 'Nhân viên'}`}>
-        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-carbon font-display text-sm font-bold uppercase text-pure-white" aria-hidden="true">{user.email.slice(0, 1)}</span>
-        <span className="min-w-0 native:hidden sm:native:block"><strong className="block max-w-[38vw] truncate font-body text-xs font-semibold leading-4 text-on-surface sm:max-w-56 sm:text-sm">{user.email}</strong><small className="block font-body text-caption leading-4 text-graphite">{user.role === 'ADMIN' ? 'Quản trị viên' : 'Nhân viên'}</small></span>
-        <Button variant="ghost" size="sm" aria-label="Đăng xuất" onClick={onLogout} className="shrink-0 px-2.5 text-xs native:min-h-11 native:min-w-11"><span className="material-symbols-outlined hidden text-xl native:block sm:native:hidden" aria-hidden="true">logout</span><span className="native:hidden sm:native:inline">Đăng xuất</span></Button>
+    <header className="flex min-h-14 items-center justify-between gap-3 border-b border-metric-ink py-2">
+      <p className="min-w-0 truncate font-body text-body-sm text-graphite">OctoFlow<span aria-hidden="true" className="mx-2 text-outline-variant">/</span><span className="font-semibold text-on-surface">{currentNavigationLabel(route)}</span></p>
+      {user ? <div className="flex min-w-0 items-center gap-2.5 native:gap-1.5" title={`${user.email} · ${user.role === 'ADMIN' ? 'Quản trị viên' : 'Nhân viên'}`}>
+        <span className="grid size-8 shrink-0 place-items-center rounded-full bg-carbon font-display text-sm font-bold uppercase text-pure-white" aria-hidden="true">{user.email.slice(0, 1)}</span>
+        <span className="hidden min-w-0 sm:block"><strong className="block max-w-[38vw] truncate font-body text-xs font-semibold leading-4 text-on-surface sm:max-w-56 sm:text-sm">{user.email}</strong><small className="block font-body text-caption leading-4 text-graphite">{user.role === 'ADMIN' ? 'Quản trị viên' : 'Nhân viên'}</small></span>
+        <Button variant="ghost" size="sm" aria-label="Đăng xuất" onClick={onLogout} className="shrink-0 px-2.5 text-xs native:min-h-11 native:min-w-11"><span className="material-symbols-outlined text-xl sm:hidden" aria-hidden="true">logout</span><span className="hidden sm:inline">Đăng xuất</span></Button>
       </div> : null}
     </header>
   );

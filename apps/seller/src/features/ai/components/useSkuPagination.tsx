@@ -21,7 +21,7 @@ export function useSkuPagination<T>(items: T[], page: number, onPageChange: (nex
   const picker = totalPages > 1 && (
     <div className="flex flex-wrap items-center justify-between gap-2 text-body-sm tabular-nums">
       <span role="status" className="text-on-surface-variant">
-        <strong className="text-on-surface">{fmt0(offset + 1)}–{fmt0(offset + visible.length)}</strong> / {fmt0(items.length)} SKU
+        <strong className="text-on-surface">{fmt0(offset + 1)}–{fmt0(offset + visible.length)}</strong> / {fmt0(items.length)} sản phẩm
       </span>
       <label className="flex items-center gap-2">Trang
         <select ref={pagePicker} aria-label="Chuyển đến trang SKU" value={currentPage}
@@ -44,7 +44,7 @@ function SkuPages({ page, total, onChange }: { page: number; total: number; onCh
     1, ...(start > 2 ? ['left'] : []), start, start + 1, start + 2, ...(start + 3 < total ? ['right'] : []), total,
   ];
   return (
-    <nav aria-label="Phân trang SKU" className="flex flex-wrap items-center justify-center gap-0.5 border-t sm:gap-1 border-outline-variant pt-4 tabular-nums">
+    <nav aria-label="Phân trang SKU" className="flex flex-wrap items-center justify-center gap-0.5 sm:gap-1 tabular-nums">
       <Button size="sm" variant="secondary" className="min-w-9 px-2" aria-label="Trang trước"
         disabled={page === 1} onClick={() => onChange(page - 1)}>←</Button>
       {pages.map((n) => typeof n === 'number' ? (

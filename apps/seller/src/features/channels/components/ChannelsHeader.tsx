@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { WooCommerceStatus } from '../../../api/woocommerce';
 import type { LazadaStatus } from '../../../api/lazada';
-import { PageIntroFrame } from '../../../components/common/PageIntroFrame';
+import { PageTitle } from '../../../components/common/PageTitle';
 import { Button } from '../../../components/ui/Button';
 import { ChannelConnectionCard } from './ChannelConnectionCard';
 
@@ -51,20 +51,8 @@ export function ChannelsHeader({
 
   return (
     <>
-    <PageIntroFrame>
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div className="min-w-0">
-          <p className="mb-2 font-body text-caption font-semibold uppercase tracking-[0.14em] text-channel-accent">Bán hàng đa kênh</p>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-on-surface sm:text-3xl">Kênh bán</h1>
-          <p className="mt-2 font-body text-body-sm text-graphite">Kết nối nền tảng, quản lý gian hàng và theo dõi đồng bộ.</p>
-        </div>
-        <div className="shrink-0">
-          <Button variant="secondary" loading={refreshing} loadingLabel="Đang làm mới…" onClick={onRefresh} leadingIcon={<span className="material-symbols-outlined text-lg" aria-hidden="true">refresh</span>}>
-            Làm mới trạng thái
-          </Button>
-        </div>
-      </div>
-    </PageIntroFrame>
+    <PageTitle title="Kênh bán" description="Kết nối sàn và website, xem gian hàng nào đang bán."
+      actions={<Button variant="secondary" loading={refreshing} loadingLabel="Đang làm mới…" onClick={onRefresh} leadingIcon={<span className="material-symbols-outlined text-lg" aria-hidden="true">refresh</span>}>Làm mới trạng thái</Button>} />
     <section className="grid min-w-0 gap-3" aria-label="Kết nối nền tảng bán hàng">
       <h2 className="font-body text-sm font-semibold text-on-surface">Kết nối nền tảng</h2>
       <div className="channel-connections-grid">

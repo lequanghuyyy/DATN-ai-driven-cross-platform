@@ -7,23 +7,28 @@ export interface NavigationItem {
   name: NavigationRouteName;
   label: string;
   icon: string;
+  /** Items next to each other with the same group are listed under one heading. */
+  group?: string;
   adminOnly?: boolean;
 }
 
 export const navigationItems: readonly NavigationItem[] = [
   { name: 'dashboard', label: 'Tổng quan', icon: 'space_dashboard' },
-  { name: 'products', label: 'Sản phẩm', icon: 'inventory_2' },
-  { name: 'inventory', label: 'Kho', icon: 'warehouse' },
-  { name: 'receipts', label: 'Nhập hàng', icon: 'local_shipping' },
-  { name: 'orders', label: 'Đơn hàng', icon: 'receipt_long' },
-  { name: 'pos', label: 'Bán tại quầy', icon: 'point_of_sale' },
-  { name: 'channels', label: 'Kênh bán', icon: 'hub' },
-  { name: 'sync', label: 'Đồng bộ', icon: 'sync_alt' },
-  { name: 'reports', label: 'Báo cáo', icon: 'monitoring' },
   { name: 'ai', label: 'Trợ lý AI', icon: 'neurology' },
-  { name: 'settings', label: 'Cài đặt', icon: 'settings' },
-  { name: 'simulator', label: 'Giả lập livestream', icon: 'bolt', adminOnly: true },
+  { name: 'orders', label: 'Đơn hàng', icon: 'receipt_long', group: 'Bán hàng' },
+  { name: 'pos', label: 'Bán tại quầy', icon: 'point_of_sale', group: 'Bán hàng' },
+  { name: 'products', label: 'Sản phẩm', icon: 'inventory_2', group: 'Hàng hóa' },
+  { name: 'inventory', label: 'Kho', icon: 'warehouse', group: 'Hàng hóa' },
+  { name: 'receipts', label: 'Nhập hàng', icon: 'local_shipping', group: 'Hàng hóa' },
+  { name: 'channels', label: 'Kênh bán', icon: 'hub', group: 'Kênh' },
+  { name: 'sync', label: 'Đồng bộ', icon: 'sync_alt', group: 'Kênh' },
+  { name: 'reports', label: 'Báo cáo', icon: 'monitoring', group: 'Quản lý' },
+  { name: 'settings', label: 'Cài đặt', icon: 'settings', group: 'Quản lý' },
+  { name: 'simulator', label: 'Giả lập livestream', icon: 'bolt', group: 'Quản lý', adminOnly: true },
 ];
+
+/** What a shop owner opens most on a phone; everything else sits under "Thêm". */
+export const mobilePrimaryNames: readonly NavigationRouteName[] = ['dashboard', 'orders', 'inventory', 'ai'];
 
 export function visibleNavigationItems(user?: AuthUser): readonly NavigationItem[] {
   return navigationItems.filter((item) => !item.adminOnly || user?.role === 'ADMIN');

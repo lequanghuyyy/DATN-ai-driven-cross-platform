@@ -26,6 +26,8 @@ function showLongTerm() {
 // Default is the unreachable API. A bare vi.fn() RESOLVES undefined, which would look to
 // the hook like a successful live response and blank the screen instead of falling back.
 beforeEach(() => {
+  // The page opens on "Hôm nay"; these tests are about the forecast and settings screens unless they say otherwise.
+  window.history.replaceState({}, '', '/ai?section=recommendations');
   getAiStockModes.mockRejectedValue(new Error('offline'));
   getAiSkuForecasts.mockResolvedValue({ date: '2026-12-14', period_start: '2026-12-14T08:00:00+07:00', period_end: '2026-12-15T08:00:00+07:00', current: true, previous_date: '2026-12-13', items: [] });
   getAiSettings.mockResolvedValue({ features: [] });
@@ -60,7 +62,7 @@ describe('AIPage', () => {
     expect(screen.getByLabelText('Chỉ số AI')).toHaveTextContent('Chưa triển khai');
     expect(screen.getByText('Rà soát tồn đệm an toàn')).toBeInTheDocument();
     // The guardrail is stated once in the header instead of a formula block on every tab.
-    expect(screen.getByText('AI chỉ gợi ý, chỉ tự áp dụng khi bạn bật')).toBeInTheDocument();
+    expect(screen.getByText(/AI chỉ tự áp dụng khi bạn bật/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Thực thi|Áp dụng/ })).toBeNull();
   });
 
@@ -76,8 +78,10 @@ describe('AIPage', () => {
   it('keeps the catalogue review link and its session when switching AI tabs', async () => {
     window.history.replaceState({}, '', '/ai?section=listing-review&reviewSession=session-test');
     render(<AIPage mode="default" />);
-    expect(screen.getByRole('tab', { name: 'Đối chiếu sản phẩm' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByText('Bạn xác nhận trước khi nhập sản phẩm')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Đối chiếu sản phẩm' })).toBeInTheDocument();
+    expect(screen.getByText(/Bạn xác nhận trước khi nhập sản phẩm/)).toBeInTheDocument();
+    // An occasional tool is a page of its own with one way back, not a tab.
+    fireEvent.click(screen.getByRole('button', { name: 'Hôm nay' }));
     fireEvent.click(screen.getByRole('tab', { name: 'Dự báo' }));
     expect(await screen.findByRole('region', { name: 'Dự báo 24 giờ tới' })).toBeInTheDocument();
     const params = new URLSearchParams(window.location.search);
@@ -88,7 +92,7 @@ describe('AIPage', () => {
   it('switches to the model registry, which reads the API', async () => {
     await renderAI();
     expect(screen.queryByRole('tab', { name: 'Chọn mô hình' })).toBeNull();
-    fireEvent.click(screen.getByRole('tab', { name: 'Cài đặt AI' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Cài đặt' }));
     // The registry is no longer a fixture table of invented model names: it is
     // GET /api/v1/ai/features, and with nothing configured it says so instead of offering a
     // dropdown of models the backend would never call.
@@ -159,6 +163,21 @@ const live = (overrides: Record<string, unknown> = {}) =>
   });
 
 describe('AIPage · live API', () => {
+  it('opens on what to do today, with the occasional tools one click away and old links still working', async () => {
+    window.history.replaceState({}, '', '/ai');
+    const view = render(<AIPage mode="default" />);
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Hôm nay', 'Dự báo', 'Cài đặt']);
+    expect(screen.getByRole('tab', { name: 'Hôm nay' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Chưa tải được gợi ý hôm nay');
+    view.unmount();
+    for (const [section, title] of [['allocation', 'Chia hàng giữa các kênh'], ['sync-health', 'Theo dõi đồng bộ'], ['stock-mode', 'Cách bán của từng sản phẩm']]) {
+      window.history.replaceState({}, '', `/ai?section=${section}`);
+      const page = render(<AIPage mode="default" />);
+      expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument();
+      page.unmount();
+    }
+  });
+
   it('opens the Forecast tab on the 24-hour period and keeps 7/14/30 days one click away', async () => {
     render(<AIPage mode="default" />);
     expect(await screen.findByRole('region', { name: 'Dự báo 24 giờ tới' })).toBeInTheDocument();
@@ -282,7 +301,7 @@ describe('AIPage · live API', () => {
     await waitFor(() => expect(screen.getByLabelText('Trạng thái dự báo')).toBeInTheDocument());
 
     expect(screen.getByLabelText('Trạng thái dự báo')).toHaveTextContent('shop-3399a44d');
-    expect(screen.getByLabelText('Trạng thái dự báo')).toHaveTextContent('đến hết ngày 2026-10-25');
+    expect(screen.getByLabelText('Trạng thái dự báo')).toHaveTextContent('đến hết ngày 25/10/2026');
     fireEvent.click(screen.getByRole('button', { name: 'Hiện chi tiết kỹ thuật' }));
     const table = screen.getByLabelText('Dự báo của mô hình');
     expect(table).toHaveTextContent('LSTM nhỏ');
@@ -391,7 +410,7 @@ describe('AIPage · per-feature model registry', () => {
     showLongTerm();
     await waitFor(() => expect(screen.getByLabelText('Trạng thái dự báo')).toBeInTheDocument());
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Cài đặt AI' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Cài đặt' }));
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Mô hình bên ngoài (tuỳ chọn)' })).toBeInTheDocument());
     expect(screen.getAllByText('Chưa kết nối').length).toBeGreaterThan(0);
     // A dropdown of models the backend would never call is the failure this replaces: it looks
@@ -414,7 +433,7 @@ describe('AIPage · per-feature model registry', () => {
     showLongTerm();
     await waitFor(() => expect(screen.getByLabelText('Trạng thái dự báo')).toBeInTheDocument());
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Cài đặt AI' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Cài đặt' }));
     await waitFor(() => expect(screen.getByText('forecast-model')).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: 'Xem 2 mô hình có thể dùng' }));
     expect(screen.getByText('alpha-model')).toBeInTheDocument();
@@ -439,7 +458,8 @@ describe('AIPage · per-feature model registry', () => {
     };
     getAiStockModes.mockResolvedValue(report);
     const staff = render(<AIPage mode="default" />);
-    fireEvent.click(screen.getByRole('tab', { name: 'Tồn chung / chia riêng' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Hôm nay' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Cách bán của từng sản phẩm/ }));
     expect(new URLSearchParams(window.location.search).get('section')).toBe('stock-mode');
     const table = await screen.findByRole('table', { name: 'Gợi ý chế độ tồn kho theo sản phẩm' });
     expect(within(table).getByText('Quần jean')).toBeInTheDocument();
@@ -448,11 +468,11 @@ describe('AIPage · per-feature model registry', () => {
     staff.unmount();
 
     render(<AIPage mode="default" canChange />);
-    expect(screen.getByRole('tab', { name: 'Tồn chung / chia riêng' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('heading', { level: 1, name: 'Cách bán của từng sản phẩm' })).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: 'Duyệt riêng QJ-01-32' })).toBeInTheDocument();
     // "Đổi cài đặt" leads to the tab where an administrator can choose the mode.
     fireEvent.click(screen.getByRole('button', { name: 'Đổi cài đặt' }));
-    await waitFor(() => expect(screen.getByRole('tab', { name: 'Cài đặt AI' })).toHaveAttribute('aria-selected', 'true'));
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Cài đặt' })).toHaveAttribute('aria-selected', 'true'));
     expect(new URLSearchParams(window.location.search).get('section')).toBe('models');
   });
 
@@ -476,10 +496,11 @@ describe('AIPage · per-feature model registry', () => {
     await screen.findByRole('list', { name: 'Dự báo từng sản phẩm' });
     fireEvent.click(screen.getByRole('button', { name: 'Bảng' }));
     fireEvent.click(screen.getByRole('button', { name: 'Xem lịch sử OTHER' }));
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Tìm mã SKU' }), { target: { value: 'TARGET' } });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Tìm sản phẩm' }), { target: { value: 'TARGET' } });
     expect(screen.queryByRole('button', { name: 'Xem gợi ý tồn kho cho OTHER' })).toBeNull();
-    fireEvent.click(screen.getByRole('tab', { name: 'Tồn chung / chia riêng' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xem gợi ý tồn kho cho TARGET' }));
     expect(await screen.findByRole('region', { name: 'Lý do cho TARGET' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Hôm nay' }));
     fireEvent.click(screen.getByRole('tab', { name: 'Dự báo' }));
     expect(await screen.findByLabelText('Lịch sử bán của TARGET')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Xem gợi ý tồn kho cho TARGET' }));

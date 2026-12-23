@@ -66,7 +66,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.resetAllMocks(); vi.useRealTimers(); });
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
-const confirm = () => fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Xác nhận/ }));
+const confirm = () => fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Áp dụng \d+ sản phẩm/ }));
 const check = (sku: string) => fireEvent.click(screen.getByRole('checkbox', { name: 'Chọn ' + sku }));
 const approved = ({ id, variant_id, updated_at, current_mode, recommended_mode }: AiStockModeItem) =>
   ({ decision_id: id, variant_id, updated_at, current_mode, recommended_mode });
@@ -86,22 +86,16 @@ describe('StockModePanel', () => {
   it('lists each product with the mode it is in, the mode the AI recommends and why, in plain words', async () => {
     await show(report([lastUnits, plenty, settled]));
     expect(getAiStockModes).toHaveBeenCalledWith(undefined, expect.anything());
-    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Tồn chung hay chia riêng');
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('2 sản phẩm nên đổi');
     // Both modes are explained once, each with a concise example.
     const guide = screen.getByRole('group', { name: 'Hai chế độ tồn kho' });
     expect(guide).toHaveTextContent('Shopify hiện 10, Lazada cũng hiện 10');
     expect(guide).toHaveTextContent('Shopify giữ 7, Lazada giữ 3');
 
-    const tiles = screen.getByRole('group', { name: 'Tóm tắt chế độ tồn kho' });
-    expect(tiles).toHaveTextContent('SKU được xét3');
-    expect(tiles).toHaveTextContent('2 SKU cần xem lại');
-    expect(tiles).toHaveTextContent('Sang tồn chung1');
-    expect(tiles).toHaveTextContent('Sang chia riêng1');
-
     const hot = rowOf('QJ-01-32');
     expect(hot).toHaveTextContent('Quần jean ống suông');
     expect(hot).toHaveTextContent('2 cái');
-    expect(hot).toHaveTextContent('6,2 cái');
+    expect(hot).toHaveTextContent('khoảng 6 cái');
     expect(hot).toHaveTextContent('Tồn chung'); // in use
     expect(hot).toHaveTextContent('Chia riêng'); // recommended
     expect(hot).toHaveTextContent('giảm rủi ro bán trùng');
@@ -119,18 +113,16 @@ describe('StockModePanel', () => {
   it('reviews the changed parts of a split SKU without submitting the other suggestions', async () => {
     const data = report([drifted, lastUnits, settled]);
     await show(data);
-    const tiles = screen.getByRole('group', { name: 'Tóm tắt chế độ tồn kho' });
-    expect(tiles).toHaveTextContent('2 SKU cần xem lại');
-    expect(tiles).toHaveTextContent('Sang chia riêng1');
-    expect(tiles).toHaveTextContent('Chia lại phần1');
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('2 sản phẩm nên đổi');
     expect(rowOf(drifted.sku)).toHaveTextContent('Nên chia lại');
     expect(partsChange(drifted)).toBe('Shopify 0 → 7, Lazada 8 → 1');
     fireEvent.click(button('Vì sao SM-03-S?'));
     expect(screen.getByRole('region', { name: 'Lý do cho SM-03-S' })).toHaveTextContent(partsChange(drifted));
     fireEvent.click(button('Duyệt riêng SM-03-S'));
     const dialog = screen.getByRole('dialog');
-    expect(dialog).toHaveTextContent('Giữ chế độ chia riêng, chia lại phần từng kênh');
-    expect(within(dialog).getByText('Shopify').closest('tr')).toHaveTextContent(/86% số bán gần đây07/);
+    expect(dialog).toHaveTextContent('Giữ chia riêng, chia lại phần từng kênh');
+    // Every channel is shown before and after: Lazada 8 → 1, Shopify 0 → 7.
+    expect(within(dialog).getByRole('listitem', { name: drifted.sku })).toHaveTextContent(/Đang bán8Lazada0Shopify.*AI gợi ý1Lazada7Shopify/);
     expect(applySelectedAiStockModes).not.toHaveBeenCalled();
     const updated = report([{ ...drifted, status: 'applying', plan_id: 'p-4' }, lastUnits, settled]);
     applySelectedAiStockModes.mockResolvedValue({ requested: 1, submitted: 1, failed: [], report: updated });
@@ -154,7 +146,7 @@ describe('StockModePanel', () => {
     await show(report([lastUnits, plenty]));
     fireEvent.click(screen.getByRole('button', { name: 'Vì sao QJ-01-32?' }));
     const detail = screen.getByRole('region', { name: 'Lý do cho QJ-01-32' });
-    expect(detail).toHaveTextContent('Chỉ còn 2 cái mà dự báo bán khoảng 6,2 cái trong 24 giờ. Khả năng bán hết là 93%');
+    expect(detail).toHaveTextContent('Chỉ còn 2 cái mà dự báo bán khoảng 6 cái trong 24 giờ. Khả năng bán hết là 93%');
     expect(detail).toHaveTextContent('Chia riêng để giảm rủi ro bán trùng');
     // 5 × 0.11 oversold units against 0.4 lost units: splitting is the cheaper side.
     const bars = within(detail).getByRole('list', { name: 'Điểm rủi ro của QJ-01-32 theo từng chế độ' });
@@ -177,10 +169,11 @@ describe('StockModePanel', () => {
 
   it('displays low demand consistently in the stock row and its reason without changing quantities', async () => {
     await show(report([{ ...plenty, expected: 0.0044, expected_oversold: 0.00001 }]));
-    expect(rowOf(plenty.sku)).toHaveTextContent('Dự báo 24 giờ 0,0044 cái');
+    expect(rowOf(plenty.sku)).toHaveTextContent('dự báo bán chưa tới 1 cái');
     fireEvent.click(button('Vì sao AT-01-M?'));
     const detail = screen.getByLabelText('Lý do cho AT-01-M');
-    expect(detail).toHaveTextContent('dự báo bán khoảng 0,0044 cái');
+    expect(detail).toHaveTextContent('dự báo bán chưa tới 1 cái');
+    expect(detail).toHaveTextContent('Số dự báo chưa làm tròn: 0,0044 cái');
     fireEvent.focus(within(detail).getByRole('listitem', { name: /Tồn chung: điểm rủi ro/ }));
     expect(detail).toHaveTextContent('Bán trùng khoảng < 0,0001 cái');
     expect(within(detail).getByRole('table')).toHaveTextContent('2040');
@@ -188,7 +181,7 @@ describe('StockModePanel', () => {
 
   it('lets staff read everything but shows no apply button to them', async () => {
     await show(report([lastUnits, plenty]), false);
-    expect(screen.queryByRole('button', { name: /Duyệt riêng|Chọn .*SKU|Thử lại/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Duyệt riêng|Chọn .*sản phẩm|Thử lại/ })).toBeNull();
     expect(screen.getByText(/Chỉ quản trị viên được bấm áp dụng/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Tính lại|Duyệt riêng/ })).toBeNull();
     expect(screen.queryByRole('checkbox')).toBeNull();
@@ -204,10 +197,8 @@ describe('StockModePanel', () => {
     const dialog = screen.getByRole('dialog');
     expect(dialog).toHaveTextContent('QJ-01-32');
     expect(dialog).not.toHaveTextContent('AT-01-M');
-    expect(dialog).toHaveTextContent(/08:00 .*19.*12.*26.*08:00 .*20.*12.*26/);
-    const table = within(dialog).getByRole('table');
-    expect(table).toHaveTextContent('TrướcSau');
-    expect(within(table).getByText('Shopify').closest('tr')).toHaveTextContent(/2\s*1$/);
+    expect(dialog).toHaveTextContent('Tồn chung → Chia riêng');
+    expect(dialog).toHaveTextContent(/Đang bán2cái, cả 2 kênh cùng bán.*AI gợi ý1Shopify1WooCommerce/);
     confirm();
     expect(applySelectedAiStockModes).toHaveBeenCalledWith({ period_start: report([]).period_start, items: [approved(lastUnits)] });
     await waitFor(() => expect(rowOf('QJ-01-32')).toHaveTextContent('Đang cập nhật kênh'));
@@ -239,18 +230,17 @@ describe('StockModePanel', () => {
     await show(report([lastUnits, exact, settled, other]));
     check(exact.sku);
     check(lastUnits.sku);
-    fireEvent.click(button('Duyệt 2 SKU'));
+    fireEvent.click(button('Áp dụng 2 sản phẩm'));
     expect(applySelectedAiStockModes).not.toHaveBeenCalled();
     const dialog = screen.getByRole('dialog');
     expect(dialog).not.toHaveTextContent('OTHER');
     expect(dialog).not.toHaveTextContent(settled.sku);
-    expect(within(dialog).getAllByRole('table')).toHaveLength(2);
-    const shared = within(dialog).getByRole('table', { name: /AT-01-M/ });
-    expect(within(shared).getByText('Shopify').closest('tr')).toHaveTextContent(/20\s*40$/);
+    expect(within(dialog).getByRole('listitem', { name: lastUnits.sku })).toBeInTheDocument();
+    expect(within(dialog).getByRole('listitem', { name: 'AT-01-M' })).toHaveTextContent(/Đang bán20Lazada20Shopify.*AI gợi ý40cái, cả 2 kênh cùng bán/);
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(applySelectedAiStockModes).not.toHaveBeenCalled();
-    fireEvent.click(button('Duyệt 2 SKU'));
+    fireEvent.click(button('Áp dụng 2 sản phẩm'));
     const failed = { ...exact, status: 'failed' as const, plan_status: 'blocked' };
     getAiStockModes.mockResolvedValue(report([{ ...lastUnits, status: 'applying' }, failed, settled, other]));
     applySelectedAiStockModes.mockResolvedValue({ requested: 2, submitted: 1, failed: [{ variant_id: 'v-1', error: 'plan_blocked' }], report: report([]) });
@@ -262,7 +252,7 @@ describe('StockModePanel', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('AT-01-M · Kế hoạch bị chặn');
     await waitFor(() => expect(rowOf('AT-01-M')).toHaveTextContent('Kế hoạch bị chặn'));
     expect(rowOf('OTHER')).toBeInTheDocument();
-    expect(within(rowOf('AT-01-M')).getByRole('button', { name: 'Duyệt riêng AT-01-M' })).toHaveTextContent('Duyệt lại');
+    expect(within(rowOf('AT-01-M')).getByRole('button', { name: 'Duyệt riêng AT-01-M' })).toHaveTextContent('Thử lại');
   });
 
   it('shows the server reason when a change is refused, and keeps the list', async () => {
@@ -293,7 +283,7 @@ describe('StockModePanel', () => {
   it('a past day is read-only, and the day buttons ask for the neighbouring period', async () => {
     await show(report([lastUnits], { current: false, date: '2026-12-18', next_date: '2026-12-19', previous_date: '2026-12-17' }));
     expect(screen.getByText(/Đây là gợi ý của một ngày đã qua/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Duyệt riêng|Chọn .*SKU|Tính lại/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Duyệt riêng|Chọn .*sản phẩm|Tính lại/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '← Hôm trước' }));
     await waitFor(() => expect(getAiStockModes).toHaveBeenCalledWith('2026-12-17', expect.anything()));
     fireEvent.click(screen.getByRole('button', { name: 'Về hôm nay' }));
@@ -303,7 +293,7 @@ describe('StockModePanel', () => {
   it('says so when the feature is off, when this server cannot apply, and when there is nothing yet', async () => {
     await show(report([lastUnits], { setting: { selected: 'off', coefficient: 20, delay_seconds: 300, can_apply: true } }));
     expect(screen.getByText('Tính năng đang tắt.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Duyệt riêng|Chọn .*SKU|Tính lại/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Duyệt riêng|Chọn .*sản phẩm|Tính lại/ })).toBeNull();
     cleanup();
 
     await show(report([lastUnits], { setting: { selected: 'suggest', coefficient: 20, delay_seconds: 3600, can_apply: false } }));
@@ -333,7 +323,7 @@ describe('StockModePanel', () => {
       item({ variant_id: 'v-blocked-' + index, sku: 'HOLD-' + index, status: 'suggested', reason }));
     await show(report(unscored));
     expect(screen.getAllByText('Giữ nguyên')).toHaveLength(4);
-    expect(screen.queryByRole('button', { name: /Duyệt riêng|Chọn .*SKU|Thử lại/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Duyệt riêng|Chọn .*sản phẩm|Thử lại/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Vì sao HOLD-1?' }));
     expect(screen.getByRole('region', { name: 'Lý do cho HOLD-1' })).toHaveTextContent('Giữ nguyên chế độ đang dùng');
   });
@@ -341,8 +331,8 @@ describe('StockModePanel', () => {
   it.each(['filter', 'search', 'date', 'reload'])('discards an open review and checked SKUs on %s', async (change) => {
     await show(report([lastUnits, plenty]));
     check(lastUnits.sku);
-    fireEvent.click(button('Duyệt 1 SKU'));
-    const oldConfirm = button('Xác nhận 1 SKU');
+    fireEvent.click(button('Áp dụng 1 sản phẩm'));
+    const oldConfirm = within(screen.getByRole('dialog')).getByRole('button', { name: 'Áp dụng 1 sản phẩm' });
     if (change === 'date') {
       getAiStockModes.mockResolvedValue(report([lastUnits], { current: false, date: '2026-12-18' }));
       fireEvent.click(button('← Hôm trước'));
@@ -429,12 +419,13 @@ describe('StockModePanel', () => {
   it('shows late advice and prevents approval with a missing or inconsistent channel preview', async () => {
     const invalid = { ...lastUnits, stock: 3 };
     await show(report([invalid, { ...plenty, catch_up: true }]));
-    expect(rowOf(plenty.sku)).toHaveTextContent('Tính muộn · Không tự áp dụng');
+    fireEvent.click(button(`Vì sao ${plenty.sku}?`));
+    expect(rowOf(plenty.sku)).toHaveTextContent('Gợi ý được tính sau 9 giờ sáng nên không tự động áp dụng');
     expect(rowOf(lastUnits.sku)).toHaveTextContent('Cần tính lại');
     expect(within(rowOf(lastUnits.sku)).queryByRole('checkbox')).toBeNull();
-    fireEvent.click(button('Chọn 1 SKU đang hiện'));
-    fireEvent.click(button('Duyệt 1 SKU'));
-    expect(screen.getByRole('dialog')).toHaveTextContent('Tính muộn');
+    fireEvent.click(button('Chọn 1 sản phẩm nên đổi'));
+    fireEvent.click(button('Áp dụng 1 sản phẩm'));
+    expect(screen.getByRole('dialog')).toHaveTextContent(plenty.sku);
     expect(screen.getByRole('dialog')).not.toHaveTextContent(lastUnits.sku);
   });
 
@@ -442,15 +433,15 @@ describe('StockModePanel', () => {
     const rows = Array.from({ length: 21 }, (_, i) => item({ variant_id: `v-new-${i}`, sku: `NEW-${i}` }));
     await show(report([lastUnits, ...rows]));
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'NEW-' } });
-    fireEvent.click(button('Chọn 20 SKU đang hiện'));
+    fireEvent.click(button('Chọn 20 sản phẩm nên đổi'));
     fireEvent.click(button('Trang sau'));
     expect(screen.queryByRole('checkbox', { name: 'Chọn NEW-0' })).toBeNull();
     expect(screen.getByRole('checkbox', { name: 'Chọn NEW-20' })).not.toBeChecked();
-    fireEvent.click(button('Duyệt 20 SKU'));
+    fireEvent.click(button('Áp dụng 20 sản phẩm'));
     const dialog = screen.getByRole('dialog');
     expect(dialog).not.toHaveTextContent(lastUnits.sku);
     expect(dialog).not.toHaveTextContent('NEW-20');
-    expect(within(dialog).getAllByRole('table')).toHaveLength(20);
+    expect(within(dialog).getAllByRole('listitem', { name: /^NEW-/ })).toHaveLength(20);
   });
 
   it('paginates 183 SKUs, jumps directly and returns to the first page for a new filter or search', async () => {
@@ -490,11 +481,11 @@ describe('StockModePanel', () => {
     await show(report([...rows, settled]));
     check('HM-1000');
     fireEvent.click(button('Trang sau'));
-    fireEvent.click(button('Chọn thêm 1 SKU trang này'));
+    fireEvent.click(button('Chọn thêm 1 sản phẩm trang này'));
     fireEvent.click(button('Trang trước'));
     expect(screen.getByRole('checkbox', { name: 'Chọn HM-1000' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'Chọn HM-1001' })).not.toBeChecked();
-    fireEvent.click(button('Duyệt 2 SKU'));
+    fireEvent.click(button('Áp dụng 2 sản phẩm'));
     const dialog = screen.getByRole('dialog');
     expect(dialog).toHaveTextContent('HM-1000');
     expect(dialog).toHaveTextContent('HM-1020');
@@ -507,7 +498,7 @@ describe('StockModePanel', () => {
     check('HM-1000');
     fireEvent.click(button('Trang sau'));
     expect(screen.queryByRole('checkbox')).toBeNull();
-    expect(button('Duyệt 1 SKU')).toBeEnabled();
+    expect(button('Áp dụng 1 sản phẩm')).toBeEnabled();
     fireEvent.click(button('Bỏ chọn tất cả'));
     fireEvent.click(button('Trang trước'));
     expect(screen.getByRole('checkbox', { name: 'Chọn HM-1000' })).not.toBeChecked();
@@ -535,7 +526,7 @@ describe('stock mode wording', () => {
 
   it('gives a reason for every case the rule can answer, never a bare code', () => {
     const shared = item({ variant_id: 'v', sku: 'S', sell_out_chance: 0.4, expected_lost: 1.26 });
-    expect(reasonSentence(shared)).toContain('kênh bán chạy sẽ hết phần sớm và mất khoảng 1,26 cái');
+    expect(reasonSentence(shared)).toContain('kênh bán chạy sẽ hết phần sớm và mất khoảng 1 cái');
     const unknown = { expected: null, dispersion: null, gap: null, expected_oversold: null, expected_lost: null, sell_out_chance: null, forecast_source: '' };
     expect(reasonSentence(item({ variant_id: 'v', sku: 'S', reason: 'insufficient_history', ...unknown }))).toContain('chưa đủ 7 ngày dữ liệu');
     expect(reasonSentence(item({ variant_id: 'v', sku: 'S', reason: 'no_sales_evidence' }))).toContain('Chưa ghi nhận đơn trên các kênh tham gia');
