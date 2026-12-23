@@ -1,17 +1,18 @@
 # Hướng dẫn nộp Đồ án tốt nghiệp – TDTU HK1/2026–2027 (nhóm 2 sinh viên)
 
-Nguồn đã đối chiếu, ngày 21/12/2026:
+Nguồn đã đối chiếu, cập nhật ngày 23/12/2026:
+- **Email gia hạn** của Giáo vụ Khoa ngày 23/12/2026. Hạn ghi trong email này thay cho hạn cũ.
 - Email của Giáo vụ Khoa (cô Trần Thị Thẩm Tuyến) ngày 25/11/2026, kèm email bổ sung ngày 27/11.
 - QĐ 2284/2020, lưu trong `Docs/BaoCaoDoAn/`.
 
-## Hạn nộp: hết ngày 27/12/2026 (Chủ nhật), không gia hạn
+## Hạn nộp: tên đề tài hết 25/12, bản mềm hết 27/12, bản cứng 11h00 ngày 29/12/2026
 
 | Việc | Thời gian | Ghi chú |
 |---|---|---|
-| Nộp bản cứng tại Văn phòng Khoa | 20/12 – 27/12 | Ngày mở 20/12 và ngày cuối 27/12 đều là Chủ nhật. Nên nộp xong trước thứ Sáu 25/12. |
+| Nộp bản cứng tại Văn phòng Khoa | Đến **11h00 thứ Ba 29/12** | Khoa **không nhận** ngày 26 và 27/12. Chỉ nhận hồ sơ đầy đủ. |
 | Kiểm tra đạo văn | 17/12 – 27/12 | Email không ghi ngưỡng, nhưng QĐ 2284 yêu cầu **dưới 20%**. |
-| Cập nhật tên đề tài trên hệ thống KLTN và báo GVHD duyệt | Hết 27/12 | Không gia hạn. |
-| Nộp hồ sơ lên ELIT | Hết 27/12 | Không gia hạn. |
+| Nhập tên đề tài trên hệ thống thông tin sinh viên, mục "Khóa luận/Môn thay thế tốt nghiệp", và báo GVHD duyệt | **Hết 25/12** | Bắt buộc. Cả hai sinh viên phải tự đăng nhập bằng tài khoản của mình. |
+| Nộp hồ sơ lên ELIT | Hết 27/12 | Không gia hạn. Trường cúp điện cả ngày 27/12 nên nộp trước ngày đó. |
 
 > Theo email: sinh viên không hoàn tất trên hệ thống KLTN và ELIT thì GVHD và GVPB không thấy bài, coi như **không có điểm GVHD và GVPB**.
 
@@ -77,7 +78,7 @@ Nộp qua 2 hệ thống:
 - Chấm điểm và ký 2 phiếu chấm điểm.
 - Trên hệ thống KLTN: duyệt tên đề tài và **xác nhận cho sinh viên tham gia phản biện lần 1**.
 
-## 4. Checklist (0/20)
+## 4. Checklist (0/21)
 
 **Hồ sơ bản cứng**
 - [ ] Bật lề đối xứng, rồi in 3 quyển báo cáo hai mặt, bìa giấy cứng trắng
@@ -104,8 +105,9 @@ Nộp qua 2 hệ thống:
 - [ ] Nộp đủ hồ sơ lên ELIT
 
 **Nộp hồ sơ**
+- [ ] Hai sinh viên ký ở Lời cảm ơn và Lời cam đoan trên cả 3 quyển
 - [ ] Kiểm tra đủ giấy tờ và chữ ký
-- [ ] Nộp túi hồ sơ tại Văn phòng Khoa (trước 25/12)
+- [ ] Nộp túi hồ sơ tại Văn phòng Khoa (trước 11h00 ngày 29/12, trừ ngày 26 và 27/12)
 
 ## 5. Sau khi nộp (theo email)
 

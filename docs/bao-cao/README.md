@@ -45,7 +45,7 @@ Nhóm dùng 31.788.324 dòng giao dịch H&M trong 734 ngày. Sau 62 ngày khở
 
 ## Việc còn lại trước khi nộp
 
-- [ ] **Hạn cuối ngày 27/12/2026, không gia hạn.** Nộp bản cứng tại Văn phòng Khoa và nộp đủ trên KLTN và ELIT theo [hướng dẫn nộp đồ án](HUONG_DAN_NOP_DATN.md).
+- [ ] **Hạn mới theo email ngày 23/12/2026.** Nhập tên đề tài trên hệ thống sinh viên hết 25/12. Nộp bản mềm lên ELIT hết 27/12. Nộp bản cứng tại Văn phòng Khoa trước 11h00 ngày 29/12, khoa không nhận ngày 26 và 27/12. Xem [hướng dẫn nộp đồ án](HUONG_DAN_NOP_DATN.md).
 - [ ] In hai mặt, 3 quyển, bìa giấy cứng trắng theo email của khoa. Trước khi in, đặt lề đối xứng với lề trong 3,5 cm và lề ngoài 2 cm.
 - [ ] Rà soát tên đề tài và số liệu trên poster. Mã QR trỏ đến kho mã nguồn của nhóm. Trước khi công khai kho, rà soát và xử lý thông tin cá nhân trong `phieu/` ở cả bản hiện tại và lịch sử Git. Xóa tệp trong commit mới vẫn để lại bản cũ trong lịch sử. Kiểm tra quyền truy cập công khai bằng cách quét mã khi chưa đăng nhập trước buổi phản biện.
 - [ ] Rút gọn và kiểm tra lại độ dài phụ lục trên bản xuất cuối.
