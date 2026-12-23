@@ -6,7 +6,19 @@ publication status, creates missing variations with managed stock zero and no ba
 and commits mappings only after complete read-back. An unconfirmed sync remains blocked
 when a published product has incomplete mappings; draft creation retains its separate guard.
 
-WOO-04 completes recovery polling, bounded retry, reconciliation and Seller channel UI on top of WOO-03. WooCommerce is one self-hosted `website` channel (`code=woocommerce`, `environment=development`) per OctoFlow shop. The connector reuses channel listings, inventory allocation, transactional outbox, order service, ledger and existing channel pages.
+WooCommerce is one self-hosted `website` channel (`code=woocommerce`, `environment=development`) per OctoFlow shop. The connector reuses channel listings, inventory allocation, transactional outbox, order service, ledger and existing channel pages. On 2026-12-23 the SKU HM-634426-WHITE was changed from 12 to 3 on the development store through an approved allocation plan, and both read-backs matched.
+
+## Flags
+
+Every flag defaults to `false`. Set them in the root `.env`; credentials and callback setup are in the [development-store guide](woocommerce-development-store.md).
+
+| Variable | Effect |
+|---|---|
+| `WOOCOMMERCE_ENABLED` | Enables the connector. Requires the store URL, REST keys, webhook secret and callback URL. |
+| `WOOCOMMERCE_ORDER_IMPORT_ENABLED` | Imports orders from webhooks and polling. |
+| `WOOCOMMERCE_INVENTORY_WRITE_ENABLED` | Allows stock writes from an allocation plan. Order import must also be on. |
+| `WOOCOMMERCE_PRODUCT_WRITE_ENABLED` | Allows creating, updating, publishing and hiding products. |
+| `WOOCOMMERCE_ORDER_WRITE_ENABLED` | Allows fulfillment status and payment confirmation writes. |
 
 ## Product import and SKU mapping
 

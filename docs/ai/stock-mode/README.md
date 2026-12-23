@@ -85,7 +85,7 @@ Các tệp của module đã sửa: `allocation.go`, `allocation_plan.go`, `allo
 **Hai điều người phụ trách module nên biết:**
 
 1. Khi đã xảy ra bán trùng, đơn bán trùng bị giữ lại chờ xử lý, và theo cơ chế sẵn có (`INBOUND_ORDERS_PENDING`) mọi kế hoạch của sản phẩm đó dừng cho tới khi người bán xử lý đơn. Nếu đơn được ghi nhận **trước khi** lệnh hạ số kịp tới kênh, kênh đó tiếp tục hiện số cũ và có thể bán trùng thêm. Tồn chung làm tình huống này dễ gặp hơn chia riêng. Phần này chưa đổi.
-2. Phần sửa này đã qua một lượt soát độc lập và có test cho từng điểm, nhưng chưa chạy với kênh thật.
+2. Phần sửa này đã qua một lượt soát độc lập và có test cho từng điểm. Ngày 23/12/2026, một kế hoạch chuyển từ tồn chung sang chia riêng đã chạy và đọc lại khớp trên Shopify, WooCommerce, Lazada và Tiki. Chưa thử với đơn thật của khách.
 
 ## 4. Cài đặt, API, giao diện
 
@@ -149,9 +149,11 @@ Hai tệp `apps/ai/models/sku24h_lgbm_hm.txt` và `sku24h_lgbm_hm.json` đi cùn
 
 ## 6. Demo H&M với hai kênh mô phỏng
 
-Dùng cơ sở dữ liệu phát triển đã chạy migration `00154` và bật đồng bộ tồn kho. Khi đã có dữ liệu demo, vào **Trợ lý AI → Dự báo**, tìm `HM-` rồi chọn mã để xem lịch sử, số dự báo và đề xuất tồn kho. Xem mô hình thực tế ở cột **Cách tính** trong dạng bảng. Số thập phân biểu thị nhu cầu kỳ vọng. Chẳng hạn, dự báo 0,35 chiếc trong một ngày vẫn có thể đi kèm nhiều ngày không bán được chiếc nào.
+Dùng cửa hàng demo H&M riêng trong database `hm_demo`. Cách dựng nhanh nhất là theo [hướng dẫn chạy phần AI](../RUN_LOCAL.md). Khi đã có dữ liệu demo, vào **Trợ lý AI → Dự báo**, tìm `HM-` rồi chọn mã để xem lịch sử, số dự báo và đề xuất tồn kho. Xem mô hình thực tế ở cột **Cách tính** trong dạng bảng. Số thập phân biểu thị nhu cầu kỳ vọng. Chẳng hạn, dự báo 0,35 chiếc trong một ngày vẫn có thể đi kèm nhiều ngày không bán được chiếc nào.
 
-### Chuẩn bị trên cơ sở dữ liệu phát triển mới
+### Nạp dữ liệu từng bước
+
+Lệnh `init-hm-demo` trong hướng dẫn trên đã gọi sẵn các bước này. Chỉ chạy tay khi cần đổi tham số. Các lệnh từ chối chạy ngoài database `hm_demo` đã khởi tạo với `HM_DEMO=true`.
 
 Chạy từ `apps/api`. Thay đường dẫn và ngày kết thúc trước khi chạy. Chọn ngày liền trước ngày bắt đầu kỳ hiện tại theo mốc 08:00 giờ Việt Nam.
 

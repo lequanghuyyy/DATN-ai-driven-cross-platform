@@ -1,6 +1,6 @@
 # 04 — Danh mục chức năng và trạng thái bàn giao
 
-**Mốc trạng thái:** 08/11/2026, đến commit `18e0c9b`. Đây là ma trận chức năng ở góc nhìn người bán. “Đã có” không đồng nghĩa đã triển khai tại cửa hàng production hoặc đã nghiệm thu thao tác thật với mọi kênh.
+**Mốc trạng thái:** 24/12/2026, theo mã trên nhánh `main`. Đây là ma trận chức năng ở góc nhìn người bán. “Đã có” không đồng nghĩa đã triển khai tại cửa hàng production hoặc đã nghiệm thu thao tác thật với mọi kênh.
 
 ## 1. Truy cập và danh mục
 
@@ -31,34 +31,40 @@
 | Danh sách và tình trạng kênh | Xem kênh, kết nối, quyền, mapping, lịch sử và việc cần xử lý | **Đã có** | Một kênh xuất hiện trong danh sách không có nghĩa đã kết nối thật. |
 | Ghép listing với SKU | Đối chiếu biến thể kênh với biến thể nội bộ; thấy mục không khớp | **Đã có / có điều kiện khi đọc kênh thật** | Không đoán ghép khi thiếu/trùng SKU; phải xác minh từng kênh. |
 | Công bố sản phẩm | Xem trước; tạo/sửa bản nháp; đăng/ngừng bán hoặc đồng bộ giá khi kênh cho phép | **Có điều kiện** | Các thao tác đã có theo phạm vi từng kênh nhưng ghi lên kênh mặc định tắt, cần kết nối/quyền và bằng chứng đọc lại. |
-| Phân bổ tồn đa kênh | Xem số phân bổ từng listing; kế hoạch điều chuyển cần bước xem trước và xác nhận | **Một phần** | Quy tắc và xử lý kế hoạch đã có, nhưng màn người bán chưa cho xem trước/thực hiện toàn kế hoạch. Ghi kênh vẫn có điều kiện; khi điều chuyển phải giảm kênh cũ trước khi tăng kênh mới. |
+| Phân bổ tồn đa kênh | Admin chọn tồn chung hoặc chia riêng, xem trước số lượng từng kênh, xác nhận và theo dõi kế hoạch | **Đã có / có điều kiện khi ghi kênh thật** | Làm ở trang chi tiết sản phẩm hoặc Trợ lý AI. Kế hoạch bị chặn khi kênh chưa sẵn sàng hoặc còn đơn chưa xử lý; khi điều chuyển, giảm kênh cũ trước khi tăng kênh mới. |
 | Theo dõi đồng bộ | Xem sự kiện, việc đang chạy, kết quả, thử lại và sai lệch; đối soát định kỳ | **Đã có** | Mức độ xác minh thực tế phụ thuộc từng connector. |
 | Nhận đơn kênh | Nhận sự kiện/đọc lại đơn, chống lặp, giữ sự kiện lỗi mapping và xử lý lại | **Có điều kiện** | Cần kênh, quyền nhận đơn và xác minh môi trường. Giả lập chỉ là thử nghiệm. |
-| Công cụ giả lập | Tạo tải/sự kiện đơn và tình huống đồng bộ để kiểm chứng | **Đã có cho thử nghiệm** | Không phải bằng chứng tích hợp Shopee, TikTok, Lazada hoặc marketplace khác. |
+| Công cụ giả lập | Tạo tải/sự kiện đơn và tình huống đồng bộ để kiểm chứng | **Đã có cho thử nghiệm** | Không phải bằng chứng tích hợp với sàn thật. |
 
-### Trạng thái từng kênh tại mốc bàn giao
+### Trạng thái từng kênh
 
 | Kênh | Năng lực hiện diện trong sản phẩm | Bằng chứng môi trường hiện có | Kết luận nghiệp vụ |
 |---|---|---|---|
-| **Shopify Development Store** | Đọc/ghép SKU; tạo nháp và đồng bộ danh mục; luồng đăng/ngừng bán, kích hoạt theo dõi tồn, gửi tồn, nhận đơn và cập nhật giao hàng có các điều kiện bảo vệ | Đã có kiểm tra kết nối/đọc danh mục ở cửa hàng thử. Bốn SKU đọc được nhưng việc ghép/đẩy tồn còn bị chặn bởi trạng thái nháp, chưa theo dõi tồn và quyền nhận dữ liệu đơn được bảo vệ. Chưa có nghiệm thu trọn vòng đơn và ghi tồn thật. | **Có điều kiện; chưa xác nhận hoàn tất đầu cuối.** |
-| **WooCommerce Development Store** | Đọc sản phẩm/biến thể, ghép SKU; luồng nháp/đăng bán/đồng bộ sản phẩm và tồn; nhận đơn, thử lại và đối soát | Kiểm tra đọc trên cửa hàng phát triển đã đạt; lần nghiệm thu được ghi nhận chưa chạy kết nối/nhập đơn/checkout/webhook/ghi tồn trên kênh thật. | **Có điều kiện; chưa xác nhận hoàn tất đầu cuối.** |
-| **eBay Sandbox** | Luồng nháp/đồng bộ/đăng/rút sản phẩm và giá, đọc tồn/đơn; luồng bàn giao hàng có yêu cầu xác nhận và thông tin vận chuyển | Có đường xử lý trong sản phẩm; chưa có bằng chứng kết nối và ghi trên tài khoản Sandbox thật trong hồ sơ hiện có. | **Có điều kiện; cần nghiệm thu Sandbox.** |
+| **Shopify** (Development Store) | Đọc/ghép SKU; tạo nháp và đồng bộ danh mục; đăng/ngừng bán, kích hoạt theo dõi tồn, gửi tồn, nhận đơn và cập nhật giao hàng | 06/11: bán một chiếc DGC-1 tại quầy, Shopify đổi từ 5 xuống 4 và đọc lại khớp. 23/12: HM-634426-WHITE đổi từ 12 xuống 7, hai lần đọc lại đều khớp. | **Đã ghi và đọc lại tồn trên cửa hàng thử.** Nhận đơn cần quyền dữ liệu khách hàng của Shopify. |
+| **WooCommerce** (cửa hàng phát triển) | Đọc sản phẩm/biến thể, ghép SKU; nháp/đăng bán/đồng bộ sản phẩm và tồn; nhận đơn, thử lại và đối soát | 23/12: cùng SKU đổi từ 12 xuống 3, đọc lại khớp. | **Đã ghi và đọc lại tồn trên cửa hàng thử.** |
+| **Lazada** (API Việt Nam) | OAuth, ghép SKU, tạo/cập nhật sản phẩm, ghi tồn tại một kho, nhận đơn, đóng gói và báo sẵn sàng giao | 23/12: cùng SKU đổi từ 12 xuống 1, đọc lại khớp. | **Đã ghi và đọc lại tồn trên môi trường vận hành của Lazada.** Chưa hỗ trợ hàng do Lazada giữ (FBL) và nhiều kho. |
+| **Tiki** (API Tiki) | Kết nối, ghép SKU, tạo sản phẩm, đồng bộ giá, ghi tồn tại một kho của người bán, nhận đơn qua hàng đợi sự kiện | 23/12: cùng SKU đổi từ 12 xuống 1, đọc lại khớp. | **Đã ghi và đọc lại tồn trên môi trường vận hành của Tiki.** Chưa ghi trạng thái đơn lên Tiki. |
+| **eBay Sandbox** | Luồng nháp/đồng bộ/đăng/rút sản phẩm và giá, đọc tồn/đơn; luồng bàn giao hàng có yêu cầu xác nhận và thông tin vận chuyển | Có đường xử lý trong sản phẩm; chưa có bằng chứng kết nối và ghi trên tài khoản Sandbox thật trong hồ sơ hiện có. | **Ngoài phạm vi đánh giá của đồ án.** |
 
-Các hồ sơ tích hợp viết trong tháng 10 có câu “chưa triển khai” đối với vài thao tác eBay/WooCommerce. Mã tại mốc 08/11 đã có thêm các luồng này, vì vậy kết luận đúng là **có luồng, còn phụ thuộc điều kiện và chưa có nghiệm thu live tương ứng**. Không chuyển thành nhãn “đã vận hành thật” chỉ vì có thao tác trong sản phẩm.
+Lần thử ngày 23/12/2026 dùng dữ liệu bán giả lập và do quản trị viên duyệt, chi tiết ở Bảng 5.15 trong [báo cáo rút gọn](../bao-cao/Bao-cao-tot-nghiep-rut-gon.docx). Lần thử này chứng minh luồng ghi và đọc lại tồn chạy trên bốn kênh. Nó chưa đo doanh thu, chưa có đơn của khách thật và chưa thử nhiều kho.
 
 ## 4. Báo cáo, AI và các màn hỗ trợ
 
 | Năng lực | Người bán làm/nhìn thấy gì | Hiện tại | Điều kiện hoặc giới hạn |
 |---|---|---|---|
 | Báo cáo vận hành | Xem kỳ 7/30/90 ngày, lọc kênh/nhóm, bán theo ngày, SKU, tồn, kênh, đồng bộ và lệch | **Đã có** | Giá trị đơn không phải tiền đã thu; các nút xuất/hẹn gửi báo cáo trên màn này chưa hoạt động. |
-| Tổng quan đầu trang | Thẻ chỉ số, biểu đồ, cảnh báo và hoạt động gần đây | **Minh họa** | Các chỉ số hiện là dữ liệu cố định, không dùng để đánh giá cửa hàng thật. |
+| Tổng quan | Chỉ số bán hàng, tồn, kênh và hoạt động đồng bộ gần đây | **Đã có** | Số liệu bảy ngày gần nhất, cùng nguồn với Báo cáo. Khi API lỗi, màn báo lỗi và cho thử lại. |
 | Trợ lý AI — nhu cầu đã ghi nhận | Xem lượng bán 28 ngày gần đây theo SKU, nhóm, tồn và số có thể bán | **Đã có** | Đây là lịch sử, không phải dự báo. |
-| Trợ lý AI — dự báo | Chọn kỳ 7/14/30 ngày; xem dự báo, khoảng ước lượng, nguồn, SKU thiếu dữ liệu/bị từ chối | **Có điều kiện** | Khi chưa cấu hình nguồn dự báo, màn hiện “không có dự báo”. Nếu nguồn đã cấu hình nhưng bị lỗi, màn hiện tại có thể chuyển sang các thẻ minh họa; chưa phải dự báo thật. |
-| Chọn mô hình AI theo từng tính năng | Xem mô hình đang được cấu hình cho từng tính năng | **Một phần** | Màn hiện cho xem trạng thái/cấu hình, chưa cho người bán đổi mô hình. Kế hoạch đồ án có mục chọn mô hình; cần xác nhận có còn là yêu cầu đầu ra. |
+| Trợ lý AI — dự báo | Chọn 24 giờ hoặc 7/14/30 ngày; xem dự báo, khoảng ước lượng, phương pháp, SKU thiếu dữ liệu/bị từ chối | **Có điều kiện** | Cần chạy [dịch vụ AI](../ai/RUN_LOCAL.md). Dự báo 24 giờ dùng LightGBM + NB2, dự phòng là trung bình 7 ngày. Nếu API lỗi, màn có thể chuyển sang thẻ minh họa; đó không phải dự báo thật. |
+| Trợ lý AI — tồn chung / chia riêng | Xem gợi ý từng SKU kèm lý do, số lượng trước/sau; duyệt một hoặc nhiều SKU; theo dõi đến khi các kênh đúng số | **Có điều kiện** | SKU bán trên 2 đến 4 kênh và đủ 7 ngày lịch sử. Mặc định cần Admin duyệt; Admin có thể bật tự áp dụng. |
+| Trợ lý AI — chia hàng giữa kênh | Đề xuất hạn mức từng kênh, xem trước và thực hiện kế hoạch | **Có điều kiện** | Cần ít nhất hai kênh đủ điều kiện và có dữ liệu bán. |
+| Trợ lý AI — đối chiếu sản phẩm | Quét danh mục các kênh, gợi ý bài đăng cùng mặt hàng; người bán xác nhận | **Có điều kiện** | Cần tệp mô hình riêng, xem [hướng dẫn AI-03](../ai/AI-03-HUONG_DAN.md). |
+| Chọn phương án AI theo từng tính năng | Admin đổi phương án ở **Cài đặt AI** | **Đã có** | Phương án chưa sẵn sàng bị khoá kèm lý do. |
 | Gợi ý tồn đệm và cảnh báo đồng bộ | Xem lời khuyên/cảnh báo khi có dữ liệu và dịch vụ phù hợp | **Có điều kiện** | Chỉ đọc; gợi ý tồn đệm mặc định tắt/0, không tự áp dụng. Chưa đánh giá trên kênh/đơn thật của shop. |
-| Thẻ đề xuất AI chung, nút áp dụng | Xem các thẻ và chi tiết gợi ý kiểu minh họa | **Minh họa** | Nội dung mẫu; thao tác áp dụng chưa sử dụng được. Phát hiện sóng đơn/khóa phiên mới ở mức nghiên cứu mô phỏng. |
+| Soạn nháp sản phẩm bằng AI | Gợi ý tên, mô tả, biến thể từ đoạn mô tả người bán nhập | **Có điều kiện** | Cần khóa của nhà cung cấp LLM trong Cài đặt. Chỉ soạn nháp, không tự tạo sản phẩm. |
+| Thẻ đề xuất AI kiểu cũ | Thẻ minh họa hiện khi không đọc được API | **Minh họa** | Nội dung mẫu. Phát hiện sóng đơn/khóa phiên mới ở mức nghiên cứu mô phỏng. |
 | Cài đặt cửa hàng/kho/thành viên/thông báo | Xem giao diện cài đặt | **Minh họa** | Thông tin là dữ liệu mẫu; chưa lưu cấu hình cửa hàng, chưa mời/đổi vai trò; công tắc thông báo bị khóa. |
-| Web và điện thoại | Giao diện dùng được ở kích thước màn hình khác nhau; có bộ vỏ ứng dụng di động | **Có đường triển khai** | Kiểm tra trình duyệt cỡ điện thoại không thay thế bằng chứng chạy trên thiết bị Android/iOS thật. |
+| Web, máy tính và điện thoại | Giao diện dùng được ở nhiều cỡ màn hình; đóng gói được cho Windows, macOS, Android và iOS | **Có đường triển khai** | Kiểm tra trình duyệt cỡ điện thoại không thay thế bằng chứng chạy trên thiết bị Android/iOS thật. |
 
 ## 5. Cách dùng ma trận khi giao việc
 
@@ -71,8 +77,8 @@ Các hồ sơ tích hợp viết trong tháng 10 có câu “chưa triển khai�
 
 Các liên kết sau chỉ giúp kiểm lại trạng thái; nội dung nghiệp vụ của hồ sơ vẫn nằm trong các bảng phía trên.
 
-- [Màn Tổng quan](../../apps/seller/src/features/dashboard/DashboardPage.tsx), [màn Cài đặt](../../apps/seller/src/features/settings/SettingsPage.tsx), [màn Báo cáo](../../apps/seller/src/features/reports/ReportsPage.tsx): phân biệt dữ liệu mẫu với báo cáo thật.
-- [Màn Trợ lý AI](../../apps/seller/src/features/ai/AIPage.tsx), [hồ sơ mô hình](../ai/MODEL_CARDS.md): phân biệt nhu cầu đã ghi nhận, dự báo có điều kiện và thẻ đề xuất mẫu.
+- [Màn Tổng quan](../../apps/seller/src/features/dashboard/DashboardPage.tsx) và [màn Báo cáo](../../apps/seller/src/features/reports/ReportsPage.tsx) dùng dữ liệu API; [màn Cài đặt](../../apps/seller/src/features/settings/SettingsPage.tsx) còn phần dữ liệu mẫu.
+- [Màn Trợ lý AI](../../apps/seller/src/features/ai/AIPage.tsx), [mô hình dự báo](../ai/forecast/hm_full/final/README.md), [tồn chung hoặc chia riêng](../ai/stock-mode/README.md): phân biệt nhu cầu đã ghi nhận, dự báo và thẻ mẫu.
 - [Công bố Shopify](../../apps/api/internal/modules/publications/service.go), [thao tác WooCommerce](../../apps/api/internal/modules/woocommerce/product_lifecycle.go), [thao tác eBay](../../apps/api/internal/modules/ebay/product_lifecycle.go): các luồng ghi kênh được thêm sau nhiều hồ sơ tích hợp cũ.
-- [Phân bổ tồn](../../apps/api/internal/modules/syncing/allocation_plan.go), [thực hiện điều chuyển](../../apps/api/internal/modules/syncing/allocation_orchestrator.go): xem trước và thực hiện kế hoạch ở mốc 08/11.
+- [Phân bổ tồn](../../apps/api/internal/modules/syncing/allocation_plan.go), [thực hiện điều chuyển](../../apps/api/internal/modules/syncing/allocation_orchestrator.go), [màn phân bổ của sản phẩm](../../apps/seller/src/features/inventory/components/ProductAllocationPanel.tsx): xem trước và thực hiện kế hoạch.
 - [Bằng chứng Shopify](../integrations/shopify-acceptance.md), [bằng chứng WooCommerce](../integrations/woocommerce-acceptance.md), [hướng dẫn kiểm chứng di động](../mobile/README.md): giới hạn xác minh trên môi trường ngoài.

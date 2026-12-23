@@ -35,7 +35,7 @@ docker compose run --rm dbtools seed
 docker compose run --rm -e AUTH_PASSWORD="Octoflow-Demo-2026" dbtools create-user admin@demo.test ADMIN
 ```
 
-Mở **http://localhost:5173** và đăng nhập bằng `admin@demo.test`, mật khẩu `Octoflow-Demo-2026`. Đây là tài khoản vừa tạo trên máy chạy thử, có thể đổi mật khẩu ngay trong lệnh (tối thiểu 12 ký tự).
+Mở **http://localhost:5173** và đăng nhập bằng `admin@demo.test`, mật khẩu `Octoflow-Demo-2026`. Đây là tài khoản vừa tạo trên máy chạy thử, có thể đổi mật khẩu ngay trong lệnh (tối thiểu 12 ký tự). Sản phẩm mẫu có tồn bằng 0, vào **Kho** để nhập số lượng trước khi thử bán hàng.
 
 | Dịch vụ | Địa chỉ |
 |---|---|
@@ -45,7 +45,7 @@ Mở **http://localhost:5173** và đăng nhập bằng `admin@demo.test`, mật
 
 Dừng hệ thống bằng `docker compose down`, dữ liệu vẫn được giữ. Nếu có dịch vụ không chạy, xem `docker compose logs --tail=100 api web db migrate`.
 
-Cấu hình trên chạy các chức năng bán hàng và tồn kho, chưa bật dịch vụ dự báo. Để xem gợi ý tồn kho ngay trên giao diện, làm theo [hướng dẫn chạy phần AI](docs/ai/RUN_LOCAL.md). Kết nối với sàn thật tắt mặc định và cần tài khoản của từng sàn.
+Cấu hình trên chạy các chức năng bán hàng và tồn kho, chưa bật dịch vụ dự báo. Để xem gợi ý tồn kho ngay trên giao diện, làm theo [hướng dẫn chạy phần AI](docs/ai/RUN_LOCAL.md). Phần này cần thêm file số bán H&M không nằm trong Git. Kết nối với sàn thật tắt mặc định và cần tài khoản của từng sàn.
 
 ## 3. Thử mô hình dự báo
 

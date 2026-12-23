@@ -1,5 +1,7 @@
 # Bàn giao AI-01 cho nhánh sản phẩm
 
+> **Đã tích hợp ngày 21/12/2026.** Dịch vụ Python chọn LightGBM cho `auto`, dịch vụ Go dùng k = 5 cho bản này. Tài liệu dưới ghi lại cấu hình bàn giao và việc cần làm tiếp. Cách dùng hiện tại nằm ở [tồn chung hoặc chia riêng](../../../stock-mode/README.md).
+
 [Quyết định nghiên cứu](README.md) · [Tệp cây](model/sku24h_lgbm_hm.txt) · [Cột, độ phân tán và mã băm](model/sku24h_lgbm_hm.json) · [Đối chiếu toàn bộ đợt cuối](parity.json)
 
 ## Cấu hình đề xuất
@@ -20,14 +22,14 @@ WAPE của riêng đợt này là 62,36%. Mức 60,77% trong báo cáo là kết
 
 - [Tệp xuất](export.py) giữ nguyên cấu trúc và giá trị lá. Với sáu cột được chuẩn hóa khi huấn luyện, mỗi ngưỡng t được chuyển thành trung bình + độ lệch chuẩn × t. Đã kiểm tra phân nhánh theo miền giá trị rời rạc của số chiếc và độ dài lịch sử ở 2.364 ngưỡng. Phần còn lại giữ nguyên. Dùng [gbm_features](../../../../../apps/ai/forecast/sku24h/features.py) đúng như hiện tại, **không chuẩn hóa lần nữa**.
 - Độ phân tán của LightGBM được ghi thành cặp [log(α), 0] để [bộ nạp v1](../../../../../apps/ai/forecast/sku24h/lgbm.py) trả đúng α. Giữ tham số dự phòng Mean7 và Poisson đang có của dịch vụ. Nếu dùng hàng hóa tính theo cân nặng hoặc số lượng lẻ, phải kiểm tra riêng.
-- [Kiểm chứng](verify_export.py) so sánh kỳ vọng trước và sau chuyển trên toàn bộ 5.625.553 lượt SKU–ngày của đợt cuối, bao gồm ngày không bán. Chênh lệch tuyệt đối lớn nhất bằng 0. [Thử API](verify_api.py) nạp mô hình trong tiến trình biệt lập, gọi router thật qua FastAPI TestClient, khớp 154 trường hợp giả lập và trả thiếu lịch sử cho trường hợp 6 ngày. Chưa kiểm tra bản này qua Docker, giao diện hay kênh bán thật.
+- [Kiểm chứng](verify_export.py) so sánh kỳ vọng trước và sau chuyển trên toàn bộ 5.625.553 lượt SKU–ngày của đợt cuối, bao gồm ngày không bán. Chênh lệch tuyệt đối lớn nhất bằng 0. [Thử API](verify_api.py) nạp mô hình trong tiến trình biệt lập, gọi router thật qua FastAPI TestClient, khớp 154 trường hợp giả lập và trả thiếu lịch sử cho trường hợp 6 ngày. Sau khi tích hợp, bản này đã chạy qua API và giao diện với [hai kênh mô phỏng](../../../stock-mode/README.md#lần-chạy-ngày-21122026).
 
-## Phạm vi tích hợp tiếp theo
+## Tích hợp trong sản phẩm
 
-1. Phân phối cặp tệp cùng tên trong thư mục `model` vào dịch vụ dự báo. Dùng `SKU24H_LGBM` trỏ đến tệp .txt trong môi trường chạy. Tệp JSON phải cạnh tệp cây. Kiểm tra SHA-256 trong [parity.json](parity.json), sau đó kiểm tra `/health`, `POST /forecast/skus` và nguồn dự báo lưu trong khuyến nghị.
-2. [Dịch vụ Python](../../../../../apps/ai/forecast/sku24h/serve24.py) hiện chọn Mean7 cho `auto` trên kết quả chính. [Dịch vụ Go](../../../../../apps/api/internal/modules/ai/stock_mode_service.go) đọc thêm các dự báo song song và ưu tiên nguồn LightGBM hợp lệ. Xác nhận `forecast_source = lgbm_nb` và hệ số có hiệu lực cùng lúc. Dùng k = 5 cho cấu hình LightGBM này. Mặc định hiện tại của Go là 20, các shop có thể đã lưu cấu hình riêng. Tránh tự động ghi đè lựa chọn cũ.
-3. Khi thiếu mô hình, phải hiển thị đúng nguồn dự phòng. Mean7 trong nghiên cứu được làm trơn và dùng α = 0. Nguồn `mean7_nb` của sản phẩm có độ phân tán riêng, nên không áp dụng máy móc k = 30 hay kết quả của Mean7 nghiên cứu cho nguồn này.
-4. Dùng [cơ chế bơm dữ liệu demo](../../../stock-mode/README.md#L119) thử đủ trường hợp chung, chia riêng, thiếu lịch sử và lỗi mô hình. Tiếp theo xác minh việc áp dụng kế hoạch trên kênh kết nối, ghi nhận thời gian đồng bộ, hủy vì hết hàng và lãi đóng góp. Giữ nguyên r = 3 cho báo cáo, ước lượng chi phí thực riêng cho từng shop trước khi đổi mặc định.
+1. **Đã xong.** Cặp tệp nằm sẵn tại `apps/ai/models/`. Có thể dùng `SKU24H_LGBM` để trỏ đến tệp .txt khác. Tệp JSON phải cạnh tệp cây. Kiểm tra SHA-256 trong [parity.json](parity.json), sau đó kiểm tra `/health`, `POST /forecast/skus` và nguồn dự báo lưu trong khuyến nghị.
+2. **Đã xong.** [Dịch vụ Python](../../../../../apps/ai/forecast/sku24h/serve24.py) chọn LightGBM cho `auto`, chuyển sang Mean7 khi không nạp được. [Dịch vụ Go](../../../../../apps/api/internal/modules/ai/stock_mode_service.go) dùng k = 5 cho nguồn `lgbm_nb`. Nguồn khác dùng hệ số shop đã lưu, hoặc 20 khi chưa có. Lựa chọn cũ của shop không bị ghi đè.
+3. **Đã xong.** Khi thiếu mô hình, hệ thống hiển thị đúng nguồn dự phòng. Mean7 trong nghiên cứu được làm trơn và dùng α = 0. Nguồn `mean7_nb` của sản phẩm có độ phân tán riêng, nên không áp dụng máy móc k = 30 hay kết quả của Mean7 nghiên cứu cho nguồn này.
+4. **Còn lại.** Trường hợp tồn chung, chia riêng và hết hàng đã thử bằng [dữ liệu demo H&M](../../../stock-mode/README.md#6-demo-hm-với-hai-kênh-mô-phỏng). Luồng ghi và đọc lại hạn mức đã chạy trên bốn kênh kết nối ngày 23/12/2026. Cần tiếp tục ghi nhận thời gian đồng bộ, hủy vì hết hàng và lãi đóng góp. Giữ nguyên r = 3 cho báo cáo, ước lượng chi phí thực riêng cho từng shop trước khi đổi mặc định.
 
 ## Tái lập
 

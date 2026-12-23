@@ -10,10 +10,11 @@
 | Tạo, nhận, xử lý sai lệch và đóng phiếu nhập | Có | Có | Chỉ phần hàng được chấp nhận mới làm tăng tồn. |
 | Bán tại quầy và xử lý đơn/trả hàng nội bộ | Có | Có | Theo trạng thái và điều kiện của từng đơn; lệnh bàn giao trên kênh ngoài có quyền riêng. |
 | Giảm giá tại quầy | Có | Không | Cần lý do ghi nhận. |
-| Xem số phân bổ tồn theo listing | Có | Có | Màn hiện tại chưa có bước xem trước một kế hoạch điều chuyển liên kênh hoàn chỉnh. |
+| Xem số phân bổ tồn theo listing, dự báo và gợi ý tồn kho | Có | Có | Staff xem được lý do nhưng không duyệt. |
 | Quản lý ghép SKU/công bố và thử lại thao tác kênh | Có | Không | Còn phụ thuộc kết nối, quyền kênh và trạng thái đủ điều kiện. |
 | Gửi xác nhận bàn giao lên Shopify | Có điều kiện | Không | Ngoài trạng thái đơn, cần quyền Admin và điều kiện của Shopify. |
-| Thực hiện kế hoạch điều chuyển phân bổ liên kênh | Chưa có màn thao tác | Không | Quy tắc xử lý đã có; chưa là luồng người bán hoàn chỉnh. |
+| Xem trước và thực hiện kế hoạch phân bổ liên kênh | Có | Không | Làm ở trang chi tiết sản phẩm hoặc Trợ lý AI. Kế hoạch bị chặn thì hiện lý do. |
+| Duyệt gợi ý tồn chung/chia riêng, chọn phương án AI | Có | Không | Mặc định chỉ gợi ý. Admin có thể bật tự áp dụng mỗi sáng hoặc tắt. |
 | Dùng công cụ giả lập đơn | Có | Không | Chỉ dành cho thử nghiệm, không phải vận hành kênh thật. |
 
 **Vai trò khác:** kênh bán chuyển đơn và xác nhận trạng thái sản phẩm/tồn; công việc nền xử lý giữ hàng hết hạn, chuyển thay đổi sang kênh và đối soát. Chúng không phải người dùng đăng nhập. Màn Cài đặt đang hiển thị thành viên mẫu; chưa có quy trình mời nhân viên hoặc đổi vai trò trực tiếp từ màn đó.
@@ -48,7 +49,7 @@
 1. Admin kiểm tra kênh đang kết nối, môi trường thử nghiệm, quyền đọc/ghi và điều kiện của từng thao tác.
 2. Ghép listing/biến thể trên kênh với đúng biến thể nội bộ. Mã SKU ngoài và mã SKU nội bộ không được tự xem là một nếu chưa xác minh.
 3. Xem trước thao tác sản phẩm trên kênh. Một **bản nháp trên kênh** khác với **đang bán công khai**; việc chuyển trạng thái phải có xác nhận từ kênh.
-4. Xem phần tồn khả dụng của SKU và phần dự kiến công bố cho từng listing. Quy tắc điều chuyển đã có: khi chuyển từ kênh A sang B, giảm phần ở A và xác minh trước khi tăng ở B. **Màn người bán chưa có bước thực hiện một kế hoạch liên kênh hoàn chỉnh**; đây là khoảng trống cần đóng nếu coi phân bổ thủ công là đầu ra.
+4. Xem phần tồn khả dụng của SKU và chọn **tồn chung** hoặc **chia riêng** cho các listing. Admin xem trước số lượng trước và sau trên từng kênh rồi xác nhận. Khi chuyển hạn mức từ kênh A sang B, hệ thống giảm ở A, đọc lại rồi mới tăng ở B. Có thể tự chỉnh ở trang sản phẩm hoặc duyệt gợi ý trong Trợ lý AI.
 5. Theo dõi số muốn gửi, số đã gửi, số kênh báo lại, lần đối soát và ngoại lệ. Số gửi đi chưa đủ để kết luận kênh đã nhận đúng.
 
 **Ngoại lệ cần xử lý:** kênh ngắt kết nối, thiếu quyền, ghép SKU sai, listing chưa hoạt động, đơn từ kênh chưa xử lý, số kênh thay đổi ngoài hệ thống hoặc kết quả gửi không rõ. Tạm dừng thao tác liên quan và đưa vào danh sách cần đối soát. Độ trễ giữa các kênh nghĩa là không thể hứa tuyệt đối không có đơn vượt số kênh đang thấy.
@@ -81,6 +82,6 @@
 1. Trạng thái **đơn**, **giao hàng** và **thanh toán** là ba trục riêng. Giao hàng xong không tự đồng nghĩa tiền đã thu. Ghi nhận thanh toán thủ công là lời xác nhận của nhân viên; với đơn kênh, bằng chứng thanh toán do kênh cung cấp cần được nhìn theo nguồn.
 2. Sau khi đơn đã giao, nhân viên có thể tạo yêu cầu trả cho từng SKU/số lượng hợp lệ. Sau khi nhận hàng thật, kiểm tình trạng: chỉ lượng còn bán được mới nhập lại kho. Hủy yêu cầu trước khi nhận, từ chối sau khi nhận và hoàn tiền là các kết quả khác nhau.
 3. Xem báo cáo theo kỳ, kênh và nhóm hàng; phân biệt giá trị đơn với tiền đã xác nhận. Theo dõi bán hàng, SKU, tồn, kênh và đồng bộ.
-4. Xem nhu cầu đã ghi nhận và, khi có tính năng AI sẵn sàng, xem dự báo/cảnh báo. Con người quyết định hành động; dự báo không được tự đổi tồn.
+4. Mỗi ngày từ 08:00, xem dự báo 24 giờ và các SKU nên đổi giữa tồn chung và chia riêng. Mở lý do, kiểm tra số lượng trên từng kênh rồi duyệt. Theo dõi đến khi trạng thái là **Đã đúng**. Dự báo không tự đổi số tồn vật lý.
 
-**Ngoại lệ cần xử lý:** hàng trả hỏng không tăng tồn; bằng chứng hoàn tiền của kênh không đồng nghĩa OctoFlow đã thực hiện chuyển tiền; dự báo vắng mặt không được thay bằng con số giả. Màn Tổng quan và Cài đặt hiện là minh họa, vì vậy phải kiểm báo cáo vận hành tại khu vực Báo cáo và các chứng từ tương ứng.
+**Ngoại lệ cần xử lý:** hàng trả hỏng không tăng tồn; bằng chứng hoàn tiền của kênh không đồng nghĩa OctoFlow đã thực hiện chuyển tiền; dự báo vắng mặt không được thay bằng con số giả. Tổng quan và Báo cáo đọc dữ liệu từ hệ thống; màn Cài đặt còn phần dữ liệu mẫu nên không dùng để đối chiếu.

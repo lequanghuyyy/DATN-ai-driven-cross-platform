@@ -1,6 +1,6 @@
 # AI-01 · So sánh dự báo 24 giờ trên toàn bộ giao dịch H&M
 
-> **Kết luận hiện tại** · [Nghiên cứu bốn mô hình và quyết định k = 5 cho LightGBM](final/README.md) · [Mô hình và hướng dẫn bàn giao](final/HANDOFF.md). Phần dưới ghi nhận thí nghiệm ban đầu với Mean7 và hai hồi quy.
+> **Kết luận hiện tại** · [Nghiên cứu bốn mô hình và quyết định k = 5 cho LightGBM](final/README.md) · [Mô hình và hướng dẫn bàn giao](final/HANDOFF.md). Phần dưới ghi nhận thí nghiệm ban đầu với Mean7 và hai hồi quy dùng **12 đặc trưng**. Báo cáo đồ án dùng bản sau với **22 đặc trưng**, vì vậy số của Poisson và NB2 khác nhau: WAPE của Poisson là 67,48% ở đây và 63,47% trong báo cáo, của NB2 là 72,74% và 65,28%. Mean7 không đổi, 79,57%.
 
 **NB2 đạt điểm xác suất tốt nhất trên toàn bộ mã đủ lịch sử. Poisson có sai số số lượng thấp hơn NB2.** Trên 224 ngày kiểm tra, NB2 giảm điểm Brier 7,16% so với Mean7 làm trơn và 0,48% so với Poisson. Nếu chỉ xét những ngày mà mã hàng có bán trong 28 ngày trước đó, lợi thế so với Poisson còn 0,061%. Hiệu quả kinh doanh của việc chuyển chế độ tồn kho vẫn cần được đo riêng.
 
@@ -118,4 +118,4 @@ py -3.12 -B docs/ai/forecast/hm_full/train.py
 py -3.12 -B docs/ai/forecast/hm_full/score.py
 ```
 
-Dữ liệu đệm đặt tại `apps/ai/results/hm_all/`, nằm ngoài Git. [Quy trình chuẩn bị](prepare.py) tạo [thống kê dữ liệu](data.json). [Quy trình huấn luyện](train.py) lưu [hệ số và thông tin chọn mô hình của cả bốn lượt](models.json). [Quy trình chấm điểm](score.py) lưu [kết quả đầy đủ](results.json), gồm độ lệch, khoảng tin cậy, số tín hiệu và số lượt chạm từng mức tồn. Đây là các tệp thử nghiệm ngoại tuyến, chưa thay đổi mô hình đang chạy trong ứng dụng.
+Dữ liệu đệm đặt tại `apps/ai/results/hm_all/`, nằm ngoài Git. [Quy trình chuẩn bị](prepare.py) tạo [thống kê dữ liệu](data.json). [Quy trình huấn luyện](train.py) lưu [hệ số và thông tin chọn mô hình của cả bốn lượt](models.json). [Quy trình chấm điểm](score.py) lưu [kết quả đầy đủ](results.json), gồm độ lệch, khoảng tin cậy, số tín hiệu và số lượt chạm từng mức tồn. Đây là các tệp của thí nghiệm ban đầu, không phải mô hình ứng dụng đang dùng. Ứng dụng dùng [LightGBM 22 đặc trưng](final/README.md).

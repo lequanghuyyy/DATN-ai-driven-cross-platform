@@ -11,7 +11,7 @@ Một giao diện React (`apps/seller`) dùng chung cho web, Android, iOS, Windo
 
 ## 1. Chạy server
 
-Chạy API theo mục [Chạy lần đầu](../README.md#chạy-lần-đầu) trong README. Mặc định API ở `http://127.0.0.1:8080`.
+Chạy API theo mục [Chạy phần mềm](../README.md#2-chạy-phần-mềm) trong README. Mặc định API ở `http://127.0.0.1:8080`.
 
 ## 2. Windows và macOS
 
@@ -53,7 +53,7 @@ Script dùng `ANDROID_HOME`, nếu không có thì dùng `.local/android-sdk`. S
 
 ## 4. Build trên GitHub khi không có máy Mac
 
-Vào **Actions → Build apps → Run workflow**. Bỏ trống `api_url` thì chỉ build Windows và macOS, nhập địa chỉ HTTPS thì build cả bốn. Tải kết quả ở mục **Artifacts**. Workflow xuất hiện sau khi `.github/workflows/apps.yml` có trên nhánh `main`.
+Vào **Actions → Build apps → Run workflow**. Bỏ trống `api_url` thì chỉ build Windows và macOS, nhập địa chỉ HTTPS thì build cả bốn. Tải kết quả ở mục **Artifacts**.
 
 ## Icon
 

@@ -1,6 +1,6 @@
 # AI-01 · Kết luận nghiên cứu và bàn giao mô hình H&M
 
-**Chọn LightGBM 22 đặc trưng, dự báo 24 giờ với phân phối NB2, hệ số quyết định k = 5.** Đây là cấu hình đề xuất để tích hợp ở chế độ gợi ý. Chưa thay đổi ứng dụng đang chạy. Không yêu cầu chủ shop nhập r hoặc k.
+**Chọn LightGBM 22 đặc trưng, dự báo 24 giờ với phân phối NB2, hệ số quyết định k = 5.** Đây là cấu hình OctoFlow đang dùng, tích hợp từ ngày 21/12/2026 và mặc định chỉ gợi ý. Chủ shop không phải nhập r hoặc k. Xem [cách tính năng hoạt động](../../../stock-mode/README.md).
 
 [Hướng dẫn tích hợp và kiểm tra](HANDOFF.md) · [Mô hình](model/sku24h_lgbm_hm.txt) · [Thông số mô hình](model/sku24h_lgbm_hm.json) · [So sánh trực tiếp k = 5 và 50](k_decision.json)
 
@@ -38,7 +38,7 @@ Kết quả trên 20.859.823 lượt SKU–ngày đủ lịch sử của 224 ng�
 
 **r** dùng để chấm điểm, bằng tỷ lệ giữa chi phí tăng thêm do bán vượt và lãi đóng góp của một chiếc giao thành công. Tại r = 3, mỗi chiếc bán vượt tính ba điểm. Cộng thêm số chiếc giao hụt so với luôn chung, có giữ dấu. Không cộng thêm số lượt bị chặn vì lượt đó có thể được bù bằng một giao dịch sau.
 
-Giữ r = 3 để so với [thí nghiệm cơ sở của nhóm](../../../stock-mode/README.md#L158). H&M không đo được r thực. [Tài liệu về r = 30](../model22_r_k_sensitivity/CAN_CU_R30.md) giải thích vì sao mức này phù hợp để thử tình huống phí hủy cao, lãi mỏng. Nhóm chưa có đối soát của cùng một shop cho thấy tỷ lệ 30 áp dụng chung.
+Giữ r = 3 để so với [thí nghiệm cơ sở của nhóm](../../../stock-mode/README.md#7-kết-quả-lịch-sử-cho-phiên-bản-cũ-dùng-k--20). H&M không đo được r thực. [Tài liệu về r = 30](../model22_r_k_sensitivity/CAN_CU_R30.md) giải thích vì sao mức này phù hợp để thử tình huống phí hủy cao, lãi mỏng. Nhóm chưa có đối soát của cùng một shop cho thấy tỷ lệ 30 áp dụng chung.
 
 [Quy tắc đã chốt](../model22_k_search/PLAN.md) là chọn k có tổng điểm nhỏ nhất trên tám đợt đầu, sau đó giữ nguyên để so sánh trên bốn đợt cuối. Các số dưới đây đều của LightGBM.
 

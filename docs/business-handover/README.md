@@ -1,11 +1,11 @@
 # Hồ sơ bàn giao nghiệp vụ OctoFlow
 
-**Ngày chốt nội dung:** 08/11/2026  
-**Phạm vi đối chiếu:** mã đã ghi nhận đến commit `18e0c9b` và tài liệu trong dự án. Các thay đổi chưa ghi nhận trong thư mục làm việc không được tính là năng lực đã bàn giao.
+**Cập nhật:** 24/12/2026 (bản đầu ngày 08/11/2026)  
+**Phạm vi đối chiếu:** mã trên nhánh `main` và tài liệu trong dự án. Các thay đổi chưa đưa lên `main` không được tính là năng lực đã bàn giao.
 
-## Dành cho agent tiếp nhận
+## Dành cho người tiếp nhận
 
-Đọc lần lượt sáu tài liệu dưới đây. Sau đó agent có thể trả lời: sản phẩm phục vụ ai, người bán thao tác từ lúc tạo hàng đến sau bán ra sao, những số liệu nào là nguồn chuẩn, chức năng nào dùng được, và điều kiện nào còn phải hoàn tất trước khi tuyên bố dự án xong.
+Đọc lần lượt sáu tài liệu dưới đây. Sau đó người tiếp nhận có thể trả lời: sản phẩm phục vụ ai, người bán thao tác từ lúc tạo hàng đến sau bán ra sao, những số liệu nào là nguồn chuẩn, chức năng nào dùng được, và điều kiện nào còn phải hoàn tất trước khi tuyên bố dự án xong.
 
 | Tài liệu | Nội dung cần nắm |
 |---|---|
@@ -29,10 +29,11 @@
 
 ## Nguồn đối chiếu chính
 
-- [Mục tiêu và ranh giới dự án](../../README.md), [SRS ngày 31/10](../SRS.md).
+- [Giới thiệu và cách chạy dự án](../../README.md), [đặc tả yêu cầu SRS](../SRS.md).
 - [Quy tắc vòng đời tồn](../specs/inventory-lifecycle.md), [phân bổ tồn đa kênh](../specs/baseline-polling-allocation.md), [sự kiện đơn từ kênh](../specs/inbound-order-events.md).
 - [Đơn hàng và bán tại quầy](../audits/2026-10-26-orders-pos-inline-checkout.md), [nghiệm thu quản lý đơn](../audits/order-management-completion-acceptance.md), [luồng công bố sản phẩm](../audits/2026-10-31-channel-publication-workflow.md).
-- [Hồ sơ Shopify](../integrations/shopify-integration.md), [WooCommerce](../integrations/woocommerce-integration.md), [eBay Sandbox](../integrations/ebay-sandbox-integration.md), [hồ sơ AI](../ai/MODEL_CARDS.md).
+- [Hồ sơ Shopify](../integrations/shopify-integration.md), [WooCommerce](../integrations/woocommerce-integration.md), [Lazada](../integrations/lazada-integration.md), [Tiki](../integrations/tiki-integration.md), [eBay Sandbox](../integrations/ebay-sandbox-integration.md).
+- [Mô hình dự báo đã chọn](../ai/forecast/hm_full/final/README.md), [tồn chung hoặc chia riêng](../ai/stock-mode/README.md), [đối chiếu sản phẩm giữa các kênh](../ai/AI-03-HUONG_DAN.md).
 - [Bảng kế hoạch đồ án](../plan/Plan.xlsx): nguồn cho mốc dự kiến và phần thực nghiệm. Bảng này có snapshot trạng thái cũ nên không dùng số việc “đã xong” của nó thay cho ma trận hiện tại.
 
-Một số hồ sơ cũ mô tả trạng thái tại ngày viết và đã lạc hậu so với sản phẩm ngày 08/11. Khi có mâu thuẫn, kiểm tra hành vi ở phiên bản đang bàn giao và cập nhật lại ma trận chức năng, không chép nguyên kết luận cũ.
+Một số hồ sơ cũ mô tả trạng thái tại ngày viết và đã lạc hậu so với sản phẩm hiện tại. Khi có mâu thuẫn, kiểm tra hành vi ở phiên bản đang bàn giao và cập nhật lại ma trận chức năng, không chép nguyên kết luận cũ.

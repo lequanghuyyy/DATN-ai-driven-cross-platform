@@ -1,6 +1,6 @@
 # 03 — Quy tắc nghiệp vụ và trạng thái
 
-Các mã **BR** là nhãn tham chiếu trong bộ hồ sơ này để agent tiếp nhận liên kết yêu cầu với nghiệm thu. Chúng không tạo thêm cam kết ngoài phạm vi đã xác lập.
+Các mã **BR** là nhãn tham chiếu trong bộ hồ sơ này để người tiếp nhận liên kết yêu cầu với nghiệm thu. Chúng không tạo thêm cam kết ngoài phạm vi đã xác lập.
 
 ## A. Sản phẩm và nhận hàng
 
@@ -50,12 +50,12 @@ Giữ hàng có hạn dùng; mặc định 15 phút trong đặc tả hiện hà
 | BR-14b | **Tạm ngừng bán** (`paused`) chặn giữ hàng mới cho mọi SKU, giữ nguyên đơn hiện có, số tồn và cờ hoạt động riêng của từng SKU. **Bán lại** (`active`) không tự đăng lại trên các kênh đã ẩn. |
 | BR-14c | **Rút bán vĩnh viễn** (`archived`) lưu lại sản phẩm và lịch sử, không cho mở bán lại. ADMIN có thể rút sản phẩm đang bán, hết hàng hoặc tạm ngừng. Khi còn kênh đang bán hoặc đang xử lý đăng bán, yêu cầu tạm ngừng và rút bán trả về `409 PRODUCT_CHANNELS_LIVE` kèm tên kênh cần kiểm tra. |
 | BR-15 | Mỗi thao tác ghi lên kênh chỉ được thực hiện khi kênh đã kết nối, có quyền và thông tin sản phẩm/listing đủ điều kiện. Thao tác quản trị do người dùng khởi phát cần bước xem trước/xác nhận theo luồng tương ứng; đồng bộ tự động vẫn được phép chạy khi đã bật và vượt qua các kiểm tra. Có nút thao tác không có nghĩa thao tác được phép chạy. |
-| BR-16 | Tổng số tồn **dự kiến công bố** trên các listing đủ điều kiện không vượt số có thể bán chung. Tồn đệm chỉ trừ một lần trước khi phân bổ. |
+| BR-16 | Mỗi SKU có một trong hai chế độ. **Chia riêng** (mặc định): tổng hạn mức trên các listing không vượt số có thể bán online. **Tồn chung**: các listing cùng hiển thị toàn bộ số có thể bán online, không cộng các số này thành tồn vật lý. Tồn đệm và phần dành cho quầy chỉ trừ một lần trước khi phân bổ. |
 | BR-17 | Khi chuyển phần tồn từ kênh A sang B, giảm và xác minh phần ở A trước khi tăng B. Nếu thông tin đã thay đổi, đơn chưa xử lý hoặc kết quả kênh không rõ, dừng/đưa vào đối soát thay vì tiếp tục theo kế hoạch cũ. |
 | BR-18 | Phân biệt: **mục tiêu** muốn gửi, **đã gửi**, **kênh báo lại**, và **đã xác minh**. Gửi thành công một yêu cầu chưa đủ để kết luận số trên kênh đã đúng; cần đọc lại hoặc bằng chứng tương đương. |
 | BR-19 | Phân bổ làm giảm rủi ro nhưng không xóa hoàn toàn khoảng trễ. Kênh ngoài có thể bán theo số cũ trước khi nhận số mới; đơn và chênh lệch phát sinh phải có đường xử lý rõ. |
 
-Ví dụ: tồn 20, giữ 3, đệm 2 → có thể bán 15. Có thể dự kiến 6 cho Shopify và 9 cho các kênh khác; không gửi 15 cho *mỗi* kênh. Số kênh đã báo lại có thể tạm khác 6/9, vì vậy trạng thái đồng bộ cần xuất hiện bên cạnh mục tiêu.
+Ví dụ: tồn 20, giữ 3, đệm 2 → có thể bán 15. Khi chia riêng, có thể dành 6 cho Shopify và 9 cho các kênh khác. Khi dùng chung, mỗi kênh cùng hiện 15 và cùng giảm khi có đơn. Số kênh đã báo lại có thể tạm khác mục tiêu, vì vậy trạng thái đồng bộ cần xuất hiện bên cạnh mục tiêu.
 
 ## D. Đơn, thanh toán và trả hàng
 
@@ -78,5 +78,7 @@ Ví dụ: tồn 20, giữ 3, đệm 2 → có thể bán 15. Có thể dự ki�
 | BR-27 | Báo cáo theo kỳ/kênh/nhóm phải nói rõ phạm vi của từng chỉ số. Chỉ số đồng bộ và độ lệch có thể tính trên toàn cửa hàng dù đang lọc báo cáo bán hàng. |
 | BR-28 | Nhu cầu **đã ghi nhận** khác với **dự báo tương lai**. Khi chưa cấu hình nguồn dự báo, chỉ hiển thị nhu cầu đã ghi nhận và thông báo không có dự báo. Khi nguồn đã cấu hình gặp lỗi, phải giữ rõ trạng thái lỗi và không biến thẻ mẫu thành dự báo thật. |
 | BR-29 | Dự báo phải cho biết kỳ, SKU, khoảng ước lượng, nguồn, các SKU thiếu dữ liệu/bị từ chối và giới hạn. Gợi ý tồn đệm hoặc cảnh báo đồng bộ chỉ là thông tin hỗ trợ; không tự sửa tồn, giá, listing hoặc đơn. |
+| BR-30 | Kỳ gợi ý tính từ 08:00 đến 08:00 hôm sau. Với SKU bán trên 2 đến 4 kênh, hệ thống so rủi ro bán vượt khi dùng chung với lượng bán có thể mất khi chia riêng, rồi gợi ý chế độ ít thiệt hơn. Chưa đủ 7 ngày bán hoặc thiếu dữ liệu thì giữ nguyên chế độ. |
+| BR-31 | Mặc định Admin duyệt từng gợi ý. Nếu Admin bật **Tự áp dụng mỗi sáng**, hệ thống chỉ xét gợi ý đủ điều kiện từ 08:00 đến trước 09:00. Cả hai cách đều đi qua kế hoạch phân bổ và các kiểm tra ở BR-17, BR-18. |
 
 Các nghiên cứu trên dữ liệu mô phỏng/công khai không chứng minh AI đã cải thiện doanh số hoặc giảm sai lệch trên cửa hàng thật. Điều đó cần phép đo riêng sau khi có dữ liệu thực và tiêu chí được chủ dự án chấp thuận.
