@@ -1,0 +1,80 @@
+name: Build apps
+
+# Manual: macOS runners are slow and the phone apps need a server address.
+on:
+  workflow_dispatch:
+    inputs:
+      api_url:
+        description: "Địa chỉ HTTPS của API cho Android/iOS (bỏ trống: chỉ build Windows và macOS)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: windows, os: windows-latest }
+          - { target: macos, os: macos-26 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .nvmrc }
+      - name: Install and test
+        shell: bash
+        run: |
+          (cd apps/seller && npm ci)
+          (cd apps/desktop && npm ci && npm test)
+      - run: node scripts/build-app.mjs ${{ matrix.target }}
+      - name: Start the packaged macOS app
+        if: matrix.target == 'macos'
+        run: |
+          apps/desktop/release/mac-arm64/OctoFlow.app/Contents/MacOS/OctoFlow &
+          for i in $(seq 30); do curl -fs http://127.0.0.1:47615/ | grep -q '<div id="root"' && exit 0; sleep 1; done
+          echo "The packaged app did not start"; exit 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: octoflow-${{ matrix.target }}
+          path: |
+            apps/desktop/release/*.exe
+            apps/desktop/release/*.dmg
+          if-no-files-found: error
+
+  mobile:
+    if: inputs.api_url != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: android, os: ubuntu-latest }
+          - { target: ios, os: macos-26 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      VITE_API_URL: ${{ inputs.api_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .nvmrc }
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'android'
+        with: { distribution: temurin, java-version: "21" }
+      - run: node scripts/build-app.mjs ${{ matrix.target }}
+      - name: Pack the simulator app
+        if: matrix.target == 'ios'
+        run: ditto -c -k --keepParent apps/seller/ios/App/build/Build/Products/Debug-iphonesimulator/App.app octoflow-ios-simulator.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: octoflow-${{ matrix.target }}
+          path: |
+            apps/seller/android/app/build/outputs/apk/debug/app-debug.apk
+            octoflow-ios-simulator.zip
+          if-no-files-found: error

@@ -16,6 +16,11 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // scripts/android-emulator.mjs only: lets the debug APK trust the certificate of the API on this computer.
+    if (project.hasProperty('octoflowDevOverlay')) {
+        sourceSets.debug.manifest.srcFile "${project.property('octoflowDevOverlay')}/AndroidManifest.xml"
+        sourceSets.debug.res.srcDir "${project.property('octoflowDevOverlay')}/res"
+    }
     buildTypes {
         release {
             minifyEnabled false

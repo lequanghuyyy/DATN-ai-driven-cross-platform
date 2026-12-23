@@ -29,6 +29,7 @@ Chi tiết trạng thái, phạm vi và các giới hạn nghiệp vụ được
 |---|---|
 | Web app | React, TypeScript, Vite |
 | Mobile | Capacitor WebView (Android/iOS) |
+| Desktop | Electron (Windows/macOS) |
 | API | Go, chi, REST/OpenAPI, SSE |
 | Dữ liệu | PostgreSQL, pgx, sqlc, goose |
 | Môi trường phát triển | Docker Compose |
@@ -37,6 +38,7 @@ Chi tiết trạng thái, phạm vi và các giới hạn nghiệp vụ được
 apps/
   api/       Go API, modules, migrations, SQL queries
   seller/    React web app và cấu hình Capacitor
+  desktop/   Vỏ Electron cho Windows và macOS
 docs/        Đặc tả, hướng dẫn, tích hợp và hồ sơ phát triển
 scripts/     Setup, migration, seed và smoke checks
 docker/      Cấu hình dịch vụ phát triển cục bộ
@@ -46,11 +48,20 @@ docker/      Cấu hình dịch vụ phát triển cục bộ
 
 - Git
 - Node.js 24.x
-- Docker Desktop với Docker Compose (Windows nên bật WSL2/Linux containers)
+- Go (nếu chạy trực tiếp), hoặc Docker Desktop với Docker Compose (Windows nên bật WSL2/Linux containers)
 
-Không cần cài Go hoặc PostgreSQL trực tiếp nếu chạy toàn bộ hệ thống bằng Compose.
+## Chạy không cần Docker
 
-## Chạy lần đầu
+Cần Node.js 24 và Go. PostgreSQL được tải tự động ở lần đầu.
+
+```powershell
+node scripts/server.mjs create-admin ban@example.com
+node scripts/server.mjs --seed
+```
+
+Xem [cách chạy server và build app Windows, macOS, Android, iOS](docs/da-nen-tang.md).
+
+## Chạy lần đầu bằng Docker
 
 Tại thư mục gốc repository:
 
