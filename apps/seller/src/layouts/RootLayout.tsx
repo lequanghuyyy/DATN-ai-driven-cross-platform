@@ -16,7 +16,7 @@ export interface RootLayoutProps {
 
 export function RootLayout({ children, route, user, onLogout }: RootLayoutProps) {
   return (
-    <div className="min-h-dvh bg-pure-white md:grid md:grid-cols-[212px_minmax(0,1fr)] xl:grid-cols-[246px_minmax(0,1fr)]">
+    <div className="min-h-dvh bg-pure-white md:grid md:grid-cols-[76px_minmax(0,1fr)] lg:grid-cols-[212px_minmax(0,1fr)] xl:grid-cols-[246px_minmax(0,1fr)]">
       <AppSidebar route={route} onNavigate={navigate} user={user} />
       <main className="mx-auto min-w-0 w-full max-w-[1360px] px-5 pb-[calc(5rem+env(safe-area-inset-bottom))] md:px-7 md:pb-14 xl:px-11">
         <AppHeader route={route} user={user} onLogout={onLogout} />

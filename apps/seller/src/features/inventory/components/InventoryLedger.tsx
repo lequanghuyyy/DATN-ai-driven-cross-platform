@@ -43,7 +43,7 @@ export function InventoryLedger({ onInspect, onOpenDetail, onToggle, onToggleAll
         <div className="min-w-0"><h2 className="whitespace-nowrap font-display text-lg font-bold text-on-surface">Danh sách tồn kho</h2><p className="mt-1 font-body text-caption text-graphite">{`${rows.length} / ${totalRows} biến thể${hasMore ? ' đã tải' : ''}`}</p></div>
         <Button variant="secondary" size="sm" disabled title="Chưa có" className="shrink-0">{selectedIds.size > 0 ? `${selectedIds.size} SKU đã chọn` : 'Chọn SKU để thao tác'}</Button>
       </header>
-      <div className="hidden w-full overflow-x-auto lg:block">
+      <div className="hidden w-full overflow-x-auto xl:block">
         <table className="w-full min-w-[960px] border-collapse text-left">
           <caption className="sr-only">{'Danh sách tồn kho theo SKU'}</caption>
           <thead><tr className="h-11 bg-surface-container-low font-body text-caption font-semibold uppercase tracking-wider text-graphite">
@@ -68,11 +68,11 @@ export function InventoryLedger({ onInspect, onOpenDetail, onToggle, onToggleAll
           </tbody>
         </table>
       </div>
-      <div className="grid gap-3 p-4 lg:hidden">
+      <div className="grid gap-3 p-4 xl:hidden">
         {rows.map((row) => {
           const status = statusPresentation[row.status];
           return <article key={row.id} className={cn('grid min-w-0 gap-4 rounded-card bg-surface-container-low p-4', row.status === 'low_stock' ? 'bg-badge-blocked-bg/30' : null)}>
-            <div className="flex items-start gap-3"><Checkbox label={<span className="sr-only">Chọn {row.sku}</span>} checked={selectedIds.has(row.id)} onChange={() => onToggle(row.id)} /><ProductThumbnail productId={row.productId} mediaId={row.primaryMediaId} fallbackIcon={row.icon} className="size-12" /><div className="min-w-0 flex-1"><strong className="block font-body text-body-sm text-on-surface">{row.productName}</strong><span className="font-body text-caption text-graphite">{row.variantLabel}</span><code className="mt-1 block break-all font-mono text-caption font-semibold text-on-surface">{row.sku}</code></div><StatusBadge tone={status.tone}>{status.label}</StatusBadge></div>
+            <div className="flex items-start gap-3"><Checkbox label={<span className="sr-only">Chọn {row.sku}</span>} checked={selectedIds.has(row.id)} onChange={() => onToggle(row.id)} /><ProductThumbnail productId={row.productId} mediaId={row.primaryMediaId} fallbackIcon={row.icon} className="size-10 sm:size-12" /><div className="min-w-0 flex-1"><strong className="block font-body text-body-sm text-on-surface">{row.productName}</strong><span className="font-body text-caption text-graphite">{row.variantLabel}</span><code className="mt-1 block break-all font-mono text-caption font-semibold text-on-surface">{row.sku}</code></div><StatusBadge tone={status.tone}>{status.label}</StatusBadge></div>
             <dl className="grid grid-cols-4 gap-1 rounded-control bg-pure-white p-3 text-center"><div><dt className="font-body text-[9px] text-graphite">Tồn</dt><dd className="mt-1 font-display font-bold tabular-nums">{row.onHand}</dd></div><div><dt className="font-body text-[9px] text-graphite">Giữ</dt><dd className="mt-1 font-display font-bold tabular-nums">{row.reserved}</dd></div><div><dt className="font-body text-[9px] text-graphite">Đệm</dt><dd className="mt-1 font-display font-bold tabular-nums">{row.safetyBuffer}</dd></div><div><dt className="font-body text-[9px] text-graphite">Bán</dt><dd className={cn('mt-1 font-display font-bold tabular-nums', row.availableToSell === 0 ? 'text-error' : 'text-badge-progress-text')}>{row.availableToSell}</dd></div></dl>
             <div className="flex flex-wrap justify-end gap-2"><Button variant="secondary" size="sm" onClick={() => onInspect(row.sku)}>Tra cứu nhanh</Button><Button size="sm" onClick={() => onOpenDetail(row.sku)}>Chi tiết</Button></div>
           </article>;

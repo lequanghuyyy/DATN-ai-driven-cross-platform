@@ -282,7 +282,7 @@ export function ReceiptCreatePage() {
           </div>
 
           <section className="grid gap-4 border-b border-dashed border-sandstone p-5 sm:p-7" aria-labelledby="receipt-info-heading">
-            <div className="flex items-baseline justify-between gap-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
               <h3 id="receipt-info-heading" className="font-display text-lg font-bold text-on-surface">Thông tin chứng từ</h3>
               <span className="font-body text-caption text-graphite">Nhà cung cấp và tham chiếu</span>
             </div>
@@ -326,7 +326,7 @@ export function ReceiptCreatePage() {
             </div>
 
             <div className="rounded-lg border border-sandstone bg-surface-container-low p-4">
-              <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_130px_190px_auto] sm:items-end">
+              <div className="grid gap-3 sm:grid-cols-2 sm:items-end lg:grid-cols-[minmax(0,1fr)_130px_190px_auto]">
                 <div>
                   <label className="mb-1 block font-body text-caption font-semibold text-on-surface" htmlFor="sku-select">Mã SKU</label>
                   <input

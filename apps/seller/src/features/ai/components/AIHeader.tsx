@@ -5,7 +5,7 @@
  */
 export function AIHeader({ catalog = false }: { catalog?: boolean }) {
   return (
-    <header className="flex flex-col gap-4 rounded-card border border-outline-variant bg-channel-paper px-5 py-5 sm:flex-row sm:items-end sm:justify-between sm:px-6">
+    <header className="flex flex-col gap-4 rounded-card border border-outline-variant bg-channel-paper px-5 py-5 sm:px-6 lg:flex-row lg:items-end lg:justify-between">
       <div className="min-w-0">
         <p className="mb-1 font-body text-caption font-bold uppercase tracking-[0.14em] text-channel-accent">Hỗ trợ ra quyết định</p>
         <h1 className="font-display text-2xl font-bold tracking-tight text-on-surface sm:text-3xl">Trợ lý AI</h1>
@@ -15,7 +15,7 @@ export function AIHeader({ catalog = false }: { catalog?: boolean }) {
             : 'Dự báo bán hàng, gợi ý dùng tồn chung hay chia riêng cho từng sản phẩm, phân bổ hàng giữa các kênh và theo dõi đồng bộ tồn kho.'}
         </p>
       </div>
-      <p className="flex shrink-0 items-center gap-2 self-start rounded-full bg-carbon px-3 py-1.5 font-body text-caption font-semibold text-pure-white sm:self-auto">
+      <p className="flex shrink-0 items-center gap-2 self-start rounded-full bg-carbon px-3 py-1.5 font-body text-caption font-semibold text-pure-white lg:self-auto">
         <span className="material-symbols-outlined text-base" aria-hidden="true">verified_user</span>
         {catalog ? 'Bạn xác nhận trước khi nhập sản phẩm' : 'AI chỉ gợi ý, chỉ tự áp dụng khi bạn bật'}
       </p>

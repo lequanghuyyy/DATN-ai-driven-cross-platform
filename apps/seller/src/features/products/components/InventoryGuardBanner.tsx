@@ -3,7 +3,7 @@ import { Button } from '../../../components/ui/Button';
 
 export function InventoryGuardBanner() {
   return (
-    <aside className="flex flex-col justify-between gap-5 rounded-card bg-primary-container px-5 py-5 text-pure-white sm:flex-row sm:items-center sm:px-6" aria-label="Bảo vệ tồn kho đa kênh">
+    <aside className="flex flex-col justify-between gap-5 rounded-card bg-primary-container px-5 py-5 text-pure-white sm:px-6 lg:flex-row lg:items-center" aria-label="Bảo vệ tồn kho đa kênh">
       <div className="flex min-w-0 items-start gap-3">
         <span className="material-symbols-outlined mt-0.5 text-2xl text-traffic-maximize" aria-hidden="true">shield_lock</span>
         <div className="min-w-0">

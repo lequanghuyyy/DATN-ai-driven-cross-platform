@@ -41,7 +41,7 @@ export function DashboardPage() {
     <DashboardHeader onRefresh={refresh} refreshing={reportLoading || eventsLoading} />
     {reportLoading ? <LoadingState label="Đang tổng hợp dữ liệu cửa hàng…" /> : reportError ? <ErrorState error={reportError} retry={refresh} /> : report ? <>
       <KpiGrid summary={report} />
-      <p className="-mt-4 font-body text-caption text-graphite">Số liệu bán hàng từ {report.from.slice(0, 10)} đến trước {report.to.slice(0, 10)} theo giờ UTC. Tồn kho là số liệu tại thời điểm tổng hợp. Cập nhật: {new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(report.generated_at))}.</p>
+      <p className="-mt-4 font-body text-caption native:mt-0 text-graphite">Số liệu bán hàng từ {report.from.slice(0, 10)} đến trước {report.to.slice(0, 10)} theo giờ UTC. Tồn kho là số liệu tại thời điểm tổng hợp. Cập nhật: {new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(report.generated_at))}.</p>
     </> : null}
     <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
       <div className="flex flex-col gap-6 lg:col-span-8">

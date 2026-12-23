@@ -129,9 +129,9 @@ export function InventoryDetailPage({ mode, sku, canAdjust = true, canManageChan
       </nav>
 
       <div id="inventory-detail-panel" role="tabpanel" tabIndex={0} aria-labelledby={`inventory-detail-tab-${activeTab}`} className="min-w-0 outline-none">
-        {activeTab === 'overview' ? liveMode ? <div className="grid gap-5">
+        {activeTab === 'overview' ? liveMode ? <div className="grid grid-cols-1 gap-5">
           <InventoryStockAlerts onHand={stock.onHand} reserved={stock.reserved} safetyBuffer={stock.safetyBuffer} available={stock.availableToSell} />
-          <div className="grid items-start gap-5 lg:grid-cols-2"><InventoryReservationsPanel sku={sku} variantId={live.snapshot!.variant_id} reserved={stock.reserved} refreshToken={refreshToken} /><InventoryReceiptsPanel sku={sku} canCreate={canCreateReceipt} refreshToken={refreshToken} /></div>
+          <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2"><InventoryReservationsPanel sku={sku} variantId={live.snapshot!.variant_id} reserved={stock.reserved} refreshToken={refreshToken} /><InventoryReceiptsPanel sku={sku} canCreate={canCreateReceipt} refreshToken={refreshToken} /></div>
           <InventoryChannelEvidence entries={channels.entries} error={channels.error} loading={channels.loading} refreshing={channels.refreshing} onRefresh={channels.refresh} onViewDetails={() => selectTab('channels')} canManage={canManageChannels} view="summary" />
           <InventoryVelocityCard />
         </div> : <div className="grid gap-5"><Card className="p-5"><p className="font-body text-body-sm text-graphite">Thông tin mẫu · dữ liệu này không phản ánh tồn kho hoặc reservation đang vận hành.</p></Card><InventoryVelocityCard /></div> : null}

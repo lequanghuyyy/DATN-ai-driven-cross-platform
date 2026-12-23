@@ -15,7 +15,7 @@ export function SalesOverviewCard({ summary }: { summary: ReportSummary }) {
   const format = (value: number) => metric === 'value' ? formatMinor(value, summary.currency) : value.toLocaleString('vi-VN');
   const max = Math.max(0, ...summary.sales_by_day.map(valueOf));
   return <Card className="flex flex-col gap-5 p-5 sm:p-6">
-    <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div><h2 className="font-display text-lg font-bold text-on-surface">Bán hàng theo ngày</h2><p className="mt-1 font-body text-body-sm text-graphite">7 ngày theo giờ UTC · Giá trị và sản phẩm không tính đơn hủy.</p></div><Tabs items={metricTabs} value={metric} onValueChange={setMetric} ariaLabel="Chọn chỉ số bán hàng" /></div>
+    <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div><h2 className="font-display text-lg font-bold text-on-surface">Bán hàng theo ngày</h2><p className="mt-1 font-body text-body-sm text-graphite">7 ngày theo giờ UTC · Giá trị và sản phẩm không tính đơn hủy.</p></div><Tabs items={metricTabs} value={metric} onValueChange={setMetric} ariaLabel="Chọn chỉ số bán hàng" className="shrink-0" /></div>
     <p className="font-body text-caption text-graphite">Giá trị đơn gồm cả đơn chưa thanh toán; không phải tiền đã thu.</p>
     {summary.sales_by_day.length ? <div className="grid gap-2" aria-label="Số liệu bán hàng theo ngày">{summary.sales_by_day.map((day) => {
       const value = valueOf(day);

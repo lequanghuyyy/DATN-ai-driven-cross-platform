@@ -29,7 +29,7 @@ export function Switch({ checked, className, description, disabled, label, onChe
         onClick={() => onCheckedChange(!checked)}
         {...props}
       >
-        <span className={cn('absolute top-0.5 size-5 rounded-full bg-pure-white shadow transition-transform', checked ? 'translate-x-5' : 'translate-x-0.5')} />
+        <span className={cn('absolute left-0 top-0.5 size-5 rounded-full bg-pure-white shadow transition-transform', checked ? 'translate-x-5' : 'translate-x-0.5')} />
       </button>
     </div>
   );
