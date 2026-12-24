@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"math"
+	"os"
 	"strings"
 	"time"
 
@@ -84,6 +85,7 @@ type StockModeChannel struct {
 // StockModeDetail is every figure the advice was computed from, stored with it.
 type StockModeDetail struct {
 	SKUForecastTrace
+	ForecastQuota    bool     `json:"forecast_quota,omitempty"`
 	Stock            int64    `json:"stock"`
 	Expected         *float64 `json:"expected"`        // forecast for the 24 hours; nil without a usable forecast
 	Dispersion       *float64 `json:"dispersion"`      // NB2 alpha of that forecast
@@ -178,11 +180,12 @@ const stockModeAdvisory = "Gợi ý dựa trên dự báo 24 giờ và độ tr�
 
 // stockModeEnv is what one pass needs to know once: the saved choice, its two numbers and each channel's delay.
 type stockModeEnv struct {
-	selected    string
-	coefficient float64
-	orderDelay  float64
-	profiles    map[string]ChannelProfile
-	catchUp     bool
+	forecastQuota bool
+	selected      string
+	coefficient   float64
+	orderDelay    float64
+	profiles      map[string]ChannelProfile
+	catchUp       bool
 }
 
 func paramNumber(params map[string]any, key string, fallback float64) float64 {
@@ -195,7 +198,8 @@ func paramNumber(params map[string]any, key string, fallback float64) float64 {
 func (s *Service) loadStockModeEnv(ctx context.Context, now time.Time) stockModeEnv {
 	selected, params := s.selection(ctx, FeatureStockMode)
 	env := stockModeEnv{selected: selected, coefficient: paramNumber(params, StockModeParamCoefficient, stockModeLegacyCoefficient),
-		orderDelay: paramNumber(params, StockModeParamDelay, stockModeDefaultDelaySecs)}
+		forecastQuota: os.Getenv("AI_STOCK_MODE_FORECAST_QUOTA") == "1",
+		orderDelay:    paramNumber(params, StockModeParamDelay, stockModeDefaultDelaySecs)}
 	if selected == StockModeOff {
 		return env
 	}
@@ -307,12 +311,16 @@ func calculateStockMode(in *skuInputs, f *SKUForecastResult, env stockModeEnv, p
 	for i, l := range in.listings {
 		weights[i] = shares[l.ListingID]
 	}
-	advice := AdviseStockMode(StockModeInput{Stock: in.budget, Mu: f.Expected, Alpha: f.Dispersion, Weights: weights, DelaySecs: detail.DelaySeconds,
-		Coefficient: detail.Coefficient, PreviousSplit: previousSplit})
-	detail.Gap, detail.ExpectedOversold, detail.ExpectedLost, detail.SellOutChance = &advice.Gap, &advice.ExpectedOversold, &advice.ExpectedLost, &advice.SellOutChance
-	// The rule compared the costs with the parts of the shares alone, as in the study; the parts it would push are
-	// divided by the forecast, the split the study chose (AI-02, "toiuu").
+	input := StockModeInput{Stock: in.budget, Mu: f.Expected, Alpha: f.Dispersion, Weights: weights, DelaySecs: detail.DelaySeconds,
+		Coefficient: detail.Coefficient, PreviousSplit: previousSplit}
 	parts := ForecastSplit(in.budget, f.Expected, f.Dispersion, weights)
+	scored := parts
+	detail.ForecastQuota = env.forecastQuota
+	if !env.forecastQuota {
+		scored = SplitQuota(in.budget, weights)
+	}
+	advice := adviseStockModeWithQuota(input, scored)
+	detail.Gap, detail.ExpectedOversold, detail.ExpectedLost, detail.SellOutChance = &advice.Gap, &advice.ExpectedOversold, &advice.ExpectedLost, &advice.SellOutChance
 	// Keep withdrawn stock untouched and avoid plans that cannot target each listing independently.
 	resplittable := current == StockModeSplit && advice.Mode == StockModeSplit && in.held == 0 && uniqueStrings(in.channelCodes)
 	for i := range detail.Channels {
@@ -555,6 +563,16 @@ func stockModeErrorCode(err error) string {
 // today's parts for the stock as it is now (ForecastSplit), so the plan pushes what the screen showed. The plan keeps
 // these weights, so units that arrive later are shared out in the same proportions until the next morning.
 func stockModeWeights(in *skuInputs, detail StockModeDetail) map[string]int64 {
+	// applyStockMode has revalidated these exact parts against fresh stock and listings.
+	if detail.ForecastQuota {
+		out := make(map[string]int64)
+		for _, c := range detail.Channels {
+			if c.QuotaIfSplit != nil && *c.QuotaIfSplit > 0 {
+				out[c.Channel] += *c.QuotaIfSplit
+			}
+		}
+		return out
+	}
 	shares := make(map[string]float64, len(detail.Channels))
 	for _, c := range detail.Channels {
 		shares[c.ListingID] = c.Share
@@ -666,7 +684,7 @@ func (s *Service) applyStockMode(ctx context.Context, variantID, actor string, c
 	}
 	recommended, reason, fresh := buildStockModeAdvice(in, row, env, item.PreviousSplit)
 	if reason != StockModeReasonRule || recommended != item.RecommendedMode || fresh.Stock != item.Stock || fresh.Resplit != item.Resplit ||
-		fresh.Coefficient != item.Coefficient || fresh.ForecastSource != item.ForecastSource ||
+		fresh.Coefficient != item.Coefficient || fresh.ForecastSource != item.ForecastSource || fresh.ForecastQuota != item.ForecastQuota ||
 		len(fresh.Channels) != len(item.Channels) || in.stockMode != item.CurrentMode {
 		return fail(ErrSKUStale)
 	}

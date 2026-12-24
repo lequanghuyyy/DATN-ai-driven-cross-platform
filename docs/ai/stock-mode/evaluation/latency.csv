@@ -1,0 +1,4 @@
+environment,scope,source_direction,first_day,last_day,attempts,samples,failed,failure_rate,missing_success_ms,p50_ms,p95_ms,p99_ms
+hm-demo-a,push_only,unavailable,2026-12-14,2026-12-21,1056,1056,0,0.000000,0,1213,1757.25,3830.4000000000087
+hm-demo-b,push_only,unavailable,2026-12-14,2026-12-21,1056,1056,0,0.000000,0,6066,8785.5,19152.000000000044
+local-other,push_only,unavailable,2026-10-24,2026-11-07,50,25,15,0.300000,0,1854,3778.3999999999983,4130.919999999999

@@ -4,6 +4,8 @@
 
 [Hướng dẫn tích hợp và kiểm tra](HANDOFF.md) · [Mô hình](model/sku24h_lgbm_hm.txt) · [Thông số mô hình](model/sku24h_lgbm_hm.json) · [So sánh trực tiếp k = 5 và 50](k_decision.json)
 
+[Kiểm tra bổ sung trên từng kênh H&M](../single_channel/README.md) dùng nguyên mô hình bàn giao để đánh giá khi chỉ có lịch sử bán của một kênh.
+
 ## 1. Câu hỏi và kết luận
 
 Nhóm nghiên cứu ảnh hưởng của dự báo nhu cầu từng SKU tới quyết định dùng tồn chung hoặc chia riêng cho các kênh. Khi cùng hiển thị toàn bộ tồn vật lý trên nhiều kênh, các đơn gần nhau có thể được nhận trước khi thông tin tồn mới đến nơi. Chia riêng hạn chế bán vượt, nhưng một kênh có thể từ chối khách khi kho còn hàng ở kênh khác.

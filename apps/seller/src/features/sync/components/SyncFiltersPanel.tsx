@@ -5,11 +5,11 @@ import type { SyncFilters } from '../sync.types';
 export function SyncFiltersPanel({ filters, onChange, live = false, errorsOnly = false }: { filters: SyncFilters; onChange: (filters: SyncFilters) => void; live?: boolean; errorsOnly?: boolean }) {
   return (
     <section className="grid gap-4 rounded-card border border-outline-variant/60 bg-pure-white p-4 shadow-card" aria-label="Bộ lọc đồng bộ">
-      <Input aria-label="Tìm sự kiện đồng bộ" value={filters.query} onChange={(event) => onChange({ ...filters, query: event.target.value })} placeholder="Mã sự kiện, SKU, sản phẩm hoặc kênh…" leading={<span className="material-symbols-outlined text-xl" aria-hidden="true">search</span>} />
+      <Input aria-label="Tìm sự kiện đồng bộ" value={filters.query} onChange={(event) => onChange({ ...filters, query: event.target.value })} placeholder={live ? "Tìm mã sự kiện, SKU, kênh hoặc lỗi trong danh sách đã tải…" : "Mã sự kiện, SKU, sản phẩm hoặc kênh…"} leading={<span className="material-symbols-outlined text-xl" aria-hidden="true">search</span>} />
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {live ? (
           <Select label="Trạng thái đồng bộ" value={filters.status} onChange={(event) => onChange({ ...filters, status: event.target.value as SyncFilters['status'] })}>
-            <option value="all">{errorsOnly ? 'Tất cả lỗi' : 'Tất cả trạng thái'}</option>{errorsOnly ? <><option value="failed">Đang thử lại</option><option value="dead">Thất bại hẳn</option></> : <><option value="pending">Đang chờ</option><option value="delivered">Đã giao</option><option value="failed">Đang thử lại</option><option value="dead">Cần xử lý</option></>}
+            <option value="all">{errorsOnly ? 'Tất cả lỗi' : 'Tất cả trạng thái'}</option>{errorsOnly ? <><option value="failed">Chờ thử lại</option><option value="dead">Cần xử lý</option></> : <><option value="pending">Đang chờ</option><option value="delivered">Đã giao</option><option value="failed">Đang thử lại</option><option value="dead">Cần xử lý</option></>}
           </Select>
         ) : <>
           <Select label="Kênh" value={filters.channel} onChange={(event) => onChange({ ...filters, channel: event.target.value as SyncFilters['channel'] })}><option value="all">Tất cả kênh</option><option value="shopify">Shopify</option><option value="woocommerce">WooCommerce</option><option value="lazada">Lazada</option></Select>

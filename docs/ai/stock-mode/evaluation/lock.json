@@ -1,0 +1,41 @@
+{
+  "run": "full",
+  "base": "65f7ec68165ce345990fcb7a2244313d2258bee3",
+  "go": "go version go1.26.8 windows/amd64",
+  "python": "3.12.1",
+  "packages": {
+    "numpy": "1.26.2",
+    "lightgbm": "4.7.0",
+    "numba": "0.68.1"
+  },
+  "sha256": {
+    "apps/ai/models/sku24h_lgbm_hm.txt": "730fc26c9c1357ed34653c1a870802236ccae3e551b0830ac37f9b4507c23e10",
+    "apps/ai/models/sku24h_lgbm_hm.json": "2dbbb46b33b7a9565288db515ff5e1caa30c1a7e67ec2e5d678bc58e0f562ad7",
+    "docs/ai/stock-mode/evaluation/PROTOCOL.md": "94857b899e27f2a98d64bb1edcfd0fbb153cb26e4b3d21a78310235e0da11a7f",
+    "ml-forecasting/ai02/may_ai02.py": "6ce1b2fb685298d68ad9d1e00f3c989532613f73e5c901a4cfe34b0d7c1685d5",
+    "docs/ai/forecast/hm_full/model22_significance/inference.py": "8f4701dfba3fbe7bce56476e447af2d0402ceec6f291dbd45809e22fade3e69b",
+    "ml-forecasting/ai01/out/ket_qua_test.json": "fe8f07605f6f8e004d47165953ebf7858eafec3310cc3653dbfbd61f97d1358d",
+    "ml-forecasting/ai02/out/ket_qua_test.json": "d136563316639dda18bb6e6fcd8efb1c4d81247e9faeb697a9158bcf7c9378f8",
+    "apps/ai/results/hm_all/q.npy": "c255f84d25d7b2c18c90089321aa64a16ffb3ccf32e800c3cf3fac2ad7a43564",
+    "apps/ai/results/hm_all/channel1.npy": "1d4e444d6c780181abef834987664a239839e94a6d400cba00222ca611e7f280",
+    "apps/ai/results/hm_all/channel2.npy": "64d50ccccff07ffa9e8e2d729e17c1a69f863af5ac3fa6be7ebbf7cfffe69cc7",
+    "apps/ai/results/hm_all/meta.npz": "1fc678ecb45bde9917d0d657a94062ede9426313c2f75643e9fd752405ff3d61",
+    "apps/ai/results/hm_all/stock-eval-v1/forest.json": "29fb053101257e8e399fb9ecf09bd9d1b7c717ba596619d684fec5a49dde8b6c",
+    "apps/ai/results/hm_all/stock-eval-v1/panel.json": "9b16c1f2a465232c6249afca9059dce64cc84bde78de2411d6d94fd45738242b",
+    "apps/ai/results/hm_all/stock-eval-v1/reference.json": "5bcef827891e2c10b69f66572e0179eaf9fc71f868ec6df3d72e51ceba11788b",
+    "apps/ai/results/hm_all/stock-eval-v1/events.json": "95a1144735168d3cf6ac7da1929879146cc2d3639bb7e1ba7d6c6aef737be2a1",
+    "apps/api/cmd/stockeval/events.go": "0c5d6ea499b182725b6bceaf092f9e303a7ef6aa95abbec640bd96e4c9a88b57",
+    "apps/api/cmd/stockeval/main.go": "ddb14da104f586d00ba7b4cc8983d2829b6d44a3985c5475ae7f1337fbbea642",
+    "apps/api/cmd/stockeval/model.go": "9ef6d3fe161d22a66fd9b9f6f6ad56eb8a3e25bedb4b0cd1ebaec2f29271212e",
+    "apps/api/cmd/stockeval/policy.go": "ffe51fb39137ccbc5e1f6ed9dec148d38f4cfb2c66911635b4c306f5dc8c2edf",
+    "apps/api/internal/modules/ai/stock_mode.go": "5b21675ff15e918213a2f8d89c194ba899f5544121a71e533d66aee33e54092a",
+    "apps/api/internal/modules/ai/stock_split.go": "7316b309915b90e1366ec7044216f31f30b03e60a8bd09496d25af9d1d90e0a2",
+    "apps/api/internal/modules/ai/stock_mode_service.go": "6d22c95e7643f1f8b9f2d9807ae51e9c6ff3eb818ef9ce4543df9d0fd77c649e",
+    "apps/api/internal/modules/ai/exposure.go": "0ecb73f2fb7e1711e407cf7b5cb2e87eda7fbd1221a21a90284128cfcb9fa004",
+    "apps/api/internal/modules/ai/allocation.go": "96aa04761fd7c858cdc815b64d05bc338767b5fb54aee492830b4ff40e84a659",
+    "apps/api/internal/modules/ai/buffer.go": "963044c356da22ba7a35d040c63d3773ca6bd4ee12f1a3ea40f7d50c98ed3f63",
+    "ml-forecasting/stock-mode-eval/prepare.py": "0ecb25cdd6faf0660b4341636322b4518dcb872f3cf6cabb06b370409811772f",
+    "ml-forecasting/stock-mode-eval/freeze.py": "3b8b8d265dc70fc61cdd7aef78abd974f590a8eed80bfd8db5d0e4bce4397476",
+    "config.json": "6fadff9ec11066fd52a18ac33b4910bdd3eb87dd9bb43311bd6818c5f9476665"
+  }
+}

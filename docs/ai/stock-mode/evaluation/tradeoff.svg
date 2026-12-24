@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="648" viewBox="0 0 1000 648">
+<title>S2 loại được bán vượt nhưng giao ít hơn G1</title><rect width="100%" height="100%" fill="white"/>
+<g font-family="Segoe UI, Arial, sans-serif">
+<text x="35" y="44" fill="#162f43" font-size="25" text-anchor="start" font-weight="700">S2 loại được bán vượt nhưng giao ít hơn G1</text>
+<text x="35" y="75" fill="#506479" font-size="16" text-anchor="start" font-weight="400">Trung bình 24 điều kiện × 4 seed · Gần góc dưới bên trái hơn là tốt hơn trên cả hai chỉ tiêu</text>
+<path d="M104 138 L104 527" stroke="#dce4e8" fill="none"/>
+<text x="104" y="550" fill="#506479" font-size="15" text-anchor="middle" font-weight="400">0,00</text>
+<path d="M259 138 L259 527" stroke="#dce4e8" fill="none"/>
+<text x="259" y="550" fill="#506479" font-size="15" text-anchor="middle" font-weight="400">0,05</text>
+<path d="M414 138 L414 527" stroke="#dce4e8" fill="none"/>
+<text x="414" y="550" fill="#506479" font-size="15" text-anchor="middle" font-weight="400">0,10</text>
+<path d="M569 138 L569 527" stroke="#dce4e8" fill="none"/>
+<text x="569" y="550" fill="#506479" font-size="15" text-anchor="middle" font-weight="400">0,15</text>
+<path d="M724 138 L724 527" stroke="#dce4e8" fill="none"/>
+<text x="724" y="550" fill="#506479" font-size="15" text-anchor="middle" font-weight="400">0,20</text>
+<path d="M879 138 L879 527" stroke="#dce4e8" fill="none"/>
+<text x="879" y="550" fill="#506479" font-size="15" text-anchor="middle" font-weight="400">0,25</text>
+<path d="M104 527 L927 527" stroke="#dce4e8" fill="none"/>
+<text x="95" y="533" fill="#506479" font-size="15" text-anchor="end" font-weight="400">0,0</text>
+<path d="M104 452 L927 452" stroke="#dce4e8" fill="none"/>
+<text x="95" y="458" fill="#506479" font-size="15" text-anchor="end" font-weight="400">0,1</text>
+<path d="M104 377 L927 377" stroke="#dce4e8" fill="none"/>
+<text x="95" y="383" fill="#506479" font-size="15" text-anchor="end" font-weight="400">0,2</text>
+<path d="M104 302 L927 302" stroke="#dce4e8" fill="none"/>
+<text x="95" y="308" fill="#506479" font-size="15" text-anchor="end" font-weight="400">0,3</text>
+<path d="M104 227 L927 227" stroke="#dce4e8" fill="none"/>
+<text x="95" y="233" fill="#506479" font-size="15" text-anchor="end" font-weight="400">0,4</text>
+<path d="M104 152 L927 152" stroke="#dce4e8" fill="none"/>
+<text x="95" y="158" fill="#506479" font-size="15" text-anchor="end" font-weight="400">0,5</text>
+<text x="52" y="115" fill="#506479" font-size="16" text-anchor="start" font-weight="700">Giao hụt so với S0 trên 1.000 chiếc yêu cầu</text>
+<text x="927" y="586" fill="#506479" font-size="16" text-anchor="end" font-weight="700">Nhận vượt trên 1.000 chiếc yêu cầu</text>
+<path d="M104.0 145.89808617387467 L120.0 144.89808617387467" stroke="#bc511c" fill="none"/>
+<circle cx="104.0" cy="145.89808617387467" r="6" fill="#bc511c"/>
+<text x="125.0" y="140.89808617387467" fill="#bc511c" font-size="18" text-anchor="start" font-weight="700">S2</text>
+<path d="M342.1875220171761 516.1604858266495 L205.1875220171761 450.1604858266495" stroke="#355ab6" fill="none"/>
+<circle cx="342.1875220171761" cy="516.1604858266495" r="6" fill="#355ab6"/>
+<text x="200.1875220171761" y="446.1604858266495" fill="#355ab6" font-size="18" text-anchor="end" font-weight="700">GT</text>
+<path d="M389.3203095850411 513.0795840512085 L387.3203095850411 399.0795840512085" stroke="#00766b" fill="none"/>
+<circle cx="389.3203095850411" cy="513.0795840512085" r="6" fill="#00766b"/>
+<text x="382.3203095850411" y="395.0795840512085" fill="#00766b" font-size="18" text-anchor="end" font-weight="700">G1</text>
+<path d="M406.55833073836243 512.3751095598728 L441.55833073836243 462.37510955987284" stroke="#775193" fill="none"/>
+<circle cx="406.55833073836243" cy="512.3751095598728" r="6" fill="#775193"/>
+<text x="446.55833073836243" y="458.37510955987284" fill="#775193" font-size="18" text-anchor="start" font-weight="700">M1</text>
+<path d="M691.8786403234035 523.0173708756494 L707.8786403234035 476.01737087564936" stroke="#61718a" fill="none"/>
+<circle cx="691.8786403234035" cy="523.0173708756494" r="6" fill="#61718a"/>
+<text x="712.8786403234035" y="472.01737087564936" fill="#61718a" font-size="18" text-anchor="start" font-weight="700">G0</text>
+<path d="M894.8136325945982 527.0 L869.8136325945982 432.0" stroke="#506479" fill="none"/>
+<circle cx="894.8136325945982" cy="527.0" r="6" fill="#506479"/>
+<text x="864.8136325945982" y="428.0" fill="#506479" font-size="18" text-anchor="end" font-weight="700">S0</text>
+<path d="M476.6751465106558 216.50521619213765 L497.6751465106558 213.50521619213765" stroke="#506479" fill="none"/>
+<circle cx="476.6751465106558" cy="216.50521619213765" r="6" fill="#506479"/>
+<text x="502.6751465106558" y="209.50521619213765" fill="#506479" font-size="18" text-anchor="start" font-weight="700">R2</text>
+<path d="M581.0738827297571 492.7249677482185 L569.0738827297571 421.7249677482185" stroke="#506479" fill="none"/>
+<circle cx="581.0738827297571" cy="492.7249677482185" r="6" fill="#506479"/>
+<text x="564.0738827297571" y="417.7249677482185" fill="#506479" font-size="18" text-anchor="end" font-weight="700">R3</text>
+<text x="36" y="624" fill="#506479" font-size="15" text-anchor="start" font-weight="400">S0 luôn dùng chung. S2 luôn chia và tự chuyển. GT cho phép tự chuyển khi G1 chọn chia.</text>
+</g></svg>

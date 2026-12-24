@@ -1,7 +1,8 @@
 import { categoryLabel } from '../../lib/category';
 import { channelName } from '../orders/order.api';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
+import { Select } from '../../components/ui/Select';
 import { Button } from '../../components/ui/Button';
 import { Tabs, type TabItem } from '../../components/ui/Tabs';
 import { getReportSummary, type ReportPeriod as ApiPeriod, type ReportSummary } from '../../api/reports';
@@ -22,7 +23,7 @@ import type { ReportFixture, ReportFilters, ReportPeriod, ReportSection } from '
 import { UnifiedOrdersEntry } from '../orders/unified/UnifiedOrdersEntry';
 
 const sections: readonly TabItem<ReportSection>[] = [
-  { value: 'overview', label: 'Tổng quan' }, { value: 'sales', label: 'Bán hàng' }, { value: 'inventory', label: 'Tồn kho' }, { value: 'channels', label: 'Kênh bán' }, { value: 'synchronization', label: 'Đồng bộ' },
+  { value: 'overview', label: 'Tổng quan' }, { value: 'sales', label: 'Bán hàng' }, { value: 'inventory', label: 'SKU bán chạy' }, { value: 'channels', label: 'Kênh bán' }, { value: 'synchronization', label: 'Tồn kho và đồng bộ' },
 ];
 const periodNames: Record<string, string> = { today: 'Hôm nay', '7d': '7 ngày', '30d': '30 ngày', '90d': '90 ngày' };
 const initialFilters: ReportFilters = { channel: 'all', category: 'all' };
@@ -61,24 +62,22 @@ function CurrentReportsPage({ mode }: { mode: DemoMode }) {
     },
     mode,
     [livePeriod, filters.channel, filters.category],
+    'by-mode',
   );
 
-  const isApi = report.source === 'api';
+  const isApi = mode === 'default';
   const value = report.value;
-  const summary = isApi ? value as ReportSummary | null : null;
+  const summary = isApi && value && 'metrics' in value ? value : null;
   const fixture = !isApi && value && 'fixture' in value ? value.fixture : null;
 
   const filtersActive = filters.channel !== 'all' || filters.category !== 'all';
-  const fixturePeriods: readonly PeriodChoice[] = ['today', '7d', '30d', '90d'];
-  const liveOptions = useMemo(() => ({
-    channels: summary?.channel_options ?? [],
-    categories: summary?.category_options ?? [],
-  }), [summary]);
+  const channels = summary?.channel_options ?? [];
+  const categories = summary?.category_options ?? [];
 
   let content = null;
   if (isApi && summary) {
     if (section === 'overview') {
-      content = <div className="grid gap-5 lg:grid-cols-2"><ReportApiVelocity buckets={summary.sales_by_day} currency={summary.currency} /><ReportApiChannels channels={summary.channels} currency={summary.currency} /><div className="lg:col-span-2"><ExternalCurrencyReportPanel values={summary.external_currency_values ?? []} /></div></div>;
+      content = <div className="grid min-w-0 grid-cols-1 items-start gap-5 xl:grid-cols-2"><ReportApiVelocity buckets={summary.sales_by_day} currency={summary.currency} /><ReportApiChannels channels={summary.channels} currency={summary.currency} /><div className="xl:col-span-2"><ExternalCurrencyReportPanel values={summary.external_currency_values ?? []} /></div></div>;
     } else if (section === 'sales') {
       content = <ReportApiVelocity buckets={summary.sales_by_day} currency={summary.currency} />;
     } else if (section === 'inventory') {
@@ -104,75 +103,51 @@ function CurrentReportsPage({ mode }: { mode: DemoMode }) {
   return (
     <section className="mx-auto flex w-full max-w-[1240px] flex-col gap-7 py-8">
       <ReportsHeader />
-      <a className="font-body text-body-sm font-semibold underline" href="/reports?view=unified">Xem báo cáo đơn lịch sử và hiện hành cùng phạm vi</a>
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Khoảng thời gian báo cáo">
-          {(isApi ? apiPeriods : fixturePeriods).map((option) => (
-            <Button key={option} size="sm" variant={isApi ? (livePeriod === option ? 'primary' : 'secondary') : (period === option ? 'primary' : 'secondary')} onClick={() => setPeriod(option)}>
-              {periodNames[option] ?? option}
-            </Button>
-          ))}
-        </div>
-        {filtersActive ? (
-          <Button size="sm" variant="ghost" onClick={() => setFilters(initialFilters)}>Bỏ lọc</Button>
-        ) : null}
-      </div>
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="flex items-center gap-3">
-        <label className="font-body text-body-sm text-graphite" htmlFor="report-channel">Kênh</label>
-        <select
-          id="report-channel"
-          className="rounded-control border border-line px-3 py-2 font-body text-body-sm"
-          value={filters.channel}
-          onChange={(event) => setFilters((current) => ({ ...current, channel: event.target.value as ReportFilters['channel'] }))}
-        >
-          <option value="all">Tất cả kênh</option>
-          {/* Options come from the database, not from a checked-in list: a channel with no
-              orders in range must still be selectable, or it disappears from its own report. */}
-          {(isApi ? liveOptions.channels : ['shopee', 'tiktok', 'pos', 'lazada']).map((code) => (
-            <option key={code} value={code}>{channelName(code)}</option>
-          ))}
-        </select>
-        </span>
-        <span className="flex items-center gap-3">
-        <label className="font-body text-body-sm text-graphite" htmlFor="report-category">Nhóm</label>
-        <select
-          id="report-category"
-          className="rounded-control border border-line px-3 py-2 font-body text-body-sm"
-          value={filters.category}
-          onChange={(event) => setFilters((current) => ({ ...current, category: event.target.value as ReportFilters['category'] }))}
-        >
-          <option value="all">Tất cả nhóm</option>
-          {(isApi ? liveOptions.categories : ['footwear', 'leather', 'apparel', 'accessories']).map((category) => (
-            <option key={category} value={category}>{categoryLabel(category)}</option>
-          ))}
-        </select>
-        </span>
-      </div>
+      {isApi ? (
+        <section aria-label="Bộ lọc báo cáo" className="grid grid-cols-1 items-end gap-4 rounded-card border border-outline-variant/60 bg-pure-white p-4 shadow-card sm:grid-cols-2 xl:grid-cols-[auto_1fr_1fr_auto]">
+          <div className="grid gap-2 sm:col-span-2 xl:col-span-1">
+            <span className="font-body text-body-sm font-semibold text-on-surface">Khoảng thời gian</span>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Khoảng thời gian báo cáo">
+              {apiPeriods.map((option) => (
+                <Button key={option} className="max-sm:flex-1 max-sm:px-2" aria-pressed={livePeriod === option} variant={livePeriod === option ? 'primary' : 'secondary'} onClick={() => setPeriod(option)}>
+                  {periodNames[option]}
+                </Button>
+              ))}
+            </div>
+          </div>
+          <Select id="report-channel" label="Kênh bán" value={filters.channel}
+            onChange={(event) => setFilters({ ...filters, channel: event.target.value as ReportFilters['channel'] })}>
+            <option value="all">Tất cả kênh</option>
+            {filters.channel !== 'all' && !channels.includes(filters.channel) ? <option value={filters.channel}>{channelName(filters.channel)}</option> : null}
+            {channels.map((code) => <option key={code} value={code}>{channelName(code)}</option>)}
+          </Select>
+          <Select id="report-category" label="Nhóm sản phẩm" value={filters.category}
+            onChange={(event) => setFilters({ ...filters, category: event.target.value as ReportFilters['category'] })}>
+            <option value="all">Tất cả nhóm</option>
+            {filters.category !== 'all' && !categories.includes(filters.category) ? <option value={filters.category}>{categoryLabel(filters.category)}</option> : null}
+            {categories.map((category) => <option key={category} value={category}>{categoryLabel(category)}</option>)}
+          </Select>
+          {filtersActive ? <Button variant="ghost" onClick={() => setFilters(initialFilters)}>Bỏ lọc</Button> : null}
+        </section>
+      ) : null}
       {report.loading ? <LoadingState label={'Đang tổng hợp báo cáo…'} /> : null}
       {!report.loading && report.fixtureError ? <ErrorState error={report.fixtureError} retry={report.refresh} /> : null}
       {!report.loading && !report.fixtureError && !isApi && !fixture ? <EmptyState title="Chưa có báo cáo" detail="Hiện chưa có dữ liệu báo cáo." /> : null}
       {!report.loading && !report.fixtureError && isApi && !summary ? <EmptyState title="Chưa có dữ liệu báo cáo" detail="Không có dữ liệu trong khoảng thời gian này." /> : null}
-      {isApi && summary ? (
-        <div className="flex flex-col gap-6">
-          <ReportApiKpis summary={summary} />
-          <p className="font-body text-body-sm text-graphite">
-            Từ {summary.from.slice(0, 10)} đến {summary.to.slice(0, 10)} (không gồm ngày cuối) · cập nhật lúc {summary.generated_at.slice(0, 16).replace('T', ' ')}
-          </p>
-          <p className="font-body text-body-sm text-graphite">
-            Bộ lọc kênh và nhóm áp dụng cho chỉ số, biểu đồ theo ngày, bảng SKU và tỷ trọng kênh. Số liệu đồng bộ và độ lệch đăng bán luôn tính trên toàn bộ. Số tiền ở đây là <strong className="text-on-surface">giá trị đơn hàng</strong>, không phải tiền đã thu, nên đơn đang chờ thanh toán vẫn được tính.
-          </p>
+      {!report.loading && isApi && summary ? (
+        <div className="flex min-w-0 flex-col gap-6">
+          <ReportApiKpis summary={summary} categoryFiltered={filters.category !== 'all'} />
           <Tabs ariaLabel="Các phần của báo cáo" className="w-fit max-w-full" idPrefix="reports" items={sections} value={section} onValueChange={setSection} />
-          <div aria-labelledby={`reports-tab-${section}`} id={`reports-panel-${section}`} role="tabpanel" tabIndex={0} className="grid gap-6">{content}</div>
+          <div aria-labelledby={`reports-tab-${section}`} id={`reports-panel-${section}`} role="tabpanel" tabIndex={0} className="grid min-w-0 grid-cols-1 gap-6">{content}</div>
         </div>
       ) : null}
-      {!isApi && fixture && snapshotFor(fixture, period) ? (
+      {!report.loading && !isApi && fixture && snapshotFor(fixture, period) ? (
         <div className="flex flex-col gap-6">
           <ReportProvenance snapshot={snapshotFor(fixture, period)!} />
           <ReportControls period={period === '90d' ? '30d' : period} filters={filters} onPeriodChange={(next) => setPeriod(next)} onFiltersChange={setFilters} onReset={() => setFilters(initialFilters)} filtersActive={filtersActive} />
           <ReportMetricGrid metrics={snapshotFor(fixture, period)!.metrics} />
           <Tabs ariaLabel="Các phần của báo cáo" className="w-fit max-w-full" idPrefix="reports" items={sections} value={section} onValueChange={setSection} />
-          <div aria-labelledby={`reports-tab-${section}`} id={`reports-panel-${section}`} role="tabpanel" tabIndex={0} className="grid gap-6">{content}</div>
+          <div aria-labelledby={`reports-tab-${section}`} id={`reports-panel-${section}`} role="tabpanel" tabIndex={0} className="grid min-w-0 grid-cols-1 gap-6">{content}</div>
           {/* Kept in the fixture view only. An audit package is not something this API can
               produce, and in live mode the boundary is stated by the provenance line above
               rather than by a button that would have nothing behind it. */}

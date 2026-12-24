@@ -190,6 +190,16 @@ func SplitQuota(stock int64, weights []float64) []int64 {
 // AdviseStockMode runs the rule. It assumes Stock > 0, Mu is a number and there are at least two weights; the caller
 // decides what to recommend when that is not the case (see the reason codes).
 func AdviseStockMode(in StockModeInput) StockModeAdvice {
+	return adviseStockModeWithQuota(in, SplitQuota(in.Stock, in.Weights))
+}
+
+// AdviseForecastStockMode evaluates the exact parts proposed for the morning plan.
+// Keep AdviseStockMode as the baseline for existing deployments and replay.
+func AdviseForecastStockMode(in StockModeInput) StockModeAdvice {
+	return adviseStockModeWithQuota(in, ForecastSplit(in.Stock, in.Mu, in.Alpha, in.Weights))
+}
+
+func adviseStockModeWithQuota(in StockModeInput, quota []int64) StockModeAdvice {
 	delay := in.DelaySecs / 86400 // the rule works in days, like the forecast
 	pGE, eMin := demandTail(in.Mu, in.Alpha, in.Stock)
 	pGT, _ := demandTail(in.Mu, in.Alpha, in.Stock+1)
@@ -205,7 +215,6 @@ func AdviseStockMode(in StockModeInput) StockModeAdvice {
 	oversold := math.Min(window*pGT, in.Mu-eMin)
 
 	// Split: what the parts sell together, against what the same stock would sell undivided.
-	quota := SplitQuota(in.Stock, in.Weights)
 	var served, waiting float64
 	for i, w := range in.Weights {
 		pc, ec := demandTail(in.Mu*w, in.Alpha, quota[i])

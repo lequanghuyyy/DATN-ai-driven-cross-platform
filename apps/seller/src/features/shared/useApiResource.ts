@@ -10,16 +10,14 @@ import type { DemoMode } from '../../mocks/mock-api';
  * through it is to invent a cursor the API does not have. So this hook takes a `deps` list
  * instead and refetches when it changes, which is the only thing a filter genuinely needs.
  *
- * The fallback rules are copied from `useApiPage` unchanged, deliberately. A 4xx is an answer,
- * so it is surfaced rather than replaced by a prototype baseline — on Reports that matters as
- * much as it does on a detail screen, because a bad period would otherwise be answered with a
- * handsome fixture full of numbers that never happened.
+ * With 'by-mode', the live API and explicit demo modes stay separate even on a failed
+ * request. Other consumers may opt into the default fallback on transport/server errors.
  */
 export type ApiResource<TApi, TFixture = TApi> = {
   value: TApi | TFixture | null;
   loading: boolean;
   error: unknown;
-  /** Set only when the fallback also failed; the screen still has its value otherwise. */
+  /** Terminal error when no fallback is available or the fixture itself failed. */
   fixtureError: unknown;
   source: 'api' | 'fixture';
   refresh: () => void;
@@ -30,6 +28,7 @@ export function useApiResource<TApi, TFixture = TApi>(
   loadFixture: (mode: DemoMode) => Promise<TFixture | undefined>,
   mode: DemoMode,
   deps: readonly unknown[] = [],
+  sourcePolicy: 'fallback' | 'by-mode' = 'fallback',
 ): ApiResource<TApi | TFixture> {
   const [value, setValue] = useState<TApi | TFixture | null>(null);
   const [loading, setLoading] = useState(true);
@@ -55,34 +54,44 @@ export function useApiResource<TApi, TFixture = TApi>(
     setError(null);
     setFixtureError(null);
 
-    void Promise.resolve().then(() => loaderRef.current(controller.signal)).then((result) => {
-      if (controller.signal.aborted) return;
-      setValue(result);
-      setSource('api');
-    }).catch((reason: unknown) => {
-      if (controller.signal.aborted) return;
-      setValue(null);
-      setError(reason);
-      if (reason instanceof ApiRequestError && reason.isClientError) {
-        setFixtureError(reason);
-        return;
+    async function load() {
+      if (sourcePolicy === 'fallback' || mode === 'default') {
+        try {
+          const result = await loaderRef.current(controller.signal);
+          if (controller.signal.aborted) return;
+          setValue(result);
+          setSource('api');
+          return;
+        } catch (reason) {
+          if (controller.signal.aborted) return;
+          setValue(null);
+          setError(reason);
+          if (sourcePolicy === 'by-mode' || (reason instanceof ApiRequestError && reason.isClientError)) {
+            setFixtureError(reason);
+            return;
+          }
+        }
       }
-      void Promise.resolve().then(() => fixtureRef.current(mode)).then((fallback) => {
+      try {
+        const fallback = await fixtureRef.current(mode);
         if (controller.signal.aborted) return;
         setValue(fallback ?? null);
         setSource('fixture');
-      }).catch((fixtureReason: unknown) => {
+      } catch (reason) {
         if (controller.signal.aborted) return;
-        setFixtureError(fixtureReason);
-      });
-    }).finally(() => {
+        setValue(null);
+        setFixtureError(reason);
+      }
+    }
+
+    void load().finally(() => {
       if (!controller.signal.aborted) setLoading(false);
     });
 
     return () => controller.abort();
     // `deps` is the caller's filter list. The loaders are held in refs, exactly as in
     // `useApiPage`, because they are inline arrows whose identity changes every render.
-  }, [attempt, mode, ...deps]);
+  }, [attempt, mode, sourcePolicy, ...deps]);
 
   useEffect(() => () => { inFlight.current?.abort(); }, []);
 

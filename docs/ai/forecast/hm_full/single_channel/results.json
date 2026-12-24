@@ -1,0 +1,185 @@
+{
+  "model": "hm_x22_last_walk_f0",
+  "model_sha256": "730fc26c9c1357ed34653c1a870802236ccae3e551b0830ac37f9b4507c23e10",
+  "lightgbm": "4.7.0",
+  "matrix_sha256": {
+    "total": "c255f84d25d7b2c18c90089321aa64a16ffb3ccf32e800c3cf3fac2ad7a43564",
+    "channel2": "64d50ccccff07ffa9e8e2d729e17c1a69f863af5ac3fa6be7ebbf7cfffe69cc7",
+    "channel1": "1d4e444d6c780181abef834987664a239839e94a6d400cba00222ca611e7f280"
+  },
+  "test": [
+    "2020-07-29",
+    "2020-09-22"
+  ],
+  "min_history": 7,
+  "max_history": 28,
+  "bootstrap_seed": 20261224,
+  "bootstrap_repeats": 10000,
+  "scopes": {
+    "total": {
+      "coverage": {
+        "eligible_skus": 103880,
+        "all_test_units": 2173875,
+        "units_without_history": 154793
+      },
+      "all": {
+        "sku_days": 5625553,
+        "units": 2019082,
+        "lgb22": {
+          "mae": 0.2238293883382658,
+          "wape": 0.6236319708929584,
+          "bias_per_sku_day": 0.024464860174372747
+        },
+        "mean7": {
+          "mae": 0.2953321719152385,
+          "wape": 0.8228525566144841,
+          "bias_per_sku_day": 0.09340195405805311
+        },
+        "wape_reduction_pp": 19.922058572152565,
+        "days_lower_abs_error": 55,
+        "ci95_pp_block7": [
+          18.411725592024155,
+          21.908947105239264
+        ],
+        "ci95_pp_block14": [
+          18.317829157787997,
+          21.59317803285964
+        ]
+      },
+      "sold_in_previous_28d": {
+        "sku_days": 1606202,
+        "units": 2010040,
+        "lgb22": {
+          "mae": 0.765078148141856,
+          "wape": 0.6113659686880587,
+          "bias_per_sku_day": 0.0780283422115567
+        },
+        "mean7": {
+          "mae": 0.8507328823789642,
+          "wape": 0.6798117734686161,
+          "bias_per_sku_day": 0.15401745412914616
+        },
+        "wape_reduction_pp": 6.844580478055749,
+        "days_lower_abs_error": 54,
+        "ci95_pp_block7": [
+          5.80419336099673,
+          8.087748489247574
+        ],
+        "ci95_pp_block14": [
+          5.936841248774406,
+          7.911442091985156
+        ]
+      }
+    },
+    "channel2": {
+      "coverage": {
+        "eligible_skus": 97722,
+        "all_test_units": 1458239,
+        "units_without_history": 162330
+      },
+      "all": {
+        "sku_days": 5295393,
+        "units": 1295909,
+        "lgb22": {
+          "mae": 0.1696869836426103,
+          "wape": 0.6933814529972345,
+          "bias_per_sku_day": 0.02086948967393321
+        },
+        "mean7": {
+          "mae": 0.23976861989819667,
+          "wape": 0.9797517197801476,
+          "bias_per_sku_day": 0.0901725734587998
+        },
+        "wape_reduction_pp": 28.63702667829132,
+        "days_lower_abs_error": 55,
+        "ci95_pp_block7": [
+          26.454565036858355,
+          31.637555430050256
+        ],
+        "ci95_pp_block14": [
+          26.447733206744385,
+          30.982485383009884
+        ]
+      },
+      "sold_in_previous_28d": {
+        "sku_days": 1122768,
+        "units": 1290287,
+        "lgb22": {
+          "mae": 0.775610352233607,
+          "wape": 0.6749122357712838,
+          "bias_per_sku_day": 0.08370092909409847
+        },
+        "mean7": {
+          "mae": 0.8609827294177044,
+          "wape": 0.7492006484935965,
+          "bias_per_sku_day": 0.16483954960292013
+        },
+        "wape_reduction_pp": 7.428841272231279,
+        "days_lower_abs_error": 53,
+        "ci95_pp_block7": [
+          5.964542760869313,
+          9.202278510646668
+        ],
+        "ci95_pp_block14": [
+          6.243615465921834,
+          8.827901322509927
+        ]
+      }
+    },
+    "channel1": {
+      "coverage": {
+        "eligible_skus": 72737,
+        "all_test_units": 715636,
+        "units_without_history": 31690
+      },
+      "all": {
+        "sku_days": 3951039,
+        "units": 683946,
+        "lgb22": {
+          "mae": 0.13067421165450047,
+          "wape": 0.7548825587709935,
+          "bias_per_sku_day": 0.0191877332356387
+        },
+        "mean7": {
+          "mae": 0.19428468236908242,
+          "wape": 1.1223493625854337,
+          "bias_per_sku_day": 0.08293191089374574
+        },
+        "wape_reduction_pp": 36.74668038144404,
+        "days_lower_abs_error": 56,
+        "ci95_pp_block7": [
+          32.86286865781546,
+          40.901481524791784
+        ],
+        "ci95_pp_block14": [
+          32.99569007659078,
+          40.94473457872196
+        ]
+      },
+      "sold_in_previous_28d": {
+        "sku_days": 1056634,
+        "units": 675715,
+        "lgb22": {
+          "mae": 0.4663757822440881,
+          "wape": 0.7292845479169469,
+          "bias_per_sku_day": 0.06499596156830784
+        },
+        "mean7": {
+          "mae": 0.5241002493362347,
+          "wape": 0.8195498736259266,
+          "bias_per_sku_day": 0.12223248542068492
+        },
+        "wape_reduction_pp": 9.026532570897954,
+        "days_lower_abs_error": 56,
+        "ci95_pp_block7": [
+          7.798169409080373,
+          10.416191851300772
+        ],
+        "ci95_pp_block14": [
+          7.855160910833705,
+          10.218964038980708
+        ]
+      }
+    }
+  }
+}
