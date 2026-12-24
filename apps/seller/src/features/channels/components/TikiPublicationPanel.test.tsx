@@ -128,7 +128,34 @@ it('queues create only after a ready preflight and explicit confirmation, then s
  expect(api.create.mock.calls[0]![1]).not.toHaveProperty('configuration_only');
  expect(api.create.mock.calls[0]![1]).not.toHaveProperty('quantity');
  expect(await screen.findByText('Đang theo dõi duyệt')).toBeInTheDocument();
+ expect(screen.getByLabelText('Danh mục Tiki')).toBeVisible();
  expect(screen.queryByText('Đã đọc lại và xác minh')).not.toBeInTheDocument();
+});
+
+it('collapses verified draft information, retaining the form and publication actions', async () => {
+  const channel = { channel_id: 'channel', connection_state: 'connected', tiki_spec: spec };
+  api.list.mockResolvedValueOnce({ channels: [{ ...channel, can_create_draft: true }] });
+  api.preview.mockResolvedValue({ ...preflight, ready: true, supported: true, issues: [] });
+  api.create.mockResolvedValue({ id: 'draft-id', state: 'queued' });
+  api.list.mockResolvedValue({ channels: [{ ...channel, can_publish: true, publication_state: 'draft',
+    tiki_delivery: { request_id: 'draft-id', operation: 'draft', state: 'verified', updated_at: '2026-12-24T10:00:00Z' } }] });
+  render(<TikiPublicationPanel productId="product" productVersion={1} channelId="channel" canWrite showStockPreview={false} />);
+  const field = await screen.findByLabelText('Danh mục Tiki');
+  fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra điều kiện' }));
+  await screen.findByText(/Thông tin đã sẵn sàng/);
+  fireEvent.click(screen.getByRole('checkbox', { name: /Tôi xác nhận/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo bản nháp Tiki' }));
+  expect(await screen.findByText('Đã xác minh trên Tiki')).toBeVisible();
+  const toggle = screen.getByRole('button', { name: 'Thông tin sản phẩm Tiki', expanded: false });
+  expect(field).not.toBeVisible();
+  expect(screen.getByRole('button', { name: 'Đăng bán Tiki' })).toBeDisabled();
+  fireEvent.click(toggle);
+  expect(field).toBeVisible();
+  fireEvent.change(field, { target: { value: '999' } });
+  fireEvent.click(toggle);
+  fireEvent.click(toggle);
+  expect(field).toHaveValue('999');
+  expect(api.create).toHaveBeenCalledTimes(1);
 });
 
 it('requires a fresh check and confirmation to retry an unknown send, and shows definite refusal traces', async () => {

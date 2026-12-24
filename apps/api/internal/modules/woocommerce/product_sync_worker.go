@@ -527,6 +527,15 @@ func acquireWooProductLock(ctx context.Context, pool *pgxpool.Pool, productID st
 }
 
 func (w *WooProductSyncWorker) syncRemoteProduct(ctx context.Context, job wooProductJob, product wooCoreProduct) (wooProductSyncResult, error) {
+	// A retry explicitly pinned to an already-created first draft is read-only.
+	// Never fall through to create/update on a missing or mismatched remote ID.
+	if job.Operation == string(WooProductDraft) && job.RemoteProductID > 0 && writegate.FirstDraft(ctx) {
+		parent, err := w.Client.GetProduct(ctx, job.RemoteProductID)
+		if err != nil {
+			return wooProductSyncResult{}, err
+		}
+		return recoverWooSimpleDraft(job, product, parent)
+	}
 	parent, found, err := w.findOwnedProduct(ctx, job, product)
 	if err != nil {
 		return wooProductSyncResult{}, err
@@ -608,14 +617,7 @@ func (w *WooProductSyncWorker) syncRemoteProduct(ctx context.Context, job wooPro
 
 	result := wooProductSyncResult{Parent: parent, InventoryOn: true, MappingState: "mapped", Variants: make([]wooRemoteVariant, 0, len(product.Variants))}
 	if productType == "simple" {
-		variant := product.Variants[0]
-		if parent.SKU != variant.SKU || !wooMetaEquals(parent.MetaData, wooCoreVariantMarker, variant.ID) || !wooPriceEquals(parent.RegularPrice, variant.Price) {
-			return wooProductSyncResult{}, &ClientError{Code: "PRODUCT_READBACK_MISMATCH"}
-		}
-		result.InventoryOn = parent.ManageStock == StockManaged && parent.StockQuantity != nil && parent.Backorders == "no"
-		result.Variants = append(result.Variants, wooRemoteVariant{CoreVariantID: variant.ID, SKU: variant.SKU,
-			ProductID: parent.ID, Identity: "wc:p:" + strconv.FormatInt(parent.ID, 10), StockQuantity: parent.StockQuantity})
-		return result, nil
+		return wooSimpleReadback(product, parent)
 	}
 
 	remoteVariations, err := w.readAllVariations(ctx, parent.ID)
@@ -711,6 +713,40 @@ func (w *WooProductSyncWorker) syncRemoteProduct(ctx context.Context, job wooPro
 		return wooProductSyncResult{}, &ClientError{Code: "PRODUCT_ATTRIBUTES_READBACK_MISMATCH"}
 	}
 	return result, nil
+}
+
+func wooSimpleReadback(product wooCoreProduct, parent WooProduct) (wooProductSyncResult, error) {
+	result := wooProductSyncResult{Parent: parent, MappingState: "mapped"}
+	variant := product.Variants[0]
+	if parent.SKU != variant.SKU || !wooMetaEquals(parent.MetaData, wooCoreVariantMarker, variant.ID) || !wooPriceEquals(parent.RegularPrice, variant.Price) {
+		return wooProductSyncResult{}, &ClientError{Code: "PRODUCT_READBACK_MISMATCH"}
+	}
+	result.InventoryOn = parent.ManageStock == StockManaged && parent.StockQuantity != nil && parent.Backorders == "no"
+	result.Variants = append(result.Variants, wooRemoteVariant{CoreVariantID: variant.ID, SKU: variant.SKU,
+		ProductID: parent.ID, Identity: "wc:p:" + strconv.FormatInt(parent.ID, 10), StockQuantity: parent.StockQuantity})
+	return result, nil
+}
+
+func recoverWooSimpleDraft(job wooProductJob, product wooCoreProduct, parent WooProduct) (wooProductSyncResult, error) {
+	if job.Attempt < 2 || job.Operation != string(WooProductDraft) || job.ProductID != product.ID || job.Version != product.Version ||
+		parent.ID != job.RemoteProductID || parent.Status != "draft" || parent.ParentID != 0 || len(product.Variants) != 1 ||
+		len(parent.Images) != len(product.Media) {
+		return wooProductSyncResult{}, &ClientError{Code: "PRODUCT_OWNERSHIP_CONFLICT"}
+	}
+	if err := verifyWooParent(product, parent, "simple"); err != nil {
+		return wooProductSyncResult{}, err
+	}
+	markers := make(map[string]bool, len(product.Media))
+	for _, media := range product.Media {
+		markers[wooMediaMarker+media.ID] = true
+	}
+	for _, image := range parent.Images {
+		if image.ID < 1 || !markers[image.Alt] {
+			return wooProductSyncResult{}, &ClientError{Code: "PRODUCT_READBACK_MISMATCH"}
+		}
+		delete(markers, image.Alt)
+	}
+	return wooSimpleReadback(product, parent)
 }
 
 func (w *WooProductSyncWorker) findOwnedProduct(ctx context.Context, job wooProductJob, product wooCoreProduct) (WooProduct, bool, error) {
@@ -1047,9 +1083,15 @@ func sortedUnique(values []string) []string {
 	return result
 }
 
+// WordPress escapes bare ampersands in post_title. Compare one encoding
+// of the Core text, never recursively decode a seller-supplied name.
+func wooTitleMatches(core, remote string) bool {
+	return remote == core || remote == strings.ReplaceAll(core, "&", "&amp;")
+}
+
 func verifyWooParent(core wooCoreProduct, remote WooProduct, productType string) error {
 	if remote.ID < 1 || remote.Type != productType || !wooMetaEquals(remote.MetaData, wooCoreProductMarker, core.ID) ||
-		remote.Slug != "octoflow-core-"+strings.ToLower(core.ID) || remote.Name != core.Name || remote.Description != core.Description {
+		remote.Slug != "octoflow-core-"+strings.ToLower(core.ID) || !wooTitleMatches(core.Name, remote.Name) || remote.Description != core.Description {
 		return &ClientError{Code: "PRODUCT_READBACK_MISMATCH"}
 	}
 	if productType == "variable" {

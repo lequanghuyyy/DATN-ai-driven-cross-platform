@@ -575,7 +575,7 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, o
                 <Button size="sm" variant="secondary" onClick={() => onHistory ? onHistory(channel.channel_id) : void toggleHistory(channel)}>Xem lần xử lý</Button>
               </div></ProductChannelNotice> : null}
 
-              {channel.channel_code === 'tiki' ? <TikiPublicationPanel productId={productId} productVersion={productVersion} channelId={channel.channel_id} canWrite={canWrite && !processing} showPrices={false} /> : lazadaReadOnly ? <ProductChannelNotice kind="info">
+              {channel.channel_code === 'tiki' ? <TikiPublicationPanel productId={productId} productVersion={productVersion} channelId={channel.channel_id} canWrite={canWrite && !processing} showPrices={false} showStockPreview={false} /> : lazadaReadOnly ? <ProductChannelNotice kind="info">
                 {channel.mapping_state === 'unmapped'
                   ? 'SKU của sản phẩm này chưa được ghép với SKU Lazada. Đọc catalog và nhập mapping chính xác từ trang Kênh bán → Lazada trước khi phân bổ tồn.'
                   : `Mapping Lazada: ${mappingLabels[channel.mapping_state] ?? 'đang cập nhật'}. Mở mục Lazada trong trang chi tiết để thiết lập và kiểm tra điều kiện đăng sản phẩm.`}

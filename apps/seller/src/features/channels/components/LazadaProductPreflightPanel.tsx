@@ -278,9 +278,8 @@ export function LazadaProductPreflightPanel({
     && (required(attribute.is_mandatory) || Boolean(inherited(attribute, product)) || spec.attributes[attribute.name] !== undefined))
     .sort((a, b) => Number(required(b.is_mandatory)) - Number(required(a.is_mandatory))), [attributes, product, spec.attributes]);
   const skuFields = useMemo(() => attributes.filter((attribute) => attribute.attribute_type === 'sku' && !derived.has(attribute.name)
-    && !(product.variants.length === 1 && required(attribute.is_sale_prop))
-    && (required(attribute.is_mandatory) || (product.variants.length > 1 && required(attribute.is_sale_prop)) || spec.skus.some((sku) => sku.attributes[attribute.name] !== undefined)))
-    .sort((a, b) => Number(required(b.is_mandatory)) - Number(required(a.is_mandatory))), [attributes, product.variants.length, spec.skus]);
+    && (required(attribute.is_mandatory) || required(attribute.is_sale_prop) || spec.skus.some((sku) => sku.attributes[attribute.name] !== undefined)))
+    .sort((a, b) => Number(required(b.is_mandatory)) - Number(required(a.is_mandatory))), [attributes, spec.skus]);
 
   const effective = useMemo<LazadaProductSpec>(() => ({
     ...spec,

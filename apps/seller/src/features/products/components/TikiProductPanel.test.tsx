@@ -6,9 +6,10 @@ import type { ProductApiDetail } from '../product.detail.api';
 const api = vi.hoisted(() => ({ list: vi.fn(), history: vi.fn() }));
 vi.mock('../../../api/products', () => ({ listProductPublications: api.list, getProductPublicationHistory: api.history }));
 vi.mock('../../channels/components/TikiPublicationPanel', () => ({
-  TikiPublicationPanel: ({ canWrite, showPrices }: { canWrite: boolean; showPrices: boolean }) => <div>
+  TikiPublicationPanel: ({ canWrite, showPrices, showStockPreview = true }: { canWrite: boolean; showPrices: boolean; showStockPreview?: boolean }) => <div>
     <input aria-label="Cấu hình Tiki" disabled={!canWrite} defaultValue="" />
     {showPrices ? <div>Duplicate price manager</div> : null}
+    {showStockPreview && <div>Tồn dự kiến khi đăng bán</div>}
   </div>,
 }));
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
@@ -26,6 +27,7 @@ it('uses shared channel status and history without repeating price or allocation
   expect(screen.queryByText('Other store')).not.toBeInTheDocument();
   expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
   expect(screen.queryByText('Duplicate price manager')).not.toBeInTheDocument();
+  expect(screen.queryByText('Tồn dự kiến khi đăng bán')).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Cấu hình Tiki'), { target: { value: 'Draft category' } });
   fireEvent.click(screen.getByRole('button', { name: 'Xem lịch sử' }));
   await screen.findByText('Chưa có thao tác nào.');
