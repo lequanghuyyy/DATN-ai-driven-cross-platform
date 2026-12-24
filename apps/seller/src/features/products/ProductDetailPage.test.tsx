@@ -14,6 +14,9 @@ vi.mock('./components/ProductCatalogEditor', () => ({ ProductCatalogEditor: () =
 vi.mock('./components/ProductPriceEditor', () => ({ ProductPriceEditor: () => null }));
 vi.mock('./components/ProductMediaManager', () => ({ ProductMediaManager: () => null }));
 vi.mock('./components/ProductPublicationPanel', () => ({ ProductPublicationPanel: () => null }));
+vi.mock('./components/WooCommerceProductPanel', () => ({ WooCommerceProductPanel: () => null }));
+vi.mock('./components/LazadaProductDetailPanel', () => ({ LazadaProductDetailPanel: () => null }));
+vi.mock('./components/EbayProductPanel', () => ({ EbayProductPanel: () => null }));
 vi.mock('./components/ChannelPriceManager', () => ({ ChannelPriceManager: () => <input aria-label="Channel price draft" defaultValue="" /> }));
 vi.mock('./components/TikiProductPanel', () => ({ TikiProductPanel: () => <input aria-label="Tiki draft" defaultValue="" /> }));
 vi.mock('../inventory/components/ProductAllocationPanel', () => ({ ProductAllocationPanel: () => <input aria-label="Allocation draft" defaultValue="" /> }));
@@ -27,6 +30,29 @@ async function toggleDisclosure(title: string, open: boolean) {
   await waitFor(() => expect(disclosure.open).toBe(open));
   return disclosure;
 }
+
+it.each(['Tiki', 'Lazada', 'Shopify', 'WooCommerce', 'eBay'])('opens only the linked %s section on the presence tab', async (channel) => {
+  window.history.replaceState({}, '', `/products/product?tab=operations&channel=${channel.toLowerCase()}`);
+  render(<ProductDetailPage id="product" mode="default" />);
+  await screen.findByRole('tab', { name: 'Hiện diện trên kênh', selected: true });
+  expect(screen.getByRole('tab', { name: 'Kênh bán & quản lý', selected: true })).toBeVisible();
+  const target = screen.getByText(channel, { selector: 'summary > span' }).closest('summary')!;
+  expect(target).toHaveFocus();
+  expect(document.querySelectorAll('details[open]')).toHaveLength(1);
+  expect(target.closest('details')).toHaveAttribute('open');
+  expect(screen.queryByLabelText('Channel price draft')).toBeNull();
+  await toggleDisclosure(channel, false);
+  fireEvent.click(screen.getByRole('tab', { name: 'Giá' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Hiện diện trên kênh' }));
+  expect(target.closest('details')).not.toHaveAttribute('open');
+});
+
+it('keeps inventory links on the allocation tab', async () => {
+  window.history.replaceState({}, '', '/products/product?tab=operations&allocation=1');
+  render(<ProductDetailPage id="product" mode="default" />);
+  expect(await screen.findByLabelText('Allocation draft')).toBeVisible();
+  expect(screen.getByRole('tab', { name: 'Phân bổ tồn', selected: true })).toBeVisible();
+});
 
 it('retains product, Tiki, price and allocation drafts across tabs and disclosures', async () => {
   window.history.replaceState({}, '', '/products/product');

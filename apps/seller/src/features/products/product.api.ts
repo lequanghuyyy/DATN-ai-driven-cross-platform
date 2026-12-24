@@ -1,21 +1,7 @@
 import type { ProductSummary } from '../../api/products';
 import type { ProductStatus } from './product.types';
 
-/**
- * The ledger row an API product renders as.
- *
- * A separate shape from `ProductCatalogItem` on purpose. That type describes a prototype
- * product: variants with prices and barcodes, channel bindings, a sellable-rate percentage, a
- * created/updated timestamp. `ProductSummary` carries NONE of those — no variant SKUs, no
- * price, no channel state, no timestamps. Trying to fill one from the other is where an N+1
- * `GET /api/v1/products/{id}` per row would come from, or worse, where a fixture value would
- * be printed next to a live one and read as the same fact.
- *
- * The one thing `ProductSummary` genuinely cannot supply is a price: the contract sums
- * inventory in SQL and then stops, and a per-row detail fetch to recover prices would be a
- * request per catalogue row. So the table has no price column at all, rather than one that
- * says "Chưa có giá" down its entire length.
- */
+/** Keep catalogue rows self-contained so the table needs no per-product requests. */
 export interface ProductApiRow {
   id: string;
   name: string;
@@ -26,6 +12,7 @@ export interface ProductApiRow {
   status: ProductStatus;
   /** Authenticated content identifier for the product's primary image, if present. */
   primaryMediaId?: string;
+  channelCodes: readonly string[];
   variantCount: number;
   onHand: number;
   reserved: number;
@@ -49,6 +36,7 @@ export function toProductApiRow(summary: ProductSummary): ProductApiRow {
     category: summary.category,
     status: summary.status,
     primaryMediaId: summary.primary_media_id,
+    channelCodes: summary.channel_codes ?? [],
     variantCount: summary.variant_count,
     onHand: summary.on_hand,
     reserved: summary.reserved,

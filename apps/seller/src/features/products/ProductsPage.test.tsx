@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { listProducts, type ProductSummary } from '../../api/products';
 import { RealtimeContext } from '../realtime/RealtimeProvider';
@@ -10,7 +10,7 @@ vi.mock('../../api/products', async (original) => ({
 }));
 vi.mock('../shared/useSystemSnapshot', () => ({ useSystemSnapshot: () => ({ snapshot: null }) }));
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.mocked(listProducts).mockReset(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.mocked(listProducts).mockReset(); window.history.replaceState({}, '', '/'); });
 
 function product(id: number, name = 'Item ' + id): ProductSummary {
   return { id: String(id), name, category: 'Shoes', currency: 'VND', status: 'active', variant_count: 1,
@@ -26,8 +26,29 @@ function returnToTab() {
   visibility.mockRestore();
 }
 
+it('shows only mapped channel logos in the catalogue and omits the two stock details', async () => {
+  vi.mocked(listProducts).mockResolvedValue({
+    items: [{ ...product(1), channel_codes: ['lazada', 'shopify', 'tiki', 'woocommerce'] }, product(2), { ...product(3), channel_codes: ['tiki'] }],
+    nextCursor: null,
+  });
+  render(<ProductsPage mode="default" />);
+  const table = within(await screen.findByRole('table'));
+  expect(table.getByRole('columnheader', { name: 'Kênh' })).toBeVisible();
+  expect(table.queryByRole('columnheader', { name: /Đang giữ|Tồn đệm/ })).toBeNull();
+  const channels = within(table.getByRole('row', { name: /Item 1/ }));
+  for (const name of ['Lazada', 'Shopify', 'Tiki', 'WooCommerce']) {
+    expect(channels.getByRole('img', { name })).toBeVisible();
+    expect(channels.getByRole('link', { name: `Mở ${name} của Item 1` }))
+      .toHaveAttribute('href', `/products/1?tab=operations&channel=${name.toLowerCase()}`);
+  }
+  expect(table.getByText('Chưa liên kết kênh')).toBeInTheDocument();
+  fireEvent.click(table.getByRole('link', { name: 'Mở Tiki của Item 3' }));
+  expect(location.pathname + location.search).toBe('/products/3?tab=operations&channel=tiki');
+  expect(listProducts).toHaveBeenCalledTimes(1);
+});
+
 it('leaves product controls untouched when focus triggers a live resync with identical data', async () => {
-  const api = vi.mocked(listProducts).mockImplementation(async () => ({ items: [product(1)], nextCursor: null }));
+  const api = vi.mocked(listProducts).mockImplementation(async () => ({ items: [{ ...product(1), channel_codes: ['tiki'] }], nextCursor: null }));
   const subscribeChange = (listener: (signal: RealtimeSignal) => void) => {
     const resume = () => listener({ type: 'resync', reason: 'resume', at: new Date().toISOString() });
     window.addEventListener('focus', resume);

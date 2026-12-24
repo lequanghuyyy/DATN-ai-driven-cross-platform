@@ -18861,6 +18861,12 @@
             "format": "uuid",
             "description": "Product-level primary image, or the first primary variant image when no product-level image exists. Omitted when the product has no image."
           },
+          "channel_codes": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": { "type": "string" },
+            "description": "Connected, non-simulated sales channels with a mapped variant, including drafts. Returned on the product list when nonempty."
+          },
           "currency": {
             "type": "string"
           },

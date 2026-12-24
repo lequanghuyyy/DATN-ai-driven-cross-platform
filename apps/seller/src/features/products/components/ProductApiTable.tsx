@@ -1,5 +1,8 @@
 import { categoryLabel } from '../../../lib/category';
 import { Capacitor } from '@capacitor/core';
+import { href, navigate } from '../../../app/routes';
+import { ChannelBrandIcon } from '../../../components/common/ChannelBrandIcon';
+import { channelCodeLabel } from '../../inventory/allocation.presentation';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { Button } from '../../../components/ui/Button';
 import { Card } from '../../../components/ui/Card';
@@ -31,29 +34,37 @@ export interface ProductApiTableProps {
   viewMode: ProductViewMode;
 }
 
-/**
- * The API-backed catalogue as its contract actually describes it.
- *
- * A REPLACEMENT for `ProductTable`, not a merge. That table renders variants, prices, channel
- * bindings, a sellable-rate bar and a last-updated timestamp; `ProductSummary` has none of
- * those fields, so reusing it would mean one detail request per row for prices and SKUs, and
- * blank cells for everything the contract does not carry even after that. The screen shows a
- * product, its four SQL-summed totals and its status — which is exactly what it can honestly
- * claim to know.
- *
- * The navigation target is unchanged, and that is deliberate: `ProductDetailPage` still reads
- * the prototype dossier, which is correct for now because it shows velocity, movement history
- * and procurement — none of which the backend has.
- */
+function ProductChannels({ product }: { product: ProductApiRow }) {
+  const codes = product.channelCodes;
+  if (!codes.length) return <span className="text-graphite"><span aria-hidden="true">—</span><span className="sr-only">Chưa liên kết kênh</span></span>;
+  const productPath = href({ name: 'product-detail', id: product.id });
+  return (
+    <ul aria-label="Kênh đã liên kết" className="flex flex-wrap items-center gap-1">
+      {codes.map((code) => {
+        const label = channelCodeLabel(code);
+        const target = `${productPath}?tab=operations&channel=${encodeURIComponent(code)}`;
+        return <li key={code}>
+          <a href={target} title={`Mở ${label}`} aria-label={`Mở ${label} của ${product.name}`}
+            onClick={(event) => {
+              if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+              event.preventDefault();
+              navigate(target);
+            }}
+            className={cn(
+              'grid h-8 place-items-center rounded hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary',
+              'max-lg:min-h-10 max-lg:min-w-8 [&>img]:size-5 [&>img]:rounded [&>svg]:h-6 [&>svg]:max-w-full',
+              code === 'ebay' ? 'w-9' : code === 'woocommerce' ? 'w-7' : 'w-6',
+            )}>
+            <ChannelBrandIcon code={code} />
+          </a>
+        </li>;
+      })}
+    </ul>
+  );
+}
+
 export function ProductApiTable({ rows, totalRows, selectedIds, onToggle, onToggleAll, onOpen, hasMore, pagination, viewMode }: ProductApiTableProps) {
   const allVisibleSelected = rows.length > 0 && rows.every((row) => selectedIds.has(row.id));
-
-  const totals = (label: string, value: React.ReactNode, className?: string) => (
-    <div className="px-3 py-3 text-right">
-      <span className={cn('font-display text-lg tabular-nums', className)}>{value}</span>
-      <span className="block text-caption text-graphite">{label}</span>
-    </div>
-  );
 
   const header = (
     <div className="min-w-0"><h2 className="whitespace-nowrap font-display text-lg font-bold text-on-surface">Danh sách sản phẩm</h2><p className="mt-1 font-body text-caption text-graphite">{rows.length} / {totalRows}{hasMore ? '+' : ''} sản phẩm đã tải · tổng tồn kho của tất cả biến thể</p></div>
@@ -63,26 +74,34 @@ export function ProductApiTable({ rows, totalRows, selectedIds, onToggle, onTogg
     <Card className="overflow-hidden p-0" aria-label={viewMode === 'grid' ? 'Lưới sản phẩm API' : undefined}>
       <header className="flex flex-col justify-between gap-3 border-b border-outline-variant/50 px-5 py-4 sm:flex-row sm:items-center native:hidden">{header}</header>
       <div className={cn('w-full overflow-x-auto', viewMode === 'table' ? 'hidden lg:block' : 'hidden')}>
-        <table className="w-full min-w-[1040px] border-collapse text-left">
+        <table className="w-full min-w-[940px] border-collapse text-left">
           <caption className="sr-only">Danh sách sản phẩm</caption>
-          <thead><tr className="h-11 bg-surface-container-low font-body text-caption font-semibold uppercase tracking-wider text-graphite">
-            <th className="w-12 px-4" scope="col"><Checkbox label={<span className="sr-only">Chọn tất cả sản phẩm đang hiển thị</span>} checked={allVisibleSelected} onChange={onToggleAll} /></th><th className="px-3" scope="col">Sản phẩm</th><th className="px-3" scope="col">SKU gốc</th><th className="px-3" scope="col">Danh mục</th><th className="px-3 text-right" scope="col">Biến thể</th><th className="px-3 text-right" scope="col">Tồn kho</th><th className="px-3 text-right" scope="col">Đang giữ</th><th className="px-3 text-right" scope="col">Tồn đệm</th><th className="px-3 text-right" scope="col">Có thể bán</th><th className="px-3" scope="col">Trạng thái</th><th className="px-4 text-right" scope="col">Thao tác</th>
+          <thead><tr className="h-11 whitespace-nowrap bg-surface-container-low font-body text-caption font-semibold uppercase tracking-wide text-graphite">
+            <th className="w-10 px-3" scope="col"><Checkbox label={<span className="sr-only">Chọn tất cả sản phẩm đang hiển thị</span>} checked={allVisibleSelected} onChange={onToggleAll} /></th>
+            <th className="px-2" scope="col">Sản phẩm</th>
+            <th className="px-2" scope="col">SKU gốc</th>
+            <th className="px-2" scope="col">Danh mục</th>
+            <th className="min-w-32 px-2" scope="col">Kênh</th>
+            <th className="px-2 text-right" scope="col">Biến thể</th>
+            <th className="px-2 text-right" scope="col">Tồn kho</th>
+            <th className="px-2 text-right" scope="col">Có thể bán</th>
+            <th className="px-2" scope="col">Trạng thái</th>
+            <th className="pl-1 pr-3 text-right" scope="col">Thao tác</th>
           </tr></thead>
           <tbody className="divide-y divide-surface-container">
             {rows.map((row) => {
               const status = statusPresentation[row.status];
               return <tr key={row.id} className="font-body text-body-sm hover:bg-surface-container-low/60">
-                <td className="px-4 py-3"><Checkbox label={<span className="sr-only">Chọn {row.name}</span>} checked={selectedIds.has(row.id)} onChange={() => onToggle(row.id)} /></td>
-                <td className="px-3 py-3"><div className="flex min-w-56 items-center gap-3"><ProductThumbnail productId={row.id} mediaId={row.primaryMediaId} category={row.category} className="size-10" /><span className="min-w-0"><strong className="block truncate text-on-surface">{row.name}</strong>{row.brand ? <span className="block font-body text-caption text-graphite">{row.brand}</span> : null}</span></div></td>
-                <td className="px-3 py-3"><code className="font-mono text-caption font-semibold text-on-surface">{row.masterSku || '—'}</code></td>
-                <td className="px-3 py-3 text-caption text-graphite">{categoryLabel(row.category)}</td>
-                <td className="px-3 py-3 text-right font-semibold tabular-nums text-on-surface">{row.variantCount}</td>
-                <td className="px-3 py-3 text-right font-semibold tabular-nums text-on-surface">{row.onHand}</td>
-                <td className="px-3 py-3 text-right font-semibold tabular-nums text-on-surface">{row.reserved}</td>
-                <td className="px-3 py-3 text-right font-semibold tabular-nums text-on-surface">{row.safetyBuffer}</td>
-                <td className={cn('px-3 py-3', row.availableToSell === 0 ? 'bg-badge-blocked-bg/25' : null)}>{totals('sản phẩm', row.availableToSell, row.availableToSell === 0 ? 'text-error' : undefined)}</td>
-                <td className="px-3 py-3"><StatusBadge tone={status.tone}>{status.label}</StatusBadge></td>
-                <td className="px-4 py-3 text-right"><Button variant="ghost" size="sm" onClick={() => onOpen(row.id)}>Chi tiết <span className="material-symbols-outlined text-base" aria-hidden="true">arrow_forward</span></Button></td>
+                <td className="px-3 py-3"><Checkbox label={<span className="sr-only">Chọn {row.name}</span>} checked={selectedIds.has(row.id)} onChange={() => onToggle(row.id)} /></td>
+                <td className="min-w-48 max-w-0 px-2 py-3"><div className="flex min-w-0 items-center gap-3"><ProductThumbnail productId={row.id} mediaId={row.primaryMediaId} category={row.category} className="size-10 shrink-0" /><span className="min-w-0"><strong title={row.name} className="block truncate text-on-surface">{row.name}</strong>{row.brand ? <span className="block font-body text-caption text-graphite">{row.brand}</span> : null}</span></div></td>
+                <td className="px-2 py-3"><code className="whitespace-nowrap font-mono text-caption font-semibold text-on-surface">{row.masterSku || '—'}</code></td>
+                <td className="px-2 py-3 text-caption text-graphite">{categoryLabel(row.category)}</td>
+                <td className="px-2 py-3"><ProductChannels product={row} /></td>
+                <td className="px-2 py-3 text-right font-semibold tabular-nums text-on-surface">{row.variantCount}</td>
+                <td className="px-2 py-3 text-right font-semibold tabular-nums text-on-surface">{row.onHand}</td>
+                <td className={cn('px-2 py-3 text-right font-display text-base font-bold tabular-nums', row.availableToSell === 0 ? 'bg-badge-blocked-bg/25 text-error' : 'text-on-surface')}>{row.availableToSell}</td>
+                <td className="whitespace-nowrap px-2 py-3"><StatusBadge tone={status.tone}>{status.label}</StatusBadge></td>
+                <td className="whitespace-nowrap py-3 pl-1 pr-3 text-right"><Button variant="ghost" size="sm" className="px-1" onClick={() => onOpen(row.id)}>Chi tiết <span className="material-symbols-outlined text-base" aria-hidden="true">arrow_forward</span></Button></td>
               </tr>;
             })}
           </tbody>
@@ -101,14 +120,28 @@ export function ProductApiTable({ rows, totalRows, selectedIds, onToggle, onTogg
               </button>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-outline-variant/50 pt-2 font-body text-caption">
-              <span className="text-graphite">{row.variantCount} SKU · Tồn {row.onHand} · Giữ {row.reserved} · <strong className="text-on-surface">Bán {row.availableToSell}</strong></span>
+              <span className="text-graphite">{row.variantCount} SKU · Tồn {row.onHand} · <strong className="text-on-surface">Bán {row.availableToSell}</strong></span>
+              <ProductChannels product={row} />
               <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
             </div>
           </article>;
           return <article key={row.id} className="grid min-w-0 gap-4 rounded-card bg-surface-container-low p-4">
-            <div className="flex items-start gap-3"><Checkbox label={<span className="sr-only">Chọn {row.name}</span>} checked={selectedIds.has(row.id)} onChange={() => onToggle(row.id)} /><ProductThumbnail productId={row.id} mediaId={row.primaryMediaId} category={row.category} className="size-12" /><div className="min-w-0 flex-1"><strong className="block font-body text-body-sm text-on-surface">{row.name}</strong><code className="block font-mono text-caption text-graphite">{row.masterSku || '—'}</code></div><StatusBadge tone={status.tone}>{status.label}</StatusBadge></div>
-            <dl className="grid grid-cols-4 gap-1 rounded-control bg-pure-white p-3 text-center"><div><dt className="font-body text-[9px] text-graphite">Biến thể</dt><dd className="mt-1 font-display font-bold tabular-nums">{row.variantCount}</dd></div><div><dt className="font-body text-[9px] text-graphite">Tồn</dt><dd className="mt-1 font-display font-bold tabular-nums">{row.onHand}</dd></div><div><dt className="font-body text-[9px] text-graphite">Giữ</dt><dd className="mt-1 font-display font-bold tabular-nums">{row.reserved}</dd></div><div><dt className="font-body text-[9px] text-graphite">Bán</dt><dd className={cn('mt-1 font-display font-bold tabular-nums', row.availableToSell === 0 ? 'text-error' : 'text-badge-progress-text')}>{row.availableToSell}</dd></div></dl>
-            <div className="flex justify-end"><Button size="sm" onClick={() => onOpen(row.id)}>Chi tiết</Button></div>
+            <div className="flex items-start gap-3">
+              <Checkbox label={<span className="sr-only">Chọn {row.name}</span>} checked={selectedIds.has(row.id)} onChange={() => onToggle(row.id)} />
+              <ProductThumbnail productId={row.id} mediaId={row.primaryMediaId} category={row.category} className="size-12 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <strong className="block break-words font-body text-body-sm text-on-surface">{row.name}</strong>
+                <div className="mt-1 flex flex-wrap items-center justify-between gap-1">
+                  <code className="break-all font-mono text-caption text-graphite">{row.masterSku || '—'}</code>
+                  <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
+                </div>
+              </div>
+            </div>
+            <dl className="grid grid-cols-3 gap-1 rounded-control bg-pure-white p-3 text-center"><div><dt className="font-body text-caption text-graphite">Biến thể</dt><dd className="mt-1 font-display font-bold tabular-nums">{row.variantCount}</dd></div><div><dt className="font-body text-caption text-graphite">Tồn</dt><dd className="mt-1 font-display font-bold tabular-nums">{row.onHand}</dd></div><div><dt className="font-body text-caption text-graphite">Bán</dt><dd className={cn('mt-1 font-display font-bold tabular-nums', row.availableToSell === 0 ? 'text-error' : 'text-badge-progress-text')}>{row.availableToSell}</dd></div></dl>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-caption text-graphite">Kênh <ProductChannels product={row} /></div>
+              <Button size="sm" onClick={() => onOpen(row.id)}>Chi tiết</Button>
+            </div>
           </article>;
         })}
       </div>

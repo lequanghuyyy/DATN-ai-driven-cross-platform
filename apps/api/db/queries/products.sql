@@ -8,6 +8,18 @@ SELECT p.id::text AS id, p.name, p.category, p.brand, p.description, p.master_sk
         WHERE media.product_id = p.id
         ORDER BY (media.variant_id IS NULL AND media.color_code IS NULL) DESC, media.is_primary DESC, media.position, media.id
         LIMIT 1), '')::text AS primary_media_id,
+       -- Keep mappings outside the inventory join: several channels can share a variant.
+       ARRAY(
+           SELECT DISTINCT c.code
+           FROM product_variants linked
+           JOIN channel_listings l ON l.variant_id = linked.id
+           JOIN channels c ON c.id = l.channel_id
+           WHERE linked.product_id = p.id
+             AND c.type IN ('marketplace', 'website') AND c.environment <> 'simulated'
+             AND c.status = 'connected'
+             AND l.external_product_id IS NOT NULL AND l.external_variant_id IS NOT NULL
+           ORDER BY c.code
+       )::text[] AS channel_codes,
        count(v.id)::bigint AS variant_count,
        bool_or(v.id IS NOT NULL AND b.variant_id IS NULL)::boolean AS has_missing_balance,
        COALESCE(sum(b.on_hand), 0)::bigint AS total_on_hand,

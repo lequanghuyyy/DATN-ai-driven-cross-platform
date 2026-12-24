@@ -47,15 +47,16 @@ type Totals struct {
 }
 
 type Product struct {
-	ID             string `json:"id"`
-	Name           string `json:"name"`
-	Category       string `json:"category"`
-	Brand          string `json:"brand,omitempty"`
-	Description    string `json:"description,omitempty"`
-	MasterSKU      string `json:"master_sku,omitempty"`
-	PrimaryMediaID string `json:"primary_media_id,omitempty"`
-	Currency       string `json:"currency"`
-	Status         string `json:"status"`
+	ID             string   `json:"id"`
+	Name           string   `json:"name"`
+	Category       string   `json:"category"`
+	Brand          string   `json:"brand,omitempty"`
+	Description    string   `json:"description,omitempty"`
+	MasterSKU      string   `json:"master_sku,omitempty"`
+	PrimaryMediaID string   `json:"primary_media_id,omitempty"`
+	ChannelCodes   []string `json:"channel_codes,omitempty"`
+	Currency       string   `json:"currency"`
+	Status         string   `json:"status"`
 	ProductCatalogFields
 	Totals
 }

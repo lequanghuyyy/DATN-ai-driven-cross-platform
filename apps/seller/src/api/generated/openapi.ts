@@ -6503,6 +6503,8 @@ export interface components {
              * @description Product-level primary image, or the first primary variant image when no product-level image exists. Omitted when the product has no image.
              */
             primary_media_id?: string;
+            /** @description Connected, non-simulated sales channels with a mapped variant, including drafts. Returned on the product list when nonempty. */
+            channel_codes?: string[];
             currency: string;
             /** @enum {string} */
             status: "active" | "draft" | "archived" | "paused" | "out_of_stock";

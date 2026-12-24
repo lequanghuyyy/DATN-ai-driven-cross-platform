@@ -85,8 +85,10 @@ export const ProductsPage = memo(function ProductsPage({ mode, canManageCatalog 
     PAGE_SIZE,
     { requestKey, getRowKey: (row) => row.id, pendingUntilResolved: true, fallbackOnError: false,
       revalidateLoadedPages: true, sameRow: (a, b) => {
-        // ProductApiRow contains scalar fields only.
-        return Object.entries(a).every(([key, value]) => Reflect.get(b, key) === value);
+        if (!('channelCodes' in a) || !('channelCodes' in b)) return a === b;
+        return a.channelCodes.length === b.channelCodes.length
+          && a.channelCodes.every((code, index) => code === b.channelCodes[index])
+          && Object.entries(a).every(([key, value]) => key === 'channelCodes' || Reflect.get(b, key) === value);
       } },
   );
   const isApi = apiPage.source === 'api';

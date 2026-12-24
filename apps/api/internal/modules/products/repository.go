@@ -153,6 +153,7 @@ func toProduct(row dbgen.ListProductsRow) Product {
 		p.MasterSKU = row.MasterSKU.String
 	}
 	p.PrimaryMediaID = row.PrimaryMediaID
+	p.ChannelCodes = row.ChannelCodes
 	return p
 }
 

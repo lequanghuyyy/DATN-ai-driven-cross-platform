@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { navigate } from '../../app/routes';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { PageHeader } from '../../components/common/PageHeader';
@@ -34,6 +34,7 @@ import { PublicationStockNotice } from './components/PublicationStockNotice';
 import { ProductPublicationPanel } from './components/ProductPublicationPanel';
 import { LazadaProductDetailPanel } from './components/LazadaProductDetailPanel';
 import { WooCommerceProductPanel } from './components/WooCommerceProductPanel';
+import { EbayProductPanel } from './components/EbayProductPanel';
 import { ChannelPriceManager } from './components/ChannelPriceManager';
 import { TikiProductPanel } from './components/TikiProductPanel';
 import { ProductAllocationPanel } from '../inventory/components/ProductAllocationPanel';
@@ -53,14 +54,12 @@ const operationTabs: readonly TabItem<OperationTab>[] = [
   { value: 'catalog', label: 'Vòng đời & danh mục' },
 ];
 
-/** The inventory detail screen links straight to allocation, so the tab must honour it. */
-function readApiProductTab(): ApiProductTab {
+function readInitialView(): { tab: ApiProductTab; operation: OperationTab; channel: string | null } {
   const params = new URLSearchParams(window.location.search);
-  return params.get('tab') === 'operations' || params.get('allocation') === '1' ? 'operations' : 'product';
-}
-
-function readOperationTab(): OperationTab {
-  return new URLSearchParams(window.location.search).get('allocation') === '1' ? 'allocation' : 'prices';
+  if (params.get('allocation') === '1') return { tab: 'operations', operation: 'allocation', channel: null };
+  const channel = params.get('channel');
+  if (channel) return { tab: 'operations', operation: 'presence', channel };
+  return { tab: params.get('tab') === 'operations' ? 'operations' : 'product', operation: 'prices', channel: null };
 }
 
 export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: string; mode: DemoMode; canManageCatalog?: boolean }) {
@@ -77,14 +76,15 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
      { requestKey: id, fallbackOnError: false, getRowKey: (row) => row.id, pendingUntilResolved: true },
   );
   const [activeTab, setActiveTab] = useState<ProductDetailTab>('variants');
-  const [activeApiTab, setActiveApiTab] = useState<ApiProductTab>(readApiProductTab);
-  const [visitedApiTabs, setVisitedApiTabs] = useState<ApiProductTab[]>(() => [readApiProductTab()]);
+  const [initial] = useState(readInitialView);
+  const [activeApiTab, setActiveApiTab] = useState<ApiProductTab>(initial.tab);
+  const [visitedApiTabs, setVisitedApiTabs] = useState<ApiProductTab[]>([initial.tab]);
   const selectApiTab = (tab: ApiProductTab) => {
     setActiveApiTab(tab);
     setVisitedApiTabs((current) => current.includes(tab) ? current : [...current, tab]);
   };
-  const [operationTab, setOperationTab] = useState<OperationTab>(readOperationTab);
-  const [visitedOperationTabs, setVisitedOperationTabs] = useState<OperationTab[]>(() => [readOperationTab()]);
+  const [operationTab, setOperationTab] = useState<OperationTab>(initial.operation);
+  const [visitedOperationTabs, setVisitedOperationTabs] = useState<OperationTab[]>([initial.operation]);
   const selectOperationTab = (tab: OperationTab) => {
     setOperationTab(tab);
     setVisitedOperationTabs((current) => current.includes(tab) ? current : [...current, tab]);
@@ -155,18 +155,21 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
       presence: <>
         <ChannelHeading label="Hiện diện trên kênh" title="Đăng và đồng bộ" />
         <PublicationStockNotice key={apiProduct.id} variants={apiProduct.variants} />
-        <OperationDisclosure title="Shopify" reveal={liveChannels.shopify}>
+        <OperationDisclosure title="Shopify" initiallyOpen={initial.channel === 'shopify'} reveal={liveChannels.shopify}>
           <ProductPublicationPanel productId={id} productVersion={apiProduct.productVersion} canWrite={canManageCatalog} channelCodeFilter="shopify" onHistory={openHistory} />
         </OperationDisclosure>
-        <OperationDisclosure title="WooCommerce" reveal={liveChannels.woocommerce}>
+        <OperationDisclosure title="WooCommerce" initiallyOpen={initial.channel === 'woocommerce'} reveal={liveChannels.woocommerce}>
           <WooCommerceProductPanel onHistory={() => openHistory('woocommerce')} product={apiProduct} canWrite={canManageCatalog} priceRefreshKey={channelPriceRevision} />
         </OperationDisclosure>
-        <OperationDisclosure title="Lazada" reveal={liveChannels.lazada}>
+        <OperationDisclosure title="Lazada" initiallyOpen={initial.channel === 'lazada'} reveal={liveChannels.lazada}>
           <LazadaProductDetailPanel product={apiProduct} canWrite={canManageCatalog} />
         </OperationDisclosure>
-        <OperationDisclosure title="Tiki" reveal={liveChannels.tiki}>
+        <OperationDisclosure title="Tiki" initiallyOpen={initial.channel === 'tiki'} reveal={liveChannels.tiki}>
           <TikiProductPanel onHistory={openHistory} product={apiProduct} canWrite={canManageCatalog} />
         </OperationDisclosure>
+        {initial.channel === 'ebay' && <OperationDisclosure title="eBay" initiallyOpen reveal={liveChannels.ebay}>
+          <EbayProductPanel product={apiProduct} canWrite={canManageCatalog} />
+        </OperationDisclosure>}
       </>,
       allocation: <ProductAllocationPanel product={apiProduct} canExecute={canManageCatalog} onRefreshProduct={page.revalidate} />,
       catalog: <>
@@ -196,7 +199,7 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
         <ProductPriceEditor product={apiProduct} canWrite={canWrite} disabledReason={disabledReason} onUpdated={page.revalidate} />
         <ProductMediaManager key={apiProduct.id} product={apiProduct} canWrite={canWrite} disabledReason={disabledReason} onUpdated={page.revalidate} />
       </div></PortalVisibilityProvider> : null}
-      {visitedApiTabs.includes('operations') ? <PortalVisibilityProvider active={activeApiTab === 'operations'}><div id="api-product-panel-operations" role="tabpanel" aria-labelledby="api-product-tab-operations" hidden={activeApiTab !== 'operations'} className={activeApiTab === 'operations' ? 'grid gap-4' : undefined}>
+      {visitedApiTabs.includes('operations') ? <PortalVisibilityProvider active={activeApiTab === 'operations'}><div id="api-product-panel-operations" role="tabpanel" aria-labelledby="api-product-tab-operations" hidden={activeApiTab !== 'operations'} className={activeApiTab === 'operations' ? 'grid gap-4 max-md:pb-12' : undefined}>
         <Tabs items={operationTabs} value={operationTab} onValueChange={selectOperationTab} ariaLabel="Kênh bán & quản lý" idPrefix="product-operations" className="w-full sm:w-fit flex-wrap max-sm:[&>button]:grow max-sm:[&>button]:px-2" />
         {operationTabs.map(({ value }) => <PortalVisibilityProvider key={value} active={operationTab === value}>
           <div id={`product-operations-panel-${value}`} role="tabpanel" aria-labelledby={`product-operations-tab-${value}`} tabIndex={0} hidden={operationTab !== value} className={operationTab === value ? 'grid min-w-0 gap-5' : undefined}>
@@ -235,14 +238,36 @@ function ChannelHeading({ label, title }: { label: string; title: string }) {
   </header>;
 }
 
-function OperationDisclosure({ title, reveal, children }: { title: string; reveal?: number; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const [visited, setVisited] = useState(false);
+function OperationDisclosure({ title, initiallyOpen = false, reveal, children }: { title: string; initiallyOpen?: boolean; reveal?: number; children: ReactNode }) {
+  const [open, setOpen] = useState(initiallyOpen);
+  const [visited, setVisited] = useState(initiallyOpen);
+  const summary = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const heading = summary.current;
+    const section = heading?.closest('details');
+    if (!initiallyOpen || !heading || !section) return;
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView?.({ block: 'start' });
+    // The last channel may initially have only a loading message below its heading.
+    if (typeof ResizeObserver === 'undefined') return;
+    let position = window.scrollY;
+    const observer = new ResizeObserver(() => {
+      if (!section.open || document.activeElement !== heading || window.scrollY !== position ||
+          heading.getBoundingClientRect().top <= 40) {
+        observer.disconnect();
+        return;
+      }
+      heading.scrollIntoView({ block: 'start' });
+      position = window.scrollY;
+    });
+    observer.observe(section);
+    return () => observer.disconnect();
+  }, [initiallyOpen]);
   useEffect(() => {
     if (reveal) { setOpen(true); setVisited(true); }
   }, [reveal]);
   return <details open={open} onToggle={(event) => { const next = event.currentTarget.open; setOpen(next); if (next) setVisited(true); }} className="group/channel min-w-0 rounded-card border border-outline-variant bg-pure-white p-4 open:bg-surface-container-low">
-    <summary className="flex cursor-pointer items-center gap-3 rounded-control font-display text-lg font-bold text-on-surface focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
+    <summary ref={summary} className="flex scroll-mt-8 cursor-pointer items-center gap-3 rounded-control font-display text-lg font-bold text-on-surface focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
       <span className="min-w-0 flex-1">{title}</span>
       <svg aria-hidden="true" className="size-5 shrink-0 text-graphite group-open/channel:rotate-180" viewBox="0 0 20 20" fill="none">
         <path d="m5 8 5 5 5-5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
