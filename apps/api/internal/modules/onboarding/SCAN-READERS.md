@@ -61,7 +61,7 @@ Ordinary Core business stock events are retained: the trigger does not reject st
 
 Only observation metadata (URL hash, content SHA-256, MIME, dimensions, bytes or a safe fallback reason) is persisted here. This task does not provide an image binary cache/proxy or expose source credentials. Later UI must use a controlled image service or the fallback, not bypass the policy with raw source URLs. Local tests use fake DNS and transports, never external image hosts.
 
-See the local [AI03-10 progress report](../../../../../docs/ai/listing-allocation/ai03/progress/AI03-10.md) for exact test results, hashes, inherited failures and NOT_RUN items. Native API capability claims still need adapter-specific fixtures and authorized connector testing in tasks 11â€“14.
+See the AI03-10 progress report (a local working note that is not kept in the repository) for exact test results, hashes, inherited failures and NOT_RUN items. Native API capability claims still need adapter-specific fixtures and authorized connector testing in tasks 11â€“14.
 
 ## Observation clock (10-R6)
 

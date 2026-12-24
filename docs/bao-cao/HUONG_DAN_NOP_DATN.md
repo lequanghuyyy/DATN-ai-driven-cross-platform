@@ -1,6 +1,6 @@
 # Hướng dẫn nộp Đồ án tốt nghiệp – TDTU HK1/2026–2027 (nhóm 2 sinh viên)
 
-Nguồn đã đối chiếu, cập nhật ngày 23/12/2026:
+Nguồn đã đối chiếu, cập nhật ngày 24/12/2026:
 - **Email gia hạn** của Giáo vụ Khoa ngày 23/12/2026. Hạn ghi trong email này thay cho hạn cũ.
 - Email của Giáo vụ Khoa (cô Trần Thị Thẩm Tuyến) ngày 25/11/2026, kèm email bổ sung ngày 27/11.
 - QĐ 2284/2020, lưu trong `Docs/BaoCaoDoAn/`.
@@ -23,7 +23,7 @@ Nộp theo nhóm tại Văn phòng Khoa CNTT. Tất cả bỏ vào **1 túi hồ
 | Hồ sơ | SL | Yêu cầu theo email | Chữ ký GVHD |
 |---|---|---|---|
 | Quyển báo cáo | 3 | **In 2 mặt.** Không cần bìa mica mạ vàng. Bìa in giấy cứng màu trắng, không bìa kính. | Có xác nhận phê duyệt trên cả 3 quyển, ở trang "Cán bộ hướng dẫn khoa học". |
-| Phiếu theo dõi tiến độ | 2 | Mỗi thành viên 1 phiếu, in hai mặt. Phiếu dài 2 trang nên vừa 1 tờ. | Có xác nhận GVHD |
+| Phiếu theo dõi tiến độ | 2 | Mỗi thành viên 1 phiếu, in hai mặt. Phiếu dài 3 trang nên cần 2 tờ, bấm lại với nhau. | Có xác nhận GVHD |
 | Phiếu chấm điểm của GVHD | 2 | Mỗi sinh viên 1 phiếu. Phiếu 1 trang nên in một mặt. | **Bắt buộc** có chữ ký GVHD |
 | Quyển check đạo văn | 1 | | Không yêu cầu |
 | Tờ trình công nhận thành tích NCKH (bản scan) | Nếu có | Hồ sơ phải làm với cô Lê Thị Cẩm Giang **trước 05/12/2026**, nay đã qua hạn. Nhóm không có nên **bỏ qua**. | – |
@@ -39,9 +39,9 @@ Nộp theo nhóm tại Văn phòng Khoa CNTT. Tất cả bỏ vào **1 túi hồ
 
 ### Trước khi in báo cáo hai mặt
 
-File báo cáo hiện đặt lề trái 3,5 cm và lề phải 2 cm. Cách đặt này chỉ đúng khi in một mặt (QĐ 2284 viết cho in một mặt).
-- In hai mặt mà để nguyên thì ở mặt sau, lề rộng 3,5 cm sẽ nằm ở mép ngoài, còn chữ thì sát gáy.
-- **Cần bật lề đối xứng**: lề trong 3,5 cm, lề ngoài 2 cm. Việc này không làm thay đổi số trang.
+Bản rút gọn **đã bật lề đối xứng** từ ngày 24/12/2026: lề trong 3,5 cm, lề ngoài 2 cm. Chỉ cần chọn in hai mặt, lật theo cạnh dài.
+- QĐ 2284 viết cho in một mặt (lề trái 3,5 cm, lề phải 2 cm). Khi in hai mặt, lề đối xứng giữ phần lề rộng luôn nằm ở gáy.
+- In thử vài tờ trước khi in cả 3 quyển để kiểm tra gáy và số trang.
 
 ## 2. Hồ sơ bản mềm
 
@@ -78,7 +78,7 @@ Nộp qua 2 hệ thống:
 - Chấm điểm và ký 2 phiếu chấm điểm.
 - Trên hệ thống KLTN: duyệt tên đề tài và **xác nhận cho sinh viên tham gia phản biện lần 1**.
 
-## 4. Checklist (0/21)
+## 4. Checklist (5/21, cập nhật 24/12/2026)
 
 **Hồ sơ bản cứng**
 - [ ] Bật lề đối xứng, rồi in 3 quyển báo cáo hai mặt, bìa giấy cứng trắng
@@ -95,12 +95,12 @@ Nộp qua 2 hệ thống:
 - [ ] Xác nhận cho phép phản biện
 
 **Hồ sơ trực tuyến**
-- [ ] Check đạo văn trên Turnitin (dưới 20%)
-- [ ] Chuẩn bị file báo cáo
-- [ ] Chuẩn bị source code (đã bỏ `.env`) và data
-- [ ] Chuẩn bị file kết quả đạo văn
+- [x] Check đạo văn trên Turnitin (dưới 20%): kết quả 2% ngày 24/12
+- [x] Chuẩn bị file báo cáo: bản rút gọn 101 trang, Word và PDF
+- [x] Chuẩn bị source code (đã bỏ `.env`) và data
+- [x] Chuẩn bị file kết quả đạo văn
 - [ ] Chuẩn bị file phiếu theo dõi tiến độ (bản đã ký)
-- [ ] Hoàn thành poster .pptx
+- [x] Hoàn thành poster .pptx
 - [ ] Cả 2 thành viên hoàn tất trên hệ thống KLTN
 - [ ] Nộp đủ hồ sơ lên ELIT
 

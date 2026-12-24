@@ -16,6 +16,6 @@ Standard WooCommerce line items provide no physical fulfillment status or fulfil
 
 Bounds include 20 items/page, 200 order lines/refunds, ten refund pages, four consecutive boundary-only pages, 10,000 child variants/family and a cursor/response/field budget. Exceeding a bound blocks completeness. This is not a universal native snapshot isolation guarantee: an upstream edit that preserves all observed IDs/counts/timestamps cannot be detected. Actual store permission/history, real API versions and transport behavior still need separately authorized tests.
 
-Tests use authored, anonymized HTTP fixtures in `testdata/v1.0.0`, a signed fake transport, and disposable PostgreSQL schemas. See the [progress report](../../../../../docs/ai/listing-allocation/ai03/progress/AI03-12.md) for exact new/reused/NOT_RUN results and source hashes.
+Tests use authored, anonymized HTTP fixtures in `testdata/v1.0.0`, a signed fake transport, and disposable PostgreSQL schemas. See the AI03-12 progress report (a local working note that is not kept in the repository) for exact new/reused/NOT_RUN results and source hashes.
 
 Protocol references: [WooCommerce REST API](https://woocommerce.github.io/woocommerce-rest-api-docs/) (products, variations, orders/refunds, pagination, HTTP OAuth) and [WordPress REST index](https://developer.wordpress.org/rest-api/using-the-rest-api/discovery/).
