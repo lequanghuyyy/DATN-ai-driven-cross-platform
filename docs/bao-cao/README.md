@@ -1,6 +1,6 @@
 # Báo cáo đồ án tốt nghiệp OctoFlow
 
-**Nghiên cứu và xây dựng hệ thống đồng bộ tồn kho đa kênh tích hợp dự báo nhu cầu theo SKU bằng học máy**
+**Nghiên cứu và xây dựng nền tảng đồng bộ tồn kho đa kênh thích ứng dựa trên nhu cầu bằng học máy**
 
 Đào Nguyễn Hoàng và Lê Quang Huy thực hiện dưới sự hướng dẫn của TS. Lê Văn Vang.
 
@@ -16,7 +16,7 @@ Cả nhóm chỉnh sửa chung bản Word trên nhánh `main`. Bản đầy đ�
 
 **Bản nộp là [`Bao-cao-tot-nghiep-rut-gon.docx`](Bao-cao-tot-nghiep-rut-gon.docx), 101 trang:** 12 trang đầu (i–xii), 68 trang từ Chương 1 đến hết Chương 6, 6 trang tài liệu tham khảo và 15 trang phụ lục A, B. Báo cáo có 42 bảng, 23 hình và 49 tài liệu tham khảo. Phụ lục ngắn hơn phần chính, đúng hướng dẫn trình bày của khoa.
 
-Bản này đã có trang Mẫu 4-1 cho cán bộ hướng dẫn, đánh số La Mã liên tục ở phần đầu và lề đối xứng để in hai mặt. Kết quả kiểm tra đạo văn ngày 24/12/2026 là 2%, xem [file Turnitin](Bao-cao-tot-nghiep_turnitin.pdf).
+Bản này đã có trang Mẫu 4-1 cho cán bộ hướng dẫn, đánh số La Mã liên tục ở phần đầu và lề đối xứng để in hai mặt. [Kết quả Turnitin ngày 24/12/2026](Bao-cao-tot-nghiep_turnitin.pdf) ghi nhận mức tương đồng 2% cho bản nộp trước khi đổi tên đề tài.
 
 [Bản đầy đủ 181 trang](Bao-cao-tot-nghiep.docx) có phụ lục A–H, chỉ giữ để đối chiếu và không dùng để nộp. [Nội dung đã cắt](NOI_DUNG_DA_CAT.md) ghi lại phần lược bỏ khi rút gọn.
 
@@ -51,7 +51,7 @@ Cập nhật ngày 24/12/2026. Danh sách đầy đủ nằm trong [hướng d�
 
 - [x] Rút gọn báo cáo, phụ lục ngắn hơn phần chính.
 - [x] Đặt lề đối xứng với lề trong 3,5 cm và lề ngoài 2 cm để in hai mặt.
-- [x] Kiểm tra đạo văn, kết quả 2% (yêu cầu dưới 20%).
+- [x] Kiểm tra đạo văn cho bản trước khi đổi tên đề tài, kết quả 2% (yêu cầu dưới 20%).
 - [x] Cập nhật phiếu theo dõi tiến độ đến 24/12 và phiếu chấm điểm theo số liệu bản rút gọn.
 - [ ] **Hạn theo email ngày 23/12/2026.** Nhập tên đề tài trên hệ thống sinh viên hết 25/12. Nộp bản mềm lên ELIT hết 27/12. Nộp bản cứng tại Văn phòng Khoa trước 11h00 ngày 29/12, khoa không nhận ngày 26 và 27/12.
 - [ ] In hai mặt, 3 quyển, bìa giấy cứng trắng theo email của khoa.

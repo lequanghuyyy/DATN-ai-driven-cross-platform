@@ -1,6 +1,7 @@
 # Software Requirements Specification (SRS)
 
-**Sản phẩm:** OctoFlow, hệ thống đồng bộ tồn kho đa kênh tích hợp dự báo nhu cầu theo SKU  
+**Đề tài:** Nghiên cứu và xây dựng nền tảng đồng bộ tồn kho đa kênh thích ứng dựa trên nhu cầu bằng học máy<br>
+**Sản phẩm:** OctoFlow<br>
 **Phiên bản tài liệu:** 1.1  
 **Ngày:** 24/12/2026 (bản 1.0 ngày 31/10/2026)  
 **Trạng thái:** Mô tả hệ thống và phạm vi triển khai hiện tại trên nhánh `main`

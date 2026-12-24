@@ -1,7 +1,7 @@
 # Bàn giao hướng đồ án · AI-01 và đồng bộ tồn kho đa kênh
 
-**Tên đề tài đề xuất** <br>
-Nghiên cứu và xây dựng hệ thống đồng bộ tồn kho đa kênh ứng dụng dự báo nhu cầu theo SKU để hỗ trợ chuyển đổi giữa tồn chung và tồn riêng
+**Tên đề tài** <br>
+Nghiên cứu và xây dựng nền tảng đồng bộ tồn kho đa kênh thích ứng dựa trên nhu cầu bằng học máy
 
 **Dành cho** agent tiếp nhận, nhóm phát triển và người hướng dẫn. Tài liệu trình bày hướng đã thống nhất để thiết kế và kiểm chứng. Trạng thái triển khai từng chức năng cần được đối chiếu với mã nguồn và bằng chứng chạy thực tế.
 

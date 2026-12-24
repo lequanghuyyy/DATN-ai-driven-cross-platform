@@ -1,4 +1,4 @@
-# Đồng bộ tồn kho đa kênh được dẫn dắt bởi AI ở cấp biến thể SKU
+# Nghiên cứu và xây dựng nền tảng đồng bộ tồn kho đa kênh thích ứng dựa trên nhu cầu bằng học máy
 
 > Tài liệu tham khảo trong quá trình lựa chọn hướng nghiên cứu. Xem [bản bàn giao AI-01](BAN_GIAO_DE_TAI_AI_01_CHUYEN_CHE_DO_TON_KHO.md) để theo dõi hướng đã chốt và các nội dung còn cần kiểm chứng.
 
@@ -6,14 +6,14 @@
 
 | Nội dung | Thông tin |
 |---|---|
-| Đề tài | Phát triển phần mềm đa nền tảng được dẫn dắt bởi AI để xây dựng các ứng dụng thông minh |
+| Sản phẩm | OctoFlow |
 | Nhóm thực hiện | Đào Nguyễn Hoàng và Lê Quang Huy |
 | Giảng viên hướng dẫn | TS. Lê Văn Vang |
 | Phạm vi | Một nguồn tồn vật lý, từng biến thể SKU, từ 2 đến 4 kênh trong Shopify, WooCommerce, Lazada và Tiki |
 
 ## 1. Hướng nhóm đề xuất chốt
 
-**Giữ tên đề tài và hướng triển khai hiện tại.** Nhóm tập trung vào quyết định khi nào nên để các kênh bán chung tồn, khi nào nên chia riêng và khi nào có thể quay lại bán chung. Khi đã chia, nhóm nghiên cứu cách điều chuyển quyền bán để hạn chế tình trạng kênh có khách hết hàng trong khi kênh khác còn dư.
+Nhóm tập trung vào quyết định khi nào nên để các kênh bán chung tồn, khi nào nên chia riêng và khi nào có thể quay lại bán chung. Khi đã chia, nhóm nghiên cứu cách điều chuyển quyền bán để hạn chế tình trạng kênh có khách hết hàng trong khi kênh khác còn dư.
 
 > **Câu hỏi nghiên cứu chính** <br>
 > Với từng SKU, AI có thể giúp người bán biết khi nào nên chia hàng cho từng kênh và khi nào nên cho các kênh bán chung trở lại không?
