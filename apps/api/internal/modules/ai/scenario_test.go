@@ -312,9 +312,8 @@ func TestOperationalScopeBeforePaging(t *testing.T) {
 	if len(rows) != 1 || rows[0].ID != "" || rows[0].Status != "insufficient_history" {
 		t.Fatal(rows)
 	}
-	modes := idx.currentModes([]dbgen.ListSKUModeDecisionsRow{{VariantID: "b", ID: "old", Reason: "cost_rule"}}, 0, 1)
-	if len(modes) != 1 || modes[0].Reason != "test_channels" || modes[0].ID != "" {
-		t.Fatal(modes)
+	if reason := idx.catalogReason(dbgen.StockModeCatalogRow{VariantID: "b", Status: "active", IsActive: true}, idx["b"].channels, dbgen.ListSKUModeDecisionsRow{ID: "old"}); reason != "test_channels" {
+		t.Fatal(reason)
 	}
 }
 

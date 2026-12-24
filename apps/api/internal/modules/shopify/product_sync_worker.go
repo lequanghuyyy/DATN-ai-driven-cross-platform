@@ -492,7 +492,7 @@ func persistProductExportMappings(ctx context.Context, tx pgx.Tx, job shopifyPro
 	if err := writegate.BeginVerification(ctx, mappingTx); err != nil {
 		return "", err
 	}
-	rows, err := mappingTx.Query(ctx, `SELECT id::text,sku FROM product_variants WHERE product_id=$1::uuid ORDER BY sku,id`, job.ProductID)
+	rows, err := mappingTx.Query(ctx, `SELECT id::text,sku FROM product_variants WHERE product_id=$1::uuid AND publication_selected($2,product_id,id) ORDER BY sku,id`, job.ProductID, job.ChannelID)
 	if err != nil {
 		return "", err
 	}

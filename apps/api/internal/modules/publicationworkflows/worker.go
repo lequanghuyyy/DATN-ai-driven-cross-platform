@@ -411,9 +411,6 @@ func (s *Service) advanceAllocations(ctx context.Context, workflow workflowRow, 
 	if !allDone {
 		return nil
 	}
-	if err := s.excludeUnselectedJoiningListings(ctx, workflow.id); err != nil {
-		return err
-	}
 	if anyBlocked {
 		return s.finishWorkflow(ctx, workflow.id, "blocked", "ALLOCATION_BLOCKED")
 	}
@@ -433,19 +430,6 @@ func (s *Service) advanceAllocations(ctx context.Context, workflow workflowRow, 
 		}
 	}
 	return s.finishWorkflow(ctx, workflow.id, "completed", "")
-}
-
-func (s *Service) excludeUnselectedJoiningListings(ctx context.Context, workflowID string) error {
-	_, err := s.pool.Exec(ctx, `UPDATE channel_listings l SET allocation_state='excluded',target_quantity=NULL,
-		target_version=0,target_allocation_revision=0,target_at=NULL,updated_at=clock_timestamp()
-		FROM channel_publication_workflow_channels c,products p,product_variants v
-		WHERE c.workflow_id=$1::uuid AND c.state IN ('published','allocating','verified')
-		AND l.channel_id=c.channel_id AND p.id=(SELECT product_id FROM channel_publication_workflows WHERE id=$1::uuid)
-		AND v.id=l.variant_id AND v.product_id=p.id
-		AND l.allocation_state='joining'
-		AND NOT EXISTS(SELECT 1 FROM channel_publication_workflow_variants selected
-			WHERE selected.workflow_id=$1::uuid AND selected.variant_id=v.id)`, workflowID)
-	return err
 }
 
 func (s *Service) advanceVariantAllocation(ctx context.Context, workflow workflowRow, variant variantRow, publishedChannels map[string]bool) (string, error) {

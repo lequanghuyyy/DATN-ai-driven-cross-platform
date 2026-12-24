@@ -1,3 +1,4 @@
+import { PublicationSettings } from '../../products/components/PublicationSettings';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiRequestError, presentApiError } from '../../../core/api-error';
 import {
@@ -320,7 +321,8 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
   useEffect(() => {
     if (!posState) return;
     setDesiredPOSMode(posState.desired_pos_mode);
-    setDesiredPOSQuota(String(posState.desired_pos_quota));
+    // A stock-mode change must not replenish units already sold at the counter.
+    setDesiredPOSQuota(String(posState.pos_transition_state === 'pending' ? posState.desired_pos_quota : posState.pos_remaining));
   }, [posState]);
 
   const channelViews = useMemo(() => entries.map((entry) => {
@@ -542,7 +544,7 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
     }
   }
   const adjustmentValid = !adjustmentProblem;
-  const canPreview = Boolean(variant && posState && !posLoading && !posLoadError && quotaInputValid && !loading && availableListingIds.length > 0 && selectedListingIds.length > 0 && !locked && busy === null && (adjustmentType ? adjustmentValid : weightIsValid));
+  const canPreview = Boolean(variant && posState && !posLoading && !posLoadError && quotaInputValid && (desiredQuotaNumber ?? 0) <= coreAts && !loading && availableListingIds.length > 0 && selectedListingIds.length > 0 && !locked && busy === null && (adjustmentType ? adjustmentValid : weightIsValid));
   const canConfirmPlan = Boolean(preview && summary && canExecute && preview.can_execute && preview.issues.length === 0 && summary.blockedItems.length === 0 && !summary.exceedsAts && !locked && busy !== 'execute' && execution?.plan_id !== preview.id);
 
   const runPreview = async () => {
@@ -555,7 +557,8 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
     setProgressError(null);
     try {
       const input: AllocationPreviewInput = { variant_id: variant.id, listing_ids: selectedListingIds };
-      if (!adjustmentType && canExecute && posState && desiredQuotaNumber !== null) {
+      if (!adjustmentType && canExecute && posState && desiredQuotaNumber !== null &&
+          (desiredPOSMode !== posState.pos_mode || desiredQuotaNumber !== posState.pos_remaining || posState.pos_transition_state === 'pending')) {
         input.pos_revision = posState.pos_revision;
         input.desired_pos_mode = desiredPOSMode;
         input.desired_pos_quota = desiredQuotaNumber;
@@ -710,18 +713,21 @@ export function ProductAllocationPanel({ product, canExecute, onRefreshProduct }
         <Stat label="Xác minh gần nhất" value={allocationDateTime(latestVerifiedAt)} detail="Lần đọc lại tồn gần nhất từ kênh online" />
       </dl> : null}
 
-      <div className="grid gap-3 rounded-control border border-outline-variant/60 bg-warm-alabaster p-4 sm:grid-cols-[minmax(12rem,1fr)_minmax(10rem,0.7fr)] sm:items-end">
+      {variant?.canReserveBeforePublish && canExecute && !availableListingIds.length ? (
+        <PublicationSettings key={variant.id} posOnly product={{ ...product, variants: [variant] }} channelIds={[]} onSaved={refreshData} />
+      ) : <div className="grid gap-3 rounded-control border border-outline-variant/60 bg-warm-alabaster p-4 sm:grid-cols-[minmax(12rem,1fr)_minmax(10rem,0.7fr)] sm:items-end">
         <Select label="Cách dành hàng cho quầy" value={desiredPOSMode} disabled={!canExecute || !posState || posLoading || locked || busy !== null} onChange={(event) => { const nextMode = event.target.value as POSMode; setDesiredPOSMode(nextMode); if (nextMode === 'shared') setDesiredPOSQuota('0'); invalidatePreview(); }}>
-          <option value="shared">Dùng chung phần tồn chưa phân bổ</option>
+          <option value="shared">Dùng chung, không chừa riêng cho quầy</option>
           <option value="dedicated">Dành riêng hàng cho quầy</option>
         </Select>
         <Input label="Số lượng muốn dành cho quầy" type="number" inputMode="numeric" min="0" step="1" value={desiredPOSQuota} disabled={!canExecute || desiredPOSMode === 'shared' || !posState || posLoading || locked || busy !== null} onChange={(event) => { setDesiredPOSQuota(event.target.value); invalidatePreview(); }} />
+        {desiredPOSMode === 'shared' && <p className="text-caption text-graphite sm:col-span-2">Nếu đồng bộ chậm, đơn tại quầy và đơn online có thể bán trùng. Chọn dành riêng để giới hạn POS trong phần đã chừa.</p>}
         {desiredPOSMode === 'dedicated' && !quotaInputValid ? <p role="alert" className="font-body text-caption text-error sm:col-span-2">Nhập số lượng nguyên từ 0 trở lên.</p> : null}
-        {desiredPOSMode === 'dedicated' && desiredQuotaNumber !== null && desiredQuotaNumber > posRemaining ? <p className="rounded-control bg-amber-50 px-3 py-2 font-body text-body-sm leading-5 text-amber-950 sm:col-span-2">OctoFlow cần giảm và xác minh tồn trên các kênh online trước khi số lượng mới được phép bán tại quầy.</p> : null}
+        {desiredPOSMode === 'dedicated' && desiredQuotaNumber !== null && desiredQuotaNumber > coreAts ? <p role="alert" className="text-caption text-error">Tối đa {coreAts} sản phẩm có thể dành cho POS.</p> : desiredPOSMode === 'dedicated' && desiredQuotaNumber !== null && desiredQuotaNumber > posRemaining ? <p className="rounded-control bg-amber-50 px-3 py-2 font-body text-body-sm leading-5 text-amber-950 sm:col-span-2">OctoFlow cần giảm và xác minh tồn trên các kênh online trước khi số lượng mới được phép bán tại quầy.</p> : null}
         {posLoading ? <p role="status" className="font-body text-caption text-graphite sm:col-span-2">Đang đọc quota POS và revision mới nhất…</p> : null}
         {posLoadError ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-control bg-error-container/50 px-3 py-2 font-body text-caption text-error sm:col-span-2"><span>{posLoadError instanceof Error ? posLoadError.message : 'Chưa tải được phân bổ tại quầy. Hãy thử lại.'}</span><Button size="sm" variant="secondary" onClick={refreshPOSState}>Tải lại phân bổ tại quầy</Button></div> : null}
         {!canExecute ? <p className="font-body text-caption text-graphite sm:col-span-2">Chỉ Admin được thay đổi chế độ và quota POS; tài khoản hiện tại vẫn có thể xem kế hoạch.</p> : null}
-      </div>
+      </div>}
     </Card>
 
     {recoverableTransitions.length > 0 && !execution && !preview ? <div role="status" className="grid gap-2 rounded-control border border-amber-300 bg-amber-50 px-4 py-3 font-body text-body-sm text-amber-950">

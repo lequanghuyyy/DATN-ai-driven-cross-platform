@@ -80,3 +80,14 @@ it('recovers by reading the plan on a lost response and flags partial verificati
   expect(approvePlan).toHaveBeenCalledOnce();
   expect(getAllocationExecution).toHaveBeenCalledWith('plan');
 });
+
+it('checks only the three participating channels and names the production channel', async () => {
+  const channels = variant.channels.slice(0, 3);
+  const three = { ...variant, channels, budget: 15, pos: 5 };
+  vi.mocked(preparePlan).mockResolvedValue({ ...plan, items: plan.items.slice(0, 3), planned_pos_remaining: 5 });
+  render(<ScenarioApproval variant={three} report={report} refresh={vi.fn()} />);
+  fireEvent.click(screen.getByText('Tạo kế hoạch phân bổ thực tế'));
+  expect(await screen.findByRole('button', { name: /đẩy tồn lên 3 kênh/ })).toBeDisabled();
+  expect(screen.getByRole('checkbox', { name: /Lazada production/ })).toBeVisible();
+  expect(screen.queryByText(/Tiki/)).toBeNull();
+});

@@ -667,7 +667,7 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 	}
 	plan.Status = "projected"
 	if request.ScenarioReview != nil {
-		if request.previewSource() != "ai_seller" || len(plan.Items) != len(request.ReviewedAfter) || len(request.ReviewedBefore) != len(plan.Items) || len(plan.Items) != 4 || request.Adjustment != nil || request.DesiredPOSMode != nil {
+		if request.previewSource() != "ai_seller" || len(plan.Items) != len(request.ReviewedAfter) || len(request.ReviewedBefore) != len(plan.Items) || len(plan.Items) < 2 || len(plan.Items) > 4 || request.Adjustment != nil || request.DesiredPOSMode != nil {
 			return AllocationPlanPreview{}, ErrValidation
 		}
 		for _, l := range listings {

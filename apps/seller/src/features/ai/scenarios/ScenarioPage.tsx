@@ -92,10 +92,11 @@ export function ScenarioPage() {
             <strong className="min-w-0 flex-auto [overflow-wrap:anywhere]">{v.product_name} · {v.sku}</strong>
             <span>Tồn online <strong>{v.budget} chiếc</strong>{!v.virtual && (v.mode === 'shared' ? ' · Tồn chung' : ' · Chia riêng')}</span>
             <span className="text-graphite">Giữ online {v.held} · Tại quầy {v.pos}</span>
+            {v.product_id && <a className="font-semibold underline" href={`/products/${v.product_id}?allocation=1&sku=${encodeURIComponent(v.sku)}`}>Chừa hàng cho POS</a>}
           </div>
           {v.blocked ? <p className="mt-3 text-error" role="alert">{v.blocked}</p> : <>
             {v.virtual && <p className="mt-3 rounded-control bg-badge-blocked-bg p-3 text-badge-blocked-text">SKU chưa có kênh tham gia phân bổ. Bốn kênh dưới đây chỉ dùng để mô phỏng với tồn online hiện tại.</p>}
-            {!v.virtual && !v.execution_enabled && v.channels.length > 1 && <p className="mt-3 text-graphite">SKU này chỉ hỗ trợ mô phỏng. Chỉ SKU được cấp quyền và xác minh đủ 4 kênh mới có thể đẩy tồn từ PA3.</p>}
+            {!v.virtual && !v.execution_enabled && v.channels.length > 1 && <p className="mt-3 text-graphite">SKU này chỉ hỗ trợ mô phỏng. Chỉ SKU được cấp quyền và xác minh đầy đủ các kênh tham gia (2–4 kênh) mới có thể đẩy tồn từ PA3.</p>}
             {v.channels.length === 1 && <p className="mt-3 text-graphite">Chỉ thử dự báo. Cần ít nhất 2 kênh để so sánh tồn chung và chia riêng.</p>}
             {!v.budget && <p className="mt-3 text-graphite">Chưa có tồn online để chia. Bạn vẫn có thể thử dự báo.</p>}
           </>}

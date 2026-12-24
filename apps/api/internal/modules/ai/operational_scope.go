@@ -127,27 +127,3 @@ func (idx operationalScope) currentForecasts(rows []dbgen.ListSKUForecastsRow, o
 	}
 	return out[min(offset, len(out)):min(offset+limit, len(out))]
 }
-
-func (idx operationalScope) currentModes(rows []dbgen.ListSKUModeDecisionsRow, offset, limit int) []dbgen.ListSKUModeDecisionsRow {
-	out := []dbgen.ListSKUModeDecisionsRow{}
-	seen := map[string]bool{}
-	for _, r := range rows {
-		if idx[r.VariantID].matches(r.ListingIds, r.ChannelCodes, r.PeriodStart.Time) {
-			seen[r.VariantID] = true
-			out = append(out, r)
-		}
-	}
-	for _, id := range idx.ids(true, false) {
-		if seen[id] {
-			continue
-		}
-		v := idx[id]
-		r := v.row
-		reason := v.reason
-		if reason == "" {
-			reason = SKUBlockScopeChange
-		}
-		out = append(out, dbgen.ListSKUModeDecisionsRow{VariantID: id, SKU: r.SKU, ProductName: r.ProductName, Size: r.Size, Color: r.Color, Reason: reason, CurrentMode: r.StockMode, RecommendedMode: r.StockMode})
-	}
-	return out[min(offset, len(out)):min(offset+limit, len(out))]
-}

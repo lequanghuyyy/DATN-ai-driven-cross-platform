@@ -220,7 +220,7 @@ type coreCatalogMetadata struct {
 	HeightMM         int64             `json:"height_mm"`
 }
 
-func (r *Repository) corePublicationProduct(ctx context.Context, productID string) (corePublicationProduct, error) {
+func (r *Repository) corePublicationProduct(ctx context.Context, productID, channelID string) (corePublicationProduct, error) {
 	var product corePublicationProduct
 	var metadata []byte
 	err := r.pool.QueryRow(ctx, `SELECT name,COALESCE(description,''),status,is_active,currency,shopify_sync_version,catalog_metadata
@@ -244,7 +244,7 @@ func (r *Repository) corePublicationProduct(ctx context.Context, productID strin
 	if product.Attributes == nil {
 		product.Attributes = map[string]string{}
 	}
-	rows, err := r.pool.Query(ctx, `SELECT id::text,sku,color,size,is_active,price_minor,COALESCE(package_metadata->>'length_cm',''),COALESCE(package_metadata->>'width_cm',''),COALESCE(package_metadata->>'height_cm',''),COALESCE(package_metadata->>'weight_kg','') FROM product_variants WHERE product_id=$1::uuid ORDER BY sku,id`, productID)
+	rows, err := r.pool.Query(ctx, `SELECT id::text,sku,color,size,is_active,price_minor,COALESCE(package_metadata->>'length_cm',''),COALESCE(package_metadata->>'width_cm',''),COALESCE(package_metadata->>'height_cm',''),COALESCE(package_metadata->>'weight_kg','') FROM product_variants WHERE product_id=$1::uuid AND publication_selected($2,product_id,id) ORDER BY sku,id`, productID, channelID)
 	if err != nil {
 		return product, err
 	}
@@ -515,7 +515,7 @@ func (r *Repository) PreflightProduct(ctx context.Context, channelID, productID 
 	if err != nil {
 		return ProductPreflight{}, err
 	}
-	core, err := r.corePublicationProduct(ctx, productID)
+	core, err := r.corePublicationProduct(ctx, productID, channelID)
 	if err != nil {
 		return ProductPreflight{}, err
 	}
@@ -532,7 +532,7 @@ func (r *Repository) PreflightProduct(ctx context.Context, channelID, productID 
 	if err != nil {
 		return ProductPreflight{}, err
 	}
-	issue, err := hmcatalog.CheckWithPackages(ctx, r.pool, productID, validatedPackages(core, persisted))
+	issue, err := hmcatalog.CheckChannel(ctx, r.pool, productID, channelID, validatedPackages(core, persisted))
 	if err != nil {
 		return ProductPreflight{}, err
 	}

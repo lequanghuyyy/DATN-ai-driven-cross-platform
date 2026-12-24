@@ -73,7 +73,7 @@ func (s *Service) tikiPreflight(ctx context.Context, q queryer, productID string
 		COALESCE(v.color,''),COALESCE(v.size,'')
 		FROM product_variants v JOIN products p ON p.id=v.product_id
 		LEFT JOIN channel_variant_prices cp ON cp.channel_id=$2::uuid AND cp.variant_id=v.id
-		WHERE v.product_id=$1::uuid AND v.is_active ORDER BY v.sku,v.id`, productID, input.ChannelID)
+		WHERE v.product_id=$1::uuid AND v.is_active AND publication_selected($2,v.product_id,v.id) ORDER BY v.sku,v.id`, productID, input.ChannelID)
 	if err != nil {
 		return Preview{}, err
 	}
@@ -92,8 +92,10 @@ func (s *Service) tikiPreflight(ctx context.Context, q queryer, productID string
 	}
 	rows.Close()
 	mediaRows, err := q.Query(ctx, `SELECT m.id::text,m.sha256,m.mime_type,m.image_data,COALESCE(m.color_code,''),COALESCE(m.variant_id::text,'') FROM product_media m
-		WHERE m.product_id=$1::uuid AND (m.variant_id IS NULL OR m.variant_id IN (SELECT id FROM product_variants WHERE product_id=$1::uuid AND is_active))
-		ORDER BY (m.variant_id IS NULL AND m.color_code IS NULL) DESC,m.is_primary DESC,m.position,m.id LIMIT 12`, productID)
+		WHERE m.product_id=$1::uuid AND (m.variant_id IS NULL OR m.variant_id IN (SELECT id FROM product_variants WHERE product_id=$1::uuid AND is_active AND publication_selected($2,product_id,id)))
+        AND (m.color_code IS NULL OR EXISTS (SELECT FROM product_variants v WHERE v.product_id=m.product_id
+            AND v.color=m.color_code AND publication_selected($2,m.product_id,v.id)))
+		ORDER BY (m.variant_id IS NULL AND m.color_code IS NULL) DESC,m.is_primary DESC,m.position,m.id LIMIT 12`, productID, input.ChannelID)
 	if err != nil {
 		return Preview{}, err
 	}
@@ -155,7 +157,7 @@ func (s *Service) tikiPreflight(ctx context.Context, q queryer, productID string
 		var eligible bool
 		if err := q.QueryRow(ctx, `SELECT count(*)=$3 AND count(*)>0 AND bool_and(l.external_verified_at IS NOT NULL AND l.allocation_state='excluded' AND m.scope_generation=t.generation AND m.scope_verified_at IS NOT NULL AND m.stock_baseline=0 AND m.active IS NOT NULL)
 		 FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id JOIN tiki_listing_metadata m ON m.listing_id=l.id JOIN tiki_connections t ON t.channel_id=l.channel_id
-		 WHERE l.channel_id=$1::uuid AND v.product_id=$2::uuid AND v.is_active`, input.ChannelID, productID, len(core.Variants)).Scan(&eligible); err != nil {
+		 WHERE l.channel_id=$1::uuid AND v.product_id=$2::uuid AND v.is_active AND publication_selected($1,v.product_id,v.id)`, input.ChannelID, productID, len(core.Variants)).Scan(&eligible); err != nil {
 			return Preview{}, err
 		}
 		if !eligible {
@@ -182,7 +184,7 @@ func (s *Service) enqueueTiki(ctx context.Context, tx pgx.Tx, id, product string
 	}
 	payload := tiki.DeliveryPayload{Operation: string(input.Operation), Spec: tiki.WithOctoflowDefaults(spec), Core: *preview.TikiProduct, ProductVersion: input.ExpectedProductVersion, RetryOfRequestID: input.RetryRequestID}
 	if input.Operation == OperationPublish || input.Operation == OperationUnpublish {
-		rows, err := tx.Query(ctx, `SELECT v.sku,l.external_product_id,m.tiki_sku,m.warehouse_id FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id JOIN tiki_listing_metadata m ON m.listing_id=l.id WHERE l.channel_id=$1::uuid AND v.product_id=$2::uuid AND v.is_active ORDER BY v.sku,v.id`, input.ChannelID, product)
+		rows, err := tx.Query(ctx, `SELECT v.sku,l.external_product_id,m.tiki_sku,m.warehouse_id FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id JOIN tiki_listing_metadata m ON m.listing_id=l.id WHERE l.channel_id=$1::uuid AND v.product_id=$2::uuid AND v.is_active AND publication_selected($1,v.product_id,v.id) ORDER BY v.sku,v.id`, input.ChannelID, product)
 		if err != nil {
 			return err
 		}

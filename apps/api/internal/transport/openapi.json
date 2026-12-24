@@ -5460,6 +5460,27 @@
         }
       }
     },
+    "/api/v1/products/{productId}/publication-settings": {
+      "post": {
+        "operationId": "savePublicationSettings",
+        "summary": "Save channel SKU selection and POS reservations before first publication",
+        "description": "Requires an administrator. Does not submit a publication or change physical stock.",
+        "parameters": [
+          { "$ref": "#/components/parameters/CSRFToken" },
+          { "name": "productId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PublicationSettings" } } } },
+        "responses": {
+          "204": { "description": "Saved" },
+          "400": { "$ref": "#/components/responses/WriteValidation" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/WriteNotFound" },
+          "409": { "$ref": "#/components/responses/WriteConflict" },
+          "503": { "$ref": "#/components/responses/WriteUnavailable" }
+        }
+      }
+    },
     "/api/v1/products/{productId}/publication-workflows/preview": {
       "post": {
         "operationId": "previewProductPublicationWorkflow",
@@ -6385,7 +6406,7 @@
     },
     "/api/v1/ai/scenarios/plan": {
       "post": {
-        "summary": "Recompute a PA3 scenario and read four channel stocks before explicit approval",
+        "summary": "Recompute a PA3 scenario and read stock on all participating channels (2–4) before explicit approval",
         "operationId": "planAiScenario",
         "tags": [
           "ai"
@@ -18285,6 +18306,24 @@
         },
         "additionalProperties": false
       },
+      "PublicationSettings": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["expected_product_version", "variant_ids", "channel_ids", "reservations"],
+        "properties": {
+          "expected_product_version": {"type":"integer","minimum":1},
+          "variant_ids": {"type":"array","minItems":1,"maxItems":100,"uniqueItems":true,"items":{"type":"string","format":"uuid"}},
+          "channel_ids": {"type":"array","maxItems":3,"uniqueItems":true,"items":{"type":"string","format":"uuid"}},
+          "reservations": {"type":"array","maxItems":100,"items":{
+            "type":"object","required":["variant_id","pos_revision","quantity"],
+            "properties":{
+              "variant_id":{"type":"string","format":"uuid"},
+              "pos_revision":{"type":"integer","minimum":1},
+              "quantity":{"type":"integer","minimum":0}
+            }
+          }}
+        }
+      },
       "PublicationWorkflowPreviewRequest": {
         "type": "object",
         "required": ["expected_product_version", "variant_ids", "channels"],
@@ -18922,6 +18961,10 @@
         "properties": {
           "default_shared": {"type": "boolean"},
           "publication_shared": {"type": "boolean"},
+          "pos_revision": {"type":"integer"},
+          "pos_remaining": {"type":"integer"},
+          "can_reserve_before_publish": {"type":"boolean"},
+          "excluded_channels": {"type":"array","items":{"type":"string","format":"uuid"}},
           "available_online": {"type": "integer", "format": "int64", "minimum": 0},
           "id": {
             "type": "string",
@@ -24117,10 +24160,7 @@
           "channels"
         ],
         "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
+          "id": { "type":"string", "description":"Decision UUID or empty for a catalogue row without actionable advice." },
           "variant_id": {
             "type": "string",
             "format": "uuid"
@@ -24137,6 +24177,9 @@
           "size": {
             "type": "string"
           },
+          "product_id": { "type": "string", "format": "uuid" },
+          "master_sku": { "type": "string" },
+          "pos_reserved": { "type": "integer", "minimum": 0 },
           "current_mode": {
             "type": "string",
             "enum": [
@@ -24188,10 +24231,7 @@
             "type": "string",
             "description": "allocation_changed, plan_blocked, change_running, timeout or apply_failed."
           },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time"
-          },
+          "updated_at": { "type":"string", "description":"Update timestamp or empty when no decision exists." },
           "stock": {
             "type": "integer",
             "format": "int64",
@@ -24387,6 +24427,19 @@
               "$ref": "#/components/schemas/AIStockModeItem"
             }
           },
+          "products_without_variants": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["product_id", "product_name", "master_sku"],
+              "properties": {
+                "product_id": { "type": "string", "format": "uuid" },
+                "product_name": { "type": "string" },
+                "master_sku": { "type": "string" }
+              }
+            }
+          },
           "advisory": {
             "type": "string"
           }
@@ -24510,6 +24563,7 @@
         ],
         "properties": {
           "execution_enabled": { "type": "boolean" },
+            "product_id": {"type":"string","format":"uuid"},
           "restorable": { "type": "boolean" },
           "variant_id": {
             "type": "string",

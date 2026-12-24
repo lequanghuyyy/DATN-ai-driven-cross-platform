@@ -86,7 +86,7 @@ func FinishVerification(ctx context.Context, tx pgx.Tx) error {
 	tag, err := tx.Exec(ctx, `INSERT INTO onboarding_native_listings(listing_id,job_id,variant_id,external_sku,external_product_id,external_variant_id)
  SELECT l.id,$3::uuid,v.id,l.external_sku,l.external_product_id,l.external_variant_id
  FROM product_variants v JOIN channel_listings l ON l.variant_id=v.id
- WHERE v.product_id=$2::uuid AND l.channel_id=$1::uuid AND l.external_sku=v.sku AND l.external_verified_at IS NOT NULL
+ WHERE v.product_id=$2::uuid AND l.channel_id=$1::uuid AND publication_selected($1,v.product_id,v.id) AND l.external_sku=v.sku AND l.external_verified_at IS NOT NULL
  AND NOT l.listed AND l.allocation_state='excluded' AND l.target_quantity IS NULL
  AND l.external_product_id<>'' AND l.external_variant_id<>''`, t.ChannelID, t.ProductID, b.draft)
 	if err != nil {
@@ -98,7 +98,7 @@ func FinishVerification(ctx context.Context, tx pgx.Tx) error {
 	tag, err = tx.Exec(ctx, `UPDATE onboarding_native_draft_jobs SET verified_at=clock_timestamp()
  WHERE job_id=$1::uuid AND verified_at IS NULL AND generation=onboarding_current_generation(channel_id)
  AND account_key=onboarding_current_account(channel_id)
- AND $2::bigint=(SELECT count(*) FROM product_variants WHERE product_id=$3::uuid)`, b.draft, tag.RowsAffected(), t.ProductID)
+ AND $2::bigint=(SELECT count(*) FROM product_variants WHERE product_id=$3::uuid AND publication_selected($4,product_id,id))`, b.draft, tag.RowsAffected(), t.ProductID, t.ChannelID)
 	if err != nil {
 		return err
 	}

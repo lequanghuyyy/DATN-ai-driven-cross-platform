@@ -78,6 +78,7 @@ export function StockModeReview({ review, checking, cancel, submit }: {
               {isResplit(item) ? 'Giữ chế độ chia riêng, chia lại phần từng kênh' : `${modeLabel[item.current_mode]} → ${modeLabel[item.recommended_mode]}`}
             </p>
             {item.catch_up ? <p className="text-body-sm">Tính muộn, chỉ áp dụng khi bạn duyệt.</p> : null}
+            <p className="mb-2 text-caption text-graphite">Phân bổ {fmt0(item.stock)} online · Chừa {fmt0(item.pos_reserved ?? 0)} cho POS</p>
             <ChannelPreview item={item} />
           </li>
         ))}

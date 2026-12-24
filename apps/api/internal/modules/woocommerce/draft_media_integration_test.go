@@ -38,3 +38,19 @@ func TestWooDraftImageFailurePreservesIdentity(t *testing.T) {
 		}
 	}
 }
+
+func TestWooPublishSelectedVariants(t *testing.T) {
+	p := testdb.New(t).Pool
+	shop := testfixtures.ID(t, p, `INSERT INTO shops(name) VALUES('Fixture') RETURNING id::text`)
+	actor := testfixtures.ID(t, p, `INSERT INTO users(email,password_hash,role) VALUES('woo@example.invalid',repeat('x',32),'ADMIN') RETURNING id::text`)
+	ch := testfixtures.ID(t, p, `INSERT INTO channels(shop_id,code,name,type,environment,status) VALUES($1,'woocommerce','Woo','website','development','connected') RETURNING id::text`, shop)
+	prod := testfixtures.ID(t, p, `INSERT INTO products(name,description,status,currency,brand,category) VALUES('Test','Fixture','active','VND','Test','Apparel') RETURNING id::text`)
+	testfixtures.SQL(t, p, `INSERT INTO product_variants(product_id,sku,color,size,price_minor) VALUES($1,'SKU-A','WHITE','M',0),($1,'SKU-B','BLACK','L',550000)`, prod)
+	testfixtures.SQL(t, p, `INSERT INTO publication_variant_selections(product_id,channel_id,variant_ids,actor_user_id)
+        SELECT product_id,$2,ARRAY[id],$3 FROM product_variants WHERE product_id=$1 AND sku='SKU-B'`, prod, ch, actor)
+	worker := WooProductSyncWorker{Pool: p}
+	core, err := worker.loadProduct(t.Context(), ch, prod)
+	if err != nil || len(core.Variants) != 1 || core.Variants[0].SKU != "SKU-B" {
+		t.Fatal(core, err)
+	}
+}

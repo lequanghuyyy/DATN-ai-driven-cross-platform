@@ -53,7 +53,7 @@ export function TikiPublicationPanel({ productId, productVersion, channelId, can
       </div>
     </div>
     <div className="grid gap-3 rounded-control border border-outline-variant p-3">
-      {showStockPreview && state.channel?.can_publish && <PublicationStockPreview productId={productId} />}
+      {showStockPreview && state.channel?.can_publish && <PublicationStockPreview productId={productId} channelId={channelId} />}
       {blockedReason ? <p role="status" className="text-sm text-graphite">{blockedReason}</p> : null}
       <label className="flex items-start gap-2 text-sm text-on-surface"><input type="checkbox" checked={confirmed} disabled={disabled} onChange={(event) => setConfirmed(event.target.checked)} className="mt-1" /><span>{state.retryRequestId ? 'Tôi xác nhận nội dung, quyền sử dụng ảnh/chứng từ và gửi lại bản nháp đến Tiki.' : 'Tôi xác nhận nội dung, quyền sử dụng ảnh/chứng từ và thao tác gửi đến Tiki.'}</span></label>
       <div className="flex flex-wrap gap-2">

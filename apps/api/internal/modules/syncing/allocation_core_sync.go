@@ -386,8 +386,8 @@ const coreAllocationEligibility = `NOT EXISTS (SELECT 1 FROM onboarding_cutover_
 			  AND l.allocation_state IN ('participating','joining','leaving'))
 	  AND NOT EXISTS (
 			SELECT 1 FROM channel_publication_workflows workflow
-			JOIN product_variants selected ON selected.product_id=workflow.product_id
-			WHERE selected.id=b.variant_id
+			JOIN channel_publication_workflow_variants selected ON selected.workflow_id=workflow.id
+			WHERE selected.variant_id=b.variant_id
 			  AND workflow.state IN ('queued','preparing','publishing','allocating'))
 	  AND NOT EXISTS (
 			SELECT 1 FROM allocation_plans x

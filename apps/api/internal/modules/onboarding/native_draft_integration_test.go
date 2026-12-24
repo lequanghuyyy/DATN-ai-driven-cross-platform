@@ -14,6 +14,12 @@ import (
 )
 
 func TestNativeDraftWholeProduct(t *testing.T) {
+	for _, scoped := range []bool{false, true} {
+		t.Run(map[bool]string{false: "all", true: "selected"}[scoped], func(t *testing.T) { checkNativeDraftScope(t, scoped) })
+	}
+}
+
+func checkNativeDraftScope(t *testing.T, scoped bool) {
 	f := newSessionFixture(t)
 	db := f.db.Pool
 	ctx := auth.WithPrincipal(context.Background(), auth.Principal{User: auth.User{ID: f.admin, Role: auth.RoleAdmin}})
@@ -22,6 +28,10 @@ func TestNativeDraftWholeProduct(t *testing.T) {
 	mustSessionSQL(t, db, `INSERT INTO products(id,name) VALUES($1,'Native draft')`, product)
 	mustSessionSQL(t, db, `INSERT INTO product_variants(product_id,sku,color,size,price_minor)
  VALUES($1,'HM-634426-WHITE','WHITE','FREE',200000),($1,'HM-634426-DARK-GREEN','DARK-GREEN','FREE',200000)`, product)
+	if scoped {
+		mustSessionSQL(t, db, `INSERT INTO publication_variant_selections(product_id,channel_id,variant_ids,actor_user_id)
+         SELECT product_id,$2,ARRAY[id],$3 FROM product_variants WHERE product_id=$1 AND color='WHITE'`, product, f.woo, f.admin)
+	}
 	service := woocommerce.NewWooProductLifecycle(config.WooCommerceConfig{Enabled: true, ProductWriteEnabled: true, BaseURL: "http://fixture.invalid", AppEnvironment: "test"}, db)
 	state, err := service.State(ctx, product)
 	if err != nil || state.WriteBlocked || !state.ChannelConnected {
@@ -75,10 +85,10 @@ func TestNativeDraftWholeProduct(t *testing.T) {
 		}
 		return tx.Commit(ctx)
 	}
-	if err = verify(true); !writegate.IsBlocked(err) {
+	if err = verify(!scoped); !writegate.IsBlocked(err) {
 		t.Fatalf("partial: %v", err)
 	}
-	if err = verify(false); err != nil {
+	if err = verify(scoped); err != nil {
 		t.Fatal(err)
 	}
 	if err = writegate.CheckContext(ordinary); err != nil {

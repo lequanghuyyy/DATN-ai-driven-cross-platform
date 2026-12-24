@@ -13,16 +13,23 @@ type queryer interface {
 }
 type Issue struct{ Code, Message, Field, VariantID string }
 
-// Check the entire product because native catalogue writes can replace sibling
-// variants, including those not selected in a workflow. Return the first action
-// the seller can take, with the offending SKU. No network I/O.
+// Check validates the whole product for an unscoped catalogue read.
 func Check(ctx context.Context, q queryer, productID string) (Issue, error) {
-	return CheckWithPackages(ctx, q, productID, []string{})
+	return check(ctx, q, productID, "", nil, nil)
 }
 
-// CheckWithPackages accepts only variant IDs whose channel package was validated
-// against the current catalog version. All other H&M checks still apply.
-func CheckWithPackages(ctx context.Context, q queryer, productID string, variantIDs []string) (Issue, error) {
+// CheckSelection runs before the proposed channel selection has been saved.
+func CheckSelection(ctx context.Context, q queryer, productID string, selected []string) (Issue, error) {
+	return check(ctx, q, productID, "", selected, nil)
+}
+
+// CheckChannel validates the SKUs that the adapter will send. A package
+// override is accepted only for IDs validated against the current catalogue.
+func CheckChannel(ctx context.Context, q queryer, productID, channelID string, packages []string) (Issue, error) {
+	return check(ctx, q, productID, channelID, nil, packages)
+}
+
+func check(ctx context.Context, q queryer, productID, channelID string, selected, packages []string) (Issue, error) {
 	var issue Issue
 	var sku string
 	err := q.QueryRow(ctx, `WITH reviewed AS (
@@ -39,8 +46,12 @@ func CheckWithPackages(ctx context.Context, q queryer, productID string, variant
           AND COALESCE(p.catalog_metadata->>'height_mm','') ~ '^[1-9][0-9]*$') THEN 'HM_PACKAGE'
         END issue
         FROM hm_catalog_items h JOIN products p ON p.id=h.product_id JOIN product_variants v ON v.id=h.variant_id
-        WHERE h.product_id=$1::uuid OR v.product_id=$1::uuid
-    ) SELECT variant_id::text,sku,issue FROM reviewed WHERE issue IS NOT NULL ORDER BY sku LIMIT 1`, productID, variantIDs).Scan(&issue.VariantID, &sku, &issue.Code)
+        WHERE (h.product_id=$1::uuid OR v.product_id=$1::uuid)
+          AND (v.product_id<>h.product_id OR (
+            ($3::uuid[] IS NULL OR v.id=ANY($3))
+            AND publication_selected(NULLIF($4::text,'')::uuid,v.product_id,v.id)
+          ))
+    ) SELECT variant_id::text,sku,issue FROM reviewed WHERE issue IS NOT NULL ORDER BY sku LIMIT 1`, productID, packages, selected, channelID).Scan(&issue.VariantID, &sku, &issue.Code)
 	if err == pgx.ErrNoRows {
 		return Issue{}, nil
 	}

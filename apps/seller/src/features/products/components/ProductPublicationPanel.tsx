@@ -652,7 +652,7 @@ export function ProductPublicationPanel({ productId, productVersion, canWrite, o
         })}
       </div>
       <Modal open={Boolean(confirmation)} onClose={() => { if (!busyChannel) setConfirmation(null); }} title={confirmation ? confirmationTitle(confirmation) : 'Xác nhận thao tác'} description={confirmation?.kind === 'retry' ? 'Yêu cầu sẽ được gửi lại qua connector hiện có và kết quả sẽ được đọc lại trước khi xác nhận.' : undefined} footer={<><Button variant="ghost" disabled={Boolean(busyChannel)} onClick={() => setConfirmation(null)}>Quay lại</Button><Button loading={Boolean(busyChannel)} variant={confirmation?.kind === 'action' && confirmation.operation === 'unpublish' ? 'danger' : 'primary'} onClick={() => void confirmPendingAction()}>Xác nhận</Button></>}>
-        {confirmation?.kind === 'action' && confirmation.operation === 'publish' && <PublicationStockPreview productId={productId} />}
+        {confirmation?.kind === 'action' && confirmation.operation === 'publish' && <PublicationStockPreview productId={productId} channelId={confirmation.channel.channel_id} />}
         <p className="text-sm leading-6 text-graphite">{confirmation?.kind === 'retry' ? 'Gửi lại yêu cầu tạo bản nháp lỗi. OctoFlow sẽ không đánh dấu hoàn tất cho tới khi đọc lại được trạng thái từ kênh.' : confirmation ? confirmationMessage(confirmation.operation) : ''}</p>
       </Modal>
     </section>

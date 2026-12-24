@@ -94,6 +94,7 @@ export function PublicationStockNotice({ variants }: { variants: ProductApiVaria
               </svg>
               {row.publicationShared ? 'Tồn chung' : 'Giữ chính sách hiện tại'}
             </span>
+            {!!row.posRemaining && <span className="text-xs text-secondary">Dành cho POS {row.posRemaining}</span>}
             {row.defaultShared && <span className="rounded bg-surface-container-low px-1.5 py-0.5 text-xs text-secondary">Mặc định lần đầu</span>}
           </div>
           <div className="col-start-2 row-span-2 row-start-1 min-w-0 text-right @min-[38rem]:col-start-3 @min-[38rem]:row-span-1">
@@ -129,7 +130,7 @@ export function PublicationStockNotice({ variants }: { variants: ProductApiVaria
 
 // Single-channel actions can open from the channel drawer without a product page.
 // Read the latest stock when the user reaches confirmation, not when the drawer opens.
-export function PublicationStockPreview({ productId }: { productId: string }) {
+export function PublicationStockPreview({ productId, channelId }: { productId: string; channelId?: string }) {
   const [snapshot, setSnapshot] = useState<{ id: string; variants?: ProductApiVariant[] }>();
   useEffect(() => {
     const controller = new AbortController();
@@ -142,5 +143,5 @@ export function PublicationStockPreview({ productId }: { productId: string }) {
   }, [productId]);
   if (snapshot?.id !== productId) return <p role="status">Đang kiểm tra tồn dự kiến…</p>;
   if (!snapshot.variants) return <p role="alert">Chưa tải được tồn dự kiến. Hãy mở lại xác nhận để kiểm tra số lượng.</p>;
-  return <PublicationStockNotice key={productId} variants={snapshot.variants} />;
+  return <PublicationStockNotice key={productId} variants={snapshot.variants.filter(v => !channelId || !v.excludedChannels?.includes(channelId))} />;
 }

@@ -27,6 +27,7 @@ type scenarioLink struct {
 }
 
 type scenarioVariant struct {
+	ProductID        string `json:"product_id,omitempty"`
 	verified         bool
 	Restorable       bool           `json:"restorable,omitempty"`
 	ExecutionEnabled bool           `json:"execution_enabled,omitempty"`
@@ -61,7 +62,7 @@ func (s scenarioSnapshot) lookup(id, version string) *scenarioVariant {
 }
 
 func checkedVariant(stock dbgen.ScenarioStocksRow, rows []dbgen.ScenarioLinksRow) scenarioVariant {
-	v := scenarioVariant{ID: stock.VariantID, SKU: stock.SKU, ProductName: stock.ProductName, Color: stock.Color, Size: stock.Size,
+	v := scenarioVariant{ID: stock.VariantID, ProductID: stock.ProductID, SKU: stock.SKU, ProductName: stock.ProductName, Color: stock.Color, Size: stock.Size,
 		Mode: stock.StockMode, Budget: stock.Budget, Held: stock.HeldOnline, POS: stock.PosRemaining, Channels: []scenarioLink{}}
 	v.Restorable = stock.Restorable
 	v.verified = stock.Published && len(rows) > 0 && stock.VerifiedLinks == int64(len(rows))

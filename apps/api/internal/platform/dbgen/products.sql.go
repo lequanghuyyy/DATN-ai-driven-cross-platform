@@ -587,34 +587,44 @@ SELECT v.id::text AS id, v.sku, v.color, v.color_description, v.size, v.package_
           - COALESCE(b.safety_buffer, 0)::bigint)::bigint AS available_to_sell,
        COALESCE(ps.default_shared,false)::boolean AS default_shared,
        COALESCE(ps.stock_mode='shared' OR ps.default_shared,false)::boolean AS publication_shared,
-       COALESCE(ps.available_online,0)::bigint AS available_online
+       COALESCE(ps.available_online,0)::bigint AS available_online,
+       COALESCE(ps.pos_revision,0)::bigint AS pos_revision,
+       COALESCE(pa.remaining_quota,0)::bigint AS pos_remaining,
+       COALESCE(can_reserve_before_publication(v.id) AND pa.transition_state='stable',false)::boolean AS can_reserve_before_publish,
+       ARRAY(SELECT s.channel_id::text FROM publication_variant_selections s
+             WHERE s.product_id=v.product_id AND NOT (v.id=ANY(s.variant_ids)) ORDER BY s.channel_id)::text[] AS excluded_channels
 FROM product_variants v
 JOIN products p ON p.id = v.product_id
 LEFT JOIN inventory_balances b ON b.variant_id = v.id
 LEFT JOIN variant_publication_stock ps ON ps.variant_id = v.id
+LEFT JOIN variant_pos_allocations pa ON pa.variant_id=v.id
 WHERE v.product_id = $1::text::uuid
 ORDER BY v.sku, v.id
 `
 
 type ListProductVariantsRow struct {
-	ID                string      `json:"id"`
-	SKU               string      `json:"sku"`
-	Color             string      `json:"color"`
-	ColorDescription  string      `json:"color_description"`
-	Size              string      `json:"size"`
-	PackageMetadata   []byte      `json:"package_metadata"`
-	PriceMinor        pgtype.Int8 `json:"price_minor"`
-	Barcode           pgtype.Text `json:"barcode"`
-	VariantIsActive   bool        `json:"variant_is_active"`
-	IsActive          bool        `json:"is_active"`
-	HasBalance        bool        `json:"has_balance"`
-	OnHand            int64       `json:"on_hand"`
-	Reserved          int64       `json:"reserved"`
-	SafetyBuffer      int64       `json:"safety_buffer"`
-	AvailableToSell   int64       `json:"available_to_sell"`
-	DefaultShared     bool        `json:"default_shared"`
-	PublicationShared bool        `json:"publication_shared"`
-	AvailableOnline   int64       `json:"available_online"`
+	ID                      string      `json:"id"`
+	SKU                     string      `json:"sku"`
+	Color                   string      `json:"color"`
+	ColorDescription        string      `json:"color_description"`
+	Size                    string      `json:"size"`
+	PackageMetadata         []byte      `json:"package_metadata"`
+	PriceMinor              pgtype.Int8 `json:"price_minor"`
+	Barcode                 pgtype.Text `json:"barcode"`
+	VariantIsActive         bool        `json:"variant_is_active"`
+	IsActive                bool        `json:"is_active"`
+	HasBalance              bool        `json:"has_balance"`
+	OnHand                  int64       `json:"on_hand"`
+	Reserved                int64       `json:"reserved"`
+	SafetyBuffer            int64       `json:"safety_buffer"`
+	AvailableToSell         int64       `json:"available_to_sell"`
+	DefaultShared           bool        `json:"default_shared"`
+	PublicationShared       bool        `json:"publication_shared"`
+	AvailableOnline         int64       `json:"available_online"`
+	PosRevision             int64       `json:"pos_revision"`
+	PosRemaining            int64       `json:"pos_remaining"`
+	CanReserveBeforePublish bool        `json:"can_reserve_before_publish"`
+	ExcludedChannels        []string    `json:"excluded_channels"`
 }
 
 func (q *Queries) ListProductVariants(ctx context.Context, productID string) ([]ListProductVariantsRow, error) {
@@ -645,6 +655,10 @@ func (q *Queries) ListProductVariants(ctx context.Context, productID string) ([]
 			&i.DefaultShared,
 			&i.PublicationShared,
 			&i.AvailableOnline,
+			&i.PosRevision,
+			&i.PosRemaining,
+			&i.CanReserveBeforePublish,
+			&i.ExcludedChannels,
 		); err != nil {
 			return nil, err
 		}

@@ -269,7 +269,7 @@ func (h Handler) ListStockModes(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := h.context(r)
 	defer cancel()
-	report, err := h.Service.ListStockModes(ctx, query.Get("date"), limit, offset)
+	report, err := h.Service.listStockModes(ctx, query.Get("date"), limit, offset, true)
 	if err != nil {
 		h.stockModeFail(w, err)
 		return

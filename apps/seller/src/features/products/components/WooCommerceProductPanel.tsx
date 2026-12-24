@@ -114,10 +114,12 @@ export function WooCommerceProductPanel({ product, canWrite, onHistory, wizardMo
   }, [inProgress, latest?.id, refresh]);
 
   const wooPrices = new Map(prices.filter((row) => row.channel_code === 'woocommerce').map((row) => [row.variant_id, row]));
-  const skuReady = product.variants.length > 0 && product.variants.length <= 100 &&
-    product.variants.every((variant) => variant.isActive && variant.sku.trim()) &&
-    new Set(product.variants.map((variant) => variant.sku.trim())).size === product.variants.length;
-  const priceReady = product.variants.every((variant) => {
+  const channelId = prices.find(row => row.channel_code === 'woocommerce')?.channel_id;
+  const variants = product.variants.filter(v => !channelId || !v.excludedChannels?.includes(channelId));
+  const skuReady = variants.length > 0 && variants.length <= 100 &&
+    variants.every((variant) => variant.isActive && variant.sku.trim()) &&
+    new Set(variants.map((variant) => variant.sku.trim())).size === variants.length;
+  const priceReady = variants.every((variant) => {
       const channelPrice = wooPrices.get(variant.id);
       const amount = channelPrice?.override_amount == null ? variant.priceMinor : Number(channelPrice.override_amount);
       return amount !== null && Number.isSafeInteger(amount) && amount > 0 &&
@@ -259,7 +261,7 @@ export function WooCommerceProductPanel({ product, canWrite, onHistory, wizardMo
 
     {error ? <ProductChannelNotice kind="error">{error}</ProductChannelNotice> : null}
     {notice ? <ProductChannelNotice kind="success">{notice}</ProductChannelNotice> : null}
-    {!inProgress && state?.last_error_code ? <ProductChannelNotice kind="error"><div className="flex flex-wrap items-center justify-between gap-3 text-caption"><div className="grid gap-1"><strong>Lần gửi gần nhất chưa hoàn tất.</strong><span>{wooJobError(state.last_error_code, priceReady)}</span>{state.mapping_state === 'conflict' ? <span>Các SKU của sản phẩm: {product.variants.map((variant) => variant.sku).join(', ')}</span> : null}<code className="break-all font-mono">Mã lỗi: {state.last_error_code}</code></div>{!wizardMode ? <Button size="sm" variant="secondary" onClick={onHistory ?? (() => setHistoryOpen(true))}>Xem lần xử lý</Button> : null}</div></ProductChannelNotice> : null}
+    {!inProgress && state?.last_error_code ? <ProductChannelNotice kind="error"><div className="flex flex-wrap items-center justify-between gap-3 text-caption"><div className="grid gap-1"><strong>Lần gửi gần nhất chưa hoàn tất.</strong><span>{wooJobError(state.last_error_code, priceReady)}</span>{state.mapping_state === 'conflict' ? <span>Các SKU của sản phẩm: {variants.map((variant) => variant.sku).join(', ')}</span> : null}<code className="break-all font-mono">Mã lỗi: {state.last_error_code}</code></div>{!wizardMode ? <Button size="sm" variant="secondary" onClick={onHistory ?? (() => setHistoryOpen(true))}>Xem lần xử lý</Button> : null}</div></ProductChannelNotice> : null}
 
     {state ? <>
       <ProductChannelStatusGrid items={[
@@ -307,7 +309,7 @@ export function WooCommerceProductPanel({ product, canWrite, onHistory, wizardMo
       <p className="text-sm leading-6 text-graphite">{pending === 'create_draft' ? canRestoreStatusConflict
         ? 'OctoFlow sẽ xác minh mã liên kết rồi chuyển chính sản phẩm WooCommerce hiện có về bản nháp. Nếu không xác minh được quyền sở hữu, tác vụ sẽ dừng để tránh sửa nhầm sản phẩm.'
         : 'Sản phẩm sẽ được tạo trên WooCommerce ở trạng thái bản nháp. Khách hàng chưa thể mua sản phẩm này.' : pending === 'publish' ? 'OctoFlow sẽ tự chuẩn bị theo dõi tồn kho, xác minh WooCommerce rồi mở bán. Sau đó hệ thống đồng bộ hạn mức tồn từ Core.' : pending === 'unpublish' ? 'OctoFlow sẽ thu hồi hạn mức tồn của từng SKU, xác minh tồn trên WooCommerce về 0 rồi chuyển sản phẩm về bản nháp. Đơn hiện có và tồn kho thực tế được giữ nguyên.' : pending === 'sync' ? 'OctoFlow sẽ gửi lại thông tin và giá từ Core. Trạng thái bán hiện tại được giữ nguyên.' : 'Tác vụ lỗi sẽ được gửi lại và xác minh kết quả.'}</p>
-      {pending === 'publish' && <PublicationStockPreview productId={product.id} />}
+      {pending === 'publish' && <PublicationStockPreview productId={product.id} channelId={channelId} />}
     </Modal>
   </Card>;
 }

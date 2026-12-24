@@ -172,6 +172,9 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 		selections[item.ChannelID] = item
 	}
 	for index, channel := range channels {
+		if err := saveSelection(ctx, tx, productID, channel.ChannelID, input.VariantIDs, principal.ID); err != nil {
+			return Detail{}, err
+		}
 		configJSON, err := json.Marshal(selections[channel.ChannelID])
 		if err != nil {
 			return Detail{}, err
@@ -183,7 +186,7 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 		if _, err := tx.Exec(ctx, `INSERT INTO channel_publication_workflow_channels
 			(workflow_id,channel_id,channel_code,position,configuration,state,
 			 published_at)
-			VALUES($1::uuid,$2::uuid,$3,$4,$5::jsonb,$6,CASE WHEN $6='published' THEN clock_timestamp() END)`,
+			VALUES($1::uuid,$2::uuid,$3,$4,$5::jsonb,$6::varchar,CASE WHEN $6::varchar='published' THEN clock_timestamp() END)`,
 			workflowID, channel.ChannelID, channel.ChannelCode, index+1, string(configJSON), initialState); err != nil {
 			return Detail{}, err
 		}

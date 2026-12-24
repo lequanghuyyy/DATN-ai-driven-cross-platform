@@ -1829,6 +1829,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/products/{productId}/publication-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save channel SKU selection and POS reservations before first publication
+         * @description Requires an administrator. Does not submit a publication or change physical stock.
+         */
+        post: operations["savePublicationSettings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/products/{productId}/publication-workflows/preview": {
         parameters: {
             query?: never;
@@ -2225,7 +2245,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Recompute a PA3 scenario and read four channel stocks before explicit approval */
+        /** Recompute a PA3 scenario and read stock on all participating channels (2–4) before explicit approval */
         post: operations["planAiScenario"];
         delete?: never;
         options?: never;
@@ -5993,6 +6013,17 @@ export interface components {
             ebay_spec?: components["schemas"]["EbayProductSpec"];
             tiki_spec?: components["schemas"]["TikiPublicationSpec"];
         };
+        PublicationSettings: {
+            expected_product_version: number;
+            variant_ids: string[];
+            channel_ids: string[];
+            reservations: {
+                /** Format: uuid */
+                variant_id: string;
+                pos_revision: number;
+                quantity: number;
+            }[];
+        };
         PublicationWorkflowPreviewRequest: {
             /** Format: int64 */
             expected_product_version: number;
@@ -6522,6 +6553,10 @@ export interface components {
         ProductVariant: {
             default_shared?: boolean;
             publication_shared?: boolean;
+            pos_revision?: number;
+            pos_remaining?: number;
+            can_reserve_before_publish?: boolean;
+            excluded_channels?: string[];
             /** Format: int64 */
             available_online?: number;
             /** Format: uuid */
@@ -8537,7 +8572,7 @@ export interface components {
             quota_if_split: number | null;
         };
         AIStockModeItem: {
-            /** Format: uuid */
+            /** @description Decision UUID or empty for a catalogue row without actionable advice. */
             id: string;
             /** Format: uuid */
             variant_id: string;
@@ -8545,6 +8580,10 @@ export interface components {
             product_name: string;
             color: string;
             size: string;
+            /** Format: uuid */
+            product_id?: string;
+            master_sku?: string;
+            pos_reserved?: number;
             /**
              * @description The variant's mode now, not when the advice was computed.
              * @enum {string}
@@ -8568,7 +8607,7 @@ export interface components {
             plan_status?: string;
             /** @description allocation_changed, plan_blocked, change_running, timeout or apply_failed. */
             last_error?: string;
-            /** Format: date-time */
+            /** @description Update timestamp or empty when no decision exists. */
             updated_at: string;
             /**
              * Format: int64
@@ -8647,6 +8686,12 @@ export interface components {
                 applying: number;
             };
             items: components["schemas"]["AIStockModeItem"][];
+            products_without_variants?: {
+                /** Format: uuid */
+                product_id: string;
+                product_name: string;
+                master_sku: string;
+            }[];
             advisory: string;
         };
         AIStockModeSelection: {
@@ -8698,6 +8743,8 @@ export interface components {
         };
         AIScenarioVariant: {
             execution_enabled?: boolean;
+            /** Format: uuid */
+            product_id?: string;
             restorable?: boolean;
             /** Format: uuid */
             variant_id: string;
@@ -16434,6 +16481,39 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            503: components["responses"]["WriteUnavailable"];
+        };
+    };
+    savePublicationSettings: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for unsafe cookie-authenticated requests; ignored for native bearer sessions. */
+                "X-CSRF-Token"?: components["parameters"]["CSRFToken"];
+            };
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicationSettings"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["WriteValidation"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["WriteNotFound"];
+            409: components["responses"]["WriteConflict"];
             503: components["responses"]["WriteUnavailable"];
         };
     };

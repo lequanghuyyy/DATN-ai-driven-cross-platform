@@ -13,7 +13,7 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
 )
 
-func TestScenarioExecutionRequiresFourVerifiedListings(t *testing.T) {
+func TestScenarioExecutionRequiresVerifiedParticipants(t *testing.T) {
 	_, v, _ := scenarioFixture(28)
 	a := &scenarioApproval{skus: []string{v.SKU}}
 	v.verified = true
@@ -23,13 +23,23 @@ func TestScenarioExecutionRequiresFourVerifiedListings(t *testing.T) {
 	if !a.allowed(v) {
 		t.Fatal("valid variant denied")
 	}
+	for _, indexes := range [][]int{{1, 2}, {0, 2, 3}, {0, 1, 2}} {
+		subset := v
+		subset.Channels = nil
+		for _, i := range indexes {
+			subset.Channels = append(subset.Channels, v.Channels[i])
+		}
+		if !a.allowed(subset) {
+			t.Fatal("valid subset denied", indexes)
+		}
+	}
 	for _, edit := range []func(*scenarioVariant){
 		func(x *scenarioVariant) { x.SKU = "unlisted" },
 		func(x *scenarioVariant) { x.verified = false },
 		func(x *scenarioVariant) { x.Virtual = true },
 		func(x *scenarioVariant) { x.Budget = 0 },
 		func(x *scenarioVariant) { x.Blocked = "pending" },
-		func(x *scenarioVariant) { x.Channels = x.Channels[:3] },
+		func(x *scenarioVariant) { x.Channels = x.Channels[:1] },
 		func(x *scenarioVariant) { x.Channels[0].Environment = "production" },
 		func(x *scenarioVariant) { x.Channels[1] = x.Channels[2] },
 	} {
@@ -165,6 +175,48 @@ func TestScenarioReceiptComparesStockWithoutPermittingExecution(t *testing.T) {
 		}
 		if _, err = scenarioAllocation(t.Context(), body, v, s, "admin", nil); !errors.Is(err, syncing.ErrAllocationPlanBlocked) {
 			t.Fatal("simulated stock accepted", restore, err)
+		}
+	}
+}
+
+func TestThreeChannelSplitAndRestoreExcludeFourthAndPOS(t *testing.T) {
+	p, v, s := scenarioFixture(28)
+	v.Channels = append(v.Channels[:1], v.Channels[2:]...)
+	p.Channels = append(p.Channels[:1], p.Channels[2:]...)
+	v.Budget, v.POS, s.env.orderDelay = 4, 3, 3600
+	for i, q := range []int{40, 35, 25} {
+		p.Channels[i].Percent = units(q)
+		v.Channels[i].Quota = v.Budget
+	}
+	model := &scenarioModel{}
+	result, err := runScenario(t.Context(), p, v, s, model)
+	if err != nil || result.Recommendation != StockModeSplit {
+		t.Fatal(err, result.Reason, result.Recommendation)
+	}
+	req, err := scenarioAllocation(t.Context(), scenarioPlanRequest{Input: p, ReviewKey: reviewKey(result)}, v, s, "admin", model)
+	if err != nil || len(req.ListingIDs) != 3 {
+		t.Fatal(err, req)
+	}
+	var sum int64
+	for i, c := range v.Channels {
+		q, ok := req.ReviewedAfter[c.Listing]
+		if !ok || q < 0 {
+			t.Fatal(c)
+		}
+		sum += q
+		v.Channels[i].Quota = q
+	}
+	if sum != v.Budget {
+		t.Fatal("POS included in split", sum)
+	}
+	v.Mode, v.Restorable = StockModeSplit, true
+	restore, err := scenarioAllocation(t.Context(), scenarioPlanRequest{Input: p, Restore: true}, v, s, "admin", nil)
+	if err != nil || len(restore.ListingIDs) != 3 {
+		t.Fatal(err)
+	}
+	for _, c := range v.Channels {
+		if restore.ReviewedAfter[c.Listing] != v.Budget {
+			t.Fatal(restore)
 		}
 	}
 }

@@ -58,11 +58,17 @@ SELECT v.id::text AS id, v.sku, v.color, v.color_description, v.size, v.package_
           - COALESCE(b.safety_buffer, 0)::bigint)::bigint AS available_to_sell,
        COALESCE(ps.default_shared,false)::boolean AS default_shared,
        COALESCE(ps.stock_mode='shared' OR ps.default_shared,false)::boolean AS publication_shared,
-       COALESCE(ps.available_online,0)::bigint AS available_online
+       COALESCE(ps.available_online,0)::bigint AS available_online,
+       COALESCE(ps.pos_revision,0)::bigint AS pos_revision,
+       COALESCE(pa.remaining_quota,0)::bigint AS pos_remaining,
+       COALESCE(can_reserve_before_publication(v.id) AND pa.transition_state='stable',false)::boolean AS can_reserve_before_publish,
+       ARRAY(SELECT s.channel_id::text FROM publication_variant_selections s
+             WHERE s.product_id=v.product_id AND NOT (v.id=ANY(s.variant_ids)) ORDER BY s.channel_id)::text[] AS excluded_channels
 FROM product_variants v
 JOIN products p ON p.id = v.product_id
 LEFT JOIN inventory_balances b ON b.variant_id = v.id
 LEFT JOIN variant_publication_stock ps ON ps.variant_id = v.id
+LEFT JOIN variant_pos_allocations pa ON pa.variant_id=v.id
 WHERE v.product_id = sqlc.arg(product_id)::text::uuid
 ORDER BY v.sku, v.id;
 

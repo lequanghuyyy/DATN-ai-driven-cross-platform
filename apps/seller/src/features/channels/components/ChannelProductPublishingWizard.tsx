@@ -1,3 +1,4 @@
+import { PublicationSettings } from '../../products/components/PublicationSettings';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Channel } from '../../../api/channels';
 import { listChannels } from '../../../api/channels';
@@ -58,7 +59,7 @@ export function ChannelProductPublishingWizard({
   const [workflowMode, setWorkflowMode] = useState(!['lazada', 'tiki'].includes(channel.code));
   const [availableChannels, setAvailableChannels] = useState<Channel[]>([]);
   const [selectedChannelIDs, setSelectedChannelIDs] = useState<string[]>([channel.id]);
-  const [selectedVariantIDs, setSelectedVariantIDs] = useState<string[]>([]);
+  const [settingsDirty, setSettingsDirty] = useState(false);
   const [workflowConfigs, setWorkflowConfigs] = useState<Record<string, WorkflowConfig>>({});
   const [shopifyPublications, setShopifyPublications] = useState<ShopifyPublicationOption[]>([]);
   const [shopifyPublicationsError, setShopifyPublicationsError] = useState('');
@@ -76,7 +77,13 @@ export function ChannelProductPublishingWizard({
   const [loadingList, setLoadingList] = useState(false);
   const [listError, setListError] = useState<unknown>();
   const [selected, setSelected] = useState<ChannelProduct | null>(initialProduct ?? null);
-  const [detail, setDetail] = useState<ProductApiDetail | null>(null);
+  const [catalog, setDetail] = useState<ProductApiDetail | null>(null);
+  const detail = useMemo(() => {
+    if (!catalog) return null;
+    const variants = catalog.variants.filter(v => selectedChannelIDs.every(id => !v.excludedChannels?.includes(id)));
+    return { ...catalog, variants, variantCount: variants.length };
+  }, [catalog, selectedChannelIDs]);
+  const selectedVariantIDs = detail?.variants.filter(v => v.isActive && v.variantIsActive && v.sku.trim()).map(v => v.id) ?? [];
   const [media, setMedia] = useState<ProductMedia[]>([]);
   const [channelPrices, setChannelPrices] = useState<ChannelVariantPrice[]>([]);
   const [imageURL, setImageURL] = useState('');
@@ -120,14 +127,14 @@ export function ChannelProductPublishingWizard({
     if (!open) return;
     setWorkflowMode(!['lazada', 'tiki'].includes(channel.code));
     setSelectedChannelIDs([channel.id]);
-    setSelectedVariantIDs([]);
+    setSettingsDirty(false);
     setWorkflowConfigs({});
     setWorkflowPreview(null);
     setWorkflow(null);
     setWorkflowError('');
     const controller = new AbortController();
     void listChannels({ limit: 100 }, controller.signal).then((result) => {
-      if (!controller.signal.aborted) setAvailableChannels(result.items.filter((item) => ['shopify', 'ebay', 'woocommerce', 'tiki'].includes(item.code)));
+      if (!controller.signal.aborted) setAvailableChannels(result.items.filter((item) => ['shopify', 'ebay', 'woocommerce'].includes(item.code)));
     }).catch(() => { if (!controller.signal.aborted) setAvailableChannels([channel]); });
     return () => controller.abort();
   }, [channel, open]);
@@ -192,7 +199,6 @@ export function ChannelProductPublishingWizard({
         if (controller.signal.aborted) return;
         const nextDetail = toProductApiDetail(raw);
         setDetail(nextDetail);
-        setSelectedVariantIDs(nextDetail.variants.filter((variant) => variant.isActive && variant.variantIsActive && variant.sku.trim()).map((variant) => variant.id));
         setMedia(mediaResult.media);
         setChannelPrices(priceResult?.prices ?? []);
         if (mediaResult.media[0]) {
@@ -229,7 +235,7 @@ export function ChannelProductPublishingWizard({
   const channelOptions = useMemo(() => {
     const values = new Map(availableChannels.map((item) => [item.id, item]));
     values.set(channel.id, channel);
-    return [...values.values()].filter((item) => ['shopify', 'ebay', 'woocommerce', 'tiki'].includes(item.code))
+    return [...values.values()].filter((item) => ['shopify', 'ebay', 'woocommerce'].includes(item.code))
       .sort((a, b) => a.code.localeCompare(b.code));
   }, [availableChannels, channel]);
   const chosenChannels = useMemo(() => selectedChannelIDs.map((id) => channelOptions.find((item) => item.id === id)).filter((item): item is Channel => Boolean(item)), [channelOptions, selectedChannelIDs]);
@@ -482,16 +488,17 @@ export function ChannelProductPublishingWizard({
                   <span className="min-w-0"><strong className="block text-sm text-on-surface">{item.name}</strong><span className={`mt-1 block text-xs ${connected ? 'text-badge-progress-text' : 'text-badge-blocked-text'}`}>{connected ? 'Đã kết nối' : `Cần xác minh kết nối · ${item.status}`}</span></span>
                 </label>;
               })}</div>
-              <div className="grid gap-2"><h4 className="text-sm font-semibold text-on-surface">SKU cần đăng</h4>{detail.variants.filter((variant) => variant.isActive && variant.variantIsActive && variant.sku.trim()).map((variant) => {
-                const checked = selectedVariantIDs.includes(variant.id);
-                return <label key={variant.id} className="flex items-center gap-3 rounded-lg border border-outline-variant bg-pure-white px-3 py-2.5 text-sm">
-                  <input type="checkbox" checked={checked} onChange={() => { setWorkflowPreview(null); setSelectedVariantIDs((current) => checked ? current.filter((id) => id !== variant.id) : [...current, variant.id]); }} className="size-4 accent-octo-ember" />
-                  <span className="min-w-0 flex-1"><strong className="font-mono text-xs text-on-surface">{variant.sku}</strong><span className="ml-2 text-xs text-graphite">{[variant.color || variant.colorDescription, variant.size].filter(Boolean).join(' · ') || 'Mẫu mã mặc định'}</span></span>
-                  <span className="shrink-0 text-xs text-graphite">Core ATS {variant.availableToSell.toLocaleString('vi-VN')}</span>
-                </label>;
-              })}{detail.variants.every((variant) => !(variant.isActive && variant.variantIsActive && variant.sku.trim())) ? <p className="rounded-lg bg-pure-white p-3 text-sm text-badge-blocked-text">Chưa có SKU đang hoạt động kèm mã SKU.</p> : null}</div>
               {selectedChannelIDs.length >= 3 ? <p className="text-xs text-graphite">Đã chọn tối đa ba kênh.</p> : null}
             </div> : null}
+            {canWrite && catalog && selectedChannelIDs.length > 0 && <PublicationSettings
+              key={catalog.id + selectedChannelIDs.join(',')} product={catalog} channelIds={selectedChannelIDs}
+              onDirty={setSettingsDirty} onSaved={async () => {
+                setWorkflowPreview(null);
+                setWorkflowConfigs({});
+                setPreview(null);
+                submitRef.current = null;
+                setDetail(toProductApiDetail(await getProduct(catalog.id)));
+              }} />}
             <Card className="grid gap-4 border border-carbon bg-cream-paper p-4 shadow-[5px_5px_0_#000] sm:grid-cols-[136px_minmax(0,1fr)] sm:p-5">
               {imageURL ? <img src={imageURL} alt={detail.name} className="aspect-square w-full rounded-lg border border-outline-variant object-cover sm:size-[136px]" /> : <span className="grid aspect-square w-full place-items-center rounded-lg border border-outline-variant bg-warm-alabaster text-graphite sm:size-[136px]"><span className="material-symbols-outlined text-4xl" aria-hidden="true">inventory_2</span></span>}
               <div className="min-w-0"><p className="text-xs font-semibold uppercase tracking-wide text-graphite">{[detail.brand, detail.category].filter(Boolean).join(' · ') || 'Sản phẩm OctoFlow'}</p><h4 className="mt-1 break-words font-display text-xl font-bold tracking-tight text-on-surface">{detail.name}</h4><p className="mt-1 break-all font-mono text-xs text-graphite">SKU {detail.masterSku || 'Chưa thiết lập'}</p><p className="mt-3 line-clamp-3 text-sm leading-5 text-graphite">{detail.shortDescription || detail.description || 'Chưa có mô tả sản phẩm.'}</p><div className="mt-3 flex flex-wrap gap-2"><StatusBadge tone={detail.status === 'active' ? 'success' : 'warning'}>{detail.status === 'active' ? 'Đang kinh doanh' : 'Cần kiểm tra'}</StatusBadge><StatusBadge tone="neutral">{detail.variantCount} mẫu mã</StatusBadge><StatusBadge tone="neutral">Có thể bán trong Core: {detail.availableToSell.toLocaleString('vi-VN')}</StatusBadge></div></div>
@@ -505,7 +512,7 @@ export function ChannelProductPublishingWizard({
             {selected.state === 'syncing' ? <p role="status" className="rounded-lg border border-badge-info-text/20 bg-badge-info-bg p-3 text-sm leading-5 text-badge-info-text">Sản phẩm đang được cập nhật. Mở phần quản lý để xem tiến trình và lịch sử thao tác.</p> : null}
             {selected.mapping_state === 'conflict' ? <p role="alert" className="rounded-lg border border-badge-blocked-text/25 bg-badge-blocked-bg p-3 text-sm leading-5 text-badge-blocked-text">Sản phẩm trên kênh có liên kết chưa rõ. Hãy kiểm tra liên kết trước khi gửi để tránh ghi đè hoặc tạo bản trùng.</p> : null}
             {!workflowMode && !manageMode && checks.length > 0 && !checksReady ? <p role="status" className="text-sm leading-5 text-badge-blocked-text">Hoàn tất các mục đang cảnh báo trước khi tiếp tục. {channel.code === 'shopify' ? <a className="font-semibold underline" href={`/products/${detail.id}`}>Mở sản phẩm để thêm ảnh, chuyển sang Đang bán và kiểm tra giá Core hoặc giá riêng</a> : null}</p> : null}
-            <WizardFooter onBack={() => { setSelected(null); setReceipt(null); setWorkflow(null); setWorkflowPreview(null); setStep(1); }} onNext={() => setStep(3)} nextLabel={workflowMode ? 'Thiết lập thông tin kênh' : manageMode ? 'Quản lý sản phẩm trên kênh' : 'Tiếp tục'} nextDisabled={loadingDetail || !detail || Boolean(detailError) || (workflowMode ? !selectedVariantIDs.length || !chosenChannels.length : !manageMode && (!checksReady || selected.state === 'syncing' || selected.mapping_state === 'conflict'))} />
+            <WizardFooter onBack={() => { setSelected(null); setReceipt(null); setWorkflow(null); setWorkflowPreview(null); setStep(1); }} onNext={() => setStep(3)} nextLabel={workflowMode ? 'Thiết lập thông tin kênh' : manageMode ? 'Quản lý sản phẩm trên kênh' : 'Tiếp tục'} nextDisabled={settingsDirty || loadingDetail || !detail || Boolean(detailError) || (workflowMode ? !selectedVariantIDs.length || !chosenChannels.length : !manageMode && (!checksReady || selected.state === 'syncing' || selected.mapping_state === 'conflict'))} />
           </> : null}
         </section> : null}
 

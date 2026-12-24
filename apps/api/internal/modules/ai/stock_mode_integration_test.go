@@ -604,10 +604,29 @@ func TestStockModeResplitsSplitStockEveryMorning(t *testing.T) {
 func TestStockModeBudgetIsTheAllocationEngines(t *testing.T) {
 	e := newModeEngine(t, 20)
 	ctx := context.Background()
+	if _, err := e.service.RefreshStockModes(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := e.w.d.Pool.Exec(ctx, `INSERT INTO variant_pos_allocations (variant_id, mode, desired_mode, desired_quota, active_quota, remaining_quota)
 VALUES ($1::uuid, 'dedicated', 'dedicated', 5, 5, 3)
 ON CONFLICT (variant_id) DO UPDATE SET mode='dedicated', desired_mode='dedicated', desired_quota=5, active_quota=5, remaining_quota=3`, e.w.variant); err != nil {
 		t.Fatal(err)
+	}
+	report, err := e.service.listStockModes(ctx, "", 100, 0, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := false
+	for _, item := range report.Items {
+		if item.VariantID == e.w.variant {
+			seen = true
+			if item.Stock != 17 || item.POSReserved != 3 || item.ID != "" || item.Reason != "stock_changed" {
+				t.Fatalf("stale recommendation after POS change: %+v", item)
+			}
+		}
+	}
+	if !seen {
+		t.Fatal("variant disappeared after POS change")
 	}
 	cutoff := skuCutoff(e.now.UTC())
 	in, err := e.service.gatherSKUInputs(ctx, e.w.variant, cutoff)
@@ -866,14 +885,29 @@ func TestStockModeOverHTTP(t *testing.T) {
 		return body["code"]
 	}
 
-	if code, body := do("GET", "/m"); code != 200 || len(body["items"].([]any)) != 0 {
-		t.Fatalf("list before any pass: %d %v", code, body)
+	if _, err := e.w.d.Pool.Exec(t.Context(), "INSERT INTO products(name,master_sku,status,currency) VALUES('Empty','NO-VARIANTS','active','VND')"); err != nil {
+		t.Fatal(err)
+	}
+	code, body := do("GET", "/m")
+	var parents []map[string]string
+	rawParents, _ := json.Marshal(body["products_without_variants"])
+	if json.Unmarshal(rawParents, &parents) != nil || len(parents) != count(t, e.w.d, "SELECT count(*) FROM products p WHERE NOT EXISTS (SELECT FROM product_variants v WHERE v.product_id=p.id)") {
+		t.Fatalf("products without variants: %s", rawParents)
+	}
+	if code != 200 || len(body["items"].([]any)) != count(t, e.w.d, "SELECT count(*) FROM product_variants") {
+		t.Fatalf("catalogue before first pass: %d", code)
+	}
+	for _, raw := range body["items"].([]any) {
+		row := raw.(map[string]any)
+		if row["id"] != "" || row["updated_at"] != "" || row["reason"] == "cost_rule" || row["product_id"] == "" || row["channels"] == nil {
+			t.Fatal(row)
+		}
 	}
 	missing := StockModeItem{VariantID: e.w.variant, ID: e.w.variant, UpdatedAt: e.now.Format(time.RFC3339Nano), CurrentMode: StockModeSplit, RecommendedMode: StockModeShared}
 	if code, body := do("POST", "/m/"+e.w.variant+"/apply", approveAt(e.service, missing)); code != 404 || errorCode(body) != "STOCK_MODE_NOT_FOUND" {
 		t.Fatalf("apply before any advice: %d %v", code, body)
 	}
-	code, body := do("POST", "/m/refresh")
+	code, body = do("POST", "/m/refresh")
 	if code != 200 || len(body["items"].([]any)) != 1 {
 		t.Fatalf("refresh: %d %v", code, body)
 	}

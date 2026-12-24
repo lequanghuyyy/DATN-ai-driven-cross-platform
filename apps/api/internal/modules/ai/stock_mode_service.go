@@ -109,6 +109,9 @@ type StockModeDetail struct {
 
 // StockModeItem is one SKU's advice as the screen shows it.
 type StockModeItem struct {
+	ProductID       string `json:"product_id,omitempty"`
+	MasterSKU       string `json:"master_sku,omitempty"`
+	POSReserved     int64  `json:"pos_reserved,omitempty"`
 	ID              string `json:"id"`
 	VariantID       string `json:"variant_id"`
 	SKU             string `json:"sku"`
@@ -151,16 +154,17 @@ type StockModeSummary struct {
 
 // StockModeReport is the whole "Chế độ tồn kho" tab for one period.
 type StockModeReport struct {
-	Date         string           `json:"date"`
-	PeriodStart  string           `json:"period_start"`
-	PeriodEnd    string           `json:"period_end"`
-	Current      bool             `json:"current"`
-	PreviousDate string           `json:"previous_date"`
-	NextDate     string           `json:"next_date,omitempty"`
-	Setting      StockModeSetting `json:"setting"`
-	Summary      StockModeSummary `json:"summary"`
-	Items        []StockModeItem  `json:"items"`
-	Advisory     string           `json:"advisory"`
+	WithoutVariants []dbgen.StockModeProductsWithoutVariantsRow `json:"products_without_variants,omitempty"`
+	Date            string                                      `json:"date"`
+	PeriodStart     string                                      `json:"period_start"`
+	PeriodEnd       string                                      `json:"period_end"`
+	Current         bool                                        `json:"current"`
+	PreviousDate    string                                      `json:"previous_date"`
+	NextDate        string                                      `json:"next_date,omitempty"`
+	Setting         StockModeSetting                            `json:"setting"`
+	Summary         StockModeSummary                            `json:"summary"`
+	Items           []StockModeItem                             `json:"items"`
+	Advisory        string                                      `json:"advisory"`
 }
 
 // StockModeApplyAll reports the outcome of an explicitly selected batch or a worker pass.
@@ -416,6 +420,12 @@ func stockModeItem(r dbgen.ListSKUModeDecisionsRow) StockModeItem {
 // ListStockModes reads the advice of one period. date is the calendar day (Asia/Ho_Chi_Minh) the period opens on;
 // empty means the period running now. It never computes anything.
 func (s *Service) ListStockModes(ctx context.Context, date string, limit, offset int) (StockModeReport, error) {
+	return s.listStockModes(ctx, date, limit, offset, false)
+}
+
+// The seller view pages the catalogue first. Internal approval responses can
+// still fetch just the stored decisions, without paging through draft products.
+func (s *Service) listStockModes(ctx context.Context, date string, limit, offset int, includeCatalog bool) (StockModeReport, error) {
 	if s == nil || s.repo == nil || dbgen.Missing(s.repo.db) {
 		return StockModeReport{}, ErrInconsistent
 	}
@@ -430,52 +440,29 @@ func (s *Service) ListStockModes(ctx context.Context, date string, limit, offset
 	if err != nil {
 		return StockModeReport{}, err
 	}
-	valid := scope.ids(true, true)
-	count, skip := limit, offset
-	if scope != nil {
-		count, skip = len(valid), 0
+	var items []StockModeItem
+	if current && (includeCatalog || scope != nil) {
+		items, err = s.catalogModes(ctx, start, scope, limit, offset)
+	} else {
+		items, err = s.savedModes(ctx, start, scope, limit, offset)
 	}
-	rows, err := s.repo.queries.ListSKUModeDecisions(ctx, dbgen.ListSKUModeDecisionsParams{ScopeIds: valid, PeriodStart: pgtype.Timestamptz{Time: start.UTC(), Valid: true},
-		RowLimit: int32(count), RowOffset: int32(skip)})
 	if err != nil {
 		return StockModeReport{}, err
 	}
-	if scope != nil {
-		if current {
-			rows = scope.currentModes(rows, offset, limit)
-		} else {
-			filtered := rows[:0]
-			for _, r := range rows {
-				if scope[r.VariantID].matches(r.ListingIds, r.ChannelCodes, start) {
-					filtered = append(filtered, r)
-				}
-			}
-			rows = filtered[min(offset, len(filtered)):min(offset+limit, len(filtered))]
-		}
-	}
 	selected, params := s.selection(ctx, FeatureStockMode)
 	out := StockModeReport{Date: start.Format("2006-01-02"), PeriodStart: start.Format(time.RFC3339), PeriodEnd: start.Add(24 * time.Hour).Format(time.RFC3339),
-		Current: current, PreviousDate: start.AddDate(0, 0, -1).Format("2006-01-02"), Items: make([]StockModeItem, 0, len(rows)), Advisory: stockModeAdvisory,
+		Current: current, PreviousDate: start.AddDate(0, 0, -1).Format("2006-01-02"), Items: make([]StockModeItem, 0, len(items)), Advisory: stockModeAdvisory,
 		Setting: StockModeSetting{Selected: selected, Coefficient: stockModeDefaultCoefficient,
 			DelaySeconds: paramNumber(params, StockModeParamDelay, stockModeDefaultDelaySecs), CanApply: selected != StockModeOff && s.modeApplier != nil}}
 	if !current {
 		out.NextDate = start.AddDate(0, 0, 1).Format("2006-01-02")
-	}
-	for _, r := range rows {
-		item := stockModeItem(r)
-		if scope != nil && item.ID == "" {
-			item.Channels = scope[item.VariantID].channels
-			item.UpdatedAt = ""
-			var variant pgtype.UUID
-			if err := variant.Scan(item.VariantID); err != nil {
-				return StockModeReport{}, err
-			}
-			stock, err := s.repo.queries.VariantAllocationInputs(ctx, variant)
-			if err != nil {
-				return StockModeReport{}, err
-			}
-			item.Stock = max(0, stock.OnHand-stock.Reserved-stock.SafetyBuffer-stock.PosPlanningRemaining-stock.HeldOnline)
+	} else if includeCatalog && offset == 0 {
+		out.WithoutVariants, err = s.repo.queries.StockModeProductsWithoutVariants(ctx, scope != nil)
+		if err != nil {
+			return StockModeReport{}, err
 		}
+	}
+	for _, item := range items {
 		// Pre-upgrade rows could say "switch to shared" without a rule result. Never present those
 		// as pending changes in the live list. Past periods and submitted plans keep their audit trail.
 		if current && item.PlanID == "" && item.Reason != StockModeReasonRule {
@@ -483,6 +470,9 @@ func (s *Service) ListStockModes(ctx context.Context, date string, limit, offset
 		}
 		out.Items = append(out.Items, item)
 		out.Summary.Total++
+		if len(item.Channels) == 0 {
+			continue
+		}
 		if item.CurrentMode == StockModeShared {
 			out.Summary.SharedNow++
 		} else {

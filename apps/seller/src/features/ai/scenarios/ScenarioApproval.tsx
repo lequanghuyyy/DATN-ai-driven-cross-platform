@@ -9,6 +9,8 @@ const modeName = (mode: string) => mode === 'shared' ? 'Tồn chung' : 'Chia ri�
 const panel = 'mt-4 min-w-0 rounded-card border border-outline-variant bg-pure-white p-3 sm:p-5';
 
 export function ScenarioApproval({ variant, report, refresh }: { variant: Variant; report?: Preview; refresh: () => void }) {
+  const count = variant.channels.length;
+  const production = variant.channels.filter(c => c.environment === 'production').map(c => names[c.code]).join(' và ');
   const [plan, setPlan] = useState<AllocationPlanPreview>();
   const [running, setRunning] = useState(false);
   const [execution, setExecution] = useState<AllocationExecution>();
@@ -43,7 +45,7 @@ export function ScenarioApproval({ variant, report, refresh }: { variant: Varian
       const p = await preparePlan(variant, shared ? undefined : report, controller.signal);
       const mode = shared ? 'shared' : report?.recommendation;
       if (p.variant_id !== variant.variant_id || p.sku !== variant.sku || p.stock_mode !== mode ||
-          p.items.length !== 4 || !variant.channels.every(c => p.items.some(i =>
+          count < 2 || count > 4 || p.items.length !== count || !variant.channels.every(c => p.items.some(i =>
             i.listing_id === c.listing_id && i.channel_id === c.channel_id && i.channel_code === c.code &&
             i.proposed_quantity === (mode === 'shared' ? variant.budget :
               report?.detail.channels.find(row => row.listing_id === c.listing_id)?.quota_if_split)))) {
@@ -124,12 +126,12 @@ export function ScenarioApproval({ variant, report, refresh }: { variant: Varian
   return <div className={panel} ref={output} aria-label="Duyệt phân bổ thực tế" role="region">
     <h2 className="font-display text-lg font-semibold">Phân bổ thực tế · {variant.sku}</h2>
     {!plan ? <>
-      <p className="mt-1 text-graphite">Đọc tồn trực tiếp từ 4 kênh để lập kế hoạch. Chỉ cập nhật sau khi quản trị viên xác nhận.</p>
+      <p className="mt-1 text-graphite">Đọc tồn trực tiếp từ {count} kênh để lập kế hoạch. Chỉ cập nhật sau khi quản trị viên xác nhận.</p>
       <div className="mt-3 flex flex-wrap gap-2">
         {report?.review_key && <Button disabled={busy} onClick={() => void prepare(false)}>Tạo kế hoạch phân bổ thực tế</Button>}
         {variant.restorable && !(report?.review_key && report.recommendation === 'shared') && <Button variant="secondary" disabled={busy} onClick={() => void prepare(true)}>Lập kế hoạch về tồn chung</Button>}
       </div>
-      {busy && <p role="status">Đang kiểm tra tồn trên 4 kênh…</p>}
+      {busy && <p role="status">Đang kiểm tra tồn trên {count} kênh…</p>}
     </> : <>
       <p className="mt-2 font-semibold">{modeName(variant.mode)} → {modeName(plan.stock_mode!)} · {variant.budget} chiếc online</p>
       <p className="mt-1 text-graphite">{restore ? 'Trở về tồn chung theo số lượng mới nhất.' : 'Đề xuất dựa trên lịch sử bán mô phỏng.'}</p>
@@ -151,18 +153,18 @@ export function ScenarioApproval({ variant, report, refresh }: { variant: Varian
       {plan.id && <p className="break-all text-caption text-graphite">Mã kế hoạch · {plan.id}</p>}
       {plan.issues.length > 0 && <p role="alert" className="mt-2 text-error">{plan.issues.map(allocationIssueMessage).join(' · ')}</p>}
       {running ? <div className="mt-3" role="status">
-        <strong>{complete ? 'Đã xác minh đủ 4 kênh' : stopped ? 'Chưa xác minh đủ 4 kênh. Đối soát tồn trước khi tiếp tục.' : execution ? allocationPhaseLabel(execution.phase) : 'Đang kiểm tra trạng thái…'}</strong>
+        <strong>{complete ? `Đã xác minh đủ ${count} kênh` : stopped ? `Chưa xác minh đủ ${count} kênh. Đối soát tồn trước khi tiếp tục.` : execution ? allocationPhaseLabel(execution.phase) : 'Đang kiểm tra trạng thái…'}</strong>
         {execution?.last_error && <p className="text-error">{execution.last_error}</p>}
         {stopped && <div className="mt-3"><Button variant="secondary" onClick={refresh}>Tải lại kho và liên kết</Button></div>}
       </div> : <>
         {plan.can_execute && !expired && <label className="mt-3 flex gap-3 rounded-control bg-badge-blocked-bg p-3 text-badge-blocked-text">
           <input type="checkbox" className="size-5 shrink-0 accent-carbon" checked={confirmed} disabled={busy} onChange={e => setConfirmed(e.target.checked)} />
-          <span>Tôi xác nhận thay đổi tồn thật của {variant.sku} trên cả 4 kênh, gồm Lazada và Tiki production. Kế hoạch có hiệu lực 5 phút.</span>
+          <span>Tôi xác nhận thay đổi tồn thật của {variant.sku} trên cả {count} kênh{production && `, gồm ${production} production`}. Kế hoạch có hiệu lực 5 phút.</span>
         </label>}
         {expired && <p role="status">Kế hoạch không còn hiệu lực. Hãy tải lại dữ liệu.</p>}
         <div className="mt-3 flex flex-wrap justify-end gap-2">
           <Button variant="secondary" disabled={busy} onClick={() => { setPlan(undefined); setError(''); }}>Hủy</Button>
-          {plan.can_execute && !expired && <Button disabled={!confirmed || busy} loading={busy} loadingLabel="Đang gửi…" onClick={() => void approve()}>Duyệt và đẩy tồn lên 4 kênh</Button>}
+          {plan.can_execute && !expired && <Button disabled={!confirmed || busy} loading={busy} loadingLabel="Đang gửi…" onClick={() => void approve()}>Duyệt và đẩy tồn lên {count} kênh</Button>}
         </div>
       </>}
     </>}

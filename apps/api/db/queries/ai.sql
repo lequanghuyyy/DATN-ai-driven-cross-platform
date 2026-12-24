@@ -56,7 +56,7 @@ ORDER BY v.sku,l.id;
 -- name: ScenarioStocks :many
 -- The preview uses the same physical pool and POS deductions as publication.
 -- A dormant simulated channel must never stand in for a shop listing.
-SELECT v.id::text AS variant_id, v.sku, p.name AS product_name, v.color, v.size,
+SELECT v.id::text AS variant_id, p.id::text AS product_id, v.sku, p.name AS product_name, v.color, v.size,
        st.available_online::bigint AS budget, st.stock_mode::text AS stock_mode,
        COALESCE(a.held_online,0)::bigint AS held_online,
        CASE WHEN pa.mode='dedicated' THEN pa.remaining_quota ELSE 0 END::bigint AS pos_remaining,
@@ -590,6 +590,36 @@ WHERE d.variant_id = sqlc.arg(variant_id)::uuid
          AND f.listing_ids=sqlc.narg(scope_listings)::text[] AND f.channel_codes=sqlc.narg(scope_channels)::text[]))
 ORDER BY d.period_start DESC
 LIMIT 1;
+
+-- name: StockModeProductsWithoutVariants :many
+-- Keep parent products searchable without inventing a SKU or an approval.
+SELECT p.id::text AS product_id, p.name AS product_name, COALESCE(p.master_sku,'')::text AS master_sku
+FROM products p
+WHERE NOT EXISTS (SELECT FROM product_variants v WHERE v.product_id=p.id)
+  AND (NOT sqlc.arg(operational)::boolean OR (SELECT count(*) FROM shops)=1)
+ORDER BY p.name,p.id;
+
+-- name: StockModeCatalog :many
+-- Page the seller catalogue independently of forecast eligibility. Drafts and
+-- unlisted variants are display-only, never additional forecast candidates.
+SELECT v.id::text AS variant_id, p.id::text AS product_id, v.sku, p.name AS product_name,
+       COALESCE(p.master_sku,'')::text AS master_sku, v.color, v.size, p.status,
+       v.is_active, COALESCE(st.stock_mode,'split')::text AS stock_mode,
+       COALESCE(st.available_online,0)::bigint AS online,
+       COALESCE(CASE WHEN pos.transition_state='pending' THEN pos.desired_quota ELSE pos.remaining_quota END,0)::bigint AS pos_reserved,
+       COALESCE(pos.transition_state='pending',false)::boolean AS pos_pending,
+       COALESCE((SELECT jsonb_agg(jsonb_build_object('listing_id', l.id, 'channel', c.code,
+                       'quota_now', COALESCE(l.target_quantity,-1)) ORDER BY l.id)
+                 FROM channel_listings l JOIN channels c ON c.id=l.channel_id
+                 WHERE l.variant_id=v.id AND l.listed AND l.allocation_state='participating'
+                   AND (NOT sqlc.arg(operational)::boolean OR c.environment<>'simulated')),
+                '[]'::jsonb)::jsonb AS channels
+FROM products p JOIN product_variants v ON v.product_id=p.id
+LEFT JOIN variant_publication_stock st ON st.variant_id=v.id
+LEFT JOIN variant_pos_allocations pos ON pos.variant_id=v.id
+WHERE NOT sqlc.arg(operational)::boolean OR (SELECT count(*) FROM shops)=1
+ORDER BY p.name,p.id,v.sku,v.id
+LIMIT sqlc.arg(row_limit)::int OFFSET sqlc.arg(row_offset)::int;
 
 -- name: ListSKUModeDecisions :many
 -- The recommendations of one period with the variant's mode as it is NOW and, when a plan was created, how far the

@@ -432,7 +432,9 @@ func (r *Repository) onlineQuantities(ctx context.Context, variantID string, cor
 			($2<>0 AND l.target_version IS DISTINCT FROM $2) OR
 			l.target_allocation_revision<>COALESCE(s.current_revision,0))::bigint
 		FROM channel_listings l LEFT JOIN variant_allocation_state s ON s.variant_id=l.variant_id
-		WHERE l.variant_id=$1::uuid AND l.listed`, variantID, coreVersion).
+		WHERE l.variant_id=$1::uuid AND l.listed
+		AND NOT (legacy_hm_first_publication(l.variant_id,NULL) AND EXISTS (
+			SELECT FROM channels c WHERE c.id=l.channel_id AND c.environment='simulated' AND c.code IN ('hm-demo-a','hm-demo-b')))`, variantID, coreVersion).
 		Scan(&approved, &observed, &missing)
 	return
 }
@@ -458,4 +460,53 @@ func (r *Repository) audit(ctx context.Context, state State, eventType string, q
 		state.VariantID, state.Revision, eventType, string(state.Mode), string(state.DesiredMode), state.DesiredQuota,
 		state.ActiveQuota, state.RemainingQuota, quantity, correlationID, actorUserID)
 	return err
+}
+
+// ReserveBeforePublication is only for a SKU with no online exposure. Once
+// listed, increases must go through ApplyVerifiedPlan after remote decreases.
+// The caller owns the transaction and locks the product and variant first.
+func (r *Repository) ReserveBeforePublication(ctx context.Context, variantID string, revision, quantity int64, actor string) error {
+	if quantity < 0 || revision < 1 || !uuidPattern.MatchString(actor) {
+		return ErrValidation
+	}
+	ats, _, err := r.lockCoreATS(ctx, variantID)
+	if err != nil {
+		return err
+	}
+	state, err := r.Lock(ctx, variantID)
+	if err != nil {
+		return err
+	}
+	if state.Revision != revision || state.TransitionState != Stable {
+		return ErrRevisionConflict
+	}
+	var safe bool
+	err = r.db.QueryRow(ctx, `SELECT can_reserve_before_publication($1::uuid)`, variantID).Scan(&safe)
+	if err != nil {
+		return err
+	}
+	if !safe || quantity > ats {
+		return ErrOnlineBudgetConflict
+	}
+	mode := Dedicated
+	if quantity == 0 {
+		mode = Shared
+	}
+	state, err = r.SetDesired(ctx, variantID, revision, mode, quantity, "", actor)
+	if err != nil || state.TransitionState == Stable {
+		return err
+	}
+	tag, err := r.db.Exec(ctx, `UPDATE variant_pos_allocations SET mode=desired_mode, active_quota=desired_quota,
+        remaining_quota=desired_quota, transition_state='stable',revision=revision+1,
+        activated_at=clock_timestamp(),updated_at=clock_timestamp()
+        WHERE variant_id=$1::uuid AND revision=$2`, variantID, state.Revision)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrRevisionConflict
+	}
+	state.Mode, state.ActiveQuota, state.RemainingQuota, state.TransitionState = mode, quantity, quantity, Stable
+	state.Revision++
+	return r.audit(ctx, state, "activated", quantity, "", actor)
 }

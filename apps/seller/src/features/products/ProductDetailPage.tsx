@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { navigate } from '../../app/routes';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { PageHeader } from '../../components/common/PageHeader';
@@ -30,6 +30,7 @@ import { ProductPriceEditor } from './components/ProductPriceEditor';
 import { ProductSetupPanel } from './components/ProductSetupPanel';
 import { ProductMediaManager } from './components/ProductMediaManager';
 import { ProductChannelHistory } from './components/ProductChannelHistory';
+import { ProductPublicationSettings } from './components/PublicationSettings';
 import { PublicationStockNotice } from './components/PublicationStockNotice';
 import { ProductPublicationPanel } from './components/ProductPublicationPanel';
 import { LazadaProductDetailPanel } from './components/LazadaProductDetailPanel';
@@ -112,6 +113,7 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
     }).catch(() => { /* Each disclosure can still load its own connector state. */ });
     return () => controller.abort();
   }, [id, channelRequest, activeApiTab, operationTab]);
+  const [settingsDirty, setSettingsDirty] = useState(false);
   const [editingVariantId, setEditingVariantId] = useState<string | null>(null);
   const [channelPriceRevision, setChannelPriceRevision] = useState(0);
   useChannelChanges(undefined, (change) => {
@@ -154,6 +156,8 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
       </> : null,
       presence: <>
         <ChannelHeading label="Hiện diện trên kênh" title="Đăng và đồng bộ" />
+        {canManageCatalog && <ProductPublicationSettings key={id} product={apiProduct} onSaved={page.revalidate} onDirty={setSettingsDirty} />}
+        {settingsDirty ? <p role="status">Lưu lựa chọn SKU và tồn POS trước khi đăng lên kênh.</p> : <>
         <PublicationStockNotice key={apiProduct.id} variants={apiProduct.variants} />
         <OperationDisclosure title="Shopify" initiallyOpen={initial.channel === 'shopify'} reveal={liveChannels.shopify}>
           <ProductPublicationPanel productId={id} productVersion={apiProduct.productVersion} canWrite={canManageCatalog} channelCodeFilter="shopify" onHistory={openHistory} />
@@ -170,6 +174,7 @@ export function ProductDetailPage({ id, mode, canManageCatalog = false }: { id: 
         {initial.channel === 'ebay' && <OperationDisclosure title="eBay" initiallyOpen reveal={liveChannels.ebay}>
           <EbayProductPanel product={apiProduct} canWrite={canManageCatalog} />
         </OperationDisclosure>}
+        </>}
       </>,
       allocation: <ProductAllocationPanel product={apiProduct} canExecute={canManageCatalog} onRefreshProduct={page.revalidate} />,
       catalog: <>
@@ -242,7 +247,7 @@ function OperationDisclosure({ title, initiallyOpen = false, reveal, children }:
   const [open, setOpen] = useState(initiallyOpen);
   const [visited, setVisited] = useState(initiallyOpen);
   const summary = useRef<HTMLElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const heading = summary.current;
     const section = heading?.closest('details');
     if (!initiallyOpen || !heading || !section) return;

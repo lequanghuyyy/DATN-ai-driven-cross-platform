@@ -296,12 +296,12 @@ func (p *ProductPublisher) process(ctx context.Context, job PublishJob) error {
 		return err
 	}
 	if job.Operation != "deactivate" && job.Operation != publishOperationReconcile {
-		issue, err := hmcatalog.Check(ctx, p.Pool, job.ProductID)
+		issue, err := hmcatalog.CheckChannel(ctx, p.Pool, job.ProductID, job.ChannelID, nil)
 		if err != nil {
 			return err
 		}
 		if issue.Code == "HM_PACKAGE" {
-			core, err := p.Repo.corePublicationProduct(ctx, job.ProductID)
+			core, err := p.Repo.corePublicationProduct(ctx, job.ProductID, job.ChannelID)
 			if err != nil {
 				return err
 			}
@@ -309,7 +309,7 @@ func (p *ProductPublisher) process(ctx context.Context, job PublishJob) error {
 			if err != nil {
 				return err
 			}
-			issue, err = hmcatalog.CheckWithPackages(ctx, p.Pool, job.ProductID, validatedPackages(core, spec))
+			issue, err = hmcatalog.CheckChannel(ctx, p.Pool, job.ProductID, job.ChannelID, validatedPackages(core, spec))
 			if err != nil {
 				return err
 			}
@@ -356,7 +356,7 @@ func (p *ProductPublisher) accessToken(ctx context.Context, channelID string) (s
 }
 
 func (p *ProductPublisher) loadPublishState(ctx context.Context, job PublishJob) (corePublicationProduct, persistedSpecification, map[string]channelPrice, ProductImageState, error) {
-	core, err := p.Repo.corePublicationProduct(ctx, job.ProductID)
+	core, err := p.Repo.corePublicationProduct(ctx, job.ProductID, job.ChannelID)
 	if err != nil {
 		return core, persistedSpecification{}, nil, ProductImageState{}, err
 	}
@@ -649,7 +649,7 @@ func (p *ProductPublisher) adoptRemote(ctx context.Context, job PublishJob, remo
 		return ErrListingConflict
 	}
 	var expectedSKUs int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM product_variants WHERE product_id=$1::uuid AND is_active`, job.ProductID).Scan(&expectedSKUs); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM product_variants WHERE product_id=$1::uuid AND is_active AND publication_selected($2,product_id,id)`, job.ProductID, job.ChannelID).Scan(&expectedSKUs); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO lazada_product_publications(channel_id,product_id,product_version,spec_fingerprint,

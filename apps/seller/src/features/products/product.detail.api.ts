@@ -32,6 +32,10 @@ export interface ProductApiVariant {
   safetyBuffer: number;
   availableToSell: number;
   availableOnline?: number;
+  posRevision?: number;
+  posRemaining?: number;
+  canReserveBeforePublish?: boolean;
+  excludedChannels?: string[];
   defaultShared?: boolean;
   publicationShared?: boolean;
 }
@@ -106,6 +110,10 @@ export function toProductApiDetail(detail: ProductDetail): ProductApiDetail {
       safetyBuffer: variant.safety_buffer,
       availableToSell: variant.available_to_sell,
       availableOnline: variant.available_online,
+      posRevision: variant.pos_revision,
+      posRemaining: variant.pos_remaining,
+      canReserveBeforePublish: variant.can_reserve_before_publish,
+      excludedChannels: variant.excluded_channels,
       defaultShared: variant.default_shared,
       publicationShared: variant.publication_shared,
     })),

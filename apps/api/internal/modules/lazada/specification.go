@@ -208,7 +208,7 @@ func (r *Repository) SaveSpecification(ctx context.Context, channelID, productID
 	}
 	for id := range seen {
 		var exists bool
-		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM product_variants WHERE id=$1::uuid AND product_id=$2::uuid)`, id, productID).Scan(&exists); err != nil {
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM product_variants WHERE id=$1::uuid AND product_id=$2::uuid AND publication_selected($3,product_id,id))`, id, productID, channelID).Scan(&exists); err != nil {
 			return state, err
 		}
 		if !exists {
@@ -216,7 +216,7 @@ func (r *Repository) SaveSpecification(ctx context.Context, channelID, productID
 		}
 	}
 	var variantCount int
-	if err = tx.QueryRow(ctx, `SELECT count(*) FROM product_variants WHERE product_id=$1::uuid`, productID).Scan(&variantCount); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT count(*) FROM product_variants WHERE product_id=$1::uuid AND publication_selected($2,product_id,id)`, productID, channelID).Scan(&variantCount); err != nil {
 		return state, err
 	}
 	if len(seen) != variantCount {
