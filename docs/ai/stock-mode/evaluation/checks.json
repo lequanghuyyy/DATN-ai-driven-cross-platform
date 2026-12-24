@@ -1,0 +1,21 @@
+{
+  "clusters": 4637,
+  "skus": 8505,
+  "sample_redecoded": 47,
+  "conditions": 96,
+  "requests_per_cell": 831737,
+  "sku_days_per_arm": 45722880,
+  "ledger_sha256": "94e9b88cf38ceecd41c5a2ab5304517ca3b3a0317ba367b07e32042da05d694b",
+  "total_rows": 448713216,
+  "controls_300_sku_days": 11430720,
+  "paired_missing": 0,
+  "inventory_errors": 0,
+  "control_errors": 0,
+  "request_errors": 0,
+  "python_reference_forecasts": 2048,
+  "ai02_event_cases": 1200,
+  "pilot_clusters": 128,
+  "paired_counts_sha256": "28e6af3fba8b3d9fce34e8b48af51cbdaa08e566ba2768f0296099495a035737",
+  "bootstrap_draws": 9999,
+  "empty_draws": 0
+}

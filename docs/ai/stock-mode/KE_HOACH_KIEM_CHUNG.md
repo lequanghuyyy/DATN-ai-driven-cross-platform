@@ -11,7 +11,9 @@ Nhóm cần trả lời bốn câu hỏi bằng số liệu có thể kiểm tra
 
 **Ưu tiên dùng lại kết quả.** Câu 4 đã có đối chứng trong AI-01 và AI-02. Mục 2 tổng hợp lại bằng chứng cho các cấu hình đó. Việc mới là đối chiếu chính sách đề xuất ở k = 5 với phương án tự chuyển đơn giản trên cùng chuỗi đơn. Chỉ bổ sung một phương án vào đợt chạy chính.
 
-**Trạng thái.** Đã đối chiếu các trao đổi phản biện ngày 18–23/12 với sổ và bảng kết quả trong kho mã, kiểm tra đầu vào H&M và tính lại các mốc nêu ở mục 2. Chưa thay đổi phần mềm, huấn luyện lại, chạy mô phỏng mới hay sửa báo cáo.
+**Đã thực hiện ngày 24/12/2026.** Xem [kết quả bốn câu hỏi](evaluation/results.md), [sáu so sánh chính và hai so sánh cùng quyền chuyển](evaluation/paired.csv) cùng [các bước tái lập](evaluation/replay.md). Đã chạy đủ 24 điều kiện, 4 seed, 8.505 SKU H&M. Tận dụng mô hình và các kết quả nghiên cứu cũ. Quy tắc thử nghiệm chưa được bật mặc định. Đã đo hai chiều trên kênh mô phỏng, còn thiếu quan sát thực ở cửa hàng.
+
+Các mục sau lưu kế hoạch gốc để đối chiếu với lần chạy. Phân tích sai số trễ và phân tầng theo trễ được báo cáo riêng với các kiểm định đã khóa.
 
 ## 1. Việc cần làm trước khi nộp
 
@@ -201,8 +203,9 @@ Giữ nguyên dấu của chênh lệch giao. Không cộng thêm số lượt b
 ### Danh sách kiểm tra cuối
 
 - [x] Truy nguồn K3/K5 của AI-01, so sánh ngưỡng chuyển AI-02 và đối chiếu số đếm 734 ngày.
-- [ ] Đánh dấu từng lô dùng lại hoặc chạy mới. Phân biệt 56 ngày, 224 ngày và toàn bộ 734 ngày.
-- [ ] Kiểm tra chia hạn mức, chuyển chiếc cuối ở S2, số dư và các cặp phải trùng ở 300 giây. Ghi mọi trường hợp bất lợi hoặc không khác biệt.
-- [ ] Khóa quy mô và giả thuyết trước khi xem điểm. Không điều chỉnh k theo tập đánh giá.
-- [ ] Trả lời bốn câu hỏi với sáu chênh lệch chính, mẫu số, khoảng bất định và phạm vi áp dụng. Với câu 4, phân biệt lợi ích của chính sách và đóng góp riêng của mô hình.
-- [ ] Tách kết quả quan sát, kết quả mô phỏng và lợi ích kinh doanh chưa kiểm chứng. Đối chiếu lại giữa báo cáo, bảng số liệu và phiên bản demo.
+- [x] Đánh dấu từng lô dùng lại hoặc chạy mới. Phân biệt 56 ngày, 224 ngày và toàn bộ 734 ngày.
+- [x] Kiểm tra chia hạn mức, chuyển chiếc cuối ở S2, số dư và các cặp phải trùng ở 300 giây. Ghi mọi trường hợp bất lợi hoặc không khác biệt.
+- [x] Khóa quy mô và giả thuyết trước khi xem điểm. Không điều chỉnh k theo tập đánh giá.
+- [x] Trả lời bốn câu hỏi với sáu chênh lệch chính, mẫu số, khoảng bất định và phạm vi áp dụng. Với câu 4, phân biệt lợi ích của chính sách và đóng góp riêng của mô hình.
+- [x] Tách kết quả quan sát, kết quả mô phỏng và lợi ích kinh doanh chưa kiểm chứng. Đối chiếu bảng số liệu, kiểm thử Go/Python và chạy hai ngày ở cấp dịch vụ.
+- [ ] Đo đầu cuối nhiều ngày tại cửa hàng và theo dõi gợi ý độc lập. Kiểm tra phiên bản triển khai thực tế trước khi đổi mặc định.

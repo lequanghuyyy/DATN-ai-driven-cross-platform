@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="704" viewBox="0 0 1000 704">
+<title>Ở mức trễ một giờ, luôn chia và tự chuyển có điểm thấp hơn G1</title><rect width="100%" height="100%" fill="white"/>
+<g font-family="Segoe UI, Arial, sans-serif">
+<text x="35" y="44" fill="#162f43" font-size="25" text-anchor="start" font-weight="700">Ở mức trễ một giờ, luôn chia và tự chuyển có điểm thấp hơn G1</text>
+<text x="35" y="75" fill="#506479" font-size="16" text-anchor="start" font-weight="400">Thiệt hại trên 1.000 chiếc yêu cầu · k = 5, r = 3 · Thanh ngắn hơn là tốt hơn</text>
+<rect x="35" y="104" width="15" height="15" fill="#61718a"/>
+<text x="57" y="117" fill="#61718a" font-size="16" text-anchor="start" font-weight="700">G0 · cố định 5 phút</text>
+<rect x="273" y="104" width="15" height="15" fill="#00766b"/>
+<text x="295" y="117" fill="#00766b" font-size="16" text-anchor="start" font-weight="700">G1 · biết trễ nền</text>
+<rect x="500" y="104" width="15" height="15" fill="#bc511c"/>
+<text x="522" y="117" fill="#bc511c" font-size="16" text-anchor="start" font-weight="700">S2 · riêng, tự chuyển</text>
+<rect x="751" y="104" width="15" height="15" fill="#355ab6"/>
+<text x="773" y="117" fill="#355ab6" font-size="16" text-anchor="start" font-weight="700">GT · G1 có tự chuyển</text>
+<path d="M35 145 L965 145" stroke="#dce4e8" fill="none"/>
+<text x="35" y="213" fill="#162f43" font-size="17" text-anchor="start" font-weight="700">30 giây</text>
+<rect x="225" y="160" width="11.87129084" height="16" rx="2" fill="#61718a"/>
+<text x="215" y="174" fill="#61718a" font-size="15" text-anchor="end" font-weight="700">G0</text>
+<text x="245.87129084" y="174" fill="#162f43" font-size="15" text-anchor="start" font-weight="400">0,034</text>
+<rect x="225" y="186" width="12.51817979" height="16" rx="2" fill="#00766b"/>
+<text x="215" y="200" fill="#00766b" font-size="15" text-anchor="end" font-weight="700">G1</text>
+<text x="246.51817979" y="200" fill="#162f43" font-size="15" text-anchor="start" font-weight="700">0,036</text>
+<rect x="225" y="212" width="151.79167284" height="16" rx="2" fill="#bc511c"/>
+<text x="215" y="226" fill="#bc511c" font-size="15" text-anchor="end" font-weight="700">S2</text>
+<text x="385.79167284" y="226" fill="#162f43" font-size="15" text-anchor="start" font-weight="400">0,435</text>
+<rect x="225" y="238" width="10.8397655" height="16" rx="2" fill="#355ab6"/>
+<text x="215" y="252" fill="#355ab6" font-size="15" text-anchor="end" font-weight="700">GT</text>
+<text x="244.8397655" y="252" fill="#162f43" font-size="15" text-anchor="start" font-weight="400">0,031</text>
+<path d="M35 272 L965 272" stroke="#dce4e8" fill="none"/>
+<text x="35" y="340" fill="#162f43" font-size="17" text-anchor="start" font-weight="700">5 phút</text>
+<rect x="225" y="287" width="94.84793939999999" height="16" rx="2" fill="#61718a"/>
+<text x="215" y="301" fill="#61718a" font-size="15" text-anchor="end" font-weight="700">G0</text>
+<text x="328.8479394" y="301" fill="#162f43" font-size="15" text-anchor="start" font-weight="400">0,272</text>
+<rect x="225" y="313" width="94.84793939999999" height="16" rx="2" fill="#00766b"/>
+<text x="215" y="327" fill="#00766b" font-size="15" text-anchor="end" font-weight="700">G1</text>
+<text x="328.8479394" y="327" fill="#162f43" font-size="15" text-anchor="start" font-weight="700">0,272</text>
+<rect x="225" y="339" width="169.95701814" height="16" rx="2" fill="#bc511c"/>
+<text x="215" y="353" fill="#bc511c" font-size="15" text-anchor="end" font-weight="700">S2</text>
+<text x="403.95701814" y="353" fill="#162f43" font-size="15" text-anchor="start" font-weight="400">0,487</text>
+<rect x="225" y="365" width="69.14720946" height="16" rx="2" fill="#355ab6"/>
+<text x="215" y="379" fill="#355ab6" font-size="15" text-anchor="end" font-weight="700">GT</text>
+<text x="303.14720946" y="379" fill="#162f43" font-size="15" text-anchor="start" font-weight="400">0,198</text>
+<path d="M35 399 L965 399" stroke="#dce4e8" fill="none"/>
+<text x="35" y="467" fill="#162f43" font-size="17" text-anchor="start" font-weight="700">1 giờ</text>
+<rect x="225" y="414" width="661.31306067" height="16" rx="2" fill="#61718a"/>
+<text x="215" y="428" fill="#61718a" font-size="15" text-anchor="end" font-weight="700">G0</text>
+<text x="895.31306067" y="428" fill="#162f43" font-size="15" text-anchor="start" font-weight="400">1,895</text>
+<rect x="225" y="440" width="263.47621333" height="16" rx="2" fill="#00766b"/>
+<text x="215" y="454" fill="#00766b" font-size="15" text-anchor="end" font-weight="700">G1</text>
+<text x="497.47621333" y="454" fill="#162f43" font-size="15" text-anchor="start" font-weight="700">0,755</text>
+<rect x="225" y="466" width="234.17388366" height="16" rx="2" fill="#bc511c"/>
+<text x="215" y="480" fill="#bc511c" font-size="15" text-anchor="end" font-weight="700">S2</text>
+<text x="468.17388366" y="480" fill="#162f43" font-size="15" text-anchor="start" font-weight="400">0,671</text>
+<rect x="225" y="492" width="226.48114888" height="16" rx="2" fill="#355ab6"/>
+<text x="215" y="506" fill="#355ab6" font-size="15" text-anchor="end" font-weight="700">GT</text>
+<text x="460.48114888" y="506" fill="#162f43" font-size="15" text-anchor="start" font-weight="400">0,649</text>
+<path d="M35 526 L965 526" stroke="#dce4e8" fill="none"/>
+<text x="35" y="594" fill="#162f43" font-size="17" text-anchor="start" font-weight="700">30 giây + sự cố</text>
+<rect x="225" y="541" width="33.58578815" height="16" rx="2" fill="#61718a"/>
+<text x="215" y="555" fill="#61718a" font-size="15" text-anchor="end" font-weight="700">G0</text>
+<text x="267.58578815" y="555" fill="#162f43" font-size="15" text-anchor="start" font-weight="400">0,096</text>
+<rect x="225" y="567" width="40.526731559999995" height="16" rx="2" fill="#00766b"/>
+<text x="215" y="581" fill="#00766b" font-size="15" text-anchor="end" font-weight="700">G1</text>
+<text x="274.52673156" y="581" fill="#162f43" font-size="15" text-anchor="start" font-weight="700">0,116</text>
+<rect x="225" y="593" width="153.43512082" height="16" rx="2" fill="#bc511c"/>
+<text x="215" y="607" fill="#bc511c" font-size="15" text-anchor="end" font-weight="700">S2</text>
+<text x="387.43512082" y="607" fill="#162f43" font-size="15" text-anchor="start" font-weight="400">0,440</text>
+<rect x="225" y="619" width="35.49148869" height="16" rx="2" fill="#355ab6"/>
+<text x="215" y="633" fill="#355ab6" font-size="15" text-anchor="end" font-weight="700">GT</text>
+<text x="269.49148869" y="633" fill="#162f43" font-size="15" text-anchor="start" font-weight="400">0,102</text>
+<text x="35" y="679" fill="#506479" font-size="15" text-anchor="start" font-weight="400">Mỗi nhóm gồm 24 lượt phát lại cùng kỳ H&amp;M. G0 và G1 trùng nhau ở 5 phút theo thiết kế.</text>
+</g></svg>
