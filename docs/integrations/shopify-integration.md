@@ -2,12 +2,12 @@
 
 ## Scope and architecture
 
-Shopify is a real Admin GraphQL API adapter attached to the existing OctoFlow `shopify` channel (`website`, `sandbox`). It does not replace simulated channels. Dispatch, polling, leases, ATS allocation, retries, version checks and reconciliation continue through the existing sync modules. The router selects an adapter by the persisted channel code and environment and fails closed if no exact adapter is configured.
+Shopify is a real Admin GraphQL API adapter attached to the existing OctoFlow `shopify` channel (`website`, `sandbox`). It does not replace simulated channels. On 2026-12-23 the SKU HM-634426-WHITE was changed from 12 to 7 on the Dev Store through an approved allocation plan, and both read-backs matched. Dispatch, polling, leases, ATS allocation, retries, version checks and reconciliation continue through the existing sync modules. The router selects an adapter by the persisted channel code and environment and fails closed if no exact adapter is configured.
 
 The integration has six data paths:
 
 1. Client Credentials Grant exchanges the local app credentials for a short lived access token. The token and secret stay in process memory and are never stored in PostgreSQL.
-2. Product variant pages are read from Shopify. Mapping import joins a unique Shopify SKU to one active Core variant and records Shopify product, variant, inventory item and configured location GIDs in `channel_listings`. It never creates products or changes a Core SKU.
+2. Product variant pages are read from Shopify. Mapping import joins a unique Shopify SKU to one active Core variant and records Shopify product, variant, inventory item and configured location GIDs in `channel_listings`. The import never creates products or changes a Core SKU.
 3. Outbound inventory uses the channel's ATS target, `inventorySetQuantities`, `changeFromQuantity`, a stable idempotency key and a remote read-back. Shopify remains restricted to a Dev Store sandbox channel.
 4. Order webhooks are HMAC checked from the raw request body, persisted before acknowledgement, deduplicated by Shopify delivery ID and merchant event ID, then normalized through Core's inbound order service. The normal order transaction records the Core change and transactional outbox event.
 5. A bounded PostgreSQL-checkpointed order recovery poller reads `updated_at` pages with an overlap window and sends each order through that same Core inbound service. Webhook and polling sources share Shopify Order GID idempotency; recovery does not create a second order pipeline.
@@ -25,13 +25,16 @@ Set these values in the API process environment or an approved local secret inje
 | `SHOPIFY_CLIENT_SECRET` | When enabled | Keep in a local secret store or process environment. Never commit it. |
 | `SHOPIFY_API_VERSION` | No | Defaults to `2026-10`. Must be a quarterly Admin API version. |
 | `SHOPIFY_REQUESTED_SCOPES` | Recommended | Space/comma-separated scope inventory for capability reporting. It must match the scopes configured for the Dev Dashboard app; it does not grant scopes by itself. |
-| `SHOPIFY_WRITE_ENABLED` | No | Defaults to `false`. Inventory, fulfillment-progress and fulfillment mutations are refused unless explicitly enabled. |
+| `SHOPIFY_WRITE_ENABLED` | No | Defaults to `false`. Enables inventory, fulfillment-progress and fulfillment mutations. |
+| `SHOPIFY_INVENTORY_WRITE_ENABLED` | No | Defaults to `false`. Enables inventory writes only, without fulfillment writes. Use this one when only stock synchronization is needed. |
 | `SHOPIFY_PRODUCT_WRITE_ENABLED` | No | Defaults to `false`; separately enables the admin-only Core catalog export. It does not enable inventory or order writes. |
-| `SHOPIFY_INVENTORY_ACTIVATION_ENABLED` | No | Defaults to `false`; enables tracking and zero-quantity location activation for mapped variants. Requires `SHOPIFY_WRITE_ENABLED=true`, product writes, `write_inventory`, and a verified location. |
+| `SHOPIFY_PUBLICATION_WRITE_ENABLED` | No | Defaults to `false`; enables publishing or hiding a product on the managed sales channel. Requires product writes. |
+| `SHOPIFY_SANDBOX_ALLOW_WRITES` | No | Defaults to `false`; extra confirmation required by the test-SKU command and by the AI-03 stock handover on a Dev Store. Refused in production. |
+| `SHOPIFY_INVENTORY_ACTIVATION_ENABLED` | No | Defaults to `false`; enables tracking and zero-quantity location activation for mapped variants. Requires `SHOPIFY_INVENTORY_WRITE_ENABLED` or `SHOPIFY_WRITE_ENABLED`, product writes, `write_inventory`, and a verified location. |
 | `SHOPIFY_LOCATION_GID` | For mapping and writes | One exact `gid://shopify/Location/...` to map and publish inventory at. |
 | `SHOPIFY_WEBHOOK_PUBLIC_URL` | Optional | Public HTTPS URL ending in `/api/v1/webhooks/shopify`. When omitted, subscriptions remain unconfigured and can be added from the Shopify app configuration. |
 
-For the complete Dev Store workflow, configure and grant `read_orders`, `read_products`, `read_inventory`, `write_products`, `write_inventory`, `read_merchant_managed_fulfillment_orders`, and `write_merchant_managed_fulfillment_orders` in Shopify, and set the corresponding `SHOPIFY_REQUESTED_SCOPES`. Shopify no longer exposes a separate `write_webhooks` scope; webhook subscription management is authorized through the topic scopes (`read_orders`, `read_products`, `read_inventory`). Feature-specific writes remain independently gated by `SHOPIFY_PRODUCT_WRITE_ENABLED` and `SHOPIFY_WRITE_ENABLED`. The acting Shopify staff user also needs `fulfill_and_ship_orders` for a fulfillment mutation; OAuth scope inventory cannot prove that user permission.
+For the complete Dev Store workflow, configure and grant `read_orders`, `read_products`, `read_inventory`, `write_products`, `write_inventory`, `read_merchant_managed_fulfillment_orders`, and `write_merchant_managed_fulfillment_orders` in Shopify, and set the corresponding `SHOPIFY_REQUESTED_SCOPES`. Shopify no longer exposes a separate `write_webhooks` scope; webhook subscription management is authorized through the topic scopes (`read_orders`, `read_products`, `read_inventory`). Feature-specific writes remain independently gated by the product, publication, inventory and general write flags above. The acting Shopify staff user also needs `fulfill_and_ship_orders` for a fulfillment mutation; OAuth scope inventory cannot prove that user permission.
 
 Order webhook topics (`ORDERS_CREATE`, `ORDERS_CANCELLED`, `ORDERS_UPDATED`) additionally require Shopify's Protected Customer Data (PCD) approval. Without it Shopify rejects the subscription with `This app is not approved to subscribe to webhook topics containing protected customer data`. The connection then records `webhook_status='pcd_required'` and an upward inventory write returns `ORDER_WEBHOOKS_PCD_REQUIRED` instead of a generic API error. Approve PCD in the Partner Dashboard under **Apps → app → API access requests → Protected customer data access**, or select **Custom distribution** for a Partner app; a merchant-created app follows the store plan's PCD eligibility. The connection is reported as configured only after all nine subscriptions exist.
 
@@ -56,7 +59,7 @@ $env:SHOPIFY_LOCATION_GID = 'gid://shopify/Location/<location-id>'
 $env:SHOPIFY_WEBHOOK_PUBLIC_URL = 'https://<your-public-host>/api/v1/webhooks/shopify'
 ```
 
-Keep inventory writes off until the product mapping, allocation and webhook behavior have been reviewed. Enable product export separately only when an administrator is ready to send a VND-priced Core product to the Dev Store; the exporter always leaves it as a draft. For a first read-only connection, the location and public webhook URL may be left empty; the status panel will report them as unconfigured.
+Keep inventory writes off until the product mapping, allocation and webhook behavior have been reviewed. Enable product export separately only when an administrator is ready to send a VND-priced Core product to the Dev Store; the exporter leaves a new product as a draft, and publishing it is a separate, confirmed step. For a first read-only connection, the location and public webhook URL may be left empty; the status panel will report them as unconfigured.
 
 Run database migrations explicitly; API startup does not migrate the database:
 
@@ -64,11 +67,10 @@ Run database migrations explicitly; API startup does not migrate the database:
 cd apps/api
 go run ./cmd/dbtool up
 go run ./cmd/dbtool seed
-go run ./cmd/dbtool seed-channels
 go run ./cmd/server
 ```
 
-Create an admin with the repository's existing `dbtool create-user` flow. In the Seller UI, open **Kênh bán**, then use the Shopify Dev Store panel to connect and verify. Connect performs real read-only authentication and checks shop identity and scopes before registering a sandbox channel. No Client Secret is sent by the browser.
+Create an admin with the repository's existing `dbtool create-user` flow. In the Seller UI, open **Kênh bán**, then use the Shopify Dev Store panel to connect and verify. The channel is created by this step, so no channel seed is needed. Connect performs real read-only authentication and checks shop identity and scopes before registering a sandbox channel. No Client Secret is sent by the browser.
 
 If `INVENTORY_ALLOCATION_WEIGHTS` is set, include a positive `shopify` entry to allocate stock to Shopify, for example `shopee=3,shopify=2,pos=1`. With an empty map, the existing allocator shares ATS equally across mapped listings. Use the existing `INVENTORY_SYNC_MODE=eda` or `polling` and reconciliation settings to select the sync experiment; the Shopify adapter does not create a second inventory pipeline.
 

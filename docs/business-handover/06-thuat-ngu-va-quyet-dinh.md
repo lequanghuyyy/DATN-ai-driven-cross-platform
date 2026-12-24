@@ -22,7 +22,10 @@
 | Phiếu nhập | Chứng từ dự kiến và ghi nhận hàng từ nhà cung cấp. |
 | Hàng bị từ chối khi nhận | Hàng nhận thấy không đạt; không tăng tồn bán được, cần xử lý với nhà cung cấp. |
 | Điều chỉnh tồn | Sửa số tồn sau kiểm kê/sai lệch với lý do và lịch sử. |
-| Phân bổ tồn | Chia số có thể bán chung thành phần dự kiến công bố cho từng listing/kênh. |
+| Phân bổ tồn | Quyết định số lượng mỗi listing/kênh được hiển thị, theo chế độ tồn chung hoặc chia riêng. |
+| Tồn chung | Các kênh cùng hiển thị toàn bộ số có thể bán online của SKU. Không kênh nào hết hàng sớm, nhưng có thể bán trùng khi đơn về chậm. |
+| Chia riêng | Mỗi kênh giữ một hạn mức riêng. Tránh bán trùng, nhưng một kênh có thể hết phần khi kênh khác còn hàng. |
+| Kỳ bán | Từ 08:00 hôm nay đến 08:00 hôm sau theo giờ Việt Nam. |
 | Mục tiêu kênh | Số lượng dự định kênh sẽ thể hiện sau khi hoàn tất đồng bộ. |
 | Đã gửi | Số lượng/yêu cầu đã chuyển tới kênh; chưa chứng minh kênh đang thể hiện đúng. |
 | Kênh báo lại | Số quan sát được từ kênh sau khi đọc lại. |
@@ -42,24 +45,30 @@
 | Dữ liệu mẫu | Số liệu dựng để minh họa giao diện, không phải dữ liệu vận hành. |
 | Giả lập | Công cụ tái tạo tình huống đơn/kênh để thử nghiệm; không phải tài khoản marketplace thật. |
 
-## 2. Các câu hỏi chưa được chốt
+## 2. Các quyết định
 
-Không tự biến câu hỏi ở bảng thành yêu cầu đã được phê duyệt. Agent tiếp nhận có thể tiếp tục các phần độc lập, nhưng cần câu trả lời của chủ dự án trước khi đóng phạm vi nghiệm thu liên quan.
+### Đã rõ theo báo cáo và mã nguồn hiện tại
+
+| ID | Nội dung | Kết quả |
+|---|---|---|
+| D-01 | Số kênh cần có | Bốn kênh Shopify, WooCommerce, Lazada, Tiki, cùng bán tại quầy. eBay Sandbox ngoài phạm vi đánh giá. |
+| D-02 | Tổng quan và Cài đặt | Tổng quan dùng dữ liệu thật. Cài đặt còn phần dữ liệu mẫu và được ghi rõ là minh họa. |
+| D-03 | Mức AI | Dự báo 24 giờ theo SKU và gợi ý tồn chung/chia riêng, Admin duyệt. Admin chọn được phương án cho từng tính năng. Chất lượng đo trên H&M và M5. |
+| D-04 | Android và iOS | Có đường đóng gói. Triển khai trên thiết bị nằm ngoài phạm vi đánh giá. |
+
+### Còn mở
+
+Không tự biến câu hỏi ở bảng thành yêu cầu đã được phê duyệt. Người tiếp nhận có thể tiếp tục các phần độc lập, nhưng cần câu trả lời của chủ dự án trước khi đóng phạm vi nghiệm thu liên quan.
 
 | ID | Câu hỏi cần quyết định | Vì sao ảnh hưởng bàn giao | Người xác nhận phù hợp |
 |---|---|---|---|
-| D-01 | Một marketplace thử nghiệm cộng POS đã đủ yêu cầu “đa kênh”, hay phải có từ hai marketplace trở lên? Kênh nào là kênh chính? | Quyết định số vòng nghiệm thu thật và mức hoàn thành đồ án. Tài liệu phạm vi tháng 9 đặt câu hỏi này nhưng không có phản hồi chốt trong hồ sơ đã đọc. | Chủ dự án/người hướng dẫn. |
-| D-02 | Màn Tổng quan và Cài đặt phải hoạt động trên dữ liệu/quy trình thật, hay được bàn giao rõ là minh họa? | Hai màn hiện dùng dữ liệu mẫu; không thể vừa ghi “đã hoàn thành quản trị” vừa giữ trạng thái này. | Chủ dự án/PM. |
-| D-03 | Mức AI nào bắt buộc: hiển thị dự báo có điều kiện, cho người bán chọn mô hình theo tính năng như kế hoạch cũ, và/hoặc đo chất lượng trên dữ liệu cửa hàng thật? Ngưỡng chấp nhận là gì? | Màn hiện chỉ xem trạng thái mô hình; tên đồ án gắn AI nhưng kết quả mô phỏng không thay thế nghiệm thu giá trị kinh doanh thực. | Chủ dự án/người hướng dẫn. |
-| D-04 | Android và iOS đều phải được cài/chạy và ghi bằng chứng, hay chỉ cần khả năng đóng gói? | Ảnh giao diện trong trình duyệt cỡ điện thoại không xác nhận bản ứng dụng trên thiết bị. | Chủ dự án/người hướng dẫn. |
 | D-05 | Xuất/hẹn gửi báo cáo, mời/đổi vai trò, thông báo và cấu hình cửa hàng/kho có nằm trong kết quả cuối không? | Hiện các điều khiển đó còn khóa hoặc minh họa; cần quyết định làm thật hoặc bỏ khỏi cam kết. | Chủ dự án/PM. |
-| D-06 | KPI thành công đo bằng gì và trên tập dữ liệu nào: sai lệch tồn, thời gian xử lý đơn, tỷ lệ đơn phải đối soát, chất lượng dự báo? | Hồ sơ chưa có ngưỡng định lượng được phê duyệt, nên không thể kết luận “cải thiện X%”. | Chủ dự án/người hướng dẫn. |
-| D-07 | Các mốc 29/11, 06/12, 13/12 và 24/12 trong kế hoạch cũ còn áp dụng không? | Phụ thuộc kênh, mobile và AI có thể làm thay đổi thứ tự ưu tiên hoặc nội dung bản nộp; không nên giao việc theo tiến độ snapshot cũ. | Chủ dự án/PM. |
+| D-06 | Khi dùng tại cửa hàng thật, đo thành công bằng gì: bán vượt, đơn hủy vì hết hàng, sai lệch tồn, lãi? Ngưỡng bao nhiêu? | Đồ án đã đo sai số dự báo và điểm thiệt hại tồn kho trên dữ liệu nghiên cứu. Chưa có ngưỡng cho vận hành thật. | Chủ dự án/người hướng dẫn. |
 
-## 3. Nguyên tắc cho agent nhận việc tiếp theo
+## 3. Nguyên tắc cho người nhận việc tiếp theo
 
 1. Bắt đầu từ [phạm vi và đích](01-san-pham-va-pham-vi.md), sau đó đối chiếu [trạng thái](04-danh-muc-chuc-nang.md); đừng lấy một màn hình có nút làm bằng chứng chức năng đã chạy thật.
 2. Mỗi yêu cầu mới cần ghi: vai trò, điều kiện bắt đầu, thao tác, kết quả mong đợi, ngoại lệ, ảnh hưởng tới tồn/đơn/tiền/kênh và bằng chứng hoàn tất.
-3. Với việc liên quan kênh, tách **khả năng của sản phẩm**, **quyền/môi trường đang có**, **kết quả kênh đã xác nhận**. Tên Shopee/TikTok/Lazada trong mẫu hoặc đề xuất cũ không làm chúng thành connector hiện tại.
-4. Với việc liên quan AI, chỉ dùng chữ **dự báo** cho kết quả tương lai có nguồn; số bán 28 ngày là lịch sử. Không đưa hành động tự đổi tồn/giá/đơn vào phạm vi nếu chưa có quyết định mới.
-5. Khi dự án có thay đổi mới, cập nhật ngày chốt, ma trận chức năng, bộ nghiệm thu và câu hỏi còn mở cùng lúc. Tài liệu này mô tả mốc `18e0c9b`, không tự cập nhật theo nhánh làm việc.
+3. Với việc liên quan kênh, tách **khả năng của sản phẩm**, **quyền/môi trường đang có**, **kết quả kênh đã xác nhận**. Tên Shopee/TikTok trong mẫu hoặc đề xuất cũ không làm chúng thành connector hiện tại.
+4. Với việc liên quan AI, chỉ dùng chữ **dự báo** cho kết quả tương lai có nguồn; số bán 28 ngày là lịch sử. AI không tự đổi tồn vật lý, giá hoặc đơn. Thay đổi hạn mức kênh luôn đi qua kế hoạch phân bổ.
+5. Khi dự án có thay đổi mới, cập nhật ngày chốt, ma trận chức năng, bộ nghiệm thu và câu hỏi còn mở cùng lúc. Tài liệu này mô tả nhánh `main` ngày 24/12/2026, không tự cập nhật theo nhánh làm việc.

@@ -1,56 +1,75 @@
-# Database — mốc schema/read 24/09/2026
+# Cơ sở dữ liệu
 
-Đã có `00001_inventory.sql`, query sqlc và seed bốn SKU. Chỉ có **GET tồn**; reserve/confirm và các bảng order/reservation chưa triển khai. Xem [schema](../../../docs/specs/inventory-schema.md) và [vòng đời](../../../docs/specs/inventory-lifecycle.md).
+OctoFlow dùng PostgreSQL 17. Toàn bộ schema được tạo bằng các file migration trong [migrations](migrations), chạy bằng goose. Bản hiện tại đi từ `00001` đến `00159`.
 
-## Cách chạy ít cài đặt nhất
+| Nhóm dữ liệu | Bảng tiêu biểu |
+|---|---|
+| Tài khoản | `users`, phiên đăng nhập |
+| Danh mục | `products`, `product_variants`, `product_media` |
+| Kho | `inventory_balances`, sổ biến động, phiếu nhập, giữ hàng |
+| Bán hàng | `orders`, `order_items`, trả hàng |
+| Kênh bán | `channels`, `channel_listings`, bảng riêng của từng kênh |
+| Đồng bộ | sự kiện outbox, việc cần chạy, kế hoạch phân bổ, bằng chứng đọc lại |
+| AI | dự báo theo kỳ, `ai_sku_mode_decisions`, cài đặt AI |
 
-Tại root repo, sau `node scripts/setup.mjs`:
+Đặc tả ban đầu của phần kho: [schema](../../../docs/specs/inventory-schema.md) và [vòng đời tồn](../../../docs/specs/inventory-lifecycle.md).
+
+## Chạy bằng Docker
+
+Tại thư mục gốc, sau `node scripts/setup.mjs`:
 
 ```powershell
 docker compose up --build -d --wait
 docker compose run --rm dbtools status
 docker compose run --rm dbtools seed
-node scripts/smoke-inventory.mjs
 ```
 
-Compose dev có job migration riêng, phải thành công rồi API mới khởi động. Binary API **không auto-migrate**. Seed là lệnh riêng, chỉ dev/test, chạy lặp không đặt lại số lượng đã thay đổi. Smoke kỳ vọng dữ liệu demo gốc; nếu bạn đã thay tồn, script có thể báo lệch đúng thiết kế, không xóa dữ liệu để ép test pass.
+Compose có job `migrate` riêng, chạy xong thì API mới khởi động. API **không tự chạy migration**. Lệnh `seed` thêm sản phẩm mẫu với tồn bằng 0, chỉ chạy ở môi trường dev/test. Chạy lại không đặt lại dữ liệu đã đổi.
 
-## Công cụ trên máy phát triển
+## Chạy trên máy đã cài Go
 
-Go theo `go.mod`, goose v3.27.3, sqlc v1.31.1:
+Cần Go theo `go.mod`, goose v3.27.3 và sqlc v1.31.1:
 
 ```powershell
 go install github.com/pressly/goose/v3/cmd/goose@v3.27.3
 go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
 node scripts/db.mjs up
-node scripts/db.mjs seed
 node scripts/db.mjs status
-cd apps/api
-sqlc generate
+node scripts/db.mjs seed
 ```
 
-`goose` phải nằm trong PATH hoặc đặt `GOOSE_BIN`. Script Node đọc root `.env`, không in mật khẩu. `dbtool` truyền DSN qua environment cho goose, không đặt password trong command arguments. Trên CI và image dùng các build tag loại driver không dùng; runtime API không kéo toàn bộ driver migration vào go.mod.
+`goose` phải nằm trong PATH, hoặc đặt `GOOSE_BIN`. Script đọc `.env` ở thư mục gốc và không in mật khẩu.
 
-Commit SQL nguồn và mã Go sinh trong `internal/platform/dbgen`; không sửa tay generated code. Khi đổi query/schema, chạy `sqlc generate`, test PostgreSQL rồi kiểm git diff. Migration đã phát hành không sửa ngược; thêm file mới có số thứ tự tăng dần.
+Các lệnh khác của `dbtool`, chạy từ `apps/api` sau khi đặt `APP_ENV` và các biến `DB_*`:
 
-## Thử đảo migration — chỉ database dùng thử
+| Lệnh | Tác dụng |
+|---|---|
+| `go run ./cmd/dbtool create-user EMAIL ADMIN` | Tạo tài khoản, mật khẩu lấy từ biến `AUTH_PASSWORD` (tối thiểu 12 ký tự) |
+| `go run ./cmd/dbtool seed-hm` | Thêm danh mục H&M gồm 120 sản phẩm, 183 biến thể, tồn bằng 0 |
+| `go run ./cmd/dbtool init-hm-demo` | Tạo cửa hàng demo H&M đủ lịch sử bán, tồn và hai kênh mô phỏng. Cần database riêng, xem [hướng dẫn chạy phần AI](../../../docs/ai/RUN_LOCAL.md) |
+
+Lệnh cũ `seed-channels` không còn chạy được với schema hiện tại. Kênh thật được tạo khi kết nối trong màn **Kênh bán**.
+
+## Khi sửa schema hoặc câu truy vấn
+
+1. Thêm file migration mới có số tăng dần. Không sửa file đã phát hành.
+2. Sửa câu SQL trong [queries](queries), chạy `sqlc generate` từ `apps/api`. Không sửa tay mã sinh ra trong `internal/platform/dbgen`.
+3. Chạy test với PostgreSQL rồi mới commit cả SQL và mã sinh.
+
+## Lùi migration
 
 ```powershell
-docker compose stop api web
 docker compose run --rm dbtools down --confirm-destructive
-docker compose run --rm dbtools up
-docker compose run --rm dbtools seed
-docker compose up -d --wait
 ```
 
-**DOWN 00001 XÓA DỮ LIỆU ba bảng.** Chỉ dùng trên database disposable đã biết rõ, hoặc có backup/restore đã xác minh. CLI từ chối production và yêu cầu cờ xác nhận. Up sau down chỉ dựng lại schema; seed chỉ tạo lại mẫu, **không phải khôi phục dữ liệu đã mất**. Không dùng `docker compose down -v` để chữa lỗi mật khẩu hay migration.
+Lệnh này lùi **một** migration và có thể xóa dữ liệu của phần đó. Chỉ dùng trên database thử nghiệm. Lệnh từ chối chạy ở production. Một số migration từ chối lùi khi bảng liên quan đã có dữ liệu. Không dùng `docker compose down -v` để chữa lỗi mật khẩu hay migration vì lệnh đó xóa toàn bộ dữ liệu.
 
-## Quy trình phục hồi dữ liệu thật
+## Sao lưu và phục hồi
 
-Trước migration, dừng các writer, dùng pg_dump định dạng custom và lưu backup ngoài volume DB; ghi app/schema version. Nếu lỗi SQL trong một migration transaction, goose rollback DDL và không đánh version đã áp dụng; kiểm trạng thái trước khi chạy lại. Nếu cần phục hồi sau migration đã commit, tạo database mới, pg_restore backup vào đó, kiểm count/balance/constraint và API, sau đó mới đổi cấu hình trỏ sang DB phục hồi. Giữ nguyên DB cũ để điều tra. Không restore đè hoặc down dữ liệu production trong script tự động.
+Trước khi chạy migration trên dữ liệu cần giữ, dừng API rồi sao lưu bằng `pg_dump` định dạng custom, lưu ngoài volume của database. Nếu một migration lỗi giữa chừng, goose hoàn tác migration đó. Kiểm tra `status` trước khi chạy lại.
 
-Bộ test tích hợp chạy up/down/up và migration có DDL rồi cố ý lỗi chia cho 0, xác minh DDL/version/dữ liệu cũ được rollback. Đây là kiểm phục hồi migration trong DB test, **chưa phải nghiệm thu backup/restore production** (mốc 25/11).
+Để phục hồi, tạo database mới, dùng `pg_restore` đưa bản sao lưu vào, kiểm tra số liệu rồi mới trỏ ứng dụng sang. Giữ database cũ để đối chiếu.
 
-## An toàn test
+## Kiểm thử
 
-`go test -race -tags=integration ./...` yêu cầu `APP_ENV=test`, `DB_*`, goose và quyền tạo schema. Mỗi test mới dùng schema ngẫu nhiên `datt_test_*`, tự dọn đúng schema đó. Không chạy với thông tin production; không dùng mock/SQLite thay PostgreSQL. Test kết nối cũ vẫn giữ; test mới kiểm schema/seed/read/constraint và rollback.
+`go test -tags=integration ./...` cần `APP_ENV=test`, các biến `DB_*`, goose và quyền tạo schema. Mỗi test tạo một schema tạm `datt_test_*` rồi tự xóa đúng schema đó. Không chạy với database thật.

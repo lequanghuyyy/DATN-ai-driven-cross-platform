@@ -57,6 +57,10 @@ collectBundleFiles(resolve(root, 'apps/seller/dist'));
 
 const forbidden = /\bVITE_[A-Z0-9_]*(?:PASSWORD|SECRET|PRIVATE_KEY|API_KEY|TOKEN)\b|\b(?:VITE_OPENAI|VITE_NIXTLA|VITE_AWS_SECRET|VITE_DATABASE_URL)\b/i;
 const viteVariable = /\bVITE_[A-Z0-9_]+\b/g;
+// Build-time switches that carry no secret: the API address and two feature flags set in the
+// Seller Dockerfile. Any other VITE_ name still fails, and the forbidden pattern above still
+// applies to these.
+const allowedViteVariables = new Set(['VITE_API_URL', 'VITE_HM_DEMO', 'VITE_AI03_CATALOG_GROUPING']);
 // A session token in web storage survives logout in a way a cookie does not, so storing one
 // there is treated as a leak even when the name looks harmless.
 const unsafeSessionStorage = /\b(?:localStorage|sessionStorage)\s*\.\s*(?:setItem|getItem)\s*\([^\n)]*(?:auth|bearer|session|token)/i;
@@ -70,7 +74,7 @@ for (const file of [...files, ...localEnvFiles, ...bundleFiles]) {
   const isLocalConfig = localEnvFiles.includes(file);
   if (forbidden.test(content)) findings.push(file);
   if (!isLocalConfig) {
-    const unexpectedViteVariable = [...content.matchAll(viteVariable)].map(match => match[0]).some(name => name !== 'VITE_API_URL');
+    const unexpectedViteVariable = [...content.matchAll(viteVariable)].map(match => match[0]).some(name => !allowedViteVariables.has(name));
     if (unexpectedViteVariable || (!/\.test\.[cm]?[jt]sx?$/.test(file) && unsafeSessionStorage.test(content))) findings.push(file);
   }
 }

@@ -1,19 +1,19 @@
 # Software Requirements Specification (SRS)
 
-**Sản phẩm:** DATT — AI-driven Seller App  
-**Phiên bản tài liệu:** 1.0  
-**Ngày:** 31/10/2026  
-**Trạng thái:** Baseline mô tả hệ thống và phạm vi triển khai hiện tại
+**Sản phẩm:** OctoFlow, hệ thống đồng bộ tồn kho đa kênh tích hợp dự báo nhu cầu theo SKU  
+**Phiên bản tài liệu:** 1.1  
+**Ngày:** 24/12/2026 (bản 1.0 ngày 31/10/2026)  
+**Trạng thái:** Mô tả hệ thống và phạm vi triển khai hiện tại trên nhánh `main`
 
 ## 1. Mục đích
 
-Tài liệu này xác định mục tiêu, người dùng, yêu cầu chức năng, yêu cầu chất lượng và các giới hạn của DATT. SRS phục vụ thống nhất phạm vi giữa nhóm phát triển, người hướng dẫn và người đánh giá; đồng thời là cơ sở cho thiết kế, triển khai và nghiệm thu.
+Tài liệu này xác định mục tiêu, người dùng, yêu cầu chức năng, yêu cầu chất lượng và các giới hạn của OctoFlow. SRS phục vụ thống nhất phạm vi giữa nhóm phát triển, người hướng dẫn và người đánh giá; đồng thời là cơ sở cho thiết kế, triển khai và nghiệm thu.
 
 Trạng thái yêu cầu được ghi rõ để phân biệt khả năng đã có trong mã nguồn với phần chỉ được hỗ trợ khi cấu hình hoặc còn là định hướng. “Đã triển khai” không tự động có nghĩa là đã được nghiệm thu trên môi trường production hay đã được cấp quyền marketplace.
 
 ## 2. Phạm vi sản phẩm
 
-DATT là ứng dụng dành cho người bán, cung cấp giao diện web responsive và có thể đóng gói Android/iOS bằng Capacitor. API Go xử lý quy tắc nghiệp vụ; PostgreSQL lưu danh mục, đơn hàng và số liệu tồn làm nguồn dữ liệu trung tâm.
+OctoFlow là ứng dụng dành cho người bán, cung cấp giao diện web responsive. Cùng giao diện này có thể đóng gói cho Android/iOS bằng Capacitor và cho Windows/macOS bằng Electron. API Go xử lý quy tắc nghiệp vụ; PostgreSQL lưu danh mục, đơn hàng và số liệu tồn làm nguồn dữ liệu trung tâm. Dịch vụ AI bằng Python dự báo lượng bán và giám sát đồng bộ.
 
 Phạm vi nghiệp vụ gồm:
 
@@ -21,9 +21,10 @@ Phạm vi nghiệp vụ gồm:
 - Tồn kho, điều chỉnh, nhập hàng, giữ hàng và lịch sử biến động.
 - Đơn bán, thanh toán, giao hàng và luồng trả hàng theo API hỗ trợ.
 - POS online, kênh bán, mapping listing và theo dõi đồng bộ.
-- Báo cáo và các đề xuất AI có cấu hình provider.
+- Báo cáo bán hàng, tồn kho và đồng bộ.
+- Dự báo lượng bán theo từng SKU, gợi ý các kênh **dùng chung tồn** hay **chia riêng hạn mức**.
 
-Phạm vi nền hiện tại tập trung vào một cửa hàng và một kho logic. Hệ thống có connector cho một số nền tảng, nhưng kết nối thật phụ thuộc thông tin xác thực, quyền truy cập, cờ cấu hình và môi trường tương ứng. Simulator là công cụ phát triển/kiểm thử, không phải bằng chứng kết nối marketplace.
+Phạm vi nền hiện tại tập trung vào một cửa hàng và một kho logic. Bốn kênh trong phạm vi đồ án là **Shopify, WooCommerce, Lazada và Tiki**, cùng với bán tại quầy (POS). Mã nguồn còn có connector eBay Sandbox, nằm ngoài phạm vi đánh giá của đồ án. Kết nối thật phụ thuộc thông tin xác thực, quyền truy cập, cờ cấu hình và môi trường tương ứng. Simulator là công cụ phát triển/kiểm thử, không phải bằng chứng kết nối marketplace.
 
 ### 2.1 Ngoài phạm vi baseline
 
@@ -32,7 +33,7 @@ Phạm vi nền hiện tại tập trung vào một cửa hàng và một kho lo
 - POS offline có đồng bộ giao dịch sau khi mạng trở lại.
 - Cổng thanh toán trực tuyến hoặc tự xử lý tiền thật.
 - Cam kết marketplace API đã được cấp quyền production.
-- AI tự động ghi thay đổi tồn, giá, listing hoặc trạng thái đơn.
+- AI tự thay đổi số tồn vật lý, giá, nội dung bài đăng hoặc trạng thái đơn. Riêng việc chọn tồn chung hay chia riêng, hệ thống mặc định chỉ gợi ý. Quản trị viên có thể bật tự áp dụng, khi đó thay đổi vẫn đi qua kế hoạch phân bổ có kiểm tra.
 - Triển khai production công khai, SLA và quy trình khôi phục thảm họa đã nghiệm thu.
 
 ## 3. Thuật ngữ
@@ -46,6 +47,9 @@ Phạm vi nền hiện tại tập trung vào một cửa hàng và một kho lo
 | Reserved | Số lượng đang được giữ cho giao dịch/đơn |
 | Available to sell (ATS) | Số lượng API cho phép bán sau khi áp dụng giữ chỗ và quy tắc tồn |
 | Listing / mapping | Liên kết biến thể nội bộ với sản phẩm/biến thể trên kênh ngoài |
+| Tồn chung | Mọi kênh tham gia cùng hiển thị toàn bộ số có thể bán online của SKU |
+| Chia riêng | Mỗi kênh giữ một hạn mức riêng của SKU, tổng các hạn mức không vượt số có thể bán online |
+| Kế hoạch phân bổ | Các bước thay đổi số tồn trên từng kênh, có xem trước, xác nhận và đọc lại |
 | Outbox | Bản ghi sự kiện được lưu cùng transaction nghiệp vụ để xử lý đồng bộ bất đồng bộ |
 | Simulator | Kênh giả lập dành cho phát triển và kiểm thử |
 | SRS | Software Requirements Specification — đặc tả yêu cầu phần mềm |
@@ -54,8 +58,8 @@ Phạm vi nền hiện tại tập trung vào một cửa hàng và một kho lo
 
 | Actor | Mục tiêu | Quyền/giới hạn chính |
 |---|---|---|
-| Admin | Cấu hình hệ thống và thực hiện thao tác quản trị | Đọc dữ liệu; quản lý danh mục; điều chỉnh tồn; cấu hình/khởi chạy các thao tác được phép |
-| Staff | Thực hiện công việc bán hàng và vận hành | Đọc dữ liệu nghiệp vụ; thao tác đơn, giữ/bán/nhập theo quyền route; không có quyền quản trị bị giới hạn cho Admin |
+| Admin | Cấu hình hệ thống và thực hiện thao tác quản trị | Đọc dữ liệu; quản lý danh mục; điều chỉnh tồn; cấu hình/khởi chạy các thao tác được phép; duyệt gợi ý tồn kho và chọn mô hình AI |
+| Staff | Thực hiện công việc bán hàng và vận hành | Đọc dữ liệu nghiệp vụ; thao tác đơn, giữ/bán/nhập theo quyền route; xem dự báo và gợi ý nhưng không duyệt; không có quyền quản trị bị giới hạn cho Admin |
 | Dịch vụ nền | Hết hạn reservation, phát sự kiện và chạy job đồng bộ | Chạy theo cấu hình backend; không phải người dùng tương tác |
 | Marketplace/connector | Trao đổi listing, tồn, đơn hoặc webhook | Chỉ hoạt động khi endpoint và quyền tương ứng được bật, xác minh |
 
@@ -67,13 +71,15 @@ Backend kiểm tra session, role và CSRF đối với route ghi từ phiên web
 Admin / Staff
       │
       ▼
-Seller Web (React + TypeScript + Vite) ─── Capacitor WebView
+Seller Web (React + TypeScript + Vite) ─── Capacitor (Android/iOS), Electron (Windows/macOS)
       │ REST / SSE
       ▼
 Go API (chi, modules nghiệp vụ, worker)
-      │                         │
-      ▼                         └── Connector marketplace / POS / AI provider
-PostgreSQL                              (bật theo cấu hình và quyền)
+      │            │                    │
+      ▼            ▼                    └── Dịch vụ AI (Python, FastAPI)
+PostgreSQL    Shopify, WooCommerce,          dự báo, giám sát đồng bộ
+              Lazada, Tiki, simulator
+              (bật theo cấu hình và quyền)
 ```
 
 Các giao diện ngoài chính:
@@ -81,8 +87,8 @@ Các giao diện ngoài chính:
 - REST JSON dưới `/api/v1`; hợp đồng runtime được công bố tại `/api/v1/openapi.json`.
 - SSE tại `/api/v1/sync/stream` cho thông báo thay đổi đồng bộ.
 - PostgreSQL qua pgx; schema thay đổi bằng goose migrations, query được quản lý với sqlc.
-- Shopify, eBay Sandbox, WooCommerce và simulator là các biên tích hợp riêng, có điều kiện kích hoạt độc lập.
-- Provider AI tương thích giao thức đã cấu hình; không có provider thì hệ thống không được tạo dự báo thay thế.
+- Shopify, WooCommerce, Lazada, Tiki, eBay Sandbox và simulator là các biên tích hợp riêng, có điều kiện kích hoạt độc lập.
+- Dịch vụ dự báo và dịch vụ giám sát đồng bộ chạy riêng bằng Python. Khi LightGBM không dùng được, dự báo 24 giờ chuyển sang trung bình 7 ngày (Mean7) và ghi rõ lý do. Khi chưa cấu hình dịch vụ, hệ thống báo chưa sẵn sàng, không tạo số thay thế.
 
 ## 6. Yêu cầu chức năng
 
@@ -141,15 +147,22 @@ Trạng thái trong bảng: **Đã triển khai** — có luồng API/UI trong r
 | FR-CH-05 | Hệ thống chỉ được gọi API marketplace khi connector, thông tin xác thực, quyền và môi trường đã được cấu hình hợp lệ. | Cao | Có điều kiện |
 | FR-CH-06 | Simulator phải được nhận diện là dữ liệu giả lập và không được coi là kênh thật. | Cao | Đã triển khai |
 | FR-CH-07 | Ghi tồn/sản phẩm/đơn lên nền tảng ngoài phải tắt mặc định hoặc bị chặn cho đến khi các cờ và điều kiện an toàn liên quan được bật. | Cao | Đã triển khai |
+| FR-CH-08 | Admin phải xem trước và xác nhận kế hoạch phân bổ. Khi chuyển hạn mức, hệ thống giảm ở kênh cũ và đọc lại trước khi tăng ở kênh mới. | Cao | Đã triển khai |
 
 ### 6.6 Báo cáo và AI
 
 | ID | Yêu cầu | Ưu tiên | Trạng thái |
 |---|---|---:|---|
 | FR-REP-01 | Hệ thống phải trả báo cáo tổng hợp theo các khoảng thời gian được hỗ trợ, dựa trên dữ liệu nghiệp vụ đã lưu. | Trung bình | Đã triển khai |
-| FR-AI-01 | Giao diện phải cho biết tính năng AI/provider/model nào được cấu hình; không hiển thị lựa chọn model không được backend hỗ trợ. | Trung bình | Đã triển khai |
-| FR-AI-02 | Hệ thống chỉ trả dự báo khi provider trả kết quả hợp lệ; nếu chưa sẵn sàng, trả trạng thái chưa sẵn sàng thay vì dữ liệu giả. | Trung bình | Có điều kiện |
-| FR-AI-03 | Đề xuất AI chỉ mang tính hỗ trợ; AI không được trực tiếp cập nhật số dư tồn hay trạng thái nghiệp vụ. | Cao | Đã triển khai theo ranh giới kiến trúc |
+| FR-AI-01 | Admin phải chọn được phương án cho từng tính năng AI. Phương án chưa sẵn sàng bị khoá kèm lý do. | Trung bình | Đã triển khai |
+| FR-AI-02 | Hệ thống chỉ trả dự báo khi có kết quả hợp lệ; nếu chưa sẵn sàng, trả trạng thái chưa sẵn sàng thay vì dữ liệu giả. | Trung bình | Có điều kiện (cần dịch vụ AI) |
+| FR-AI-03 | AI không được ghi trực tiếp vào số dư tồn, giá hoặc trạng thái đơn. Thay đổi hạn mức trên kênh phải đi qua kế hoạch phân bổ. | Cao | Đã triển khai |
+| FR-AI-04 | Hệ thống phải dự báo lượng bán 24 giờ tới của từng SKU có ít nhất 7 ngày lịch sử, kèm khoảng P10–P90, phương pháp và phiên bản mô hình. Có thêm dự báo 7, 14 và 30 ngày. | Cao | Có điều kiện (cần dịch vụ AI) |
+| FR-AI-05 | Với SKU bán trên 2 đến 4 kênh, hệ thống phải gợi ý tồn chung hay chia riêng cho kỳ 08:00 hôm nay đến 08:00 hôm sau, kèm lý do và số lượng trước/sau trên từng kênh. | Cao | Có điều kiện (cần dịch vụ AI) |
+| FR-AI-06 | Gợi ý mặc định cần Admin duyệt. Admin có thể đổi sang tự áp dụng mỗi sáng hoặc tắt. | Cao | Đã triển khai |
+| FR-AI-07 | Hệ thống có thể đề xuất chia hàng giữa các kênh; Admin xem trước và xác nhận. | Trung bình | Có điều kiện |
+| FR-AI-08 | Hệ thống có thể cảnh báo bất thường khi đồng bộ từ độ trễ và lỗi đo được của từng kênh. | Trung bình | Có điều kiện (cần dịch vụ AI) |
+| FR-AI-09 | Hệ thống có thể gợi ý ghép các bài đăng cùng một mặt hàng giữa các kênh; người bán xác nhận trước khi ghép. | Trung bình | Có điều kiện (cần tệp mô hình riêng) |
 
 ## 7. Quy tắc nghiệp vụ và dữ liệu
 
@@ -176,7 +189,8 @@ Trạng thái trong bảng: **Đã triển khai** — có luồng API/UI trong r
 | Receipt | Phiếu nhập và trạng thái nhận/hủy |
 | Channel / Listing mapping | Kênh bán và liên kết listing ngoài với biến thể nội bộ |
 | Sync event / Job | Sự kiện, trạng thái xử lý, retry và kết quả đồng bộ |
-| AI feature / recommendation | Cấu hình tính năng và nội dung gợi ý nếu provider khả dụng |
+| Allocation plan | Kế hoạch thay đổi hạn mức hoặc chế độ tồn trên các kênh và kết quả từng bước |
+| AI setting / forecast / decision | Phương án đã chọn, dự báo theo kỳ và gợi ý tồn chung hoặc chia riêng đã lưu |
 
 ## 8. Yêu cầu phi chức năng
 
@@ -190,7 +204,7 @@ Trạng thái trong bảng: **Đã triển khai** — có luồng API/UI trong r
 | NFR-REL-01 | API phải cung cấp health liveness/readiness; lỗi phụ thuộc không được trả thành dữ liệu thành công giả. | Có `/health/live` và `/health/ready`. |
 | NFR-REL-02 | Outbox/job phải hỗ trợ xử lý nền, retry và dead-letter theo cấu hình. | Lỗi worker cần thể hiện trong trạng thái vận hành. |
 | NFR-OBS-01 | Request cần request ID để liên hệ phản hồi API với log. | ID trả trong header và error envelope. |
-| NFR-UX-01 | Web UI phải đáp ứng desktop và mobile viewport, có trạng thái loading/empty/error phù hợp. | Native app là Capacitor WebView; browser test không đồng nghĩa nghiệm thu native. |
+| NFR-UX-01 | Web UI phải đáp ứng desktop và mobile viewport, có trạng thái loading/empty/error phù hợp. | App di động là Capacitor WebView, app máy tính là Electron; kiểm thử trên trình duyệt không đồng nghĩa nghiệm thu app đóng gói. |
 | NFR-UX-02 | Giao diện phải phân biệt rõ dữ liệu thật, dữ liệu mẫu và simulator. | Không biểu diễn fixture là đã đồng bộ hoặc kết nối thật. |
 | NFR-MNT-01 | API contract runtime, generated client, migrations và tài liệu cần đồng bộ với thay đổi. | Không quảng bá endpoint proposed như endpoint đang chạy. |
 | NFR-DEP-01 | Local development có thể khởi chạy bằng Docker Compose và script setup. | Mặc định bind các port vào loopback. |
@@ -198,6 +212,8 @@ Trạng thái trong bảng: **Đã triển khai** — có luồng API/UI trong r
 ## 9. Yêu cầu giao diện
 
 Seller Web cung cấp các khu vực Tổng quan, Sản phẩm, Kho, Nhập hàng, Đơn hàng, Bán tại quầy, Kênh bán, Đồng bộ, Báo cáo, Trợ lý AI và Cài đặt; một số trang chi tiết được mở theo resource ID. Navigation ẩn mục chỉ dành cho Admin theo role được tải từ session.
+
+Trợ lý AI gồm các mục Dự báo, Đối chiếu sản phẩm, Tồn chung / chia riêng, Chia hàng giữa kênh, Theo dõi đồng bộ và Cài đặt AI. Trong màn Cài đặt chung, các phần cửa hàng, kho, thành viên và thông báo hiện còn là dữ liệu mẫu.
 
 Các bảng nghiệp vụ cần ưu tiên dữ liệu phục vụ quyết định của người bán: mã/tên sản phẩm, biến thể/SKU, trạng thái, số lượng liên quan và hành động khả dụng. Thông tin kỹ thuật chỉ xuất hiện trong màn vận hành/tích hợp khi cần khắc phục sự cố; không thay thế nội dung nghiệp vụ chính.
 
@@ -208,11 +224,14 @@ Khi tải lỗi, giao diện phải báo lỗi và cho thử lại phù hợp; k
 | Tích hợp | Vai trò | Điều kiện / trạng thái |
 |---|---|---|
 | PostgreSQL | Nguồn dữ liệu nghiệp vụ trung tâm | Bắt buộc; migration và seed là tác vụ riêng |
-| Shopify | Đọc/ghi sản phẩm, tồn, đơn và xác minh theo module tích hợp | Tắt mặc định; cần shop, app credentials, scopes và cờ an toàn phù hợp |
-| eBay | OAuth và một số thao tác inventory/orders trong Sandbox | Tắt mặc định; Sandbox được cấu hình; không tuyên bố publish sản phẩm/fulfillment write đã có |
-| WooCommerce | Connector REST API, webhook, mapping và xử lý đơn | Tắt mặc định; cần REST keys/webhook secret; quyền ghi riêng và cấu hình dev store |
+| Shopify | Đọc/ghi sản phẩm, tồn, đơn và xác minh theo module tích hợp | Tắt mặc định; chỉ dùng với Dev Store, cần app credentials, scopes và cờ ghi phù hợp |
+| WooCommerce | Connector REST API, webhook, mapping, tồn và xử lý đơn | Tắt mặc định; cần REST keys/webhook secret; quyền ghi riêng và cửa hàng phát triển |
+| Lazada | OAuth, sản phẩm, tồn, nhận đơn và tiến trình giao hàng | Tắt mặc định; gọi API Lazada Việt Nam, cần quyền của gian hàng và cờ ghi riêng cho sản phẩm, tồn, đơn |
+| Tiki | Sản phẩm, giá, tồn tại một kho của người bán và nhận đơn qua hàng đợi sự kiện | Tắt mặc định; gọi API Tiki, cần app nội bộ của gian hàng. Chưa ghi trạng thái đơn lên Tiki |
+| eBay | Kết nối và một số thao tác trong Sandbox | Tắt mặc định; ngoài phạm vi đánh giá của đồ án |
 | Simulator | Tạo tình huống kênh/sync giả lập để phát triển | Chỉ môi trường được phép; không phải marketplace thật |
-| AI provider | Sinh forecast/recommendation theo cấu hình | Không cấu hình thì tính năng liên quan chưa sẵn sàng |
+| Dịch vụ AI (Python) | Dự báo 24 giờ bằng LightGBM + NB2, dự báo 7–30 ngày, giám sát đồng bộ | Mô hình có sẵn trong repo. Không chạy dịch vụ thì tính năng liên quan chưa sẵn sàng |
+| Nhà cung cấp LLM | Soạn nháp thông tin sản phẩm khi người bán bấm “Gợi ý bằng AI” | Không bắt buộc, cấu hình tại Cài đặt; không dùng để dự báo hoặc quyết định tồn |
 
 Các credential, scopes, URL webhook, giới hạn rate và bằng chứng quyền truy cập là thông tin theo môi trường, không được ghi cứng vào SRS hoặc source code.
 
@@ -224,21 +243,25 @@ Các credential, scopes, URL webhook, giới hạn rate và bằng chứng quy�
 4. Kiểm thử tích hợp PostgreSQL chứng minh transaction rollback và xử lý tranh chấp trên các luồng tồn quan trọng.
 5. Sự kiện đồng bộ chỉ được phát sau khi thay đổi nghiệp vụ commit; retry/dead-letter có thể quan sát.
 6. Connector ngoài chỉ thực hiện yêu cầu khi đủ cấu hình/quyền; bật cờ ghi không làm lộ secret ra client.
-7. Khi provider AI không khả dụng, UI/API biểu thị chưa sẵn sàng và không dựng dự báo giả.
-8. Các trang chính có trạng thái loading, empty, error và responsive navigation; keyboard/focus và nhãn điều khiển cơ bản có thể sử dụng.
-9. API runtime OpenAPI khớp với endpoint đang triển khai; endpoint phát triển/simulator không được trình bày như chức năng người bán thông thường.
+7. Khi dịch vụ AI không khả dụng, UI/API biểu thị chưa sẵn sàng và không dựng dự báo giả. Khi phải dùng phương pháp dự phòng, kết quả ghi rõ phương pháp và lý do.
+8. Gợi ý tồn chung hoặc chia riêng chỉ được tính là hoàn tất khi mọi kênh đã được đọc lại và khớp số mục tiêu.
+9. Các trang chính có trạng thái loading, empty, error và responsive navigation; keyboard/focus và nhãn điều khiển cơ bản có thể sử dụng.
+10. API runtime OpenAPI khớp với endpoint đang triển khai; endpoint phát triển/simulator không được trình bày như chức năng người bán thông thường.
 
 ## 12. Traceability và tài liệu liên quan
 
 | Chủ đề | Tài liệu nguồn trong repository |
 |---|---|
 | Tổng quan và chạy hệ thống | [README](../README.md) |
-| Quy ước phát triển/an toàn dữ liệu | [DEVELOPMENT](DEVELOPMENT.md) |
+| Cơ sở dữ liệu và migration | [Database](../apps/api/db/README.md) |
 | Tồn kho và schema | [Inventory lifecycle](specs/inventory-lifecycle.md), [schema](specs/inventory-schema.md) |
 | Reserve/confirm | [Reserve-confirm](specs/reserve-confirm.md), [inventory concurrency](specs/inventory-concurrency.md) |
-| Connector WooCommerce | [WooCommerce development store](integrations/woocommerce-development-store.md) |
-| Đóng gói mobile | [Mobile guide](mobile/README.md) |
+| Kế hoạch phân bổ, đơn từ kênh | [Phân bổ](specs/baseline-polling-allocation.md), [sự kiện đơn](specs/inbound-order-events.md) |
+| Dự báo và chọn chế độ tồn | [Mô hình dự báo](ai/forecast/hm_full/final/README.md), [tồn chung hoặc chia riêng](ai/stock-mode/README.md) |
+| Đối chiếu sản phẩm giữa các kênh | [Hướng dẫn AI-03](ai/AI-03-HUONG_DAN.md) |
+| Connector | [Shopify](integrations/shopify-integration.md), [WooCommerce](integrations/woocommerce-integration.md), [Lazada](integrations/lazada-integration.md), [Tiki](integrations/tiki-integration.md) |
+| Đóng gói ứng dụng | [Đa nền tảng](da-nen-tang.md), [kiểm chứng mobile](mobile/README.md) |
 
 ---
 
-**Ghi chú baseline:** Đây là đặc tả cấp sản phẩm cho repository tại ngày ghi trên. Khi phạm vi đồ án hoặc quyền marketplace được xác nhận thay đổi, cập nhật SRS và ma trận trạng thái cùng với API/UI tương ứng.
+**Ghi chú:** Đây là đặc tả cấp sản phẩm cho repository tại ngày ghi trên. Khi phạm vi đồ án hoặc quyền marketplace được xác nhận thay đổi, cập nhật SRS và ma trận trạng thái cùng với API/UI tương ứng.

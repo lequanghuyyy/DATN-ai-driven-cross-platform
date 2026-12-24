@@ -15,8 +15,9 @@ Trên máy khác, chuẩn bị trước ba thư mục mô hình cục bộ dư�
 `retrieval-v1-final-index-a` và `models/minilm-e8f8c211226b`. Có thể thay bằng
 đường dẫn tuyệt đối qua `SKU_MATCHER_MODEL_ROOT`, `SKU_MATCHER_INDEX_ROOT` và
 `SKU_MATCHER_TEXT_MODEL_ROOT`. Script tạo khóa nội bộ trong `.env` và chọn
-`compose.yaml` cùng `compose.ai03.yaml`. Compose chạy M2b trên mạng riêng,
-không cần mở cổng 8092 hoặc cài Python trên máy chủ.
+`compose.yaml` cùng `compose.ai03.yaml`. Compose chạy mô hình ghép (M2b)
+trong dịch vụ `forecast` trên mạng riêng, không cần mở cổng 8092 hoặc cài Python
+trên máy chủ.
 
 Nếu muốn cấp quyền trên máy phát triển, dùng
 `node scripts/setup.mjs --ai03 --grant-single-admin`. Mỗi lần khởi động,
@@ -25,9 +26,9 @@ Nếu muốn cấp quyền trên máy phát triển, dùng
 Đặt `AI03_GRANT_SINGLE_ADMIN=false` trong `.env` để dừng cấp tự động.
 Nếu có nhiều ADMIN, cần [cấp quyền cụ thể](../../apps/api/internal/modules/onboarding/SESSION-API.md).
 
-Kiểm tra bằng `docker compose ps -a` và `docker compose logs ai03-access sku-matcher`.
+Kiểm tra bằng `docker compose ps -a` và `docker compose logs ai03-access forecast`.
 `migrate` và `ai03-access` kết thúc với mã 0 là bình thường. API chờ M2b sẵn sàng.
-Nếu matcher báo unhealthy, kiểm tra ba thư mục, tài nguyên Docker và log trước
+Nếu `forecast` báo unhealthy, kiểm tra ba thư mục, tài nguyên Docker và log trước
 khi khởi động lại. Dùng `docker compose -f compose.yaml up` để chạy bản cơ sở.
 M2b đưa ra gợi ý cần người bán xác nhận. Chuyển giao tồn thực vẫn bị chặn
 khi thiếu bộ điều khiển checkout của sàn.

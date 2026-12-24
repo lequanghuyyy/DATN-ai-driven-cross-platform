@@ -1,6 +1,6 @@
 # ai02 · nghiên cứu "giữ phần riêng của từng kênh cho đúng chỗ"
 
-Làm ngày 20/12/2026. Báo cáo dễ đọc: `docs/ai/listing-allocation/AI-02-NGHIEN-CUU.md` trong repo (bản sao `D:\Coding\Js\DATN\Docs\AI02_NGHIEN_CUU_KET_QUA.md`). Quy tắc đã khoá trước khi mở test: `PROTOCOL.md`; khoá lúc 2026-12-20 12:08 (`out/KHOA_PROTOCOL.json`); test chạy một lần 12:08–12:26.
+Làm ngày 20/12/2026. Báo cáo dễ đọc: [AI-02-NGHIEN-CUU.md](../../docs/ai/listing-allocation/AI-02-NGHIEN-CUU.md). Quy tắc đã khoá trước khi mở test: `PROTOCOL.md`; khoá lúc 2026-12-20 12:08 (`out/KHOA_PROTOCOL.json`); test chạy một lần 12:08–12:26.
 
 Dùng lại dữ liệu, mô hình và máy mô phỏng của `../ai01` (cần `../ai01/out/*.npz` và `../ai01/out/m5_models/`). Python của `ml-forecasting/.venv` (numba, lightgbm, scipy). Chạy trong thư mục này.
 

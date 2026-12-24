@@ -4,9 +4,9 @@
 
 Đào Nguyễn Hoàng và Lê Quang Huy thực hiện dưới sự hướng dẫn của TS. Lê Văn Vang.
 
-**[Mở báo cáo Word của nhóm](Bao-cao-tot-nghiep.docx)** · [Quy định và mẫu của khoa](quy-dinh/) · [Nội dung đã cắt hoặc rút gọn](NOI_DUNG_DA_CAT.md)
+**[Mở báo cáo nộp, bản rút gọn 101 trang](Bao-cao-tot-nghiep-rut-gon.docx)** · [Câu hỏi chuẩn bị bảo vệ](CAU_HOI_BAO_VE.md) · [Quy định và mẫu của khoa](quy-dinh/) · [Nội dung đã cắt hoặc rút gọn](NOI_DUNG_DA_CAT.md)
 
-Cả nhóm chỉnh sửa chung bản Word trên nhánh `hm-ai01-merged`. Các bản Chương 1 và đề cương ở cuối trang chỉ dùng để đối chiếu.
+Cả nhóm chỉnh sửa chung bản Word trên nhánh `main`. Bản đầy đủ, bản Chương 1 và đề cương ở cuối trang chỉ dùng để đối chiếu.
 
 - [Hướng dẫn nộp đồ án và danh sách cần kiểm tra](HUONG_DAN_NOP_DATN.md) theo thông báo của khoa.
 - [Poster phản biện dạng PowerPoint](poster/Poster_DATN_52300024_52300029.pptx) dùng để nộp trên ELIT. [Xem trước poster](poster/Poster_DATN_52300024_52300029_xem_truoc.png).
@@ -14,19 +14,21 @@ Cả nhóm chỉnh sửa chung bản Word trên nhánh `hm-ai01-merged`. Các b�
 
 ## Tình trạng bản báo cáo
 
-Bản `bdd06e94` đã cập nhật tên đề tài, tóm tắt tiếng Việt và tiếng Anh, phương pháp đánh giá cuốn chiếu, kết quả so sánh bốn mô hình và Phụ lục H. Bản xuất kiểm tra bằng Microsoft Word có **181 trang** gồm 16 trang đầu, 79 trang từ Chương 1 đến hết Chương 6, 6 trang tài liệu tham khảo và 80 trang phụ lục.
+**Bản nộp là [`Bao-cao-tot-nghiep-rut-gon.docx`](Bao-cao-tot-nghiep-rut-gon.docx), 101 trang:** 12 trang đầu (i–xii), 68 trang từ Chương 1 đến hết Chương 6, 6 trang tài liệu tham khảo và 15 trang phụ lục A, B. Báo cáo có 42 bảng, 23 hình và 49 tài liệu tham khảo. Phụ lục ngắn hơn phần chính, đúng hướng dẫn trình bày của khoa.
 
-> **Cần xử lý trước khi nộp.** Theo [hướng dẫn trình bày của khoa](quy-dinh/Huong%20dan%20trinh%20bay%20khoa%20luan%20TN,%20do%20an%20TN.docx), phụ lục không được dày hơn phần chính. Với cách phân trang hiện tại, phụ lục A–H (trang 86–165) dài hơn sáu chương (trang 1–79) một trang. Cần rà soát nội dung, ngắt trang và kiểm tra lại trên bản xuất cuối cùng.
+Bản này đã có trang Mẫu 4-1 cho cán bộ hướng dẫn, đánh số La Mã liên tục ở phần đầu và lề đối xứng để in hai mặt. Kết quả kiểm tra đạo văn ngày 24/12/2026 là 2%, xem [file Turnitin](Bao-cao-tot-nghiep_turnitin.pdf).
+
+[Bản đầy đủ 181 trang](Bao-cao-tot-nghiep.docx) có phụ lục A–H, chỉ giữ để đối chiếu và không dùng để nộp. [Nội dung đã cắt](NOI_DUNG_DA_CAT.md) ghi lại phần lược bỏ khi rút gọn.
 
 ## Tra cứu kết quả nghiên cứu
 
 | Vị trí trong báo cáo | Nội dung cần đối chiếu | Nguồn |
 |---|---|---|
 | Mục 3.4 và 4.5 | Dự báo lượng bán trong 24 giờ theo SKU và quy tắc đề xuất tồn chung hoặc chia riêng | [Mô hình bàn giao](../ai/forecast/hm_full/final/HANDOFF.md) · [Dịch vụ quyết định](../../apps/api/internal/modules/ai/stock_mode_service.go) |
-| Bảng 4.8 và 5.10–5.12 | Thí nghiệm trên mẫu 8.505 SKU H&M và các cửa hàng Walmart trong M5, với 24 điều kiện mô phỏng | [Chọn chế độ tồn](../../ml-forecasting/ai01/out/KET_QUA_TEST.md) · [Chia lại hạn mức](../../ml-forecasting/ai02/out/KET_QUA_TEST.md) |
+| Bảng 5.10–5.12 | Thí nghiệm trên mẫu 8.505 SKU H&M và các cửa hàng Walmart trong M5, với 24 điều kiện mô phỏng | [Chọn chế độ tồn](../../ml-forecasting/ai01/out/KET_QUA_TEST.md) · [Chia lại hạn mức](../../ml-forecasting/ai02/out/KET_QUA_TEST.md) |
 | Mục 4.6 (e), Bảng 5.13 và mục 6.2 | Đánh giá cuốn chiếu trên lịch sử H&M và kết luận về giá trị của dự báo | [Tổng hợp kết quả](../ai/forecast/hm_full/final/README.md) · [Kiểm định bốn phương pháp](../ai/forecast/hm_full/model22_significance/README.md) |
-| Bảng H.1–H.3 | Bốn đợt đánh giá cuối, so sánh 7, 12, 22 và 27 đặc trưng, sai số dự báo | [So sánh đặc trưng](../ai/forecast/hm_full/feature_ablation/README.md) · [Kiểm định](../ai/forecast/hm_full/feature_significance/README.md) |
-| Bảng H.4–H.7 | Mô phỏng tồn kho, lựa chọn hệ số quyết định và độ nhạy theo tỷ lệ chi phí | [Phương pháp](../ai/forecast/hm_full/model22_k_search/METHOD.md) · [Chọn k](../ai/forecast/hm_full/model22_k_search/README.md) · [Độ nhạy theo r](../ai/forecast/hm_full/model22_r_k_sensitivity/README.md) |
+| Phụ lục B, Bảng B.1–B.3 | Bốn đợt đánh giá cuối, so sánh 7, 12, 22 và 27 đặc trưng, sai số dự báo | [So sánh đặc trưng](../ai/forecast/hm_full/feature_ablation/README.md) · [Kiểm định](../ai/forecast/hm_full/feature_significance/README.md) |
+| Phụ lục B, Bảng B.4–B.8 | Mô phỏng tồn kho, lựa chọn hệ số quyết định và độ nhạy theo tỷ lệ chi phí | [Phương pháp](../ai/forecast/hm_full/model22_k_search/METHOD.md) · [Chọn k](../ai/forecast/hm_full/model22_k_search/README.md) · [Độ nhạy theo r](../ai/forecast/hm_full/model22_r_k_sensitivity/README.md) |
 
 ### Cách đọc Bảng 5.13
 
@@ -45,38 +47,38 @@ Nhóm dùng 31.788.324 dòng giao dịch H&M trong 734 ngày. Sau 62 ngày khở
 
 ## Việc còn lại trước khi nộp
 
-- [ ] **Hạn mới theo email ngày 23/12/2026.** Nhập tên đề tài trên hệ thống sinh viên hết 25/12. Nộp bản mềm lên ELIT hết 27/12. Nộp bản cứng tại Văn phòng Khoa trước 11h00 ngày 29/12, khoa không nhận ngày 26 và 27/12. Xem [hướng dẫn nộp đồ án](HUONG_DAN_NOP_DATN.md).
-- [ ] In hai mặt, 3 quyển, bìa giấy cứng trắng theo email của khoa. Trước khi in, đặt lề đối xứng với lề trong 3,5 cm và lề ngoài 2 cm.
-- [ ] Rà soát tên đề tài và số liệu trên poster. Mã QR trỏ đến kho mã nguồn của nhóm. Trước khi công khai kho, rà soát và xử lý thông tin cá nhân trong `phieu/` ở cả bản hiện tại và lịch sử Git. Xóa tệp trong commit mới vẫn để lại bản cũ trong lịch sử. Kiểm tra quyền truy cập công khai bằng cách quét mã khi chưa đăng nhập trước buổi phản biện.
-- [ ] Rút gọn và kiểm tra lại độ dài phụ lục trên bản xuất cuối.
-- [ ] **Huy** chạy lại các thí nghiệm đồng bộ. Các mục 5.1–5.2 vẫn dùng hồ sơ thử nghiệm ngày 20/10/2026.
-- [ ] **Huy** đọc `NOI_DUNG_DA_CAT.md` để xem lại các phần đã cắt.
-- [ ] **Huy** đối chiếu nội dung phần đồng bộ với mã nguồn hiện tại.
-- [ ] Hỏi thầy Vang có cần Mẫu 4-1 không, vì mẫu báo cáo CNTT của khoa chỉ có Mẫu 4-2. Nếu không cần thì xóa trang đó.
-- [ ] Kiểm tra đạo văn, kết quả phải dưới 20%.
+Cập nhật ngày 24/12/2026. Danh sách đầy đủ nằm trong [hướng dẫn nộp đồ án](HUONG_DAN_NOP_DATN.md).
+
+- [x] Rút gọn báo cáo, phụ lục ngắn hơn phần chính.
+- [x] Đặt lề đối xứng với lề trong 3,5 cm và lề ngoài 2 cm để in hai mặt.
+- [x] Kiểm tra đạo văn, kết quả 2% (yêu cầu dưới 20%).
+- [x] Cập nhật phiếu theo dõi tiến độ đến 24/12 và phiếu chấm điểm theo số liệu bản rút gọn.
+- [ ] **Hạn theo email ngày 23/12/2026.** Nhập tên đề tài trên hệ thống sinh viên hết 25/12. Nộp bản mềm lên ELIT hết 27/12. Nộp bản cứng tại Văn phòng Khoa trước 11h00 ngày 29/12, khoa không nhận ngày 26 và 27/12.
+- [ ] In hai mặt, 3 quyển, bìa giấy cứng trắng theo email của khoa.
+- [ ] Mã QR trên poster trỏ đến kho mã nguồn của nhóm. Ngày 24/12/2026 kho còn để riêng tư nên người chưa được mời sẽ không mở được. Trước khi công khai kho, rà soát thông tin cá nhân trong `phieu/` và khóa bí mật ở cả bản hiện tại lẫn lịch sử Git. Quét thử mã khi chưa đăng nhập trước buổi phản biện.
+- [ ] Hỏi thầy Vang có giữ trang Mẫu 4-1 không, vì mẫu báo cáo CNTT của khoa chỉ có Mẫu 4-2.
 - [ ] Hỏi khoa có cần nộp kèm đĩa CD hoặc USB không. Tài liệu của khoa có Mẫu 10 là nhãn đĩa CD.
 - [ ] Ký tay vào bản in ở Lời cảm ơn và Lời cam đoan. Không dùng chữ ký đánh máy.
-- [ ] Nếu chụp lại ảnh giao diện thì sửa ngày ghi trong Phụ lục F. Ảnh hiện tại chụp trên dữ liệu demo ngày 20/12/2026.
 
 ## Cách cùng sửa báo cáo Word
 
 Git không tự gộp được nội dung hai bản Word. Mỗi lần, nhóm nên để **một người** chỉnh sửa báo cáo.
 
 1. Báo cho nhóm biết chương hoặc phụ lục sắp sửa.
-2. Kiểm tra nhánh bằng `git status -sb`. Khi đang ở `hm-ai01-merged` và không có thay đổi cục bộ cần giữ, chạy `git pull --ff-only` trước khi mở Word.
+2. Kiểm tra nhánh bằng `git status -sb`. Khi đang ở `main` và không có thay đổi cục bộ cần giữ, chạy `git pull --ff-only` trước khi mở Word.
 3. Sau khi sửa, nhấn **Ctrl+A** rồi **F9**, chọn cập nhật toàn bộ mục lục và kiểm tra danh mục bảng, hình, số trang. Lưu và đóng Word.
 4. Từ thư mục gốc của dự án, chạy các lệnh dưới đây để chỉ commit báo cáo. Thay nội dung thông điệp cho phù hợp với phần đã sửa.
 5. Sau khi đẩy bản mới, báo cho nhóm biết để người tiếp theo cập nhật.
 
 ```bash
-git add -- docs/bao-cao/Bao-cao-tot-nghiep.docx
-git commit --only -m "docs(bao-cao): cập nhật số liệu đồng bộ ở mục 5.1" -- docs/bao-cao/Bao-cao-tot-nghiep.docx
+git add -- docs/bao-cao/Bao-cao-tot-nghiep-rut-gon.docx
+git commit --only -m "docs(bao-cao): cập nhật số liệu đồng bộ ở mục 5.1" -- docs/bao-cao/Bao-cao-tot-nghiep-rut-gon.docx
 git push
 ```
 
 Nếu hai người cùng sửa, hãy **lưu riêng cả hai bản trước khi xử lý xung đột**. Mở **Review → Compare** trong Word để đối chiếu, hợp nhất phần cần giữ rồi kiểm tra lại định dạng. Nếu chỉ góp ý, dùng **Review → New Comment** hoặc bình luận trên pull request.
 
-Để xem lịch sử báo cáo, chạy `git log --oneline -- docs/bao-cao/Bao-cao-tot-nghiep.docx`. Bản nhóm ngày 20/12/2026 nằm tại `c520d1fb`, bản trước khi bổ sung nghiên cứu H&M nằm tại `b77f8dd1`.
+Để xem lịch sử báo cáo, chạy `git log --oneline -- docs/bao-cao/Bao-cao-tot-nghiep-rut-gon.docx`. Trong lịch sử bản đầy đủ, bản nhóm ngày 20/12/2026 nằm tại `c520d1fb`, bản trước khi bổ sung nghiên cứu H&M nằm tại `b77f8dd1`.
 
 ## Quy định trình bày cần giữ (QĐ 2284/2020)
 
@@ -97,6 +99,7 @@ Nếu hai người cùng sửa, hãy **lưu riêng cả hai bản trước khi x
 
 | Tài liệu | Mục đích |
 |---|---|
+| [Báo cáo đầy đủ 181 trang](Bao-cao-tot-nghiep.docx) | Bản trước khi rút gọn, có phụ lục A–H. Không dùng để nộp. |
 | [Báo cáo Chương 1, bản Word](Bao-cao-tot-nghiep-Chuong-1.docx) | Bản thảo Chương 1 dùng để đối chiếu. |
 | [Báo cáo Chương 1, bản PDF](Bao-cao-tot-nghiep-Chuong-1.pdf) | Bản xuất của riêng Chương 1. |
 | [Đề cương chi tiết](De-cuong-bao-cao-tot-nghiep.docx) | Khung cấu trúc và hướng dẫn viết ban đầu. |
