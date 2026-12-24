@@ -58,8 +58,8 @@ function EventLedger({ onInspect }: { onInspect: (eventId: string) => void }) {
   useRealtimeRefresh(['sync'], page.refresh, { pollWhileDegradedMs: 15000 });
   const term = query.trim().toLocaleLowerCase('vi');
   const visible = page.rows.filter((event) => !term || [event.sku, event.event_id, event.source, event.operation, event.channel_code ?? '', ...(event.delivered_channels ?? [])].some((value) => value.toLocaleLowerCase('vi').includes(term)));
-  return <section className="grid gap-3" aria-label="Bộ lọc và nhật ký thay đổi tồn">
-    <div className="flex flex-wrap items-end gap-3"><div className="w-full sm:w-64"><Select label="Trạng thái thay đổi tồn" value={state} onChange={(event) => { page.reset(); setState(event.target.value as typeof state); }}><option value="all">Tất cả trạng thái</option><option value="pending">Đang chờ</option><option value="delivered">Đã giao</option><option value="failed">Đang thử lại</option><option value="dead">Cần xử lý</option></Select></div><div className="w-full sm:w-72"><Input aria-label="Tìm trong trang nhật ký" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tìm SKU hoặc mã sự kiện…" /></div></div>
+  return <section className="grid min-w-0 grid-cols-1 gap-3" aria-label="Bộ lọc và nhật ký thay đổi tồn">
+    <div className="flex flex-wrap items-end gap-3"><div className="w-full sm:w-64"><Select label="Trạng thái thay đổi tồn" value={state} onChange={(event) => { page.reset(); setState(event.target.value as typeof state); }}><option value="all">Tất cả trạng thái</option><option value="pending">Đang chờ</option><option value="delivered">Đã xử lý</option><option value="failed">Chờ thử lại</option><option value="dead">Cần xử lý</option></Select></div><div className="w-full sm:w-72"><Input aria-label="Tìm trong trang nhật ký" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tìm SKU hoặc mã sự kiện…" /></div></div>
     {query.trim() ? <p className="font-body text-caption text-graphite">Tìm kiếm áp dụng cho các sự kiện trên trang hiện tại.</p> : null}
     {page.loading ? <LoadingState label="Đang tải nhật ký thay đổi tồn…" /> : page.error ? <><ErrorState error={page.error} retry={page.refresh} /><Pagination page={page} label="nhật ký thay đổi tồn" /></> : <>
       {visible.length === 0 ? <p role="status" className="font-body text-body-sm text-graphite">Không có sự kiện phù hợp trên trang này.</p> : null}
@@ -95,8 +95,8 @@ function JobLedger() {
   }, []);
   const term = query.trim().toLocaleLowerCase('vi');
   const visible = page.rows.filter((job) => !term || [job.sku ?? '', job.event_id ?? '', job.channel_code, job.operation ?? '', job.last_error ?? ''].some((value) => value.toLocaleLowerCase('vi').includes(term)));
-  return <section className="grid gap-3" aria-label="Bộ lọc và lịch sử gửi lên kênh">
-    <div className="flex flex-wrap items-end gap-3"><div className="w-full sm:w-64"><Select label="Trạng thái gửi lên kênh" value={status} onChange={(event) => { page.reset(); setStatus(event.target.value as typeof status); }}><option value="all">Tất cả trạng thái</option><option value="queued">Đang chờ</option><option value="running">Đang chạy</option><option value="succeeded">Thành công</option><option value="failed">Đang thử lại</option><option value="dead">Thất bại hẳn</option></Select></div><div className="w-full sm:w-64"><Select label="Kênh nhận" value={channelId} disabled={channelError} onChange={(event) => { page.reset(); setChannelId(event.target.value); }}><option value="all">Tất cả kênh</option>{channels.map((channel) => <option key={channel.id} value={channel.id}>{channel.name}</option>)}</Select></div><div className="w-full sm:w-72"><Input aria-label="Tìm trong trang lịch sử gửi" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tìm SKU hoặc mã sự kiện…" /></div></div>
+  return <section className="grid min-w-0 grid-cols-1 gap-3" aria-label="Bộ lọc và lịch sử gửi lên kênh">
+    <div className="flex flex-wrap items-end gap-3"><div className="w-full sm:w-64"><Select label="Trạng thái gửi lên kênh" value={status} onChange={(event) => { page.reset(); setStatus(event.target.value as typeof status); }}><option value="all">Tất cả trạng thái</option><option value="queued">Đang chờ</option><option value="running">Đang chạy</option><option value="succeeded">Thành công</option><option value="failed">Chờ thử lại</option><option value="dead">Cần xử lý</option></Select></div><div className="w-full sm:w-64"><Select label="Kênh nhận" value={channelId} disabled={channelError} onChange={(event) => { page.reset(); setChannelId(event.target.value); }}><option value="all">Tất cả kênh</option>{channels.map((channel) => <option key={channel.id} value={channel.id}>{channel.name}</option>)}</Select></div><div className="w-full sm:w-72"><Input aria-label="Tìm trong trang lịch sử gửi" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tìm SKU hoặc mã sự kiện…" /></div></div>
     {query.trim() ? <p className="font-body text-caption text-graphite">Tìm kiếm áp dụng cho các lượt gửi trên trang hiện tại.</p> : null}
     {channelError ? <p role="status" className="text-caption text-graphite">Không tải được danh sách kênh để lọc. Có thể tải lại trang.</p> : null}
     {page.loading ? <LoadingState label="Đang tải lịch sử gửi lên kênh…" /> : page.error ? <><ErrorState error={page.error} retry={page.refresh} /><Pagination page={page} label="lịch sử gửi lên kênh" /></> : <>
@@ -106,6 +106,9 @@ function JobLedger() {
   </section>;
 }
 
-export function SyncLiveLedgers({ onInspect }: { onInspect: (eventId: string) => void }) {
-  return <div className="grid gap-6"><EventLedger onInspect={onInspect} /><JobLedger /></div>;
+export function SyncLiveLedgers({ onInspect, view }: { onInspect: (eventId: string) => void; view?: 'jobs' | 'events' }) {
+  return <div className="grid min-w-0 grid-cols-1 gap-6">
+    {view !== 'jobs' ? <EventLedger onInspect={onInspect} /> : null}
+    {view !== 'events' ? <JobLedger /> : null}
+  </div>;
 }
