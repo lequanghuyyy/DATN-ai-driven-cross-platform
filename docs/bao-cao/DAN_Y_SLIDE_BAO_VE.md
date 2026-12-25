@@ -19,7 +19,7 @@ Kho chỉ còn 5 chiếc áo. Cửa hàng nên cho cả hai kênh cùng bán 5 c
 | Phương pháp và kết quả nghiên cứu | 10–15 | 6 phút 15 giây | Hoàng 10, Huy 11–14, Hoàng 15 | Dự báo giúp ích đến đâu khi chọn chế độ tồn và chia lại hạn mức? |
 | Đóng góp, giới hạn và kết luận | 16–18 | 2 phút 15 giây | Hoàng | Nhóm đã chứng minh được gì và cần kiểm chứng thêm điều gì? |
 
-Huy trình bày 7 phút 40 giây, Hoàng 7 phút 20 giây. Các mốc đổi người là sau slide 6, 10 và 14. Đây là phân công đề xuất theo [bộ câu hỏi bảo vệ](CAU_HOI_BAO_VE.md). Số bảng, hình và mục dưới đây theo [bản báo cáo nộp 101 trang](Bao-cao-tot-nghiep-rut-gon.docx).
+Huy trình bày 7 phút 40 giây, Hoàng 7 phút 20 giây. Các mốc đổi người là sau slide 6, 10 và 14. Đây là phân công đề xuất theo [bộ câu hỏi bảo vệ](CAU_HOI_BAO_VE.md). Số bảng, hình và mục dưới đây theo [bản báo cáo nộp 100 trang](Bao-cao-tot-nghiep.docx).
 
 ## Phần 1. Bối cảnh, vấn đề và mục tiêu
 

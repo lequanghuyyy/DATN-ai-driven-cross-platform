@@ -1,6 +1,6 @@
 # Đối chiếu sơ đồ OctoFlow với mã nguồn
 
-Đối tượng là các ảnh nhúng trong [báo cáo rút gọn](Bao-cao-tot-nghiep-rut-gon.docx), đối chiếu với mã nguồn tại `99955b10`. Các số hình theo chú thích trong Word. Phạm vi tích hợp của báo cáo gồm Shopify, WooCommerce, Lazada, Tiki và môi trường giả lập.
+Đối tượng là các ảnh nhúng trong [báo cáo rút gọn](Bao-cao-tot-nghiep.docx), đối chiếu với mã nguồn tại `99955b10`. Các số hình theo chú thích trong Word. Phạm vi tích hợp của báo cáo gồm Shopify, WooCommerce, Lazada, Tiki và môi trường giả lập.
 
 **Ưu tiên sửa Hình 4.8 và 4.6** vì người đọc có thể suy ra sai điều kiện chuyển giao hoặc hiểu rằng mọi đơn ngoài đều được kiểm hạn mức như đơn POS. Hình 4.5 và 4.9 cần làm rõ thứ tự và điều kiện của các bước. Các hình khác có thể giữ với những lưu ý dưới đây.
 

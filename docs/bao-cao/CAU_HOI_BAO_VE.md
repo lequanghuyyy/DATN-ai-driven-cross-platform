@@ -1,6 +1,6 @@
 # Bộ câu hỏi bảo vệ OctoFlow
 
-Bộ câu hỏi theo báo cáo rút gọn 101 trang. Kết quả chính ở Bảng 5.13 và Hình 5.1. Xem [số liệu gốc của mô phỏng 224 ngày](../ai/stock-mode/rolling224/README.md) để đối chiếu.
+Bộ câu hỏi theo báo cáo rút gọn 100 trang. Kết quả chính ở Bảng 5.13 và Hình 5.1. Xem [số liệu gốc của mô phỏng 224 ngày](../ai/stock-mode/rolling224/README.md) để đối chiếu.
 Cột "Ai" là người nên trả lời chính: **Hoàng** (Core tồn kho, dự báo 24 giờ, chọn chế độ tồn, AI-02) hoặc **Huy** (Seller App, kết nối kênh, ghép SKU, đánh giá LightGBM). Hai bạn đổi lại nếu phân công thực tế khác.
 
 ## Cách trả lời chung

@@ -4,7 +4,7 @@
 
 Đào Nguyễn Hoàng và Lê Quang Huy thực hiện dưới sự hướng dẫn của TS. Lê Văn Vang.
 
-**[Mở báo cáo nộp, bản rút gọn 101 trang](Bao-cao-tot-nghiep-rut-gon.docx)** · [Câu hỏi chuẩn bị bảo vệ](CAU_HOI_BAO_VE.md) · [Quy định và mẫu của khoa](quy-dinh/) · [Nội dung đã cắt hoặc rút gọn](NOI_DUNG_DA_CAT.md)
+**[Mở báo cáo nộp, bản rút gọn 100 trang](Bao-cao-tot-nghiep.docx)** · [Câu hỏi chuẩn bị bảo vệ](CAU_HOI_BAO_VE.md) · [Quy định và mẫu của khoa](quy-dinh/) · [Nội dung đã cắt hoặc rút gọn](NOI_DUNG_DA_CAT.md)
 
 Cả nhóm chỉnh sửa chung bản Word trên nhánh `main`. Bản đầy đủ, bản Chương 1 và đề cương ở cuối trang chỉ dùng để đối chiếu.
 
@@ -15,11 +15,11 @@ Cả nhóm chỉnh sửa chung bản Word trên nhánh `main`. Bản đầy đ�
 
 ## Tình trạng bản báo cáo
 
-**Bản nộp là [`Bao-cao-tot-nghiep-rut-gon.docx`](Bao-cao-tot-nghiep-rut-gon.docx), 101 trang:** 12 trang đầu (i–xii), 68 trang từ Chương 1 đến hết Chương 6, 6 trang tài liệu tham khảo và 15 trang phụ lục A, B. Báo cáo có 42 bảng, 23 hình và 49 tài liệu tham khảo. Phụ lục ngắn hơn phần chính, đúng hướng dẫn trình bày của khoa.
+**[Bản nộp](Bao-cao-tot-nghiep.docx) có 100 trang**, gồm 2 trang bìa, 11 trang đầu (i–xi), 68 trang từ Chương 1 đến hết Chương 6, 6 trang tài liệu tham khảo và 13 trang phụ lục A, B. Báo cáo có 42 bảng, 23 hình và 49 tài liệu tham khảo. Phụ lục ngắn hơn phần chính, đúng hướng dẫn trình bày của khoa.
 
-Bản này đã có trang Mẫu 4-1 cho cán bộ hướng dẫn, đánh số La Mã liên tục ở phần đầu và lề đối xứng để in hai mặt. [Kết quả Turnitin ngày 24/12/2026](Bao-cao-tot-nghiep_turnitin.pdf) ghi nhận mức tương đồng 2% cho bản nộp trước khi đổi tên đề tài.
+Khi bỏ 33 bảng, 12 hình và các tiêu đề đi kèm rồi dàn lại sáu chương theo định dạng gốc, phần nội dung còn 43 trang, đạt yêu cầu 30–80 trang. [Kết quả Turnitin ngày 24/12/2026](Bao-cao-tot-nghiep_turnitin.pdf) ghi nhận mức tương đồng 2% cho bản nộp trước khi đổi tên đề tài.
 
-[Bản đầy đủ](Bao-cao-tot-nghiep.docx) có phụ lục A–H, chỉ giữ để đối chiếu và không dùng để nộp. [Nội dung đã cắt](NOI_DUNG_DA_CAT.md) ghi lại phần lược bỏ khi rút gọn.
+[Bản đầy đủ](Bao-cao-tot-nghiep_chua_rut_gon.docx) có phụ lục A–H, chỉ giữ để đối chiếu và không dùng để nộp. [Nội dung đã cắt](NOI_DUNG_DA_CAT.md) ghi lại phần lược bỏ khi rút gọn.
 
 ## Tra cứu kết quả nghiên cứu
 
@@ -60,7 +60,7 @@ Cập nhật ngày 24/12/2026. Danh sách đầy đủ nằm trong [hướng d�
 - [ ] **Hạn theo email ngày 23/12/2026.** Nhập tên đề tài trên hệ thống sinh viên hết 25/12. Nộp bản mềm lên ELIT hết 27/12. Nộp bản cứng tại Văn phòng Khoa trước 11h00 ngày 29/12, khoa không nhận ngày 26 và 27/12.
 - [ ] In hai mặt, 3 quyển, bìa giấy cứng trắng theo email của khoa.
 - [ ] Mã QR trên poster trỏ đến kho mã nguồn của nhóm. Ngày 24/12/2026 kho còn để riêng tư nên người chưa được mời sẽ không mở được. Trước khi công khai kho, rà soát thông tin cá nhân trong `phieu/` và khóa bí mật ở cả bản hiện tại lẫn lịch sử Git. Quét thử mã khi chưa đăng nhập trước buổi phản biện.
-- [ ] Hỏi thầy Vang có giữ trang Mẫu 4-1 không, vì mẫu báo cáo CNTT của khoa chỉ có Mẫu 4-2.
+- [ ] Hỏi thầy Vang có cần bổ sung trang Mẫu 4-1 không, vì mẫu báo cáo CNTT của khoa chỉ có Mẫu 4-2.
 - [ ] Hỏi khoa có cần nộp kèm đĩa CD hoặc USB không. Tài liệu của khoa có Mẫu 10 là nhãn đĩa CD.
 - [ ] Ký tay vào bản in ở Lời cảm ơn và Lời cam đoan. Không dùng chữ ký đánh máy.
 
@@ -75,14 +75,14 @@ Git không tự gộp được nội dung hai bản Word. Mỗi lần, nhóm nê
 5. Sau khi đẩy bản mới, báo cho nhóm biết để người tiếp theo cập nhật.
 
 ```bash
-git add -- docs/bao-cao/Bao-cao-tot-nghiep-rut-gon.docx
-git commit --only -m "docs(bao-cao): cập nhật số liệu đồng bộ ở mục 5.1" -- docs/bao-cao/Bao-cao-tot-nghiep-rut-gon.docx
+git add -- docs/bao-cao/Bao-cao-tot-nghiep.docx
+git commit --only -m "docs(bao-cao): cập nhật số liệu đồng bộ ở mục 5.1" -- docs/bao-cao/Bao-cao-tot-nghiep.docx
 git push
 ```
 
 Nếu hai người cùng sửa, hãy **lưu riêng cả hai bản trước khi xử lý xung đột**. Mở **Review → Compare** trong Word để đối chiếu, hợp nhất phần cần giữ rồi kiểm tra lại định dạng. Nếu chỉ góp ý, dùng **Review → New Comment** hoặc bình luận trên pull request.
 
-Để xem lịch sử báo cáo, chạy `git log --oneline -- docs/bao-cao/Bao-cao-tot-nghiep-rut-gon.docx`. Trong lịch sử bản đầy đủ, bản nhóm ngày 20/12/2026 nằm tại `c520d1fb`, bản trước khi bổ sung nghiên cứu H&M nằm tại `b77f8dd1`.
+Để xem lịch sử bản nộp, chạy `git log --oneline -- docs/bao-cao/Bao-cao-tot-nghiep.docx docs/bao-cao/Bao-cao-tot-nghiep-rut-gon.docx`. Trong lịch sử bản đầy đủ, bản nhóm ngày 20/12/2026 nằm tại `c520d1fb`, bản trước khi bổ sung nghiên cứu H&M nằm tại `b77f8dd1`.
 
 ## Quy định trình bày cần giữ (QĐ 2284/2020)
 
@@ -103,7 +103,7 @@ Nếu hai người cùng sửa, hãy **lưu riêng cả hai bản trước khi x
 
 | Tài liệu | Mục đích |
 |---|---|
-| [Báo cáo đầy đủ](Bao-cao-tot-nghiep.docx) | Bản đối chiếu có phụ lục A–H, đã cập nhật thí nghiệm 224 ngày. Không dùng để nộp. |
+| [Báo cáo đầy đủ](Bao-cao-tot-nghiep_chua_rut_gon.docx) | Bản đối chiếu có phụ lục A–H, đã cập nhật thí nghiệm 224 ngày. Không dùng để nộp. |
 | [Báo cáo Chương 1, bản Word](Bao-cao-tot-nghiep-Chuong-1.docx) | Bản thảo Chương 1 dùng để đối chiếu. |
 | [Báo cáo Chương 1, bản PDF](Bao-cao-tot-nghiep-Chuong-1.pdf) | Bản xuất của riêng Chương 1. |
 | [Đề cương chi tiết](De-cuong-bao-cao-tot-nghiep.docx) | Khung cấu trúc và hướng dẫn viết ban đầu. |

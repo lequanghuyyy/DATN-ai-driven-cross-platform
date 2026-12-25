@@ -5,7 +5,7 @@
 Đồ án tốt nghiệp, Khoa Công nghệ Thông tin, Trường Đại học Tôn Đức Thắng.
 Sinh viên: Đào Nguyễn Hoàng, Lê Quang Huy. Giảng viên hướng dẫn: TS. Lê Văn Vang.
 
-[Dataset](#1-dataset) · [Chạy phần mềm](#2-chạy-phần-mềm) · [Thử mô hình dự báo](#3-thử-mô-hình-dự-báo) · [Kết quả](#4-kết-quả-chính) · [Đối chiếu báo cáo với mã nguồn](#5-đối-chiếu-báo-cáo-với-mã-nguồn) · Báo cáo: [bản đầy đủ](docs/bao-cao/Bao-cao-tot-nghiep.docx), [bản rút gọn](docs/bao-cao/Bao-cao-tot-nghiep-rut-gon.docx)
+[Dataset](#1-dataset) · [Chạy phần mềm](#2-chạy-phần-mềm) · [Thử mô hình dự báo](#3-thử-mô-hình-dự-báo) · [Kết quả](#4-kết-quả-chính) · [Đối chiếu báo cáo với mã nguồn](#5-đối-chiếu-báo-cáo-với-mã-nguồn) · Báo cáo: [bản đầy đủ](docs/bao-cao/Bao-cao-tot-nghiep_chua_rut_gon.docx), [bản rút gọn](docs/bao-cao/Bao-cao-tot-nghiep.docx)
 
 Một cửa hàng bán cùng một mặt hàng trên nhiều kênh như Shopify, WooCommerce, Lazada và Tiki. OctoFlow giữ một số tồn chung cho mỗi SKU, nhận đơn từ các kênh và cập nhật lại số tồn. Mô hình học máy dự báo lượng bán trong 24 giờ tới. Từ dự báo đó, hệ thống gợi ý cho các kênh **dùng chung tồn** hay **chia riêng hạn mức**, và người quản lý duyệt trước khi áp dụng.
 

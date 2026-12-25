@@ -96,7 +96,7 @@ Nộp qua 2 hệ thống:
 
 **Hồ sơ trực tuyến**
 - [x] Check đạo văn trên Turnitin (dưới 20%): kết quả 2% ngày 24/12 cho bản trước khi đổi tên đề tài
-- [x] Chuẩn bị file báo cáo: bản rút gọn 101 trang, Word và PDF
+- [x] Chuẩn bị bản báo cáo rút gọn ở định dạng Word và PDF
 - [x] Chuẩn bị source code (đã bỏ `.env`) và data
 - [x] Chuẩn bị file kết quả đạo văn
 - [ ] Chuẩn bị file phiếu theo dõi tiến độ (bản đã ký)
