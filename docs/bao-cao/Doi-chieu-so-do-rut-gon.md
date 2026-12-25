@@ -125,14 +125,16 @@ Cụm “Sai lệch → Tạm dừng” đang gộp nhiều kết quả. [Xử l
 
 **Hình 4.10.** Kiểm tra [12 đợt trong models.json](../ai/forecast/hm_full/model22_significance/models.json) cho thấy mỗi đợt thử có 56 ngày, nối tiếp nhau sau 62 ngày khởi động. Mỗi giai đoạn hiệu chỉnh có 28 ngày, nằm ngay trước đợt thử. Đợt cuối học đến 30/06/2020, hiệu chỉnh từ 01/07 đến 28/07 và thử từ 29/07 đến 22/09. [Số yêu cầu đủ lịch sử](../ai/forecast/hm_full/model22_k_search/comparison.csv) là 18.802.846 ở tám đợt đầu và 8.976.149 ở bốn đợt cuối.
 
-**Hình 5.1.** Đã đối chiếu [WAPE gộp](../ai/forecast/hm_full/model22_significance/forecast_periods.json) và tính lại điểm từ các dòng `last224, selected` theo công thức `3 × oversold + gap_to_shared`.
+**Hình 5.1 và Bảng 5.13.** Đối chiếu [WAPE gộp](../ai/forecast/hm_full/model22_significance/forecast_periods.json), [số đếm từng điều kiện](../ai/stock-mode/rolling224/cells.csv) và [điểm gộp](../ai/stock-mode/rolling224/scores.csv) trong 224 ngày. Bốn mô hình dùng chung quy tắc phân bổ và phân phối NB2 khi quyết định. Cộng số đếm rồi tính `1.000 × (3 × nhận vượt + số giao khi luôn chung − số giao của mô hình) / 299.838.336`.
 
-| Phương pháp | k | WAPE | Điểm thiệt hại |
+| Phương pháp | k | WAPE | Điểm trên 1.000 yêu cầu |
 |---|---:|---:|---:|
-| Mean7 | 30 | 79,57% | 3.139 |
-| Poisson | 30 | 63,47% | 3.226 |
-| NB2 | 15 | 65,28% | 3.880 |
-| LightGBM | 5 | 60,77% | 3.410 |
+| Mean7 | 5 | 79,57% | 0,31642 |
+| Poisson | 5 | 63,47% | 0,31036 |
+| NB2 | 5 | 65,28% | 0,31771 |
+| LightGBM | 5 | 60,77% | 0,29665 |
+
+Mức giảm 6,25% so với Mean7 tính từ các tử số 94.874 và 88.948. [Bảng kiểm định ghép cặp](../ai/stock-mode/rolling224/paired.csv) cho khoảng tin cậy 95% từ 5,02% đến 7,57%. Các dòng `last224, selected` của phép thử chọn k riêng dùng để đối chiếu Bảng B.5.
 
 **Hình B.1 và B.2.** Chín điểm trên [tập chọn k](../ai/forecast/hm_full/model22_k_search/validation.csv) khớp, thấp nhất 10.483 tại k = 5 cho LightGBM. Bốn mốc 6,51 và 21,55 trên 224 ngày, 4,09 và 25,28 trên 734 ngày khớp [dải đồng thời với khối 14 ngày](../ai/forecast/hm_full/model22_r_k_bands/bands.csv) sau làm tròn. Đây là ngưỡng kết luận theo dải tin cậy. Ví dụ, chênh lệch điểm quan sát khi chọn lại k trên 224 ngày đổi dấu ở khoảng 7,22, sớm hơn mốc 21,55.
 

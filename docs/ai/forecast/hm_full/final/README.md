@@ -12,9 +12,11 @@ Nhóm nghiên cứu ảnh hưởng của dự báo nhu cầu từng SKU tới qu
 
 Mô hình dự báo số chiếc bán trong 24 giờ tới. [Luật quyết định trong sản phẩm](../../../../../apps/api/internal/modules/ai/stock_mode.go) kết hợp dự báo với tồn bán được, tỷ trọng từng kênh và thời gian đồng bộ. Hệ số k tăng thì luật dễ đề xuất chia riêng hơn. Mô hình không trực tiếp phân loại tồn chung hay riêng.
 
-**Kết luận dự báo.** LightGBM 22 có sai số số lượng thấp nhất trong bốn phương pháp. **Kết luận vận hành.** Với giả định chi phí cơ sở, Mean7 làm trơn có điểm thấp nhất sau khi chọn k riêng. Chưa đủ bằng chứng cho thấy LightGBM giảm tổng thiệt hại so với Mean7. Nên giữ Mean7 làm đối chứng và phương án dự phòng. Nhóm tích hợp LightGBM để cung cấp dự báo tốt hơn và kiểm tra lợi ích thực tế cho từng shop.
+**Dự báo và phân bổ.** LightGBM 22 có WAPE thấp nhất trong bốn phương pháp. Trong [mô phỏng có kiểm soát 224 ngày](../../../stock-mode/rolling224/README.md), bốn mô hình giữ chung NB2 khi ra quyết định, k = 5 và r = 3. Điểm thiệt hại giảm từ 0,31642 với Mean7 xuống 0,29665 với LightGBM trên 1.000 yêu cầu, tương đương 6,25%. Mẫu gộp có 15.491 SKU và 3.123.316 yêu cầu gốc. Kết quả phụ thuộc độ trễ và cách hiệu chỉnh độ phân tán.
 
-## 2. Dữ liệu và cách đánh giá
+**Chọn k riêng.** Các bảng dưới đây so sánh cấu hình trên mẫu rộng hơn. Khi chọn k cho từng phương pháp, Mean7 làm trơn có tổng điểm thấp nhất ở r = 3. Chênh lệch 271 điểm với LightGBM chưa có ý nghĩa thống kê. Nhóm giữ Mean7 để đối chiếu và cần kiểm tra lợi ích thực tế tại từng cửa hàng.
+
+## 2. Dữ liệu và cách đánh giá khi chọn k riêng
 
 - [Dữ liệu H&M](../README.md) có 31.788.324 dòng giao dịch trong 734 ngày. Dùng article làm đại diện SKU. Dự báo lượng bán quan sát được. Nhu cầu thật khi hết hàng không quan sát được.
 - Mô phỏng coi mỗi dòng là một yêu cầu mua một chiếc. Thời điểm đặt trong ngày, tồn ban đầu, lịch cấp hàng và trễ đồng bộ 300 giây là giả định. Hai kênh, không tự điều chuyển trong ngày. Mỗi cặp mô hình và k có trạng thái tồn và lịch sử giao riêng. Xem [cách chạy mô phỏng](../model22_k_search/METHOD.md).

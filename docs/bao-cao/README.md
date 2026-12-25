@@ -10,6 +10,7 @@ Cả nhóm chỉnh sửa chung bản Word trên nhánh `main`. Bản đầy đ�
 
 - [Hướng dẫn nộp đồ án và danh sách cần kiểm tra](HUONG_DAN_NOP_DATN.md) theo thông báo của khoa.
 - [Poster phản biện dạng PowerPoint](poster/Poster_DATN_52300024_52300029.pptx) dùng để nộp trên ELIT. [Xem trước poster](poster/Poster_DATN_52300024_52300029_xem_truoc.png).
+- [Dàn ý 18 slide](DAN_Y_SLIDE_BAO_VE.md) trình bày kết quả ở slide 12–13. [Kịch bản 24 slide](KICH_BAN_BAO_VE_OCTOFLOW.docx) và [60 câu hỏi phản biện](OctoFlow-60-cau-hoi-phan-bien.docx) dùng slide 16–18 cho cùng nội dung.
 - [Phiếu theo dõi tiến độ và phiếu chấm điểm của hai thành viên](phieu/) có bản Word và PDF. Đây là bản làm việc chưa có xác nhận của giảng viên hướng dẫn.
 
 ## Tình trạng bản báo cáo
@@ -18,7 +19,7 @@ Cả nhóm chỉnh sửa chung bản Word trên nhánh `main`. Bản đầy đ�
 
 Bản này đã có trang Mẫu 4-1 cho cán bộ hướng dẫn, đánh số La Mã liên tục ở phần đầu và lề đối xứng để in hai mặt. [Kết quả Turnitin ngày 24/12/2026](Bao-cao-tot-nghiep_turnitin.pdf) ghi nhận mức tương đồng 2% cho bản nộp trước khi đổi tên đề tài.
 
-[Bản đầy đủ 181 trang](Bao-cao-tot-nghiep.docx) có phụ lục A–H, chỉ giữ để đối chiếu và không dùng để nộp. [Nội dung đã cắt](NOI_DUNG_DA_CAT.md) ghi lại phần lược bỏ khi rút gọn.
+[Bản đầy đủ](Bao-cao-tot-nghiep.docx) có phụ lục A–H, chỉ giữ để đối chiếu và không dùng để nộp. [Nội dung đã cắt](NOI_DUNG_DA_CAT.md) ghi lại phần lược bỏ khi rút gọn.
 
 ## Tra cứu kết quả nghiên cứu
 
@@ -26,23 +27,26 @@ Bản này đã có trang Mẫu 4-1 cho cán bộ hướng dẫn, đánh số La
 |---|---|---|
 | Mục 3.4 và 4.5 | Dự báo lượng bán trong 24 giờ theo SKU và quy tắc đề xuất tồn chung hoặc chia riêng | [Mô hình bàn giao](../ai/forecast/hm_full/final/HANDOFF.md) · [Dịch vụ quyết định](../../apps/api/internal/modules/ai/stock_mode_service.go) |
 | Bảng 5.10–5.12 | Thí nghiệm trên mẫu 8.505 SKU H&M và các cửa hàng Walmart trong M5, với 24 điều kiện mô phỏng | [Chọn chế độ tồn](../../ml-forecasting/ai01/out/KET_QUA_TEST.md) · [Chia lại hạn mức](../../ml-forecasting/ai02/out/KET_QUA_TEST.md) |
-| Mục 4.6 (e), Bảng 5.13 và mục 6.2 | Đánh giá cuốn chiếu trên lịch sử H&M và kết luận về giá trị của dự báo | [Tổng hợp kết quả](../ai/forecast/hm_full/final/README.md) · [Kiểm định bốn phương pháp](../ai/forecast/hm_full/model22_significance/README.md) |
+| Mục 4.6(e), Bảng 5.13, Hình 5.1 và mục 6.2 | So sánh bốn mô hình trên cùng 224 ngày H&M | [Sai số dự báo](../ai/forecast/hm_full/model22_significance/README.md) · [Mô phỏng cùng quy tắc](../ai/stock-mode/rolling224/README.md) · [Kiểm định](../ai/stock-mode/rolling224/paired.csv) |
 | Phụ lục B, Bảng B.1–B.3 | Bốn đợt đánh giá cuối, so sánh 7, 12, 22 và 27 đặc trưng, sai số dự báo | [So sánh đặc trưng](../ai/forecast/hm_full/feature_ablation/README.md) · [Kiểm định](../ai/forecast/hm_full/feature_significance/README.md) |
 | Phụ lục B, Bảng B.4–B.8 | Mô phỏng tồn kho, lựa chọn hệ số quyết định và độ nhạy theo tỷ lệ chi phí | [Phương pháp](../ai/forecast/hm_full/model22_k_search/METHOD.md) · [Chọn k](../ai/forecast/hm_full/model22_k_search/README.md) · [Độ nhạy theo r](../ai/forecast/hm_full/model22_r_k_sensitivity/README.md) |
 
 ### Cách đọc Bảng 5.13
 
-Nhóm dùng 31.788.324 dòng giao dịch H&M trong 734 ngày. Sau 62 ngày khởi động, nhóm dùng tám đợt đầu để chọn hệ số quyết định `k` và bốn đợt cuối để đánh giá. Mỗi đợt dài 56 ngày. Tỷ lệ chi phí `r = 3` là giả định dùng để chấm điểm. Mô phỏng có hai kênh, trễ đồng bộ 300 giây và không tự điều chuyển trong ngày.
+Nhóm dùng 31.788.324 dòng giao dịch H&M trong 734 ngày. Sau 62 ngày khởi động là 12 đợt cuốn chiếu. Hai chỉ tiêu cùng xét bốn đợt cuối từ 12/02 đến 22/09/2020. WAPE dùng các mã đủ lịch sử. Mô phỏng chọn lại mẫu trước mỗi đợt, gồm 15.491 SKU và 3.123.316 yêu cầu gốc khi gộp.
 
-| Phương pháp | WAPE | k đã chọn | Nhận vượt (chiếc) | Hụt giao ròng (chiếc) | Điểm thiệt hại |
+| Dự báo | WAPE | k | Nhận vượt | Hụt giao ròng | Điểm trên 1.000 yêu cầu |
 |---|---:|---:|---:|---:|---:|
-| Mean7 làm trơn | 79,57% | 30 | 894 | 457 | **3.139** |
-| Hồi quy Poisson | 63,47% | 30 | 848 | 682 | 3.226 |
-| Hồi quy nhị thức âm (NB2) | 65,28% | 15 | 900 | 1.180 | 3.880 |
-| LightGBM kết hợp NB2 | **60,77%** | 5 | 1.080 | 170 | 3.410 |
+| Mean7 | 79,57% | 5 | 28.971 | 7.961 | 0,31642 |
+| Poisson | 63,47% | 5 | 28.582 | 7.311 | 0,31036 |
+| NB2 | 65,28% | 5 | 29.225 | 7.587 | 0,31771 |
+| LightGBM | 60,77% | 5 | 27.141 | 7.525 | 0,29665 |
+
+Trong mô phỏng, bốn phương pháp dự báo lượng bán kỳ vọng. Tất cả dùng NB2 để tính rủi ro với cùng độ phân tán từng đợt, k = 5 và r = 3. Nhóm giữ nguyên quy tắc chia buổi sáng và không tự chuyển trong ngày. Các cột nhận vượt và hụt giao ròng cộng số chiếc qua 24 điều kiện × 4 lần lặp. Điểm bằng `1.000 × (3 × nhận vượt + hụt giao ròng so với luôn chung) / 299.838.336`. Điểm càng thấp càng tốt.
 
 - **Dự báo.** WAPE được tính trên 20.859.823 lượt SKU–ngày đủ lịch sử trong 224 ngày cuối. LightGBM với 22 đặc trưng giảm 18,80 điểm phần trăm so với Mean7. Riêng mô hình của đợt cuối được tích hợp vào OctoFlow có WAPE 62,36%.
-- **Tồn kho.** Trên 8.976.149 yêu cầu đủ lịch sử, điểm bằng `r × số chiếc nhận vượt + hụt giao ròng so với luôn dùng chung`. Mean7 có điểm thấp nhất trong bốn cấu hình. [Chênh lệch 271 điểm giữa LightGBM và Mean7](../ai/forecast/hm_full/model22_k_search/PHAN_BIEN_MEAN7_LIGHTGBM.md) chưa có ý nghĩa thống kê ở mức 5%.
+- **Phân bổ.** LightGBM giảm 0,01976 điểm trên 1.000 yêu cầu so với Mean7, tương đương **6,25%**. Mức giảm tính từ số đếm trước khi làm tròn, (94.874 − 88.948) / 94.874. Khoảng tin cậy 95% từ 5,02% đến 7,57%, p sau hiệu chỉnh Holm bằng 0,0006. LightGBM dẫn đầu ba trong bốn đợt.
+- **Đối chiếu.** [Mức giảm 5,64%](../ai/stock-mode/evaluation/results.md) chỉ xét đợt 56 ngày cuối đã nằm trong kết quả gộp. [Chênh lệch +271 điểm](../ai/forecast/hm_full/model22_k_search/PHAN_BIEN_MEAN7_LIGHTGBM.md) ở Bảng B.5 thuộc phép thử chọn k riêng trên 8.976.149 yêu cầu, với trễ 300 giây. Khoảng tin cậy 95% của chênh lệch này từ −321 đến +828, chưa đủ để xếp hạng hai cấu hình.
 - **Phạm vi.** Kết quả trên là mô phỏng hồi cứu. Các Bảng 5.10–5.12 sử dụng mẫu và điều kiện khác. [Danh mục thử nghiệm 120 sản phẩm, 183 SKU](../data/catalog-hm/README.md) dùng để kiểm tra luồng tích hợp trên phần mềm.
 
 ## Việc còn lại trước khi nộp
@@ -99,7 +103,7 @@ Nếu hai người cùng sửa, hãy **lưu riêng cả hai bản trước khi x
 
 | Tài liệu | Mục đích |
 |---|---|
-| [Báo cáo đầy đủ 181 trang](Bao-cao-tot-nghiep.docx) | Bản trước khi rút gọn, có phụ lục A–H. Không dùng để nộp. |
+| [Báo cáo đầy đủ](Bao-cao-tot-nghiep.docx) | Bản đối chiếu có phụ lục A–H, đã cập nhật thí nghiệm 224 ngày. Không dùng để nộp. |
 | [Báo cáo Chương 1, bản Word](Bao-cao-tot-nghiep-Chuong-1.docx) | Bản thảo Chương 1 dùng để đối chiếu. |
 | [Báo cáo Chương 1, bản PDF](Bao-cao-tot-nghiep-Chuong-1.pdf) | Bản xuất của riêng Chương 1. |
 | [Đề cương chi tiết](De-cuong-bao-cao-tot-nghiep.docx) | Khung cấu trúc và hướng dẫn viết ban đầu. |
