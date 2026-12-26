@@ -1,6 +1,6 @@
 # Bộ câu hỏi bảo vệ OctoFlow
 
-Soạn ngày 24/12/2026 theo bản báo cáo rút gọn 101 trang. Số liệu lấy từ báo cáo, có ghi bảng để mở ra khi cần.
+Soạn ngày 24/12/2026, cập nhật ngày 27/12/2026 theo bản báo cáo 104 trang. Số liệu lấy từ báo cáo, có ghi bảng để mở ra khi cần.
 Cột "Ai" là người nên trả lời chính: **Hoàng** (Core tồn kho, dự báo 24 giờ, chọn chế độ tồn, AI-02) hoặc **Huy** (Seller App, kết nối kênh, ghép SKU, đánh giá LightGBM). Hai bạn đổi lại nếu phân công thực tế khác.
 
 ## Cách trả lời chung
@@ -167,6 +167,16 @@ Cột "Ai" là người nên trả lời chính: **Hoàng** (Core tồn kho, d�
 - Trên H&M: giữ phần qua đêm 5,934 điểm, chia lại mỗi sáng theo dự báo 0,222 (Bảng 5.12). Số lượt ghi lên kênh 0,82 mỗi đơn, thấp hơn luôn chung (0,91).
 - Chia theo tỷ trọng đơn giản đã đạt 0,231, gần bằng chia theo dự báo.
 - Giới hạn: chưa có kiểm định ghép cặp cho hiệu số, nên báo cáo ghi "chưa đủ kết quả kiểm định để kết luận trọn vẹn".
+
+### 29b. Hàng bán tại quầy có được tính vào không? (Hoàng)
+- Có. Quầy là một nơi bán như các kênh trực tuyến: chung một dự báo, một quy tắc, một tổng tồn. Khi chia riêng, quầy có hạn mức riêng. Khi dùng chung, quầy bán từ tồn chung.
+- Mô phỏng 56 ngày trên 8.505 SKU H&M: điểm thiệt hại giảm 20,5% so với cách chỉ tính kênh trực tuyến. Với một kênh trực tuyến và quầy, mức giảm là 51,7% (Bảng 5.16).
+- Phải nói cả mặt chưa tốt. Với hai kênh trực tuyến và độ trễ 300 giây, cách này kém hơn 2,8%. Lợi ích đến chủ yếu khi đồng bộ chậm (Bảng 5.17).
+- Coi mã kênh 1 của H&M là quầy là quy ước của nhóm, vì H&M không công bố ý nghĩa hai mã kênh. Chưa đo tại cửa hàng thật.
+
+### 29c. Vì sao độ trễ của quầy khác các kênh trực tuyến? (Hoàng)
+- Quầy bán thẳng trên số dư ở Core. Đơn trực tuyến tới quầy chỉ mất thời gian đơn về, đơn tại quầy tới kênh trực tuyến chỉ mất thời gian đẩy tồn.
+- Hệ thống lấy trung bình các độ trễ này theo tỷ trọng từng cặp nơi bán (mục 3.4).
 
 ### 30. TB7 và Mean7 khác gì nhau? (Hoàng)
 - Cùng công thức: tổng bán 7 ngày cộng 0,5 rồi chia 7.

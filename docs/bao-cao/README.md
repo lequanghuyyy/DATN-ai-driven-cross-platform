@@ -4,9 +4,9 @@
 
 Đào Nguyễn Hoàng và Lê Quang Huy thực hiện dưới sự hướng dẫn của TS. Lê Văn Vang.
 
-**[Mở báo cáo nộp, bản rút gọn 101 trang](Bao-cao-tot-nghiep-rut-gon.docx)** · [Câu hỏi chuẩn bị bảo vệ](CAU_HOI_BAO_VE.md) · [Quy định và mẫu của khoa](quy-dinh/) · [Nội dung đã cắt hoặc rút gọn](NOI_DUNG_DA_CAT.md)
+**[Mở báo cáo nộp, bản 104 trang](Bao-cao-tot-nghiep-rut-gon.docx)** · [Câu hỏi chuẩn bị bảo vệ](CAU_HOI_BAO_VE.md) · [Quy định và mẫu của khoa](quy-dinh/) · [Nội dung đã cắt hoặc rút gọn](NOI_DUNG_DA_CAT.md)
 
-Cả nhóm chỉnh sửa chung bản Word trên nhánh `main`. Bản đầy đủ, bản Chương 1 và đề cương ở cuối trang chỉ dùng để đối chiếu.
+Cả nhóm chỉnh sửa chung bản Word trên nhánh `main`. Bản Chương 1 và đề cương ở cuối trang chỉ dùng để đối chiếu.
 
 - [Hướng dẫn nộp đồ án và danh sách cần kiểm tra](HUONG_DAN_NOP_DATN.md) theo thông báo của khoa.
 - [Poster phản biện dạng PowerPoint](poster/Poster_DATN_52300024_52300029.pptx) dùng để nộp trên ELIT. [Xem trước poster](poster/Poster_DATN_52300024_52300029_xem_truoc.png).
@@ -14,11 +14,11 @@ Cả nhóm chỉnh sửa chung bản Word trên nhánh `main`. Bản đầy đ�
 
 ## Tình trạng bản báo cáo
 
-**Bản nộp là [`Bao-cao-tot-nghiep-rut-gon.docx`](Bao-cao-tot-nghiep-rut-gon.docx), 101 trang:** hai trang bìa, 11 trang đầu (i–xi), một trang trống, 68 trang từ Chương 1 đến hết Chương 6, 6 trang tài liệu tham khảo và 13 trang phụ lục A, B. Báo cáo có 42 bảng, 23 hình và 49 tài liệu tham khảo. Phụ lục ngắn hơn phần chính, đúng hướng dẫn trình bày của khoa.
+**Bản nộp là [`Bao-cao-tot-nghiep-rut-gon.docx`](Bao-cao-tot-nghiep-rut-gon.docx), 104 trang:** hai trang bìa, 12 trang đầu (i–xii), 71 trang từ Chương 1 đến hết Chương 6, 6 trang tài liệu tham khảo và 13 trang phụ lục A, B. Báo cáo có 44 bảng, 23 hình và 49 tài liệu tham khảo. Phụ lục ngắn hơn phần chính, đúng hướng dẫn trình bày của khoa.
 
-Bản này cập nhật ngày 26/12/2026 theo tên đề tài đã duyệt trên hệ thống của trường, đánh số La Mã liên tục ở phần đầu và lề đối xứng để in hai mặt. Kết quả kiểm tra đạo văn ngày 24/12/2026 trên bản trước đó là 2%, xem [file Turnitin](Bao-cao-tot-nghiep_turnitin.pdf).
+Bản này cập nhật ngày 27/12/2026. Nội dung mới là đánh giá khi quầy là một nơi bán (mục 3.4, 4.5, 4.6 phần g và 5.3 phần h, Bảng 5.16–5.17). Trang ii là trang chữ ký của người hướng dẫn, Chủ tịch Hội đồng và Trưởng khoa theo mẫu bìa của khoa, để trống để ký tay. Tên đề tài theo bản đã duyệt trên hệ thống của trường, lề đối xứng để in hai mặt. Kết quả kiểm tra đạo văn ngày 24/12/2026 trên bản trước đó là 2%, xem [file Turnitin](Bao-cao-tot-nghiep_turnitin.pdf).
 
-[Bản đầy đủ 181 trang](Bao-cao-tot-nghiep.docx) có phụ lục A–H, chỉ giữ để đối chiếu và không dùng để nộp. [Nội dung đã cắt](NOI_DUNG_DA_CAT.md) ghi lại phần lược bỏ khi rút gọn.
+[`Bao-cao-tot-nghiep.docx`](Bao-cao-tot-nghiep.docx) có cùng nội dung với bản nộp. Bản 181 trang trước khi rút gọn còn trong lịch sử Git của tệp này. [Nội dung đã cắt](NOI_DUNG_DA_CAT.md) ghi lại phần lược bỏ khi rút gọn.
 
 ## Tra cứu kết quả nghiên cứu
 
@@ -26,6 +26,7 @@ Bản này cập nhật ngày 26/12/2026 theo tên đề tài đã duyệt trên
 |---|---|---|
 | Mục 3.4 và 4.5 | Dự báo lượng bán trong 24 giờ theo SKU và quy tắc đề xuất tồn chung hoặc chia riêng | [Mô hình bàn giao](../ai/forecast/hm_full/final/HANDOFF.md) · [Dịch vụ quyết định](../../apps/api/internal/modules/ai/stock_mode_service.go) |
 | Bảng 5.10–5.12 | Thí nghiệm trên mẫu 8.505 SKU H&M và các cửa hàng Walmart trong M5, với 24 điều kiện mô phỏng | [Chọn chế độ tồn](../../ml-forecasting/ai01/out/KET_QUA_TEST.md) · [Chia lại hạn mức](../../ml-forecasting/ai02/out/KET_QUA_TEST.md) |
+| Mục 4.6 (g), Bảng 5.16–5.17 | Đánh giá khi quầy là một nơi bán, theo độ trễ và số kênh trực tuyến | [Kết quả tính quầy](../ai/stock-mode/counter/README.md) · [Quy tắc đặt trước](../ai/stock-mode/counter/PROTOCOL.md) |
 | Mục 4.6 (e), Bảng 5.13 và mục 6.2 | Đánh giá cuốn chiếu trên lịch sử H&M và kết luận về giá trị của dự báo | [Tổng hợp kết quả](../ai/forecast/hm_full/final/README.md) · [Kiểm định bốn phương pháp](../ai/forecast/hm_full/model22_significance/README.md) |
 | Phụ lục B, Bảng B.1–B.3 | Bốn đợt đánh giá cuối, so sánh 7, 12, 22 và 27 đặc trưng, sai số dự báo | [So sánh đặc trưng](../ai/forecast/hm_full/feature_ablation/README.md) · [Kiểm định](../ai/forecast/hm_full/feature_significance/README.md) |
 | Phụ lục B, Bảng B.4–B.8 | Mô phỏng tồn kho, lựa chọn hệ số quyết định và độ nhạy theo tỷ lệ chi phí | [Phương pháp](../ai/forecast/hm_full/model22_k_search/METHOD.md) · [Chọn k](../ai/forecast/hm_full/model22_k_search/README.md) · [Độ nhạy theo r](../ai/forecast/hm_full/model22_r_k_sensitivity/README.md) |
@@ -58,8 +59,9 @@ Cập nhật ngày 24/12/2026. Danh sách đầy đủ nằm trong [hướng d�
 - [ ] **Hạn theo email ngày 23/12/2026.** Nhập tên đề tài trên hệ thống sinh viên hết 25/12. Nộp bản mềm lên ELIT hết 27/12. Nộp bản cứng tại Văn phòng Khoa trước 11h00 ngày 29/12, khoa không nhận ngày 26 và 27/12.
 - [ ] In hai mặt, 3 quyển, bìa giấy cứng trắng theo email của khoa.
 - [ ] Mã QR trên poster trỏ đến kho mã nguồn của nhóm. Ngày 24/12/2026 kho còn để riêng tư nên người chưa được mời sẽ không mở được. Trước khi công khai kho, rà soát thông tin cá nhân trong `phieu/` và khóa bí mật ở cả bản hiện tại lẫn lịch sử Git. Quét thử mã khi chưa đăng nhập trước buổi phản biện.
-- [ ] Đẩy lên `main` hồ sơ mô phỏng 224 ngày `docs/ai/stock-mode/rolling224`. Phụ lục B của báo cáo dẫn tới thư mục này nhưng kho mã nguồn chưa có.
+- [x] Hồ sơ mô phỏng 224 ngày mà Phụ lục B dẫn tới đã có tại [`docs/ai/stock-mode/rolling224`](../ai/stock-mode/rolling224/).
 - [ ] Hỏi khoa có cần nộp kèm đĩa CD hoặc USB không. Tài liệu của khoa có Mẫu 10 là nhãn đĩa CD.
+- [ ] Xin chữ ký ở trang ii: thầy hướng dẫn trước khi nộp, Chủ tịch Hội đồng và Trưởng khoa sau khi bảo vệ.
 - [ ] Ký tay vào bản in ở Lời cảm ơn và Lời cam đoan. Không dùng chữ ký đánh máy.
 
 ## Cách cùng sửa báo cáo Word
@@ -101,7 +103,6 @@ Nếu hai người cùng sửa, hãy **lưu riêng cả hai bản trước khi x
 
 | Tài liệu | Mục đích |
 |---|---|
-| [Báo cáo đầy đủ 181 trang](Bao-cao-tot-nghiep.docx) | Bản trước khi rút gọn, có phụ lục A–H. Không dùng để nộp. |
 | [Báo cáo Chương 1, bản Word](Bao-cao-tot-nghiep-Chuong-1.docx) | Bản thảo Chương 1 dùng để đối chiếu. |
 | [Báo cáo Chương 1, bản PDF](Bao-cao-tot-nghiep-Chuong-1.pdf) | Bản xuất của riêng Chương 1. |
 | [Đề cương chi tiết](De-cuong-bao-cao-tot-nghiep.docx) | Khung cấu trúc và hướng dẫn viết ban đầu. |

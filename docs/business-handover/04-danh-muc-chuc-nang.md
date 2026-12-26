@@ -46,7 +46,7 @@
 | **Tiki** (API Tiki) | Kết nối, ghép SKU, tạo sản phẩm, đồng bộ giá, ghi tồn tại một kho của người bán, nhận đơn qua hàng đợi sự kiện | 23/12: cùng SKU đổi từ 12 xuống 1, đọc lại khớp. | **Đã ghi và đọc lại tồn trên môi trường vận hành của Tiki.** Chưa ghi trạng thái đơn lên Tiki. |
 | **eBay Sandbox** | Luồng nháp/đồng bộ/đăng/rút sản phẩm và giá, đọc tồn/đơn; luồng bàn giao hàng có yêu cầu xác nhận và thông tin vận chuyển | Có đường xử lý trong sản phẩm; chưa có bằng chứng kết nối và ghi trên tài khoản Sandbox thật trong hồ sơ hiện có. | **Ngoài phạm vi đánh giá của đồ án.** |
 
-Lần thử ngày 23/12/2026 dùng dữ liệu bán giả lập và do quản trị viên duyệt, chi tiết ở Bảng 5.15 trong [báo cáo rút gọn](../bao-cao/Bao-cao-tot-nghiep.docx). Lần thử này chứng minh luồng ghi và đọc lại tồn chạy trên bốn kênh. Nó chưa đo doanh thu, chưa có đơn của khách thật và chưa thử nhiều kho.
+Lần thử ngày 23/12/2026 dùng dữ liệu bán giả lập và do quản trị viên duyệt, chi tiết ở Bảng 5.15 trong [báo cáo](../bao-cao/Bao-cao-tot-nghiep-rut-gon.docx). Lần thử này chứng minh luồng ghi và đọc lại tồn chạy trên bốn kênh. Nó chưa đo doanh thu, chưa có đơn của khách thật và chưa thử nhiều kho.
 
 ## 4. Báo cáo, AI và các màn hỗ trợ
 

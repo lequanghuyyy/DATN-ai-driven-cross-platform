@@ -96,7 +96,7 @@ Nộp qua 2 hệ thống:
 
 **Hồ sơ trực tuyến**
 - [x] Check đạo văn trên Turnitin (dưới 20%): kết quả 2% ngày 24/12
-- [x] Chuẩn bị file báo cáo: bản rút gọn 101 trang, Word và PDF
+- [x] Chuẩn bị file báo cáo: bản 104 trang ngày 27/12, Word và PDF
 - [x] Chuẩn bị source code (đã bỏ `.env`) và data
 - [x] Chuẩn bị file kết quả đạo văn
 - [ ] Chuẩn bị file phiếu theo dõi tiến độ (bản đã ký)
@@ -106,6 +106,7 @@ Nộp qua 2 hệ thống:
 
 **Nộp hồ sơ**
 - [ ] Hai sinh viên ký ở Lời cảm ơn và Lời cam đoan trên cả 3 quyển
+- [ ] Thầy hướng dẫn ký ở trang ii (Lời cam đoan đồ án tốt nghiệp) trên cả 3 quyển
 - [ ] Kiểm tra đủ giấy tờ và chữ ký
 - [ ] Nộp túi hồ sơ tại Văn phòng Khoa (trước 11h00 ngày 29/12, trừ ngày 26 và 27/12)
 
