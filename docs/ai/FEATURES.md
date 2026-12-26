@@ -16,7 +16,7 @@ Khi một sản phẩm bán trên nhiều kênh, AI **gợi ý mỗi kênh nên 
 | **Chia hàng theo kênh** | Mỗi kênh nên giữ bao nhiêu hàng? | **Theo cấu hình hiện tại** · Theo tỉ trọng bán 28 ngày · Theo bán gần đây, ưu tiên ngày mới | `modules/ai/allocation.go`, `allocservice.go` |
 | **Giám sát đồng bộ** | Việc cập nhật tồn giữa các kênh có ổn không? | **Isolation Forest + luật** · Độ trễ và tỉ lệ lỗi từng kênh | `apps/ai/sync_health`, `modules/ai/channelprofile.go` |
 | **Hàng đệm an toàn** | Có nên chừa thêm hàng khi đồng bộ chậm không? | **Tắt** · Động theo độ trễ đo thật | `modules/ai/buffer.go`, `bufferselect.go` |
-| **Chế độ tồn kho từng sản phẩm** (AI-01, thêm 2026-12-19) | Sáng nay mỗi sản phẩm nên để tồn chung cho mọi kênh, hay chia riêng? | **Chỉ gợi ý** · Tự áp dụng mỗi sáng · Tắt | `modules/ai/stock_mode.go`, `stock_mode_service.go`; xem `docs/ai/stock-mode/README.md` |
+| **Chế độ tồn kho từng sản phẩm** (AI-01, thêm 2026-12-19) | Sáng nay mỗi sản phẩm nên để tồn chung cho mọi nơi bán, tính cả quầy, hay chia riêng? | **Chỉ gợi ý** · Tự áp dụng mỗi sáng · Tắt | `modules/ai/stock_mode.go`, `stock_mode_service.go`; xem `docs/ai/stock-mode/README.md` |
 
 - Lựa chọn lưu trên máy chủ (bảng `ai_feature_settings`), chỉ quản trị viên đổi được, mỗi lần đổi ghi vào lịch sử (`ai_feature_setting_events`). Mỗi lần chạy dự báo ghi cả lựa chọn được yêu cầu (`requested_option`) lẫn mô hình thực trả lời.
 - Một lựa chọn mà môi trường này không chạy được (ví dụ chưa kết nối dịch vụ Python) vẫn hiện nhưng bị khoá kèm lý do và không lưu được. Nếu lựa chọn đã lưu không chạy được thì tính năng báo "chưa sẵn sàng", không đưa số thay thế.

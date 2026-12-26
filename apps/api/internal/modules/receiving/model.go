@@ -58,14 +58,14 @@ var (
 )
 
 const (
-	maxSupplierLength      = 200
-	maxReferenceLength     = 100
-	maxNoteLength          = 500
-	maxReasonLength        = 500
-	maxItemsPerReceipt     = 100
-	maxItemQuantity        = 1000000
-	MaxAttachmentBytes     = 10 * 1024 * 1024 // 10 MB
-	MaxAttachmentsReceipt  = 20
+	maxSupplierLength     = 200
+	maxReferenceLength    = 100
+	maxNoteLength         = 500
+	maxReasonLength       = 500
+	maxItemsPerReceipt    = 100
+	maxItemQuantity       = 1000000
+	MaxAttachmentBytes    = 10 * 1024 * 1024 // 10 MB
+	MaxAttachmentsReceipt = 20
 )
 
 type ReceiptItem struct {

@@ -78,7 +78,7 @@ Ví dụ: tồn 20, giữ 3, đệm 2 → có thể bán 15. Khi chia riêng, c�
 | BR-27 | Báo cáo theo kỳ/kênh/nhóm phải nói rõ phạm vi của từng chỉ số. Chỉ số đồng bộ và độ lệch có thể tính trên toàn cửa hàng dù đang lọc báo cáo bán hàng. |
 | BR-28 | Nhu cầu **đã ghi nhận** khác với **dự báo tương lai**. Khi chưa cấu hình nguồn dự báo, chỉ hiển thị nhu cầu đã ghi nhận và thông báo không có dự báo. Khi nguồn đã cấu hình gặp lỗi, phải giữ rõ trạng thái lỗi và không biến thẻ mẫu thành dự báo thật. |
 | BR-29 | Dự báo phải cho biết kỳ, SKU, khoảng ước lượng, nguồn, các SKU thiếu dữ liệu/bị từ chối và giới hạn. Gợi ý tồn đệm hoặc cảnh báo đồng bộ chỉ là thông tin hỗ trợ; không tự sửa tồn, giá, listing hoặc đơn. |
-| BR-30 | Kỳ gợi ý tính từ 08:00 đến 08:00 hôm sau. Với SKU bán trên 2 đến 4 kênh, hệ thống so rủi ro bán vượt khi dùng chung với lượng bán có thể mất khi chia riêng, rồi gợi ý chế độ ít thiệt hơn. Chưa đủ 7 ngày bán hoặc thiếu dữ liệu thì giữ nguyên chế độ. |
+| BR-30 | Kỳ gợi ý tính từ 08:00 đến 08:00 hôm sau. Với SKU có từ 2 nơi bán trở lên, tính cả quầy và tối đa 4 kênh online, hệ thống so rủi ro bán vượt khi dùng chung với lượng bán có thể mất khi chia riêng, rồi gợi ý chế độ ít thiệt hơn. Chưa đủ 7 ngày bán hoặc thiếu dữ liệu thì giữ nguyên chế độ. |
 | BR-31 | Mặc định Admin duyệt từng gợi ý. Nếu Admin bật **Tự áp dụng mỗi sáng**, hệ thống chỉ xét gợi ý đủ điều kiện từ 08:00 đến trước 09:00. Cả hai cách đều đi qua kế hoạch phân bổ và các kiểm tra ở BR-17, BR-18. |
 
 Các nghiên cứu trên dữ liệu mô phỏng/công khai không chứng minh AI đã cải thiện doanh số hoặc giảm sai lệch trên cửa hàng thật. Điều đó cần phép đo riêng sau khi có dữ liệu thực và tiêu chí được chủ dự án chấp thuận.

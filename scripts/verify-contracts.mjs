@@ -5,6 +5,25 @@ const root = new URL('../', import.meta.url);
 const live = JSON.parse(readFileSync(new URL('apps/api/internal/transport/openapi.json', root), 'utf8'));
 const proposed = JSON.parse(readFileSync(new URL('docs/contracts/reservations.proposed.openapi.json', root), 'utf8'));
 const sellerProposed = JSON.parse(readFileSync(new URL('docs/contracts/seller-app.proposed.openapi.json', root), 'utf8'));
+// `METHOD path` of every route the server registers, read from the router source. A path is a literal, or a literal
+// added to a variable that was set just above it.
+const routes = new Set();
+{
+  const variables = {};
+  const value = expression => expression.split('+').map(part => part.trim())
+    .map(part => (part.startsWith('"') ? part.slice(1, -1) : variables[part] ?? '?')).join('');
+  for (const line of readFileSync(new URL('apps/api/internal/transport/router.go', root), 'utf8').split('\n')) {
+    const names = line.match(/for _, (\w+) := range \[\]string\{([^}]*)\}/);
+    if (names) variables[names[1]] = names[2].split(',').map(name => name.trim().slice(1, -1)).join('|');
+    const variable = line.match(/(\w+)\s*:=\s*((?:\w+\s*\+\s*)?"[^"]*")\s*$/);
+    if (variable) variables[variable[1]] = value(variable[2]);
+    const route = line.match(/\.(Get|Post|Put|Patch|Delete)\(((?:\w+|"[^"]*")(?:\s*\+\s*(?:\w+|"[^"]*"))*),/);
+    if (!route) continue;
+    const parts = value(route[2]).replace(/\{\w+:([^}]*)\}$/, '$1').split('/');
+    for (const last of parts.pop().split('|')) routes.add(`${route[1].toUpperCase()} ${[...parts, last].join('/')}`);
+  }
+}
+
 for (const doc of [live, proposed, sellerProposed]) {
   assert.equal(doc.openapi, '3.0.3');
   const ids = new Set();
@@ -34,30 +53,6 @@ for (const doc of [live, proposed, sellerProposed]) {
         }));
       }
       if (doc === live) {
-        // Keyed by `method path`, not by path alone, because a path can carry more than one
-        // verb: /api/v1/orders/{orderId} serves a deployed GET and a deployed PATCH, and a
-        // path-only key could not tell those apart from a hypothetical POST on the same path.
-        const deployedWrites = new Set([
-          'POST /api/v1/auth/login', 'POST /api/v1/auth/mobile/login', 'POST /api/v1/auth/logout',
-          'POST /api/v1/inventory/reserve', 'POST /api/v1/inventory/sell',
-          'POST /api/v1/inventory/release', 'POST /api/v1/inventory/cancel',
-          'POST /api/v1/inventory/expire', 'POST /api/v1/inventory/adjust',
-          'POST /api/v1/orders', 'PATCH /api/v1/orders/{orderId}',
-          'PATCH /api/v1/products/{productId}',
-          // Catalogue writes that ARE deployed. All three sit behind the ADMIN guard in
-          // production and none is development-only, so they belong in this list and must keep
-          // failing the assertion below if anyone adds the flag.
-          //
-          // POST /api/v1/products was missing while the route, the handler and the OpenAPI
-          // operation (createProduct) had all shipped, which made this check fail on a
-          // deployment that was in fact complete. The route is registered at
-          // router.go:172 behind Authenticate + adminOnly + CSRF; a write that creates
-          // catalogue rows must not be reachable by a staff session.
-          'POST /api/v1/products', 'POST /api/v1/products/{productId}/variants',
-          'PATCH /api/v1/products/{productId}/variants/{variantId}', 'POST /api/v1/products/import',
-          'POST /api/v1/receipts', 'POST /api/v1/receipts/{receiptId}/receive', 'POST /api/v1/receipts/{receiptId}/cancel',
-          'POST /api/v1/sync-events/{eventId}/retry',
-        ]);
         // The simulator control surface is the one exception that REMAINS development-only:
         // cmd/server attaches the simulator outside production only, so a route that can make
         // a deployment's delivery behaviour look worse than it is never reachable from one.
@@ -68,7 +63,7 @@ for (const doc of [live, proposed, sellerProposed]) {
           'POST /api/v1/dev/order-load-runs', 'POST /api/v1/dev/order-load-runs/{runId}/stop',
         ]);
         const key = `${method.toUpperCase()} ${path}`;
-        assert.ok(method === 'get' || deployedWrites.has(key) || developmentOnlyWrites.has(key), 'undeployed operation leaked into runtime contract');
+        assert.ok(routes.has(key), `${key} is in the runtime contract but the router does not register it`);
         assert.equal(operation['x-development-only'], developmentOnlyWrites.has(key) ? true : undefined,
           `${key} declares the wrong x-development-only: a runtime write must not claim to be development-only after server RBAC, and a development-only route must say so`);
       }
@@ -142,27 +137,7 @@ for (const [path, operations] of Object.entries(sellerProposed.paths)) {
     assert.equal(runtime.operationId, operation.operationId, `operationId drift between the two contracts at ${path}`);
   }
 }
-// Conversely: anything the runtime actually serves must be accounted for here. Without this,
-// deleting a path from the proposed file would leave its promoted operation unlisted and the
-// loop above would simply check fewer things.
-for (const [path, operations] of Object.entries(live.paths)) {
-  for (const [method, operation] of Object.entries(operations)) {
-    // Operational routes, not seller-app surfaces: /system reports build state and
-    // /openapi.json serves the spec. Neither belongs in an app read contract, and requiring
-    // them there would push a build-time concern into the document a client generates from.
-    if (!path.startsWith('/api/v1/') || path === '/api/v1/openapi.json' || path === '/api/v1/system' || path.startsWith('/api/v1/auth/')) continue;
-    if (operation['x-development-only']) continue;
-    // The single-SKU read predates this file and was always described by the runtime spec and
-    // reservations.proposed.openapi.json, which supersede it. This doc is the Seller App
-    // LISTING surface, so requiring the detail route here would be asking the wrong file.
-    if (path === '/api/v1/inventory/{sku}' || path === '/api/v1/inventory/{sku}/ledger' || path === '/api/v1/inventory/adjust' || path.startsWith('/api/v1/receipts')) continue;
-    const proposedOperation = sellerProposed.paths[path]?.[method];
-    if (method !== 'get' && !proposedOperation) continue;
-    if (promoted.length > 0 && proposedOperation?.['x-status'] === 'deployed-by-runtime') continue;
-    assert.ok(proposedOperation,
-      `${method.toUpperCase()} ${path} is served by the runtime but missing from seller-app.proposed.openapi.json`);
-  }
-}
+// The proposal is the early design and is no longer extended: routes added after it are checked against the router above.
 // The promoted list is a lower bound on what the runtime serves, and the count is what stops
 // it from quietly shrinking. 8 became 9 when the catalogue lifecycle writer shipped — it is
 // the only way to take a product off the shelf without editing the database by hand — and 9

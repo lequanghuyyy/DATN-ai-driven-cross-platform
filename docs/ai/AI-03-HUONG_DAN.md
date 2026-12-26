@@ -24,7 +24,8 @@ Nếu muốn cấp quyền trên máy phát triển, dùng
 `ai03-access` chỉ thêm quyền còn thiếu khi có đúng một shop và một ADMIN
 đang hoạt động. Không nâng quyền chỉ xem, không khôi phục quyền đã thu hồi.
 Đặt `AI03_GRANT_SINGLE_ADMIN=false` trong `.env` để dừng cấp tự động.
-Nếu có nhiều ADMIN, cần [cấp quyền cụ thể](../../apps/api/internal/modules/onboarding/SESSION-API.md).
+Khi bật AI-03, trang **Đơn hàng** chỉ mở cho tài khoản đã được cấp cửa hàng. Tài khoản STAFF cũng cần được cấp.
+Nếu có nhiều ADMIN hoặc có STAFF, cần [cấp quyền cụ thể](../../apps/api/internal/modules/onboarding/SESSION-API.md).
 
 Kiểm tra bằng `docker compose ps -a` và `docker compose logs ai03-access forecast`.
 `migrate` và `ai03-access` kết thúc với mã 0 là bình thường. API chờ M2b sẵn sàng.
