@@ -62,8 +62,8 @@ Nộp qua 2 hệ thống:
 
 **Lưu ý về tên đề tài:**
 - Khoa căn cứ vào hệ thống KLTN để ra quyết định lập hội đồng. Nếu tên đề tài sai, sinh viên phải chịu trách nhiệm trước hội đồng.
-- Tên trên hệ thống phải là **"Nghiên cứu và xây dựng nền tảng đồng bộ tồn kho đa kênh thích ứng dựa trên nhu cầu bằng học máy"**, khớp với báo cáo và các phiếu.
-- Nếu tên trên hệ thống khác với tên trên bìa báo cáo, hãy trao đổi với thầy hướng dẫn để cập nhật.
+- Tên trên hệ thống phải là **"Nghiên cứu và xây dựng nền tảng đồng bộ tồn kho đa kênh thích ứng dựa trên dự báo nhu cầu bằng học máy"**, khớp với báo cáo và các phiếu.
+- Nếu hệ thống vẫn để tên cũ "Phát triển phần mềm đa nền tảng…", phải trao đổi với thầy rồi sửa.
 
 **Turnitin:** Hoàng đã được thêm vào lớp "ĐỒ ÁN TỐT NGHIỆP 2026-2027" (email ngày 20/12). Huy cần kiểm tra mình có nhận được email mời vào lớp chưa.
 
@@ -95,8 +95,8 @@ Nộp qua 2 hệ thống:
 - [ ] Xác nhận cho phép phản biện
 
 **Hồ sơ trực tuyến**
-- [x] Check đạo văn trên Turnitin (dưới 20%): kết quả 2% ngày 24/12 cho bản trước khi đổi tên đề tài
-- [x] Chuẩn bị bản báo cáo rút gọn ở định dạng Word và PDF
+- [x] Check đạo văn trên Turnitin (dưới 20%): kết quả 2% ngày 24/12
+- [x] Chuẩn bị file báo cáo: bản rút gọn 101 trang, Word và PDF
 - [x] Chuẩn bị source code (đã bỏ `.env`) và data
 - [x] Chuẩn bị file kết quả đạo văn
 - [ ] Chuẩn bị file phiếu theo dõi tiến độ (bản đã ký)

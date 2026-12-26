@@ -1,6 +1,6 @@
 # Bộ câu hỏi bảo vệ OctoFlow
 
-Bộ câu hỏi theo báo cáo rút gọn 100 trang. Kết quả chính ở Bảng 5.13 và Hình 5.1. Xem [số liệu gốc của mô phỏng 224 ngày](../ai/stock-mode/rolling224/README.md) để đối chiếu.
+Soạn ngày 24/12/2026 theo bản báo cáo rút gọn 101 trang. Số liệu lấy từ báo cáo, có ghi bảng để mở ra khi cần.
 Cột "Ai" là người nên trả lời chính: **Hoàng** (Core tồn kho, dự báo 24 giờ, chọn chế độ tồn, AI-02) hoặc **Huy** (Seller App, kết nối kênh, ghép SKU, đánh giá LightGBM). Hai bạn đổi lại nếu phân công thực tế khác.
 
 ## Cách trả lời chung
@@ -15,15 +15,15 @@ Cột "Ai" là người nên trả lời chính: **Hoàng** (Core tồn kho, d�
 ## A. Năm câu khó nhất (tập trước)
 
 ### 1. Học máy có thật sự cần không? Trung bình 7 ngày có đủ không? (Hoàng)
-- **Dự báo.** Trên 20.859.823 lượt SKU–ngày đủ lịch sử, WAPE của LightGBM là 60,77%, thấp hơn Mean7 (79,57%) 18,80 điểm phần trăm. Khoảng tin cậy 95% của chênh lệch từ 17,11 đến 20,85 điểm phần trăm.
-- **Quyết định.** Trên cùng 224 ngày H&M, nhóm lọc 15.491 SKU với 3.123.316 yêu cầu gốc. Bốn mô hình cùng dùng NB2 khi quyết định, k = 5 và r = 3. Điểm trên 1.000 yêu cầu lần lượt là Mean7 0,31642, Poisson 0,31036, NB2 0,31771 và LightGBM **0,29665** (Bảng 5.13).
-- **Mức giảm.** Dùng số đếm trước khi làm tròn, (94.874 − 88.948) / 94.874 ≈ **6,25%** so với Mean7. Khoảng tin cậy 95% từ 5,02% đến 7,57%, p sau hiệu chỉnh Holm bằng 0,0006. Chênh lệch tuyệt đối là 0,01976 điểm trên 1.000 yêu cầu.
-- **Ứng dụng.** Trung bình bảy ngày là mốc so sánh hữu ích. LightGBM dẫn đầu ba trong bốn đợt nhưng lợi ích tập trung ở tình huống trễ một giờ. Cần đo tiếp trên cửa hàng thật trước khi quy đổi thành tiền.
+- Về **độ chính xác dự báo**, LightGBM rõ ràng tốt hơn: WAPE 60,77% so với 79,57% của Mean7, giảm 18,80 điểm, khoảng tin cậy 95% từ 17,11 đến 20,85 (Bảng 5.13).
+- Về **thiệt hại khi ra quyết định** với r = 3, Mean7 có điểm thấp hơn (3.139 so với 3.410), nhưng khoảng tin cậy của chênh lệch từ −321 đến +828, chứa 0. Tức là **chưa đủ bằng chứng** bên nào tốt hơn.
+- Trong 24 điều kiện mô phỏng, quy tắc dùng TB7 đạt 0,154 điểm, dùng LightGBM đạt 0,144. Học máy chỉ giảm thêm 0,009 điểm trên 1.000 chiếc (Bảng 5.11).
+- Kết luận nên nói: phần lớn lợi ích đến từ quy tắc. Học máy có lợi rõ hơn khi chi phí nhận vượt cao (ở r = 30 LightGBM giảm 4.006 điểm so với Mean7).
 
-### 2. Vì sao có cả mức giảm 6,25%, mức giảm 5,64% và mức tăng 271 điểm? (Hoàng)
-- **Bảng 5.13** đo riêng tác động của dự báo. Nhóm giữ cùng quy tắc, thông tin trễ và cách chia mỗi sáng. [Mức giảm 6,25%](../ai/stock-mode/rolling224/README.md) gộp bốn đợt, mỗi đợt 56 ngày.
-- **Mục 5.3(b)** chỉ xét đợt cuối trên 8.505 SKU và 831.737 yêu cầu. Điểm từ 0,31230 xuống 0,29468, giảm 5,64%. Đợt này đã nằm trong 224 ngày.
-- **Bảng B.5** so cấu hình trên 8.976.149 yêu cầu với trễ 300 giây. Mean7 dùng Poisson, k = 30, đạt 3.139 điểm. LightGBM dùng NB2, k = 5, đạt 3.410 điểm. Giao thêm 287 chiếc nhưng nhận vượt thêm 186 chiếc nên 3 × 186 − 287 = +271 điểm. Khoảng tin cậy 95% từ −321 đến +828 chứa 0. Chưa rõ cấu hình nào tốt hơn.
+### 2. Dự báo chính xác hơn mà sao kết quả không tốt hơn? (Hoàng)
+- Vì sai số dự báo và thiệt hại là hai thước đo khác nhau. Quy tắc chỉ cần biết SKU nào có nguy cơ hết hàng, không cần đoán đúng từng chiếc.
+- LightGBM chọn k = 5 nên cho dùng chung nhiều hơn: giao thêm 287 chiếc nhưng nhận vượt thêm 186 chiếc. Với r = 3: 3 × 186 − 287 = +271 điểm.
+- Hai phương pháp dùng hai hệ số k khác nhau (5 và 30), nên phép so sánh này chưa tách riêng được tác động của mô hình.
 
 ### 3. Toàn bộ là mô phỏng, vậy kết quả có ý nghĩa gì ngoài thực tế? (Hoàng)
 - **Số bán là thật** (H&M, M5). Phần mô phỏng là tồn kho, giờ đặt hàng và độ trễ đồng bộ.
@@ -127,7 +127,7 @@ Cột "Ai" là người nên trả lời chính: **Hoàng** (Core tồn kho, d�
 ### 21. Vì sao chọn LightGBM? (Huy)
 - Số bán theo ngày là số đếm, nhiều ngày bằng 0. LightGBM học được quan hệ phi tuyến giữa nhịp mua và lượng bán.
 - So với hai hồi quy dùng cùng 22 đặc trưng: WAPE thấp hơn Poisson 2,70 điểm và thấp hơn NB2 4,51 điểm, đều có ý nghĩa thống kê.
-- Khi giữ chung quy tắc phân bổ, điểm thiệt hại của LightGBM thấp hơn Mean7 6,25%, thấp hơn hồi quy Poisson 4,42% và thấp hơn hồi quy NB2 6,63%.
+- Đối chứng: Mean7, hồi quy Poisson, hồi quy NB2.
 
 ### 22. Mô hình dùng những đặc trưng gì? (Huy)
 - 22 biến, từ tối đa 28 ngày bán gần nhất: lượng bán trễ, thống kê 7 đến 28 ngày, số ngày từ lần bán cuối, thứ trong tuần.
@@ -140,27 +140,27 @@ Cột "Ai" là người nên trả lời chính: **Hoàng** (Core tồn kho, d�
 
 ### 24. Vì sao dùng NB2 thay vì Poisson? (Hoàng)
 - Poisson giả định phương sai bằng trung bình nên đánh giá thấp những ngày bán đột biến.
-- NB2 thêm tham số phân tán. Ở Bảng 5.13, “hồi quy NB2” là một mô hình dự báo. Còn phân phối NB2 dùng để tính rủi ro là bước chung của cả bốn mô hình. Nhóm lấy cùng độ phân tán từ giai đoạn hiệu chỉnh LightGBM từng đợt.
+- NB2 thêm tham số phân tán. Khi tham số này bằng 0 thì NB2 trở về Poisson.
 
 ### 25. Đánh giá thế nào để không rò rỉ dữ liệu? (Huy)
-- H&M có 12 đợt, mỗi đợt 56 ngày. Huấn luyện trước 28 ngày hiệu chỉnh, rồi mới chấm dự báo. Bốn đợt cuối tạo thành 224 ngày đánh giá.
-- Ở Bảng B.5, nhóm chọn k riêng trên tám đợt đầu. Ở Bảng 5.13, nhóm giữ k = 5 cho cả bốn mô hình. Từng đợt chọn SKU bán bình quân từ 0,2 chiếc/ngày và ít nhất 3 chiếc mỗi kênh trong 56 ngày trước kỳ hiệu chỉnh.
-- Đây là phân tích hồi cứu vì nhóm đã xem các kỳ H&M này trong quá trình nghiên cứu. Từng mô hình chỉ dùng dữ liệu có sẵn trước thời điểm dự báo.
-- Để ước lượng độ bất định của điểm thiệt hại, nhóm lấy mẫu lại ghép cặp 9.999 lần theo 8.176 cụm sản phẩm, giữ các đợt và các lần phát lại của cùng cụm. Nhóm hiệu chỉnh Holm cho sáu cặp mô hình.
+- Cuốn chiếu theo thời gian: 12 đợt, mỗi đợt 56 ngày, tập huấn luyện luôn nằm trước kỳ kiểm tra.
+- Chọn k trên tám đợt đầu, cố định rồi chấm trên bốn đợt cuối (224 ngày, 20.859.823 lượt SKU–ngày).
+- Số cây và độ phân tán chọn trên 28 ngày hiệu chỉnh, không dùng tập kiểm tra.
+- Nói rõ: đây là phân tích hồi cứu, vì nhóm đã xem các kỳ H&M này trong quá trình nghiên cứu.
 
 ### 26. Điểm thiệt hại tính thế nào? r và k là gì? (Hoàng)
-- Ở Bảng 5.13, điểm trên 1.000 yêu cầu bằng `1.000 × (r × số nhận vượt + số giao khi luôn dùng chung − số giao của phương án) / tổng số yêu cầu phát lại`. Điểm càng thấp càng tốt.
-- **r = 3** là trọng số chấm điểm. Một chiếc nhận vượt tính ba điểm. **k = 5** là hệ số ra quyết định mỗi sáng. k càng lớn, hệ thống càng dễ đề xuất chia riêng.
-- Nhóm cộng số đếm rồi mới chia. 24 điều kiện × 4 lần lặp tạo 96 lượt phát lại của 3.123.316 yêu cầu, tức 299.838.336 lượt mỗi mô hình. Các lượt phát lại cùng yêu cầu có liên hệ với nhau.
+- Điểm = (r × số chiếc nhận vượt + số chiếc hụt giao), tính trên 1.000 chiếc khách muốn mua. Càng thấp càng tốt.
+- **r** dùng để **chấm kết quả**: một chiếc nhận vượt tốn gấp r lần lãi của một chiếc giao được. Nhóm giả định r = 3, thử thêm 1 và 10.
+- **k** dùng để **ra quyết định mỗi sáng**: k càng lớn, hệ thống càng dễ đề xuất chia riêng.
 
 ### 27. r = 3 lấy từ đâu? (Hoàng)
 - Là giả định của nhóm, chưa đo ở cửa hàng thật.
-- Mốc r khoảng 7,22 chỉ thuộc phân tích độ nhạy khi chọn lại k theo r ở Phụ lục B. Ở Bảng 5.13, nhóm giữ k = 5 và dùng r = 3 để chấm cả bốn mô hình.
+- Nhóm có kiểm tra độ nhạy: nếu chọn lại k theo r, LightGBM có điểm thấp hơn Mean7 khi r vượt khoảng 7,22.
 - Đo chi phí hủy đơn thật là việc ưu tiên trong hướng phát triển.
 
 ### 28. Kết quả chính của phần chọn chế độ tồn (B1)? (Hoàng)
-- Bảng 5.11 đo tác động của cả chính sách. Trong 24 điều kiện, quy tắc chi phí giảm 87–93% số nhận vượt so với luôn chung. Trên H&M, luôn chung đạt 0,765 điểm, luôn riêng có tự chuyển 0,643, quy tắc dùng TB7 0,154 và dùng LightGBM 0,144.
-- Bảng 5.13 đo đóng góp của dự báo khi giữ cùng quy tắc. Mức giảm 6,25% so với Mean7 là mức giảm điểm thiệt hại mô phỏng. Hai tỷ lệ có đối chứng và đơn vị khác nhau.
+- Trong 24 điều kiện mô phỏng, quy tắc chi phí giảm 87 đến 93% số nhận vượt so với luôn dùng chung. Số giao chỉ giảm 0,09 đến 0,45 chiếc trên 1.000.
+- Trên H&M: luôn chung 0,765 điểm, luôn riêng có tự chuyển 0,643, quy tắc với LightGBM 0,144 (Bảng 5.11).
 
 ### 29. Kết quả chính của phần chia lại hạn mức (B2)? (Hoàng)
 - Phát hiện: SKU đang chia riêng không được chia lại, nên kênh bán hết phần đứng ở 0 đến lần nhập hàng sau, dù kênh khác còn hàng.
@@ -169,8 +169,8 @@ Cột "Ai" là người nên trả lời chính: **Hoàng** (Core tồn kho, d�
 - Giới hạn: chưa có kiểm định ghép cặp cho hiệu số, nên báo cáo ghi "chưa đủ kết quả kiểm định để kết luận trọn vẹn".
 
 ### 30. TB7 và Mean7 khác gì nhau? (Hoàng)
-- Cả hai lấy tổng số bán bảy ngày cộng 0,5 rồi chia cho 7.
-- Phân phối dùng để tính rủi ro tùy phép thử. Mean7 ở Bảng B.5 dùng Poisson. Ở Bảng 5.13, Mean7 và ba mô hình còn lại cùng dùng NB2.
+- Cùng công thức: tổng bán 7 ngày cộng 0,5 rồi chia 7.
+- Là hai tên trong hai thí nghiệm: Mean7 (cuốn chiếu) dùng phân phối Poisson, TB7 (24 điều kiện) còn được xét với NB2.
 
 ### 31. Vì sao WAPE ở Bảng 5.10 là 59,1% mà Bảng 5.13 là 60,77%? (Huy)
 - Hai mẫu và hai kỳ đánh giá khác nhau. Báo cáo có ghi chú điều này ngay dưới Bảng 5.13.
@@ -204,5 +204,5 @@ Cột "Ai" là người nên trả lời chính: **Hoàng** (Core tồn kho, d�
 
 - Mỗi người tự nói to phần A (năm câu khó) ít nhất ba lần.
 - Chuẩn bị demo: ghép SKU, bán một đơn, xem tồn đổi trên các kênh, chia hạn mức 7 + 3 + 1 + 1.
-- Mở sẵn Bảng 5.3, 5.11, 5.12, 5.13, B.5, Hình 5.1 và [số liệu gộp 224 ngày](../ai/stock-mode/rolling224/scores.csv).
+- Mở sẵn các bảng 5.3, 5.11, 5.12, 5.13 và Hình B.2 để chỉ khi được hỏi.
 - Xem lại hồ sơ 38 ca kiểm thử thất bại (câu 19).

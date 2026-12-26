@@ -1,6 +1,6 @@
 # Dàn ý bảo vệ đồ án OctoFlow
 
-**Nghiên cứu và xây dựng nền tảng đồng bộ tồn kho đa kênh thích ứng dựa trên nhu cầu bằng học máy**
+**Nghiên cứu và xây dựng nền tảng đồng bộ tồn kho đa kênh thích ứng dựa trên dự báo nhu cầu bằng học máy**
 
 Đào Nguyễn Hoàng và Lê Quang Huy · GVHD TS. Lê Văn Vang · Khoa Công nghệ Thông tin, Trường Đại học Tôn Đức Thắng
 
@@ -19,7 +19,7 @@ Kho chỉ còn 5 chiếc áo. Cửa hàng nên cho cả hai kênh cùng bán 5 c
 | Phương pháp và kết quả nghiên cứu | 10–15 | 6 phút 15 giây | Hoàng 10, Huy 11–14, Hoàng 15 | Dự báo giúp ích đến đâu khi chọn chế độ tồn và chia lại hạn mức? |
 | Đóng góp, giới hạn và kết luận | 16–18 | 2 phút 15 giây | Hoàng | Nhóm đã chứng minh được gì và cần kiểm chứng thêm điều gì? |
 
-Huy trình bày 7 phút 40 giây, Hoàng 7 phút 20 giây. Các mốc đổi người là sau slide 6, 10 và 14. Đây là phân công đề xuất theo [bộ câu hỏi bảo vệ](CAU_HOI_BAO_VE.md). Số bảng, hình và mục dưới đây theo [bản báo cáo nộp 100 trang](Bao-cao-tot-nghiep.docx).
+Huy trình bày 7 phút 40 giây, Hoàng 7 phút 20 giây. Các mốc đổi người là sau slide 6, 10 và 14. Đây là phân công đề xuất theo [bộ câu hỏi bảo vệ](CAU_HOI_BAO_VE.md). Số bảng, hình và mục dưới đây theo [bản báo cáo nộp 101 trang](Bao-cao-tot-nghiep-rut-gon.docx).
 
 ## Phần 1. Bối cảnh, vấn đề và mục tiêu
 
@@ -163,8 +163,8 @@ Trình bày ba câu hỏi theo thứ tự xuất hiện trong phần kết quả
 
 | Câu hỏi | Thiết kế so sánh | Chỉ tiêu |
 |---|---|---|
-| Dự báo nào sát nhất? (12) | H&M, 224 ngày cuối, 20.859.823 lượt SKU–ngày đủ lịch sử. | WAPE của bốn mô hình |
-| Nếu chỉ thay dự báo, quyết định có tốt hơn? (13) | Cùng 224 ngày, chọn lại mẫu mỗi đợt. 15.491 SKU, 3.123.316 yêu cầu gốc. Bốn mô hình dùng chung quy tắc. | Điểm thiệt hại trên 1.000 yêu cầu |
+| Dự báo nào sát nhất? (12) | H&M, 12 đợt cuốn chiếu, mỗi đợt 56 ngày. Chọn k riêng trên 8 đợt đầu, đánh giá 4 đợt cuối trong 224 ngày. | WAPE của 4 phương pháp và tổng điểm của từng cấu hình |
+| Nếu chỉ thay cách dự báo, quyết định có tốt hơn? (13) | H&M, 8.505 SKU trong 56 ngày. Giữ cùng quy tắc và k = 5, thay trung bình 7 ngày bằng LightGBM. | Chênh lệch điểm thiệt hại trên 1.000 chiếc yêu cầu |
 | Nên dùng chung, chia riêng hay chia lại? (14–15) | Mô phỏng chính sách trên H&M và Walmart M5. Các cửa hàng M5 cùng bang đóng vai trò kênh bán. | Số chiếc nhận vượt, lượng giao, điểm trên 1.000 chiếc và số lượt ghi mỗi đơn |
 
 **Ghi chú cho Huy.** Nhóm lấy số bán từ lịch sử và mô phỏng tồn kho, giờ đặt đơn, độ trễ. Ba mức tồn, hai kiểu đặt hàng và bốn tình trạng đồng bộ tạo 24 điều kiện. Hệ số `k` dùng để quyết định chế độ tồn. Khi chấm điểm với giả định `r = 3`, mỗi chiếc nhận vượt tính 3 điểm, sau đó cộng số chiếc hụt giao ròng so với luôn chung. Điểm thấp hơn là tốt hơn.
@@ -184,26 +184,24 @@ Vẽ biểu đồ thanh ngang, trục bắt đầu từ 0. WAPE là tổng sai s
 
 Kết quả trên 20.859.823 lượt SKU–ngày đủ lịch sử. Khoảng tin cậy 95% của mức giảm so với Mean7 là 17,11 đến 20,85 điểm phần trăm.
 
-**Chuyển sang câu hỏi về thiệt hại.** “Dự báo sát hơn có giúp chia tồn tốt hơn không? Để trả lời, nhóm giữ nguyên quy tắc phân bổ và so sánh cả bốn mô hình trên cùng 224 ngày. Mô phỏng chỉ giữ các mã đạt ngưỡng bán trước mỗi đợt.”
+**Chuyển sang câu hỏi về thiệt hại.** “Trong 224 ngày này, mỗi mô hình dùng hệ số quyết định riêng. Chênh lệch tổng điểm thiệt hại giữa hai cấu hình chưa có ý nghĩa thống kê. Vậy nếu giữ nguyên cách ra quyết định và chỉ thay dự báo thì kết quả ra sao?”
 
-### 13. LightGBM giảm 6,25% điểm thiệt hại so với Mean7 trong mô phỏng 224 ngày
+### 13. LightGBM giảm 5,64% điểm thiệt hại trong mô phỏng 56 ngày
 
-**Huy · 70 giây · B1, Bảng 5.13, Hình 5.1 và mục 6.2**
+**Huy · 70 giây · B1, mục 5.3(b), Bảng 6.1 và mục 6.2**
 
-Từ 12/02 đến 22/09/2020, nhóm phát lại 3.123.316 yêu cầu của 15.491 SKU H&M trong bốn đợt, mỗi đợt 56 ngày. Cả bốn mô hình dùng NB2 khi tính rủi ro, cùng độ phân tán theo đợt, `k = 5`, `r = 3`, cùng đơn hàng, lịch nhập, thông tin trễ và cách chia mỗi sáng. Không tự chuyển hạn mức trong ngày. Chỉ thay cách dự báo lượng bán kỳ vọng.
+**Phép thử bổ sung ngày 24/12/2026.** Nhóm phát lại 831.737 yêu cầu mua của 8.505 SKU H&M từ 29/07 đến 22/09/2020. Mỗi phương án trải qua 24 điều kiện, mỗi điều kiện lặp 4 lần. Cả hai cùng dùng NB2, `k = 5`, `r = 3`, cùng thông tin độ trễ và cách chia mỗi sáng, không tự điều chuyển trong ngày. Nhóm chỉ thay cách ước lượng số bán kỳ vọng.
 
-| Phương pháp dự báo | Điểm thiệt hại trên 1.000 yêu cầu |
+| Phương pháp dự báo | Điểm thiệt hại trung bình trên 1.000 chiếc yêu cầu |
 |---|---:|
-| Trung bình 7 ngày có làm trơn (Mean7) | 0,31642 |
-| Hồi quy Poisson | 0,31036 |
-| Hồi quy nhị thức âm (NB2) | 0,31771 |
-| LightGBM | **0,29665** |
+| Trung bình 7 ngày có làm trơn (Mean7) + NB2 | 0,31230 |
+| LightGBM + NB2 | **0,29468** |
 
-**Kết quả.** So với Mean7, LightGBM giảm **0,01976 điểm trên 1.000 yêu cầu**, tương đương **6,25%**. Khoảng tin cậy 95% của mức giảm từ 5,02% đến 7,57%. Giá trị p sau hiệu chỉnh Holm bằng 0,0006. LightGBM dẫn đầu ba trong bốn đợt. Đợt đầu Mean7 nhỉnh hơn nhưng chênh lệch chưa rõ.
+**Kết quả.** LightGBM giảm **0,01762 điểm trên 1.000 chiếc yêu cầu**, tương đương **5,64%** so với Mean7. Khoảng tin cậy 95% của chênh lệch LightGBM trừ Mean7 từ −0,02457 đến −0,01115. Giá trị p sau hiệu chỉnh Holm là 0,0006. Mức giảm có ý nghĩa thống kê trong mô phỏng này, dù giá trị tuyệt đối nhỏ.
 
-**Cách trình bày.** Giữ thứ tự bốn mô hình như slide 12. Vẽ các thanh từ mốc 0, làm nổi bật LightGBM. Ghi rõ điểm càng thấp càng tốt. Đưa phép tính và so sánh với cấu hình chọn k riêng vào P4.
+**Cách trình bày.** Đặt hai giá trị cạnh nhau, cùng đơn vị. Ghi cả mức giảm tuyệt đối và tương đối. Dưới bảng, vẽ khoảng tin cậy nằm hoàn toàn bên trái mốc 0. Để chi tiết kiểm định và đối chiếu với 224 ngày ở P4.
 
-**Lời nói gợi ý.** “Trong cùng điều kiện phân bổ tồn, LightGBM đạt điểm thiệt hại thấp nhất. So với trung bình bảy ngày, mức giảm khoảng 6,25%. Chênh lệch tuyệt đối chỉ gần 0,02 điểm trên 1.000 yêu cầu và chủ yếu đến từ tình huống đồng bộ chậm. Nhóm chưa đo được số tiền tiết kiệm tại cửa hàng.”
+**Lời nói gợi ý.** “Khi giữ nguyên quy tắc và chỉ thay dự báo, LightGBM giúp giảm 5,64% điểm thiệt hại trung bình so với Mean7 trong mô phỏng 56 ngày. Mức giảm tuyệt đối khá nhỏ. Tiếp theo, nếu thay cả chính sách dùng chung bằng cách chọn chế độ theo từng mã hàng, số chiếc nhận vượt thay đổi thế nào?”
 
 ### 14. Số chiếc nhận vượt giảm 87–93% trong mô phỏng
 
@@ -213,7 +211,7 @@ Chuyển sang thí nghiệm AI-01 trên H&M và M5. So với luôn dùng chung, 
 
 Minh họa riêng mẫu H&M bằng ba thanh điểm thiệt hại trên 1.000 chiếc yêu cầu. Luôn chung đạt 0,765, quy tắc dùng trung bình 7 ngày kết hợp NB2 đạt 0,154 và quy tắc dùng LightGBM kết hợp NB2 đạt 0,144.
 
-**Ghi chú cho Huy.** Trên mẫu H&M của Bảng 5.11, hai cấu hình có tự điều chuyển và dùng k riêng (20 với TB7, 40 với LightGBM). Phần lớn mức giảm điểm đã xuất hiện với quy tắc dùng TB7. Mức **87–93%** đo số chiếc nhận vượt của cả chính sách so với luôn chung. Mức **6,25%** ở slide 13 đo điểm thiệt hại khi chỉ thay dự báo ở cùng k = 5. Giữ hai tỷ lệ trên hai slide riêng.
+**Ghi chú cho Huy.** Trên mẫu H&M của Bảng 5.11, hai cấu hình có tự điều chuyển và dùng k riêng (20 với TB7, 40 với LightGBM). Phần lớn mức giảm điểm đã xuất hiện với quy tắc dùng TB7. Mức **87–93%** đo số chiếc nhận vượt của cả chính sách so với luôn chung. Mức **5,64%** ở slide 13 đo điểm thiệt hại khi chỉ thay dự báo ở cùng k = 5. Giữ hai tỷ lệ trên hai slide riêng.
 
 **Huy chuyển cho Hoàng**
 
@@ -242,7 +240,7 @@ Lợi ích quan sát chủ yếu đến từ việc chia lại. Chia theo dự b
 Đặt lại hai cột ở slide 4. Thay mỗi câu hỏi bằng kết quả và một minh chứng.
 
 - **Sản phẩm.** Người bán có thể truy từ đơn nguồn đến biến động kho và lượng đọc lại trên từng kênh. Quản trị viên có thể duyệt phân bổ và kiểm tra những bước chưa hoàn tất. Minh chứng là kế hoạch 12 chiếc trên bốn kênh.
-- **Nghiên cứu.** Trên 224 ngày H&M, LightGBM giảm WAPE 18,80 điểm phần trăm so với Mean7. Trong mô phỏng cùng kỳ, giữ chung quy tắc và k = 5, LightGBM giảm 6,25% điểm thiệt hại. Với AI-02, chia lại theo tỷ trọng mỗi sáng đã đem lại phần lớn lợi ích quan sát được.
+- **Nghiên cứu.** Nhóm tách đóng góp của mô hình khỏi tác động của cả chính sách. So với Mean7, LightGBM giảm 18,80 điểm phần trăm WAPE trên 224 ngày H&M. Trong mô phỏng 56 ngày giữ cùng quy tắc và k = 5, LightGBM giảm 5,64% điểm thiệt hại trung bình. Với AI-02, chia lại theo tỷ trọng mỗi sáng đã đem lại phần lớn lợi ích quan sát được.
 
 ### 17. Hạn chế và các bước kiểm chứng tiếp theo
 
@@ -254,7 +252,7 @@ Nêu mỗi giới hạn cùng một việc nhóm sẽ làm để xử lý, theo 
 |---|---|
 | Một cửa hàng, một kho logic. Chưa theo dõi đơn khách thật đi trọn luồng bốn kênh. | Theo một đơn thật từ lúc nhận đến lúc đọc đúng tồn ở các kênh còn lại. Đo độ trễ và thử tình huống mất phản hồi. |
 | AI-02 so sánh chia lại mỗi sáng với giữ qua đêm ở k = 20. Phép thử k = 5 ở slide 13 chỉ kiểm định việc thay dự báo. | Chạy lại so sánh chia lại với giữ qua đêm ở k = 5 trên cùng đơn và độ trễ. Tính khoảng tin cậy ghép cặp cho chênh lệch. |
-| Mức giảm 6,25% đến từ mô phỏng 224 ngày H&M. Tồn, độ trễ và chi phí dựa trên giả định. Số bán có thể thấp hơn nhu cầu khi hết hàng. | Đo độ trễ, chi phí hủy đơn và lãi đóng góp tại cửa hàng. So sánh lại trên kỳ bán mới để ước tính mức tiết kiệm thực tế. |
+| Mức giảm 5,64% là trung bình mô phỏng trên 56 ngày H&M. Tồn, độ trễ và chi phí dựa trên giả định. Số bán có thể thấp hơn nhu cầu khi hết hàng. | Đo độ trễ, chi phí hủy đơn và lãi đóng góp tại cửa hàng. So sánh lại trên kỳ bán mới để ước tính mức tiết kiệm thực tế. |
 
 ### 18. Cửa hàng nên xử lý 5 chiếc áo thế nào?
 
@@ -264,7 +262,7 @@ Nêu mỗi giới hạn cùng một việc nhóm sẽ làm để xử lý, theo 
 
 **Lời kết gợi ý**
 
-“Với 5 chiếc áo ban đầu, OctoFlow giúp người bán kiểm tra tồn trên từng kênh và quyết định có nên chia hạn mức. Trong mô phỏng 224 ngày trên H&M, khi giữ cùng quy tắc, LightGBM giảm 6,25% điểm thiệt hại so với trung bình 7 ngày. Mức giảm có ý nghĩa thống kê nhưng nhỏ về giá trị tuyệt đối. Bước tiếp theo là đo lợi ích tại cửa hàng thực tế. Nhóm em cảm ơn và kính mời hội đồng đặt câu hỏi.”
+“Với 5 chiếc áo ban đầu, OctoFlow giúp người bán kiểm tra tồn trên từng kênh và quyết định có nên chia hạn mức. Trong mô phỏng 56 ngày trên H&M, khi giữ cùng quy tắc, LightGBM giảm trung bình 5,64% điểm thiệt hại so với trung bình 7 ngày. Mức giảm có ý nghĩa thống kê nhưng nhỏ về giá trị tuyệt đối. Bước tiếp theo là đo lợi ích tại cửa hàng thực tế. Nhóm em cảm ơn và kính mời hội đồng đặt câu hỏi.”
 
 ## Phụ lục dành cho hỏi đáp
 
@@ -273,28 +271,26 @@ Nêu mỗi giới hạn cùng một việc nhóm sẽ làm để xử lý, theo 
 | P1 | Ngăn trừ kho lặp và phục hồi khi mất phản hồi bằng cách nào? | Hình 4.5–4.7, Bảng 4.6 và 5.3–5.9 |
 | P2 | Đã thử được những gì trên từng kênh và môi trường nào? | Bảng 2.3, 5.14, 5.15 và A.1 |
 | P3 | Vì sao dùng 22 đặc trưng và NB2? | Bảng B.1–B.3, [tổng hợp mô hình](../ai/forecast/hm_full/final/README.md) |
-| P4 | Vì sao cùng 224 ngày mà có cả mức giảm 6,25% và chênh lệch +271 điểm? | Bảng 5.13, Bảng B.5, mục 5.3(b) và phần đối chiếu dưới đây |
+| P4 | Vì sao kết quả 224 ngày và 56 ngày khác nhau? Vai trò của k và r là gì? | Bảng 5.13, mục 5.3(b), Bảng B.4–B.8 và phần đối chiếu dưới đây |
 | P5 | Vì sao chưa thể kết luận đầy đủ về chia lại mỗi sáng? | Bảng 5.12, mục 6.2 và [kết quả AI-02](../../ml-forecasting/ai02/out/KET_QUA_TEST.md) |
 | P6 | Mỗi thành viên phụ trách phần nào? Còn những ca kiểm thử nào cần xem lại? | [Bộ câu hỏi bảo vệ, câu 19 và 32](CAU_HOI_BAO_VE.md) |
 
-### P4. Hai phép so sánh trên cùng 224 ngày H&M
+### P4. Hai phép so sánh LightGBM với Mean7
 
-| Nội dung | Chọn k riêng (Bảng B.5) | Giữ chung quy tắc (Bảng 5.13) |
+| Nội dung | H&M, 224 ngày | H&M, 56 ngày |
 |---|---|---|
-| Câu hỏi | Hai cấu hình sau khi chọn k khác nhau thế nào? | Thay dự báo ảnh hưởng thế nào đến điểm thiệt hại? |
-| Cấu hình | Mean7 dùng Poisson, k = 30. LightGBM dùng NB2, k = 5. | Bốn mô hình dùng NB2 để quyết định, k = 5. |
-| Điều kiện | 8.976.149 yêu cầu đủ lịch sử, trễ 300 giây, mang tồn qua các đợt. | 3.123.316 yêu cầu gốc, 24 điều kiện × 4 lần lặp. Chọn mẫu và khởi tạo lại mỗi đợt. |
-| Điểm Mean7 và LightGBM | 3.139 và 3.410 điểm tổng cộng | 0,31642 và 0,29665 điểm trên 1.000 yêu cầu |
-| LightGBM so với Mean7 | Tăng 271 điểm. Khoảng tin cậy 95% từ −321 đến +828, p thô = 0,3528. | Giảm 0,01976 điểm trên 1.000 yêu cầu, tương đương 6,25%. Khoảng tin cậy 95% của mức giảm từ 5,02% đến 7,57%. |
-| Kết luận | Chưa phân biệt được hai cấu hình ở r = 3. | LightGBM có điểm gộp thấp nhất, thấp hơn Poisson 4,42% và thấp hơn NB2 6,63%. |
+| Câu hỏi | Hai cấu hình sau khi chọn k riêng khác nhau thế nào? | Khi giữ cùng quy tắc, thay dự báo đem lại lợi ích gì? |
+| Đối chứng | Mean7 + Poisson, k = 30. LightGBM + NB2, k = 5. | Cả hai dùng NB2 và k = 5. |
+| Điều kiện | 8.976.149 yêu cầu đủ lịch sử, trễ 300 giây. | 831.737 yêu cầu, 24 điều kiện, 4 lần lặp mỗi điều kiện. |
+| Điểm Mean7 và LightGBM | 3.139 và 3.410 điểm tổng cộng | 0,31230 và 0,29468 điểm trên 1.000 chiếc yêu cầu |
+| LightGBM trừ Mean7 | +271 điểm. Khoảng tin cậy 95% từ −321 đến +828, p thô = 0,3528. | −0,01762 điểm trên 1.000 chiếc. Khoảng tin cậy 95% từ −0,02457 đến −0,01115, p sau hiệu chỉnh Holm = 0,0006. |
+| Kết luận | Chưa phân biệt được thiệt hại của hai cấu hình ở r = 3. | Với cùng quy tắc, LightGBM giảm 5,64% điểm thiệt hại trung bình so với Mean7 trong phạm vi thử nghiệm này. |
 
-**Cách tính.** Ở Bảng B.5, LightGBM giao thêm 287 chiếc và nhận vượt thêm 186 chiếc, nên chênh lệch bằng 3 × 186 − 287 = 271 điểm. Ở Bảng 5.13, cộng số đếm qua các đợt và 96 lượt phát lại trước khi chia. Do cùng mẫu số, mức giảm tương đối bằng (94.874 − 88.948) / 94.874 ≈ 6,25%. Hai phép thử khác mẫu, điều kiện và đơn vị.
+**Ghi chú trả lời.** Trong 224 ngày, LightGBM giao thêm 287 chiếc và nhận vượt thêm 186 chiếc. Với r = 3, chênh lệch bằng 3 × 186 − 287 = 271 điểm. Phép thử 56 ngày dùng lại một phần lịch sử H&M, cố định k và cách phân bổ để đo riêng tác động của dự báo. Hai phép thử có mẫu, đơn vị điểm và đối chứng khác nhau. Không gộp kết quả hoặc coi 56 ngày là một kỳ dữ liệu độc lập.
 
-**Kiểm định.** Nhóm lấy mẫu lại ghép cặp 9.999 lần trên 8.176 cụm sản phẩm. Giữ các lần xuất hiện của cùng cụm qua các đợt và các lần phát lại. Sau hiệu chỉnh Holm cho sáu cặp, ba so sánh của LightGBM có p = 0,0006. Độ phân tán chung lấy từ giai đoạn hiệu chỉnh LightGBM từng đợt.
+**Kiểm định bổ sung.** Nhóm lấy mẫu lại ghép cặp 9.999 lần theo 4.637 cụm sản phẩm, hiệu chỉnh Holm cho sáu so sánh chính. Cặp G1 và M1 không tự chuyển trong ngày. Khi cả hai phương án cùng được tự chuyển, phép thử phụ GT và MT cho mức giảm 0,00805 điểm trên 1.000 chiếc, p sau hiệu chỉnh Holm = 0,0015. Đây là ví dụ cho thấy độ lớn của lợi ích phụ thuộc cách vận hành.
 
-**Kỳ cuối.** Mức giảm 5,64% chỉ áp dụng cho 56 ngày cuối, đã nằm trong kết quả gộp. Đợt này có 8.505 SKU, 831.737 yêu cầu, Mean7 đạt 0,31230 và LightGBM đạt 0,29468. Khi cả hai cùng được tự chuyển, mức giảm còn 0,00805 điểm trên 1.000 yêu cầu.
-
-**Nguồn đối chiếu.** [Mô phỏng có kiểm soát](../ai/stock-mode/rolling224/README.md) · [Kiểm định ghép cặp](../ai/stock-mode/rolling224/paired.csv) · [Chọn k riêng](../ai/forecast/hm_full/model22_k_search/PHAN_BIEN_MEAN7_LIGHTGBM.md) · [Các biến thể 56 ngày cuối](../ai/stock-mode/evaluation/results.md).
+**Nguồn đối chiếu.** [Kết quả 224 ngày](../ai/forecast/hm_full/model22_k_search/PHAN_BIEN_MEAN7_LIGHTGBM.md), [thiết kế và kết quả 56 ngày](../ai/stock-mode/evaluation/results.md), [điểm từng lần chạy](../ai/stock-mode/evaluation/summary.csv) và [kiểm định ghép cặp](../ai/stock-mode/evaluation/paired.csv).
 
 ## Chuẩn bị trước buổi tập
 
