@@ -38,3 +38,7 @@ Mỗi phương án tự tích lũy lịch sử bán và tồn của chính nó. 
 
 - Tập 56 ngày này đã được dùng trong các đánh giá trước. Thử nghiệm không chọn lại tham số nào trên nó, nhưng cũng không phải tập chưa từng xem.
 - Kết quả là mô phỏng trên số bán thật, không phải kết quả vận hành tại shop.
+
+## Thay đổi sau khi xem kết quả
+
+Kết quả gộp cho thấy mức chênh thay đổi nhiều theo độ trễ. Vì vậy nhóm tính thêm khoảng tin cậy riêng cho từng mức trễ (các dòng có `delay` khác `all` trong `paired.csv`). Đây là phân tích mô tả, không nằm trong so sánh chính. Quy tắc, tham số và bộ mô phỏng giữ nguyên.

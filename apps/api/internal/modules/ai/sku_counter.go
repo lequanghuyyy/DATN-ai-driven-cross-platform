@@ -162,11 +162,11 @@ func onlineCodes(codes []string) []string {
 	return out
 }
 
-// counterDelay is the average time until another seller stops offering a unit that was just sold, when the last weight
+// CounterDelay is the average time until another seller stops offering a unit that was just sold, when the last weight
 // is the counter's. A listing's order takes the order delay to reach the system and the push delay to reach the other
 // listings. The counter works on the system's own stock: it sees a listing's order without the push, and its own sale
 // needs no order delay. So a pair with the counter waits for one of the two, and two listings wait for both.
-func counterDelay(orderDelay, pushDelay float64, weights []float64) float64 {
+func CounterDelay(orderDelay, pushDelay float64, weights []float64) float64 {
 	counter := weights[len(weights)-1]
 	online := 1 - counter
 	listings := online * online

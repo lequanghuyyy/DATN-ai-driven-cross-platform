@@ -1,0 +1,10 @@
+{
+  "skus": 8505,
+  "groups": 4637,
+  "requests_per_cell": 831737,
+  "cells": 96,
+  "bootstrap_draws": 9999,
+  "bootstrap_seed": 20261224,
+  "model_sha256": "730fc26c9c1357ed34653c1a870802236ccae3e551b0830ac37f9b4507c23e10",
+  "paired_counts_sha256": "aa9953a01d90394a1c02539447007b4f3407899de7abd6c9fa5050f1d3ae0e05"
+}

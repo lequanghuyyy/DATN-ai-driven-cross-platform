@@ -334,7 +334,7 @@ func calculateStockMode(in *skuInputs, f *SKUForecastResult, env stockModeEnv, p
 		}
 	default:
 		weights = append(weights, shares[counterChannel])
-		delay = counterDelay(detail.OrderDelay, detail.PushDelay, weights)
+		delay = CounterDelay(detail.OrderDelay, detail.PushDelay, weights)
 		detail.CounterDelay = &delay
 	}
 	input := StockModeInput{Stock: stock, Mu: mu, Alpha: f.Dispersion, Weights: weights, DelaySecs: delay,

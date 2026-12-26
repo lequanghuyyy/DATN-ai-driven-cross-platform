@@ -182,7 +182,7 @@ func TestCounterBlocksAdviceWhileItsQuotaIsChanging(t *testing.T) {
 	}
 }
 
-// counterDelay is the pair-by-pair average of the real delays, weighted by how often each pair meets.
+// CounterDelay is the pair-by-pair average of the real delays, weighted by how often each pair meets.
 func TestCounterDelayIsTheAverageOverPairsOfSellers(t *testing.T) {
 	const order, push = 300.0, 20.0
 	for _, w := range [][]float64{{0.7, 0.3}, {0.5, 0.2, 0.3}, {0.6, 0.1, 0.1, 0.2}, {0.3, 0.3, 0.3, 0.05, 0.05}, {0.8, 0.2, 0}} {
@@ -203,14 +203,14 @@ func TestCounterDelayIsTheAverageOverPairsOfSellers(t *testing.T) {
 				pairs += w[i] * w[j]
 			}
 		}
-		if got := counterDelay(order, push, w); math.Abs(got-delay/pairs) > 1e-9 {
+		if got := CounterDelay(order, push, w); math.Abs(got-delay/pairs) > 1e-9 {
 			t.Errorf("%v: %v, want %v", w, got, delay/pairs)
 		}
 	}
-	if got := counterDelay(order, push, []float64{0.6, 0.4}); got != 160 {
+	if got := CounterDelay(order, push, []float64{0.6, 0.4}); got != 160 {
 		t.Errorf("one listing and the counter: %v, want half of 320", got)
 	}
-	if got := counterDelay(order, push, []float64{0, 1}); got != 320 {
+	if got := CounterDelay(order, push, []float64{0, 1}); got != 320 {
 		t.Errorf("only the counter sells: %v", got)
 	}
 }

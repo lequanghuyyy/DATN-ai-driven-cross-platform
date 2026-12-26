@@ -269,7 +269,13 @@ func main() {
 	root := flag.String("root", "", "directory created by prepare.py")
 	run := flag.String("run", "pilot", "locked run directory")
 	workers := flag.Int("workers", 5, "parallel clusters")
+	counter := flag.Bool("counter", false, "replay with the shop counter as a seller, input from prepare_counter.py")
+	groups := flag.Int("groups", 0, "with -counter: only the first groups of the panel")
 	flag.Parse()
+	if *counter {
+		counterMain(*root, *groups, *workers)
+		return
+	}
 	var trees forest
 	read(filepath.Join(*root, "forest.json"), &trees)
 	verify(*root, trees)
