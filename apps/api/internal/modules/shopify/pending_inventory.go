@@ -85,8 +85,13 @@ func (r *Repository) pendingInventoryGuard(ctx context.Context, tx pgx.Tx, chann
 			  AND o.external_id=p.external_order_id AND o.status='cancelled'
 		)
 		UNION ALL
-		SELECT 'webhook',COALESCE(external_order_id,''),payload,false,NULL,NULL FROM shopify_webhook_receipts
+		SELECT 'webhook',COALESCE(external_order_id,''),payload,false,NULL,NULL FROM shopify_webhook_receipts w
 		WHERE channel_id=$1::uuid AND topic IN ('orders/create','orders/cancelled','orders/updated') AND state<>'processed'
+		AND NOT EXISTS (
+			SELECT 1 FROM inbound_order_events e WHERE w.topic='orders/cancelled' AND w.state='quarantined'
+			  AND e.channel_id=w.channel_id AND e.shop_id=w.shop_id AND e.external_order_id=w.external_order_id
+			  AND e.external_event_id=w.event_id AND `+orders.SettledShopifyCancellation+`
+		)
 		UNION ALL
 		SELECT 'poll',external_order_id,COALESCE(line_scope::text::bytea,''::bytea),
 		       ingestion_status='dead' AND COALESCE(safe_error_code,'')='REMOTE_ORDER_INVALID' AND cancelled_at IS NULL,

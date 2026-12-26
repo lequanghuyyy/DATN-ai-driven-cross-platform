@@ -191,6 +191,8 @@ func (h Handler) ProposeSKUTransfer(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	result, err := h.Service.ProposeSKUTransfer(ctx, request.VariantID, principal.User.ID)
 	switch {
+	case errors.Is(err, ErrSKUStale):
+		h.skuFail(w, err)
 	case errors.Is(err, ErrValidation):
 		fail(http.StatusBadRequest, "VALIDATION_ERROR", "variant_id must be a valid variant id")
 	case errors.Is(err, ErrVariantNotFound):

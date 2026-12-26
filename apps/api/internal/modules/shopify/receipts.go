@@ -89,7 +89,7 @@ func (r *Repository) ListOrderReceipts(ctx context.Context, filter ShopifyOrderR
 	const receiptRows = `
 SELECT r.id::text AS id,r.external_order_id AS shopify_order_id,
 	COALESCE(core.internal_order_id,'') AS core_order_id,r.channel_id::text AS channel_id,'webhook'::text AS source,
-	r.state AS status,COALESCE(r.safe_error_code,''),r.payment_status,r.fulfillment_status,r.attempt_count,
+	r.state AS status,COALESCE(r.safe_error_code,'') AS safe_error_code,r.payment_status,r.fulfillment_status,r.attempt_count,
 	r.processing_duration_ms,r.received_at AS last_seen_at,r.received_at AS created_at,r.processed_at,
 	(r.state IN ('quarantined','failed','dead')) AS reprocessable
 FROM shopify_webhook_receipts r

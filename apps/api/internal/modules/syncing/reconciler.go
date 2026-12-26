@@ -842,6 +842,15 @@ func (r *Reconciler) finishAttempt(ctx context.Context, id, state string, after 
 }
 
 func (r *Reconciler) saveAttempt(ctx context.Context, runID string, c reconciliationCandidate, target int64, state, action string, before, after *ChannelStockSnapshot, count int, errorText string) error {
+	// Keep the specific allocation reason for the audit, but classify a skipped
+	// check using the reconciliation statuses supported by the database.
+	status := state
+	switch state {
+	case "allocation_target_missing":
+		status = "unverified"
+	case "allocation_target_stale":
+		status = "stale_snapshot"
+	}
 	var obsBefore, obsAfter any
 	if before != nil {
 		obsBefore = before.Quantity
@@ -861,7 +870,7 @@ func (r *Reconciler) saveAttempt(ctx context.Context, runID string, c reconcilia
 		core_version_before,core_version_after,expected_target,pushed_before,reported_before,observed_before,observed_after,
 		pushed_version_before,pushed_version_after,remote_revision_before,remote_revision_after,status,attempt_count,last_error,started_at,finished_at)
 		VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5,$6,$7,$8,$9,$10,$11,$11,$12,$13,$14,$15,$16,$17,$17,$18,$19,$20,$21,NULLIF($22,''),clock_timestamp(),clock_timestamp())`,
-		runID, c.listingID, c.channelID, c.variantID, c.sku, c.externalSKU, c.environment, c.basis, state, action, c.coreVersion, target, nullable(c.pushed), nullable(c.reported), obsBefore, obsAfter, c.pushedVersion, remoteBefore, remoteAfter, state, count, errorText)
+		runID, c.listingID, c.channelID, c.variantID, c.sku, c.externalSKU, c.environment, c.basis, state, action, c.coreVersion, target, nullable(c.pushed), nullable(c.reported), obsBefore, obsAfter, c.pushedVersion, remoteBefore, remoteAfter, status, count, errorText)
 	return err
 }
 

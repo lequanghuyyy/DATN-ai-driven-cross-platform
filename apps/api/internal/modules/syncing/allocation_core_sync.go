@@ -116,6 +116,50 @@ func calculateCoreSyncTargets(onlineBudget int64, current []coreAllocationTarget
 	return targets, changed, nil
 }
 
+// Individual pushes update listing targets before the plan commits its Core
+// version. Replay the entire event window against the original split, even
+// when several attempts were interrupted. Keep the observed targets for deltas.
+func coreSyncTargets(ctx context.Context, tx pgx.Tx, variantID string, revision, oldVersion, liveVersion, budget int64, current []coreAllocationTarget, policy *QuotaPolicy) (map[string]int64, bool, error) {
+	sold, err := coreNetSalesByChannel(ctx, tx, variantID, oldVersion, liveVersion)
+	if err != nil {
+		return nil, false, err
+	}
+	if policy.Shared() {
+		return calculateCoreSyncTargets(budget, current, sold, policy)
+	}
+	rows, err := tx.Query(ctx, `SELECT i.listing_id::text,i.current_target_quantity
+		FROM allocation_plan_items i WHERE i.plan_id=(
+			SELECT p.id FROM allocation_plans p
+			WHERE p.variant_id=$1::uuid AND p.base_allocation_revision=$2 AND p.core_version>$3
+			  AND p.plan_kind IN ('core_sync','core_reallocation') AND p.status='superseded'
+			  AND p.started_at IS NOT NULL
+			ORDER BY p.created_at,p.id LIMIT 1)`, variantID, revision, oldVersion)
+	if err != nil {
+		return nil, false, err
+	}
+	defer rows.Close()
+	baseline := append([]coreAllocationTarget(nil), current...)
+	partial := false
+	for rows.Next() {
+		var id string
+		var qty *int64
+		if err := rows.Scan(&id, &qty); err != nil {
+			return nil, false, err
+		}
+		for i := range baseline {
+			if baseline[i].listingID == id && qty != nil && *qty != baseline[i].current {
+				baseline[i].current = *qty
+				partial = true
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, false, err
+	}
+	targets, changed, err := calculateCoreSyncTargets(budget, baseline, sold, policy)
+	return targets, changed || partial, err
+}
+
 func coreNetSalesByChannel(ctx context.Context, tx pgx.Tx, variantID string, oldVersion, liveVersion int64) (map[string]int64, error) {
 	// A sale correlates to a reservation, a cancellation to its order.
 	// Count the signed physical change once per event within the watermark.
@@ -607,12 +651,8 @@ func (o *AllocationOrchestrator) prepareCoreSyncPreviewUnderLease(ctx context.Co
 			return ErrInconsistent
 		}
 
-		netSales, err := coreNetSalesByChannel(ctx, tx, variantID, oldCoreVersion, liveCoreVersion)
-		if err != nil {
-			return err
-		}
-
-		proposed, changed, err = calculateCoreSyncTargets(preview.OnlineBudget-preview.HeldOnline, currentTargets, netSales, policy)
+		proposed, changed, err = coreSyncTargets(ctx, tx, variantID, baseRevision, oldCoreVersion, liveCoreVersion,
+			preview.OnlineBudget-preview.HeldOnline, currentTargets, policy)
 		if err != nil {
 			return err
 		}

@@ -430,11 +430,8 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 				channelCode: listing.channelCode, current: listing.currentTarget.Int64, currentValid: listing.currentTarget.Valid})
 		}
 		if !membershipChanged {
-			sold, err := coreNetSalesByChannel(ctx, tx, request.VariantID, approvedCoreVersion, plan.CoreVersion)
-			if err != nil {
-				return AllocationPlanPreview{}, err
-			}
-			targets, _, err = calculateCoreSyncTargets(allocationBudget, current, sold, policy)
+			targets, _, err = coreSyncTargets(ctx, tx, request.VariantID, baseRevision, approvedCoreVersion, plan.CoreVersion,
+				allocationBudget, current, policy)
 			if err != nil {
 				return AllocationPlanPreview{}, err
 			}

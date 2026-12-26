@@ -297,9 +297,17 @@ func (h Handler) Product(w http.ResponseWriter, req *http.Request) {
 	h.write(w, map[string]any{"data": result.Data, "source": "lazada_live"})
 }
 
+// Reading a full catalog can span many Lazada pages. Keep the write deadline
+// just beyond the mapping budget so even a timeout can return a JSON response.
+func mappingContext(w http.ResponseWriter, req *http.Request) (context.Context, context.CancelFunc) {
+	const budget = 2 * time.Minute
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(budget + 5*time.Second))
+	return context.WithTimeout(req.Context(), budget)
+}
+
 func (h Handler) PreviewMappings(w http.ResponseWriter, req *http.Request) {
 	id := chi.URLParam(req, "channelId")
-	ctx, cancel := context.WithTimeout(req.Context(), 2*time.Minute)
+	ctx, cancel := mappingContext(w, req)
 	defer cancel()
 	report, err := h.Repo.PreviewMappings(ctx, id, h.Client)
 	if err != nil {
@@ -318,7 +326,7 @@ func (h Handler) ImportMappings(w http.ResponseWriter, req *http.Request) {
 		h.fail(w, http.StatusBadRequest, "INVALID_INPUT")
 		return
 	}
-	ctx, cancel := context.WithTimeout(req.Context(), 2*time.Minute)
+	ctx, cancel := mappingContext(w, req)
 	defer cancel()
 	report, err := h.Repo.ImportMappings(ctx, id, h.Client, input.Fingerprint)
 	if err != nil {

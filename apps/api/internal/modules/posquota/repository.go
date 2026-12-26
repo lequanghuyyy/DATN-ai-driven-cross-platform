@@ -44,6 +44,13 @@ func (r *Repository) Lock(ctx context.Context, variantID string) (State, error) 
 // The caller owns the transaction; expectedRevision prevents stale UI or worker writes.
 func (r *Repository) SetDesired(ctx context.Context, variantID string, expectedRevision int64,
 	desiredMode Mode, desiredQuota int64, correlationID, actorUserID string) (State, error) {
+	return r.setDesired(ctx, variantID, expectedRevision, desiredMode, desiredQuota, correlationID, actorUserID, 0)
+}
+
+// A deferred return consumes the order's refund credit when requested, even
+// though POS must wait for plan verification before selling the unit again.
+func (r *Repository) setDesired(ctx context.Context, variantID string, expectedRevision int64,
+	desiredMode Mode, desiredQuota int64, correlationID, actorUserID string, deferredReturn int64) (State, error) {
 	if !r.ready() || !uuidPattern.MatchString(variantID) || expectedRevision < 1 || !validMode(desiredMode) ||
 		desiredQuota < 0 || (desiredMode == Shared && desiredQuota != 0) ||
 		(correlationID != "" && !uuidPattern.MatchString(correlationID)) ||
@@ -81,7 +88,7 @@ func (r *Repository) SetDesired(ctx context.Context, variantID string, expectedR
 	if tag.RowsAffected() != 1 {
 		return State{}, ErrRevisionConflict
 	}
-	if err := r.audit(ctx, updated, "requested", 0, correlationID, actorUserID); err != nil {
+	if err := r.audit(ctx, updated, "requested", deferredReturn, correlationID, actorUserID); err != nil {
 		return State{}, err
 	}
 	return updated, nil
@@ -189,8 +196,9 @@ func (r *Repository) Consume(ctx context.Context, variantID string, quantity int
 	return state, nil
 }
 
-// Restore returns cancelled POS units only when the stable grant and current online exposure
-// leave room. A physical stock return can commit without restoring rights when that check fails.
+// Restore only grants POS rights immediately when online exposure leaves room.
+// A cancellation that replenishes the grant during an automatic reallocation
+// can reserve the return for verification by the replacement plan.
 func (r *Repository) Restore(ctx context.Context, variantID string, quantity int64, correlationID string) (State, error) {
 	if !r.ready() || !uuidPattern.MatchString(variantID) || quantity < 1 || !uuidPattern.MatchString(correlationID) {
 		return State{}, ErrValidation
@@ -213,19 +221,9 @@ func (r *Repository) Restore(ctx context.Context, variantID string, quantity int
 	if err != nil {
 		return State{}, err
 	}
-	if missing > 0 {
-		return state, nil
-	}
-	maxOnline := approved
-	if observed > maxOnline {
-		maxOnline = observed
-	}
-	if maxOnline > ats || state.RemainingQuota > ats-maxOnline {
-		return state, nil
-	}
 	var netConsumed int64
 	if err := r.db.QueryRow(ctx, `SELECT COALESCE(sum(CASE event_type WHEN 'consumed' THEN quantity
-		WHEN 'restored' THEN -quantity ELSE 0 END),0)::bigint
+		WHEN 'restored' THEN -quantity WHEN 'requested' THEN -quantity ELSE 0 END),0)::bigint
 		FROM variant_pos_allocation_events WHERE variant_id=$1::uuid AND correlation_id=$2`,
 		variantID, correlationID).Scan(&netConsumed); err != nil {
 		return State{}, err
@@ -239,6 +237,28 @@ func (r *Repository) Restore(ctx context.Context, variantID string, quantity int
 	}
 	if room := state.ActiveQuota - state.RemainingQuota; restored > room {
 		restored = room
+	}
+	maxOnline := max(approved, observed)
+	if restored > 0 && state.RemainingQuota+restored == state.ActiveQuota && ats >= state.ActiveQuota &&
+		(missing > 0 || maxOnline > ats-state.ActiveQuota) {
+		// SetDesired can replenish the entire quota only. Never restore units
+		// consumed by a different order, or override a seller's manual plan.
+		var inflight bool
+		if err := r.db.QueryRow(ctx, `SELECT EXISTS (
+			SELECT 1 FROM allocation_plans p JOIN variant_allocation_state s USING (variant_id)
+			JOIN inventory_balances b USING (variant_id)
+			WHERE p.variant_id=$1::uuid AND p.plan_kind IN ('core_sync','core_reallocation')
+			  AND p.status IN ('applying','paused') AND p.pos_revision=$2
+			  AND p.base_allocation_revision=s.current_revision AND p.core_version<b.version
+			  AND s.stock_mode='split')`, variantID, state.Revision).Scan(&inflight); err != nil {
+			return State{}, err
+		}
+		if inflight {
+			return r.setDesired(ctx, variantID, state.Revision, Dedicated, state.ActiveQuota, correlationID, "", restored)
+		}
+	}
+	if missing > 0 || maxOnline > ats || state.RemainingQuota > ats-maxOnline {
+		return state, nil
 	}
 	if room := ats - maxOnline - state.RemainingQuota; restored > room {
 		restored = room
