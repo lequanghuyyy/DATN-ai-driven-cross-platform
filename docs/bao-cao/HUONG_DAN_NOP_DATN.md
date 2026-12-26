@@ -62,7 +62,7 @@ Nộp qua 2 hệ thống:
 
 **Lưu ý về tên đề tài:**
 - Khoa căn cứ vào hệ thống KLTN để ra quyết định lập hội đồng. Nếu tên đề tài sai, sinh viên phải chịu trách nhiệm trước hội đồng.
-- Tên trên hệ thống phải là **"Nghiên cứu và xây dựng hệ thống đồng bộ tồn kho đa kênh tích hợp dự báo nhu cầu theo SKU bằng học máy"**, khớp với báo cáo và các phiếu.
+- Tên trên hệ thống phải là **"Nghiên cứu và xây dựng nền tảng đồng bộ tồn kho đa kênh thích ứng dựa trên dự báo nhu cầu bằng học máy"**, khớp với báo cáo và các phiếu.
 - Nếu hệ thống vẫn để tên cũ "Phát triển phần mềm đa nền tảng…", phải trao đổi với thầy rồi sửa.
 
 **Turnitin:** Hoàng đã được thêm vào lớp "ĐỒ ÁN TỐT NGHIỆP 2026-2027" (email ngày 20/12). Huy cần kiểm tra mình có nhận được email mời vào lớp chưa.

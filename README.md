@@ -1,6 +1,6 @@
 # OctoFlow
 
-**Nghiên cứu và xây dựng hệ thống đồng bộ tồn kho đa kênh tích hợp dự báo nhu cầu theo SKU bằng học máy**
+**Nghiên cứu và xây dựng nền tảng đồng bộ tồn kho đa kênh thích ứng dựa trên dự báo nhu cầu bằng học máy**
 
 Đồ án tốt nghiệp, Khoa Công nghệ Thông tin, Trường Đại học Tôn Đức Thắng.
 Sinh viên: Đào Nguyễn Hoàng, Lê Quang Huy. Giảng viên hướng dẫn: TS. Lê Văn Vang.
@@ -69,16 +69,16 @@ Kết quả đúng là phương pháp `lgbm_nb`, bản `hm_x22_last_walk_f0`, d�
 
 ## 4. Kết quả chính
 
-So sánh trên 224 ngày cuối của H&M, gồm 20.859.823 lượt SKU–ngày. Hai chỉ số càng thấp càng tốt.
+So sánh trên 224 ngày cuối của H&M, gồm 20.859.823 lượt SKU–ngày. Hai chỉ số càng thấp càng tốt. Cột điểm lấy từ Bảng B.5 của báo cáo, mỗi phương pháp dùng hệ số quyết định k đã chọn riêng.
 
-| Phương pháp | Sai số dự báo (WAPE) | Điểm thiệt hại tồn kho |
+| Phương pháp | Sai số dự báo (WAPE) | Điểm thiệt hại, k riêng |
 |---|---:|---:|
 | Trung bình 7 ngày (Mean7) | 79,57% | **3.139** |
 | Hồi quy Poisson | 63,47% | 3.226 |
 | Hồi quy nhị thức âm (NB2) | 65,28% | 3.880 |
 | **LightGBM + NB2**, dùng trong OctoFlow | **60,77%** | 3.410 |
 
-LightGBM dự báo chính xác nhất, giảm 18,80 điểm phần trăm WAPE so với Mean7. Điểm thiệt hại của LightGBM cao hơn Mean7 271 điểm nhưng chênh lệch chưa có ý nghĩa thống kê (khoảng tin cậy 95% từ −321 đến +828). Phần tồn kho là mô phỏng trên lịch sử bán, chưa phải kết quả kinh doanh của một cửa hàng.
+LightGBM dự báo chính xác nhất, giảm 18,80 điểm phần trăm WAPE so với Mean7. Khi mỗi phương pháp dùng k riêng, điểm thiệt hại của LightGBM cao hơn Mean7 271 điểm nhưng chênh lệch chưa có ý nghĩa thống kê (khoảng tin cậy 95% từ −321 đến +828). Khi cả bốn cùng dùng phân phối NB2 và k = 5, LightGBM có điểm thấp nhất, giảm 6,25% so với Mean7 (khoảng tin cậy 95% từ 5,02% đến 7,57%, Bảng 5.13 của báo cáo). Phần tồn kho là mô phỏng trên lịch sử bán, chưa phải kết quả kinh doanh của một cửa hàng.
 
 ## 5. Đối chiếu báo cáo với mã nguồn
 
@@ -87,7 +87,7 @@ LightGBM dự báo chính xác nhất, giảm 18,80 điểm phần trăm WAPE so
 | Thử nghiệm đồng bộ, Bảng 5.1–5.8 | [evidence/experiments](evidence/experiments/README.md) |
 | Dự báo và chọn chế độ tồn trên mẫu H&M, M5, Bảng 5.10–5.11 | [Kết quả AI-01](ml-forecasting/ai01/out/KET_QUA_TEST.md) |
 | Chia lại hạn mức, Bảng 5.12 | [Kết quả AI-02](ml-forecasting/ai02/out/KET_QUA_TEST.md) |
-| So sánh bốn phương pháp, Bảng 5.13 | [Tổng hợp nghiên cứu H&M](docs/ai/forecast/hm_full/final/README.md) |
+| WAPE của bốn phương pháp ở Bảng 5.13 và điểm thiệt hại với k riêng ở Bảng B.5 | [Tổng hợp nghiên cứu H&M](docs/ai/forecast/hm_full/final/README.md) |
 | Mô hình LightGBM 22 đặc trưng | [Tệp mô hình](apps/ai/models/sku24h_lgbm_hm.json) · [Mã phục vụ dự báo](apps/ai/forecast/sku24h/serve24.py) |
 | Quy tắc chọn tồn chung hoặc chia riêng | [stock_mode.go](apps/api/internal/modules/ai/stock_mode.go) |
 

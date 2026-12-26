@@ -1,6 +1,6 @@
 # Báo cáo đồ án tốt nghiệp OctoFlow
 
-**Nghiên cứu và xây dựng hệ thống đồng bộ tồn kho đa kênh tích hợp dự báo nhu cầu theo SKU bằng học máy**
+**Nghiên cứu và xây dựng nền tảng đồng bộ tồn kho đa kênh thích ứng dựa trên dự báo nhu cầu bằng học máy**
 
 Đào Nguyễn Hoàng và Lê Quang Huy thực hiện dưới sự hướng dẫn của TS. Lê Văn Vang.
 
@@ -10,13 +10,13 @@ Cả nhóm chỉnh sửa chung bản Word trên nhánh `main`. Bản đầy đ�
 
 - [Hướng dẫn nộp đồ án và danh sách cần kiểm tra](HUONG_DAN_NOP_DATN.md) theo thông báo của khoa.
 - [Poster phản biện dạng PowerPoint](poster/Poster_DATN_52300024_52300029.pptx) dùng để nộp trên ELIT. [Xem trước poster](poster/Poster_DATN_52300024_52300029_xem_truoc.png).
-- [Phiếu theo dõi tiến độ và phiếu chấm điểm của hai thành viên](phieu/) có bản Word và PDF. Đây là bản làm việc chưa có xác nhận của giảng viên hướng dẫn.
+- [Phiếu theo dõi tiến độ và phiếu chấm điểm của hai thành viên](phieu/) có bản Word và PDF. PDF phiếu tiến độ của Hoàng là bản có chữ ký ở cột GVHD, đã sửa lại tên đề tài. Các phiếu còn lại chưa có chữ ký.
 
 ## Tình trạng bản báo cáo
 
-**Bản nộp là [`Bao-cao-tot-nghiep-rut-gon.docx`](Bao-cao-tot-nghiep-rut-gon.docx), 101 trang:** 12 trang đầu (i–xii), 68 trang từ Chương 1 đến hết Chương 6, 6 trang tài liệu tham khảo và 15 trang phụ lục A, B. Báo cáo có 42 bảng, 23 hình và 49 tài liệu tham khảo. Phụ lục ngắn hơn phần chính, đúng hướng dẫn trình bày của khoa.
+**Bản nộp là [`Bao-cao-tot-nghiep-rut-gon.docx`](Bao-cao-tot-nghiep-rut-gon.docx), 101 trang:** hai trang bìa, 11 trang đầu (i–xi), một trang trống, 68 trang từ Chương 1 đến hết Chương 6, 6 trang tài liệu tham khảo và 13 trang phụ lục A, B. Báo cáo có 42 bảng, 23 hình và 49 tài liệu tham khảo. Phụ lục ngắn hơn phần chính, đúng hướng dẫn trình bày của khoa.
 
-Bản này đã có trang Mẫu 4-1 cho cán bộ hướng dẫn, đánh số La Mã liên tục ở phần đầu và lề đối xứng để in hai mặt. Kết quả kiểm tra đạo văn ngày 24/12/2026 là 2%, xem [file Turnitin](Bao-cao-tot-nghiep_turnitin.pdf).
+Bản này cập nhật ngày 26/12/2026 theo tên đề tài đã duyệt trên hệ thống của trường, đánh số La Mã liên tục ở phần đầu và lề đối xứng để in hai mặt. Kết quả kiểm tra đạo văn ngày 24/12/2026 trên bản trước đó là 2%, xem [file Turnitin](Bao-cao-tot-nghiep_turnitin.pdf).
 
 [Bản đầy đủ 181 trang](Bao-cao-tot-nghiep.docx) có phụ lục A–H, chỉ giữ để đối chiếu và không dùng để nộp. [Nội dung đã cắt](NOI_DUNG_DA_CAT.md) ghi lại phần lược bỏ khi rút gọn.
 
@@ -30,7 +30,9 @@ Bản này đã có trang Mẫu 4-1 cho cán bộ hướng dẫn, đánh số La
 | Phụ lục B, Bảng B.1–B.3 | Bốn đợt đánh giá cuối, so sánh 7, 12, 22 và 27 đặc trưng, sai số dự báo | [So sánh đặc trưng](../ai/forecast/hm_full/feature_ablation/README.md) · [Kiểm định](../ai/forecast/hm_full/feature_significance/README.md) |
 | Phụ lục B, Bảng B.4–B.8 | Mô phỏng tồn kho, lựa chọn hệ số quyết định và độ nhạy theo tỷ lệ chi phí | [Phương pháp](../ai/forecast/hm_full/model22_k_search/METHOD.md) · [Chọn k](../ai/forecast/hm_full/model22_k_search/README.md) · [Độ nhạy theo r](../ai/forecast/hm_full/model22_r_k_sensitivity/README.md) |
 
-### Cách đọc Bảng 5.13
+### Cách đọc Bảng 5.13 và Bảng B.5
+
+Bảng 5.13 so sánh bốn mô hình khi cùng dùng phân phối NB2 và k = 5, trên 24 điều kiện mô phỏng. LightGBM có điểm thiệt hại 0,29665 trên 1.000 yêu cầu, thấp hơn 6,25% so với 0,31642 của Mean7. Bảng B.5 dưới đây là phép thử khác, trong đó mỗi phương pháp dùng hệ số k đã chọn riêng.
 
 Nhóm dùng 31.788.324 dòng giao dịch H&M trong 734 ngày. Sau 62 ngày khởi động, nhóm dùng tám đợt đầu để chọn hệ số quyết định `k` và bốn đợt cuối để đánh giá. Mỗi đợt dài 56 ngày. Tỷ lệ chi phí `r = 3` là giả định dùng để chấm điểm. Mô phỏng có hai kênh, trễ đồng bộ 300 giây và không tự điều chuyển trong ngày.
 
@@ -42,7 +44,7 @@ Nhóm dùng 31.788.324 dòng giao dịch H&M trong 734 ngày. Sau 62 ngày khở
 | LightGBM kết hợp NB2 | **60,77%** | 5 | 1.080 | 170 | 3.410 |
 
 - **Dự báo.** WAPE được tính trên 20.859.823 lượt SKU–ngày đủ lịch sử trong 224 ngày cuối. LightGBM với 22 đặc trưng giảm 18,80 điểm phần trăm so với Mean7. Riêng mô hình của đợt cuối được tích hợp vào OctoFlow có WAPE 62,36%.
-- **Tồn kho.** Trên 8.976.149 yêu cầu đủ lịch sử, điểm bằng `r × số chiếc nhận vượt + hụt giao ròng so với luôn dùng chung`. Mean7 có điểm thấp nhất trong bốn cấu hình. [Chênh lệch 271 điểm giữa LightGBM và Mean7](../ai/forecast/hm_full/model22_k_search/PHAN_BIEN_MEAN7_LIGHTGBM.md) chưa có ý nghĩa thống kê ở mức 5%.
+- **Tồn kho.** Trên 8.976.149 yêu cầu đủ lịch sử, điểm bằng `r × số chiếc nhận vượt + hụt giao ròng so với luôn dùng chung`. Mean7 có điểm thấp nhất trong bốn cấu hình dùng k riêng. [Chênh lệch 271 điểm giữa LightGBM và Mean7](../ai/forecast/hm_full/model22_k_search/PHAN_BIEN_MEAN7_LIGHTGBM.md) chưa có ý nghĩa thống kê ở mức 5%.
 - **Phạm vi.** Kết quả trên là mô phỏng hồi cứu. Các Bảng 5.10–5.12 sử dụng mẫu và điều kiện khác. [Danh mục thử nghiệm 120 sản phẩm, 183 SKU](../data/catalog-hm/README.md) dùng để kiểm tra luồng tích hợp trên phần mềm.
 
 ## Việc còn lại trước khi nộp
@@ -56,7 +58,7 @@ Cập nhật ngày 24/12/2026. Danh sách đầy đủ nằm trong [hướng d�
 - [ ] **Hạn theo email ngày 23/12/2026.** Nhập tên đề tài trên hệ thống sinh viên hết 25/12. Nộp bản mềm lên ELIT hết 27/12. Nộp bản cứng tại Văn phòng Khoa trước 11h00 ngày 29/12, khoa không nhận ngày 26 và 27/12.
 - [ ] In hai mặt, 3 quyển, bìa giấy cứng trắng theo email của khoa.
 - [ ] Mã QR trên poster trỏ đến kho mã nguồn của nhóm. Ngày 24/12/2026 kho còn để riêng tư nên người chưa được mời sẽ không mở được. Trước khi công khai kho, rà soát thông tin cá nhân trong `phieu/` và khóa bí mật ở cả bản hiện tại lẫn lịch sử Git. Quét thử mã khi chưa đăng nhập trước buổi phản biện.
-- [ ] Hỏi thầy Vang có giữ trang Mẫu 4-1 không, vì mẫu báo cáo CNTT của khoa chỉ có Mẫu 4-2.
+- [ ] Đẩy lên `main` hồ sơ mô phỏng 224 ngày `docs/ai/stock-mode/rolling224`. Phụ lục B của báo cáo dẫn tới thư mục này nhưng kho mã nguồn chưa có.
 - [ ] Hỏi khoa có cần nộp kèm đĩa CD hoặc USB không. Tài liệu của khoa có Mẫu 10 là nhãn đĩa CD.
 - [ ] Ký tay vào bản in ở Lời cảm ơn và Lời cam đoan. Không dùng chữ ký đánh máy.
 

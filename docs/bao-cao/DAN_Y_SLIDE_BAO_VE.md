@@ -1,6 +1,6 @@
 # Dàn ý bảo vệ đồ án OctoFlow
 
-**Nghiên cứu và xây dựng hệ thống đồng bộ tồn kho đa kênh tích hợp dự báo nhu cầu theo SKU bằng học máy**
+**Nghiên cứu và xây dựng nền tảng đồng bộ tồn kho đa kênh thích ứng dựa trên dự báo nhu cầu bằng học máy**
 
 Đào Nguyễn Hoàng và Lê Quang Huy · GVHD TS. Lê Văn Vang · Khoa Công nghệ Thông tin, Trường Đại học Tôn Đức Thắng
 
