@@ -10,7 +10,7 @@ Cả nhóm chỉnh sửa chung bản Word trên nhánh `main`. Bản đầy đ�
 
 - [Hướng dẫn nộp đồ án và danh sách cần kiểm tra](HUONG_DAN_NOP_DATN.md) theo thông báo của khoa.
 - [Poster phản biện dạng PowerPoint](poster/Poster_DATN_52300024_52300029.pptx) dùng để nộp trên ELIT. [Xem trước poster](poster/Poster_DATN_52300024_52300029_xem_truoc.png).
-- [Phiếu theo dõi tiến độ và phiếu chấm điểm của hai thành viên](phieu/) có bản Word và PDF. PDF phiếu tiến độ của Hoàng là bản có chữ ký ở cột GVHD, đã sửa lại tên đề tài. Các phiếu còn lại chưa có chữ ký.
+- [Phiếu theo dõi tiến độ và phiếu chấm điểm của hai thành viên](phieu/) có bản Word và PDF. PDF phiếu tiến độ của hai thành viên là bản có chữ ký ở cột GVHD, đã sửa lại tên đề tài. Phiếu chấm điểm chưa có chữ ký.
 
 ## Tình trạng bản báo cáo
 
