@@ -1,6 +1,6 @@
 import { createApiClient } from './client';
 import type { components } from './generated/openapi';
-import { ApiRequestError, parseApiError } from '../core/api-error';
+import { ApiRequestError, parseApiError, type ApiError } from '../core/api-error';
 
 export type WooCommerceStatus = components['schemas']['WooCommerceStatus'];
 export type WooCommerceDiagnostics = components['schemas']['WooCommerceDiagnostic'];
@@ -17,9 +17,45 @@ export type WooCommerceProductPublicationState = components['schemas']['WooComme
 export type WooCommerceOrderDetail = components['schemas']['WooCommerceOrderDetail'];
 export type WooCommerceOrderLifecycle = components['schemas']['WooCommerceOrderLifecycleView'];
 
+// The server words these for logs. The seller sees what happened and what to do next.
+const messages: Record<string, string> = {
+  WOOCOMMERCE_CHANNEL_NOT_FOUND: 'Không tìm thấy kênh WooCommerce này.',
+  WOOCOMMERCE_CORE_SHOP_INVALID: 'Cần đúng một cửa hàng OctoFlow dùng tiền VND.',
+  WOOCOMMERCE_CREDENTIALS_REJECTED: 'WooCommerce từ chối khoá API. Kiểm tra lại khoá trong cấu hình máy chủ.',
+  WOOCOMMERCE_CURRENCY_MISMATCH: 'Cửa hàng WooCommerce và OctoFlow phải cùng dùng tiền VND.',
+  WOOCOMMERCE_ENDPOINT_REJECTED: 'Địa chỉ cửa hàng không qua được kiểm tra an toàn. Kiểm tra địa chỉ trong cấu hình máy chủ.',
+  WOOCOMMERCE_NOT_CONFIGURED: 'Kết nối WooCommerce đang tắt hoặc chưa đủ cấu hình trên máy chủ.',
+  WOOCOMMERCE_NOT_CONNECTED: 'Hãy kết nối cửa hàng WooCommerce trước.',
+  WOOCOMMERCE_OFFLINE: 'Không liên lạc được với cửa hàng WooCommerce.',
+  WOOCOMMERCE_ORDER_BUSY: 'Đơn này đang được cập nhật. Thử lại sau ít giây.',
+  WOOCOMMERCE_ORDER_DETAIL_FAILED: 'Chưa đọc được chi tiết đơn từ WooCommerce.',
+  WOOCOMMERCE_ORDER_LIFECYCLE_DISABLED: 'Chưa bật cập nhật trạng thái đơn lên WooCommerce.',
+  WOOCOMMERCE_ORDER_LIFECYCLE_NOT_RETRYABLE: 'Không thể gửi lại cập nhật này ở trạng thái hiện tại.',
+  WOOCOMMERCE_ORDER_NOT_FOUND: 'Không tìm thấy đơn trên WooCommerce.',
+  WOOCOMMERCE_ORDER_NOT_RETRYABLE: 'Đơn này không có lần nhận lỗi nào để thử lại.',
+  WOOCOMMERCE_ORDER_PAYMENT_DISABLED: 'Chưa bật quyền cập nhật đơn trên WooCommerce.',
+  WOOCOMMERCE_PAYMENT_NOT_ELIGIBLE: 'Chỉ xác nhận được đơn WooCommerce chưa thanh toán và còn hiệu lực.',
+  WOOCOMMERCE_PAYMENT_READBACK_FAILED: 'WooCommerce chưa xác nhận trạng thái đã thanh toán. Hãy thử lại.',
+  WOOCOMMERCE_PAYMENT_SYNC_FAILED: 'Chưa kiểm tra được xác nhận thanh toán trên WooCommerce. Hãy thử lại.',
+  WOOCOMMERCE_PERMISSION_DENIED: 'Khoá API WooCommerce không đủ quyền đọc dữ liệu cần thiết.',
+  WOOCOMMERCE_PRODUCT_ACTION_FAILED: 'Chưa lưu được thao tác với sản phẩm WooCommerce.',
+  WOOCOMMERCE_PRODUCT_JOB_NOT_RETRYABLE: 'Chỉ thử lại được thao tác đã báo lỗi.',
+  WOOCOMMERCE_PRODUCT_NOT_READY: 'Kiểm tra sản phẩm, SKU, giá, kết nối kênh và trạng thái tồn trước khi gửi.',
+  WOOCOMMERCE_PRODUCT_OR_CHANNEL_NOT_FOUND: 'Không tìm thấy sản phẩm hoặc kết nối WooCommerce đã xác minh.',
+  WOOCOMMERCE_PRODUCT_WRITE_DISABLED: 'Chưa bật quyền ghi sản phẩm và tồn kho lên WooCommerce.',
+  WOOCOMMERCE_RATE_LIMITED: 'WooCommerce đang giới hạn số lần gọi. Thử lại sau ít phút.',
+  WOOCOMMERCE_STORE_CONFLICT: 'Cửa hàng này đã được kết nối, hoặc không khớp với kênh WooCommerce đang có.',
+  WOOCOMMERCE_TIMEOUT: 'WooCommerce phản hồi quá chậm. Hãy thử lại.',
+};
+
+function translated(error: ApiError): ApiError {
+  if (!error.code.startsWith('WOOCOMMERCE_')) return error;
+  return { ...error, message: messages[error.code] ?? 'Chưa hoàn tất thao tác với WooCommerce. Tải lại trang rồi thử lại.' };
+}
+
 export class WooCommerceApiError extends ApiRequestError {
   constructor(value: unknown, status = 0) {
-    super(parseApiError(value), status);
+    super(translated(parseApiError(value)), status);
     this.name = 'WooCommerceApiError';
   }
 }

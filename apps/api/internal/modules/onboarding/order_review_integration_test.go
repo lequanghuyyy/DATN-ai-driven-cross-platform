@@ -142,7 +142,10 @@ func TestOrderR1UpgradeDisarmsBlindLinksAndOldReadbacks(t *testing.T) {
 	registry := newSessionID()
 	mustSessionSQL(t, f.db.Pool, `INSERT INTO external_order_accounts(id,shop_id,channel_id,platform,environment,account_key) VALUES($1::uuid,$2::uuid,$3::uuid,'woocommerce','development','http://fixture.invalid')`, account, f.shop, f.woo)
 	mustSessionSQL(t, f.db.Pool, `INSERT INTO external_order_registry(id,account_id,external_order_id,core_order_id) VALUES($1::uuid,$2::uuid,$3,$4::uuid)`, registry, account, event.ExternalOrderID, core.OrderID)
+	// Today's service writes scan_mode, which migration 142 adds. Lend the old schema the column for the setup.
+	mustSessionSQL(t, f.db.Pool, `ALTER TABLE onboarding_sessions ADD COLUMN scan_mode text`)
 	session := f.create(t, f.woo)
+	mustSessionSQL(t, f.db.Pool, `ALTER TABLE onboarding_sessions DROP COLUMN scan_mode`)
 	mustSessionSQL(t, f.db.Pool, `INSERT INTO onboarding_order_captures(session_id,scope_id,account_id,connection_generation,identity_hash,low_sequence,overlap_from,pages_complete,latest_refetched,high_sequence)
  SELECT $1::uuid,c.id,$3::uuid,c.connection_generation,c.identity_hash,0,clock_timestamp(),true,true,99 FROM onboarding_scopes c WHERE c.id=$2::uuid`, session.ID, session.Scopes[0].ID, account)
 	if e = f.db.Migrate(f.db.MigrationDir, "up"); e != nil {

@@ -24,6 +24,8 @@ import (
 
 const (
 	syncWindow         = 60 * time.Second
+	syncRoll           = 5               // rates and latency cover the last five windows, as in training
+	syncCycle          = 5 * time.Second // the push cycle of the training log: the staleness of a channel with nothing waiting
 	syncMaxSeconds     = 3600.0
 	syncMaxStreak      = 1000.0
 	syncDefaultMinutes = 30
@@ -77,37 +79,53 @@ var mismatchStatuses = map[string]bool{
 }
 
 // BuildSyncWindows computes `count` consecutive windows ending at lastEnd (the last one is (lastEnd-60s, lastEnd]).
-// attempts must be sorted by FinishedAt and reach back at least an hour before the first window so staleness and
-// the failure streak have something to look at; anything older is treated as "an hour or more".
+// The features follow apps/ai/sync_health/simulate.py, which the model learned from: rates, latency and the failure
+// streak cover the last syncRoll windows, while staleness, queue age and depth describe the window's end. Attempts
+// must be sorted by FinishedAt; attempts and jobs must reach back at least an hour before the first window.
 func BuildSyncWindows(attempts []attemptRow, jobs []jobRow, recon []reconRow, lastEnd time.Time, count int) []SyncWindow {
+	jobs = append([]jobRow(nil), jobs...)
+	sort.Slice(jobs, func(i, j int) bool { return jobs[i].QueuedAt.After(jobs[j].QueuedAt) })
 	windows := make([]SyncWindow, 0, count)
 	for k := 0; k < count; k++ {
 		end := lastEnd.Add(-time.Duration(count-1-k) * syncWindow)
-		start := end.Add(-syncWindow)
-		var in []attemptRow
-		var fails, skips, retries int
+		start, rollStart := end.Add(-syncWindow), end.Add(-syncRoll*syncWindow)
+		f := SyncFeatures{}
+		var finished, fails, skips, retries int
 		var latencies []float64
+		var streak float64
+		var lastSuccess time.Time
+		active := false
 		for _, a := range attempts {
-			if !a.FinishedAt.After(start) || a.FinishedAt.After(end) {
+			if a.FinishedAt.After(end) {
+				break
+			}
+			failed := a.Status == "failed" || a.Status == "dead"
+			switch {
+			case failed:
+				streak++
+			case a.Status == "succeeded":
+				streak, lastSuccess = 0, a.FinishedAt
+			}
+			if !a.FinishedAt.After(rollStart) {
 				continue
 			}
-			in = append(in, a)
-			switch a.Status {
-			case "failed", "dead":
+			finished++
+			active = active || a.FinishedAt.After(start)
+			switch {
+			case failed:
 				fails++
-			case "superseded":
+				f.FailStreak = math.Max(f.FailStreak, math.Min(streak, syncMaxStreak))
+			case a.Status == "superseded":
 				skips++
+			case a.Status == "succeeded" && a.LatencyMs != nil:
+				latencies = append(latencies, float64(*a.LatencyMs))
 			}
 			if a.No > 1 {
 				retries++
 			}
-			if a.Status == "succeeded" && a.LatencyMs != nil {
-				latencies = append(latencies, float64(*a.LatencyMs))
-			}
 		}
-		f := SyncFeatures{}
-		if n := float64(len(in)); n > 0 {
-			f.FailRate, f.SkipRate, f.RetryShare = float64(fails)/n, float64(skips)/n, float64(retries)/n
+		if n := float64(finished); n > 0 {
+			f.FailRate, f.SkipRate, f.RetryShare = float64(fails)/math.Max(n-float64(skips), 1), float64(skips)/n, float64(retries)/n
 		}
 		if len(latencies) > 0 {
 			mean, p95 := meanOf(latencies), percentile95(latencies)
@@ -115,7 +133,7 @@ func BuildSyncWindows(attempts []attemptRow, jobs []jobRow, recon []reconRow, la
 		}
 		var checks, mismatches int
 		for _, r := range recon {
-			if r.FinishedAt.After(start) && !r.FinishedAt.After(end) {
+			if r.FinishedAt.After(rollStart) && !r.FinishedAt.After(end) {
 				checks++
 				if mismatchStatuses[r.Status] {
 					mismatches++
@@ -125,50 +143,38 @@ func BuildSyncWindows(attempts []attemptRow, jobs []jobRow, recon []reconRow, la
 		if checks > 0 {
 			f.MismatchRate = float64(mismatches) / float64(checks)
 		}
-		f.StalenessS = syncMaxSeconds
-		for i := len(attempts) - 1; i >= 0; i-- {
-			if attempts[i].Status == "succeeded" && !attempts[i].FinishedAt.After(end) {
-				f.StalenessS = math.Min(end.Sub(attempts[i].FinishedAt).Seconds(), syncMaxSeconds)
-				break
-			}
-		}
-		f.FailStreak = failStreak(attempts, end)
-		var oldest *time.Time
-		var pending int
-		for _, j := range jobs {
-			if j.QueuedAt.After(end) || (j.FinishedAt != nil && !j.FinishedAt.After(end)) {
+		var oldest, busySince time.Time // the oldest job not started yet; the start of the unbroken stretch with work waiting
+		for _, j := range jobs {        // newest first
+			if j.QueuedAt.After(end) {
 				continue
 			}
-			pending++
-			waiting := j.StartedAt == nil || j.StartedAt.After(end)
-			if waiting && (oldest == nil || j.QueuedAt.Before(*oldest)) {
-				queued := j.QueuedAt
-				oldest = &queued
+			if j.FinishedAt == nil || j.FinishedAt.After(end) {
+				f.PendingDepth++
+				busySince = j.QueuedAt
+				if j.StartedAt == nil || j.StartedAt.After(end) {
+					oldest = j.QueuedAt
+				}
 			}
 		}
-		f.PendingDepth = float64(pending)
-		if oldest != nil {
-			f.QueueAgeS = math.Min(end.Sub(*oldest).Seconds(), syncMaxSeconds)
+		if !oldest.IsZero() {
+			f.QueueAgeS = math.Min(end.Sub(oldest).Seconds(), syncMaxSeconds)
 		}
-		windows = append(windows, SyncWindow{End: end, Features: f, Active: len(in) > 0 || pending > 0})
+		f.StalenessS = syncCycle.Seconds()
+		if f.PendingDepth > 0 {
+			for _, j := range jobs {
+				if j.QueuedAt.Before(busySince) && (j.FinishedAt == nil || !j.FinishedAt.Before(busySince)) {
+					busySince = j.QueuedAt
+				}
+			}
+			progress := busySince
+			if lastSuccess.After(progress) {
+				progress = lastSuccess
+			}
+			f.StalenessS = math.Min(end.Sub(progress).Seconds(), syncMaxSeconds)
+		}
+		windows = append(windows, SyncWindow{End: end, Features: f, Active: active || f.PendingDepth > 0})
 	}
 	return windows
-}
-
-// failStreak counts the failed/dead attempts at the end of the log up to `end`, stepping over superseded ones.
-func failStreak(attempts []attemptRow, end time.Time) float64 {
-	streak := 0.0
-	for i := len(attempts) - 1; i >= 0; i-- {
-		a := attempts[i]
-		if a.FinishedAt.After(end) || a.Status == "superseded" {
-			continue
-		}
-		if a.Status != "failed" && a.Status != "dead" {
-			break
-		}
-		streak++
-	}
-	return math.Min(streak, syncMaxStreak)
 }
 
 func meanOf(values []float64) float64 {
@@ -179,15 +185,16 @@ func meanOf(values []float64) float64 {
 	return sum / float64(len(values))
 }
 
-// percentile95 is the nearest-rank 95th percentile.
+// percentile95 interpolates between the two nearest values, like numpy.percentile in the training code.
 func percentile95(values []float64) float64 {
 	sorted := append([]float64(nil), values...)
 	sort.Float64s(sorted)
-	rank := int(math.Ceil(0.95*float64(len(sorted)))) - 1
-	if rank < 0 {
-		rank = 0
+	at := 0.95 * float64(len(sorted)-1)
+	low := int(at)
+	if low+1 >= len(sorted) {
+		return sorted[low]
 	}
-	return sorted[rank]
+	return sorted[low] + (at-float64(low))*(sorted[low+1]-sorted[low])
 }
 
 // SyncMonitor calls the Python scoring service.
@@ -379,8 +386,8 @@ func (s *Service) SyncHealth(ctx context.Context, minutes int, channelCode strin
 		attempts := make([]attemptRow, 0, len(attemptRows))
 		for _, r := range attemptRows {
 			row := attemptRow{No: int(r.AttemptNo), Status: r.Status, FinishedAt: r.FinishedAt.Time}
-			if r.LatencyMs.Valid {
-				latency := r.LatencyMs.Int64
+			if r.LatencyMs >= 0 {
+				latency := r.LatencyMs
 				row.LatencyMs = &latency
 			}
 			attempts = append(attempts, row)
@@ -419,6 +426,11 @@ func (s *Service) SyncHealth(ctx context.Context, minutes int, channelCode strin
 			report.Model, report.Version, report.Threshold, report.Simulated = scored.Model, scored.Version, scored.Threshold, scored.SimulatedTrainingData
 			for i, r := range scored.Results {
 				ws := WindowScore{End: active[i].End, Score: r.Score, OverThreshold: r.OverThreshold, Alarm: r.Alarm, Explanation: r.Explanation}
+				// The service counts neighbours in the list it was sent, which leaves idle minutes out. Two bad minutes
+				// alarm only when nothing lies between them.
+				if ws.Alarm && (i == 0 || !scored.Results[i-1].OverThreshold || active[i].End.Sub(active[i-1].End) != syncWindow) {
+					ws.Alarm = false
+				}
 				if ws.Explanation == nil {
 					ws.Explanation = []Explanation{}
 				}

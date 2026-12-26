@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { importProducts, type ProductImportResult } from '../../../api/products';
 import { Button } from '../../../components/ui/Button';
+import { importFailure, importProblem } from '../product.import.messages';
 import { newIdempotencyKey } from '../product.write';
 
 const template = 'master_sku,variant_sku,name,category,brand,color,size,currency\n';
@@ -82,7 +83,7 @@ export function ProductImportPanel({ canWrite = true, disabledReason, onCommitte
       }
     } catch (cause) {
       if (controller.signal.aborted || requestVersion.current !== version) return;
-      setError(cause instanceof Error ? cause.message : 'Không nhập được danh mục.');
+      setError(cause instanceof Error ? importFailure(cause.message) : 'Không nhập được danh mục.');
     } finally {
       if (requestVersion.current === version) {
         activeRequest.current = null;
@@ -100,6 +101,9 @@ export function ProductImportPanel({ canWrite = true, disabledReason, onCommitte
         </p>
         <p className="mt-1 font-body text-caption text-graphite">
           Sản phẩm mới luôn vào trạng thái <strong>Bản nháp</strong>, không bao giờ tự động đang bán. Biến thể nhập vào chưa có tồn kho, nên chưa bán được cho đến khi bạn nhập hàng.
+        </p>
+        <p className="mt-1 font-body text-caption text-graphite">
+          Mã, màu và size viết hoa, không dấu. Ví dụ: <code className="font-mono">AO-01,AO-01-DEN-M,Áo thun cổ tròn,Áo thun,Octo,DEN,M,VND</code>
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -144,7 +148,7 @@ export function ProductImportPanel({ canWrite = true, disabledReason, onCommitte
             <ul className="grid gap-1 text-badge-blocked-text">
               {preview.result.problems.map((problem) => (
                 <li key={`${problem.row_number}-${problem.message}`}>
-                  Dòng {problem.row_number}{problem.sku ? ` (${problem.sku})` : ''}: {problem.message}
+                  Dòng {problem.row_number}{problem.sku ? ` (${problem.sku})` : ''}: {importProblem(problem.field, problem.message)}
                 </li>
               ))}
             </ul>

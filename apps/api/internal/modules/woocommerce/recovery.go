@@ -304,9 +304,9 @@ func (s *Service) WebhookHealth(ctx context.Context, channelID string) (WebhookH
 		return WebhookHealth{}, err
 	}
 	if !connected {
-		return WebhookHealth{Status: "disconnected", ExpectedTopics: []string{"order.created", "order.updated"}, RemoteCheck: "not_checked", RemoteFailureHistoryAvailable: false}, nil
+		return WebhookHealth{Status: "disconnected", ActiveTopics: []string{}, ExpectedTopics: []string{"order.created", "order.updated"}, RemoteCheck: "not_checked", RemoteFailureHistoryAvailable: false}, nil
 	}
-	health := WebhookHealth{CallbackConfigured: strings.TrimSpace(s.Config.CallbackURL) != "", ExpectedTopics: []string{"order.created", "order.updated"}, RemoteCheck: "unavailable", RemoteFailureHistoryAvailable: false, PollingEnabled: s.Config.OrderImportEnabled}
+	health := WebhookHealth{ActiveTopics: []string{}, CallbackConfigured: strings.TrimSpace(s.Config.CallbackURL) != "", ExpectedTopics: []string{"order.created", "order.updated"}, RemoteCheck: "unavailable", RemoteFailureHistoryAvailable: false, PollingEnabled: s.Config.OrderImportEnabled}
 	err := s.Repo.pool.QueryRow(ctx, `SELECT (SELECT last_successful_poll_at FROM woocommerce_order_poll_cursors WHERE channel_id=$1::uuid),
 		COALESCE((SELECT last_error_code FROM woocommerce_order_poll_cursors WHERE channel_id=$1::uuid),''),
 		(SELECT max(processed_at) FROM woocommerce_webhook_receipts WHERE channel_id=$1::uuid AND state='processed'),

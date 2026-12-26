@@ -32,11 +32,11 @@ func TestWindowRatesLatencyAndRetryShare(t *testing.T) {
 	if !w.Active {
 		t.Fatal("a window with attempts must be active")
 	}
-	if f.FailRate != 3.0/9 || f.SkipRate != 1.0/9 || f.RetryShare != 3.0/9 {
+	if f.FailRate != 3.0/8 || f.SkipRate != 1.0/9 || f.RetryShare != 3.0/9 {
 		t.Errorf("rates = fail %v skip %v retry %v", f.FailRate, f.SkipRate, f.RetryShare)
 	}
-	if f.LatMeanMs == nil || *f.LatMeanMs != 300 || f.LatP95Ms == nil || *f.LatP95Ms != 500 {
-		t.Errorf("latency mean/p95 = %v / %v, want 300 / 500 (nearest rank)", f.LatMeanMs, f.LatP95Ms)
+	if f.LatMeanMs == nil || *f.LatMeanMs != 300 || f.LatP95Ms == nil || *f.LatP95Ms != 480 {
+		t.Errorf("latency mean/p95 = %v / %v, want 300 / 480 (interpolated as numpy does)", *f.LatMeanMs, *f.LatP95Ms)
 	}
 }
 
@@ -61,17 +61,44 @@ func TestFailStreakCrossesWindowsAndStepsOverSupersededUntilASuccess(t *testing.
 	}
 }
 
-func TestStalenessIsTimeSinceTheLastSuccessAndCapsAtAnHour(t *testing.T) {
-	recent := BuildSyncWindows([]attemptRow{attempt(5, "succeeded", 1, ms(100))}, nil, nil, monitorEnd, 1)
-	if got := last(recent).Features.StalenessS; got != 300 {
-		t.Errorf("staleness = %v, want 300", got)
+func TestRatesAndLatencyCoverFiveWindowsButNotTheSixth(t *testing.T) {
+	f := last(BuildSyncWindows([]attemptRow{
+		attempt(5.5, "failed", 1, nil), attempt(4.5, "succeeded", 1, ms(100)), attempt(0.5, "succeeded", 1, ms(300)),
+	}, nil, nil, monitorEnd, 1)).Features
+	if f.FailRate != 0 || f.FailStreak != 0 || f.LatMeanMs == nil || *f.LatMeanMs != 200 {
+		t.Fatalf("features = %+v, want the two successes of the last five minutes only", f)
 	}
-	never := BuildSyncWindows([]attemptRow{attempt(1, "failed", 1, nil)}, nil, nil, monitorEnd, 1)
-	if got := last(never).Features.StalenessS; got != syncMaxSeconds {
-		t.Errorf("staleness with no success in the log = %v, want the %v cap", got, syncMaxSeconds)
+}
+
+func TestStalenessIsTheTimeWorkWaitsWithoutASuccess(t *testing.T) {
+	at := func(minutes float64) time.Time { return monitorEnd.Add(-time.Duration(minutes * float64(time.Minute))) }
+	job := func(queued, finished float64) jobRow {
+		j := jobRow{QueuedAt: at(queued)}
+		if finished > 0 {
+			f := at(finished)
+			j.FinishedAt = &f
+		}
+		return j
 	}
-	old := BuildSyncWindows([]attemptRow{attempt(500, "succeeded", 1, ms(100))}, nil, nil, monitorEnd, 1)
-	if got := last(old).Features.StalenessS; got != syncMaxSeconds {
+	stale := func(attempts []attemptRow, jobs ...jobRow) float64 {
+		return last(BuildSyncWindows(attempts, jobs, nil, monitorEnd, 1)).Features.StalenessS
+	}
+	success := []attemptRow{attempt(5, "succeeded", 1, ms(100))}
+	// A quiet shop sells once in a while. Everything was delivered, so the channel is up to date, not stuck.
+	if got := stale(success, job(5.1, 5)); got != syncCycle.Seconds() {
+		t.Errorf("nothing waiting: staleness = %v, want %v", got, syncCycle.Seconds())
+	}
+	if got := stale(success, job(2, 0)); got != 120 {
+		t.Errorf("a job waiting for two minutes: staleness = %v, want 120", got)
+	}
+	if got := stale(success, job(20, 0)); got != 300 {
+		t.Errorf("last success five minutes ago while older work waits: staleness = %v, want 300", got)
+	}
+	// The queue never emptied since the oldest of three overlapping jobs.
+	if got := stale(nil, job(9, 6), job(7, 2), job(3, 0)); got != 540 {
+		t.Errorf("overlapping work: staleness = %v, want 540", got)
+	}
+	if got := stale(nil, job(500, 0)); got != syncMaxSeconds {
 		t.Errorf("staleness 500 min = %v, want cap %v", got, syncMaxSeconds)
 	}
 }

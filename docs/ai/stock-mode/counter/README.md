@@ -37,7 +37,7 @@ Không nên nói cách mới tốt hơn trong mọi điều kiện.
 
 ## So với giữ hàng cố định cho quầy
 
-Phương án giữ cố định đặt phần của quầy khi hàng về và giữ đến lần nhập sau, trung bình 14 ngày. Nó tránh được bán vượt nhưng để hàng nằm sai chỗ, nên mất khoảng 3,2% lượt bán. Một người bán theo dõi và sửa phần này hằng ngày sẽ làm tốt hơn phương án mô phỏng ở đây.
+Phương án giữ cố định đặt phần của quầy khi hàng về và giữ đến lần nhập sau, trung bình 14 ngày. Nó tránh được bán vượt nhưng để hàng nằm sai chỗ, nên giao thiếu khoảng 3,2% số lượt mua. Một người bán theo dõi và sửa phần này hằng ngày sẽ làm tốt hơn phương án mô phỏng ở đây.
 
 ## Độ nhạy theo giá của một đơn bán vượt
 

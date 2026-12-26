@@ -4,6 +4,8 @@
 
 **Kiểm chứng bổ sung ngày 24/12/2026.** Xem [bốn câu trả lời và giới hạn](evaluation/results.md) cùng [kiểm thử và hướng dẫn tái lập](evaluation/replay.md). Bản thử dùng cùng hạn mức khi tính chi phí và lập kế hoạch được bật riêng bằng `AI_STOCK_MODE_FORECAST_QUOTA=1`. Mặc định vẫn giữ cách tính cũ.
 
+**Tính cả quầy từ ngày 27/12/2026.** Quầy (POS) là một nơi bán như các kênh online: số bán tại quầy nằm trong dự báo và quầy được chia phần từ cùng một tổng tồn. Xem [kết quả đánh giá riêng cho quầy](counter/README.md), gồm cả điều kiện mà cách mới kém hơn cách cũ.
+
 Bản tích hợp ngày 21/12/2026 dùng [LightGBM 22 đặc trưng](../forecast/hm_full/final/HANDOFF.md) của nhánh `ai01-hm-lightgbm-walk-forward` tại commit `e10b47a1`. Xem [kết quả cuốn chiếu và phân tích độ nhạy](../forecast/hm_full/README.md) để đối chiếu số liệu.
 
 ## 1. Tính năng làm gì
@@ -15,7 +17,7 @@ Một sản phẩm bán trên nhiều kênh có hai cách hiện số tồn:
 | **Tồn chung** (`shared`) | Shopify hiện 10, Lazada hiện 10 | Không kênh nào hết hàng sớm | Hai kênh có thể cùng bán cái cuối (bán trùng) |
 | **Chia riêng** (`split`) | Shopify giữ 7, Lazada giữ 3 | Không bán trùng | Kênh hết phần phải ngừng bán dù kênh kia còn hàng |
 
-Mỗi sáng lúc 8:00 (giờ Việt Nam), với từng sản phẩm đang bán trên **2 đến 4 kênh**, hệ thống dùng dự báo 24 giờ của sản phẩm đó để chọn chế độ ít thiệt hơn cho ngày hôm đó, rồi:
+Mỗi sáng lúc 8:00 (giờ Việt Nam), với từng sản phẩm có **ít nhất hai nơi bán** (tối đa 4 kênh online, cộng quầy nếu quầy có bán sản phẩm đó trong 28 ngày), hệ thống dùng dự báo 24 giờ của sản phẩm đó để chọn chế độ ít thiệt hơn cho ngày hôm đó, rồi:
 
 - **Chỉ gợi ý** (mặc định): hiện gợi ý kèm lý do ở tab **Tồn chung / chia riêng**; quản trị viên bấm áp dụng.
 - **Tự áp dụng mỗi sáng** chỉ xét gợi ý đủ điều kiện từ 8 giờ đến trước 9 giờ, khi kỳ chưa phát sinh giao dịch. Hệ thống bỏ qua gợi ý tính muộn.
@@ -34,9 +36,9 @@ chênh > 0  → chia riêng        chênh ≤ 0 → tồn chung
 
 | Đầu vào | Lấy từ đâu |
 |---|---|
-| Tồn bán online `S` | Tồn thực trừ hàng đã giữ chỗ, tồn an toàn, phần dành cho quầy và hàng online giữ lại (`held_online`), tối thiểu bằng 0 |
+| Tồn đem chia `S` | Tồn thực trừ hàng đã giữ chỗ, tồn an toàn và hàng online giữ lại (`held_online`), tối thiểu bằng 0. Phần quầy do gợi ý trước đó chia được tính lại vào `S`. Phần quầy do người bán tự đặt thì trừ ra |
 | Dự báo 24 giờ `μ` và độ phân tán `α` | Cùng kết quả đã công bố ở màn hình dự báo. Mặc định là `lgbm_nb`. Các nguồn trong `shadow` phục vụ so sánh |
-| Tỉ lệ bán của từng kênh | Số bán 28 ngày, ưu tiên ngày gần (chu kỳ bán rã 7 ngày) |
+| Tỉ lệ bán của từng nơi bán, gồm cả quầy | Số bán 28 ngày, ưu tiên ngày gần (chu kỳ bán rã 7 ngày) |
 | Độ trễ | Thời gian đơn về hệ thống (cài đặt, mặc định 300 giây) + p95 thời gian đẩy tồn của kênh chậm nhất trong 7 ngày (đo được, cần ít nhất 20 lần đẩy) |
 | Hệ số `k` | Backend dùng 5 cho bản LightGBM đã xác minh. Nguồn khác dùng hệ số trước đây của shop hoặc 20 khi chưa có cấu hình |
 
@@ -44,13 +46,18 @@ chênh > 0  → chia riêng        chênh ≤ 0 → tồn chung
 - Luật ước lượng "mất bán" với phần chia theo tỉ lệ: mỗi kênh ít nhất 1 cái khi đủ hàng, phần còn lại theo tỉ lệ bán. Ví dụ 10 cái, tỉ lệ 0,8/0,2 → 7 và 3. Đây đúng là cách nghiên cứu đã làm.
 - Phần **thật sự đẩy lên kênh** thì chia theo dự báo (nghiên cứu AI-02, cấu hình `toiuu`): nếu đủ hàng, mỗi kênh nhận trước 1 cái, rồi từng cái còn lại về kênh có xác suất bán được nó cao nhất, tức kênh có P(nhu cầu ≥ phần + 1) lớn nhất. Ví dụ 10 cái, dự báo 6 cái/ngày, tỉ lệ 0,8/0,2 → **8 và 2**: kênh bán chậm (khoảng 1,2 cái/ngày) hiếm khi bán tới cái thứ 3, còn kênh nhanh dễ bán cái thứ 8 hơn. Dự báo thấp thì kết quả trùng với chia theo tỉ lệ.
 - **Chia lại phần** áp dụng khi SKU đang chia riêng, luật vẫn chọn chia riêng và số lượng từng kênh khác với dự báo. API đánh dấu `resplit` trên gợi ý và đếm riêng số SKU đang chờ chia lại ở `summary.resplit`. Hệ thống bỏ qua SKU có hàng giữ lại hoặc nhiều gian hàng cùng mã kênh. Khi kế hoạch đã hoàn tất, SKU hiển thị **Đã đúng**.
-- Khi tính tồn bán online, hệ thống trừ phần quầy còn lại (`remaining_quota`) và hàng người bán giữ lại (`held_online`). Nếu đang đổi cấu hình quầy, hệ thống trừ phần quầy dự kiến sau thay đổi theo `posquota.PlanningRemaining`.
+- **Quầy là một nơi bán.** Dự báo LightGBM được huấn luyện trên tổng số bán của cả hai mã kênh H&M, nên tổng số bán của SKU gồm cả quầy là đúng đại lượng mô hình đã học. Quầy có tỉ lệ bán riêng và nhận phần từ cùng tổng tồn. Ví dụ còn 12 cái: Shopify 7, WooCommerce 1, quầy 4, tổng vẫn là 12.
+- Khi chia riêng, phần của quầy trở thành hạn mức dành riêng của POS trong cùng kế hoạch phân bổ. Khi tồn chung, quầy bán từ tồn chung như trước.
+- Khi có quầy, độ trễ dùng trong luật ngắn hơn (`CounterDelay`). Quầy bán trên chính số tồn của hệ thống, nên một đơn tại quầy không mất thời gian đơn về và một đơn online không cần đẩy tồn sang quầy. Hệ thống lấy trung bình theo tỉ lệ bán của từng cặp nơi bán.
+- **Hạn mức quầy do người bán tự đặt được giữ nguyên.** Hệ thống trừ phần còn lại của hạn mức đó, chỉ chia phần còn lại cho các kênh online và chỉ dùng phần dự báo ứng với các kênh online. Nếu hạn mức quầy đang chờ xác minh trên các kênh, SKU giữ nguyên chế độ cho tới khi xong.
 - Chống đổi qua đổi lại: nếu hôm trước luật đã gợi ý chia riêng thì khi hai bên gần bằng nhau vẫn giữ chia riêng.
 - Giữ nguyên chế độ khi chưa đủ 7 ngày, chưa có đơn trên các kênh đang xét, thiếu dự báo hợp lệ, hết hàng, trùng mã kênh hoặc danh sách kênh đã đổi. Chỉ gợi ý có lý do `cost_rule` mới đủ điều kiện đổi.
 - Bản Go (`apps/api/internal/modules/ai/stock_mode.go`) được kiểm với 369 trường hợp sinh từ bộ mô phỏng nghiên cứu (`testdata/stock_mode_golden.json`), sai lệch dưới 1e-9.
 - Phép chia theo dự báo (`stock_split.go`, `ForecastSplit`) chép từng bước hàm `alloc_opt` của máy mô phỏng AI-02 và ra **đúng từng cái** trên 600 trường hợp (`testdata/stock_split_golden.json`, sinh bằng `ml-forecasting/ai02/xuat_golden_chia.py`). Với tồn nhỏ, test còn thử hết mọi cách chia: không cách nào bán được nhiều hơn.
 
 `k = 5` được chọn trên dữ liệu kiểm định cho bản LightGBM bàn giao. `r = 3` là giả định chi phí để chấm kết quả trong nghiên cứu. Hai giá trị có vai trò khác nhau và chủ shop không phải nhập chúng. Không suy rộng kết quả mô phỏng hai kênh, trễ 300 giây, sang tất cả shop.
+
+Với quầy, mô phỏng 56 ngày trên 8.505 SKU cho điểm thiệt hại giảm 20,5% khi có hai kênh online và 51,7% khi có một kênh online, so với cách cũ không tính quầy. Phần lớn mức giảm đến từ trễ một giờ. Với hai kênh online và trễ 300 giây, cách mới kém hơn 2,8%. Bảng đầy đủ nằm trong [kết quả đánh giá](counter/README.md).
 
 ## 3. Áp dụng thật như thế nào
 

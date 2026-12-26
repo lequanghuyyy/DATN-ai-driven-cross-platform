@@ -119,3 +119,26 @@ func TestSyncHealthHealthyTrafficIsOkAndDoesNotTouchSyncState(t *testing.T) {
 		t.Fatal("reading sync health changed sync rows: the monitor must be read-only")
 	}
 }
+
+func TestSyncHealthAlarmsOnlyForTwoBadMinutesInARow(t *testing.T) {
+	d := fixture(t)
+	busy := channel(t, d, "shop-a")
+	for _, m := range []float64{6.5, 0.5} {
+		delivered(t, d, busy, m, "failed", 800)
+	}
+	// The service sees two neighbours in its list and alarms on the second, but six quiet minutes lie between them.
+	monitor := monitorServer(t, 200, func(n int) any {
+		results := make([]map[string]any, n)
+		for i := range results {
+			results[i] = map[string]any{"score": 0.9, "over_threshold": true, "alarm": i > 0, "explanation": []any{}}
+		}
+		return map[string]any{"model": "octoflow-sync-health", "version": "v", "threshold": 0.68, "simulated_training_data": true, "results": results}
+	}, nil)
+	report, err := service(d, nil).WithSyncMonitor(monitor).SyncHealth(context.Background(), 10, "shop-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := report.Channels[0]; len(c.Series) != 2 || c.Status != "watch" || c.Latest.Alarm {
+		t.Fatalf("channel = %+v, want two scored minutes and no alarm", c)
+	}
+}

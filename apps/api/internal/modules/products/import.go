@@ -412,7 +412,7 @@ func parseImport(reader io.Reader, maxRows int) ([]ImportRow, error) {
 			row.Currency = "VND"
 		}
 		if problem := validateImportRow(row); problem != nil {
-			return nil, fmt.Errorf("%w: line %d: %s", ErrValidation, line, problem.Message)
+			return nil, fmt.Errorf("%w: line %d: %s: %s", ErrValidation, line, problem.Field, problem.Message)
 		}
 		if previous, duplicate := seen[row.VariantSKU]; duplicate {
 			return nil, fmt.Errorf("%w: line %d repeats the SKU from line %d", ErrValidation, line, previous)

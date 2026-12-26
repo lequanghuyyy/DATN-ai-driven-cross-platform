@@ -49,9 +49,16 @@ func TestOnboardingR1RealPermitRevocationAndReadRecovery(t *testing.T) {
 	if !writegate.IsBlocked(e) || requests != 1 {
 		t.Fatalf("revocation reached HTTP: %d %v", requests, e)
 	}
+	// Only this pool's connections: other tests hold advisory locks in the same database.
 	var locks int
-	if e = d.Pool.QueryRow(ctx, `SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND granted AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname=current_database())`).Scan(&locks); e != nil {
-		t.Fatal(e)
+	var backends []int32
+	idle := d.Pool.AcquireAllIdle(ctx)
+	for _, connection := range idle {
+		backends = append(backends, int32(connection.Conn().PgConn().PID()))
+		connection.Release()
+	}
+	if e = d.Pool.QueryRow(ctx, `SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND granted AND pid=ANY($1::int[])`, backends).Scan(&locks); e != nil || len(backends) == 0 {
+		t.Fatalf("read locks of %d connections: %v", len(backends), e)
 	}
 	if locks != 0 || d.Pool.Stat().AcquiredConns() != 0 {
 		t.Fatalf("leaked lock=%d acquired=%d", locks, d.Pool.Stat().AcquiredConns())

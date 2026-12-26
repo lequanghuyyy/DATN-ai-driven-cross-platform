@@ -1964,9 +1964,14 @@ func (q *Queries) StockModeProductsWithoutVariants(ctx context.Context, operatio
 }
 
 const syncHealthAttempts = `-- name: SyncHealthAttempts :many
-SELECT a.attempt_no, a.status, a.finished_at, j.latency_ms
+SELECT a.attempt_no, a.status, a.finished_at,
+       (CASE WHEN a.status <> 'succeeded' THEN -1
+             WHEN s.id IS NULL THEN COALESCE(j.latency_ms, -1)
+             WHEN s.started_at IS NULL THEN -1
+             ELSE GREATEST(0, EXTRACT(EPOCH FROM a.finished_at - a.started_at) * 1000) END)::bigint AS latency_ms
 FROM sync_job_attempts a
 JOIN sync_jobs j ON j.id = a.job_id
+LEFT JOIN allocation_execution_steps s ON s.id = j.id
 WHERE j.channel_id = $1::uuid
   AND a.finished_at IS NOT NULL
   AND a.finished_at > $2::timestamptz
@@ -1984,11 +1989,13 @@ type SyncHealthAttemptsRow struct {
 	AttemptNo  int32              `json:"attempt_no"`
 	Status     string             `json:"status"`
 	FinishedAt pgtype.Timestamptz `json:"finished_at"`
-	LatencyMs  pgtype.Int8        `json:"latency_ms"`
+	LatencyMs  int64              `json:"latency_ms"`
 }
 
-// Finished delivery attempts of one channel in (since, until]. latency_ms is the job's end-to-end latency and
-// is only meaningful for a succeeded attempt.
+// Finished delivery attempts of one channel in (since, until]. latency_ms describes how fast the channel took the
+// write, and is -1 when the attempt has none. The monitor learned that from single writes, so an allocation step
+// counts its own write only: the job's end-to-end latency also contains the planning before it, about eight
+// seconds, and would make every healthy channel look slow.
 func (q *Queries) SyncHealthAttempts(ctx context.Context, arg SyncHealthAttemptsParams) ([]SyncHealthAttemptsRow, error) {
 	rows, err := q.db.Query(ctx, syncHealthAttempts, arg.ChannelID, arg.Since, arg.Until)
 	if err != nil {
@@ -2056,11 +2063,22 @@ func (q *Queries) SyncHealthChannels(ctx context.Context) ([]SyncHealthChannelsR
 }
 
 const syncHealthJobs = `-- name: SyncHealthJobs :many
-SELECT queued_at, started_at, finished_at
-FROM sync_jobs
-WHERE channel_id = $1::uuid
-  AND queued_at <= $2::timestamptz
-  AND (finished_at IS NULL OR finished_at > $3::timestamptz)
+SELECT j.queued_at, j.started_at, j.finished_at
+FROM sync_jobs j
+WHERE j.channel_id = $1::uuid
+  AND j.queued_at <= $2::timestamptz
+  AND (j.finished_at IS NULL OR j.finished_at > $3::timestamptz)
+  AND NOT EXISTS (SELECT 1 FROM allocation_execution_steps own WHERE own.id = j.id)
+UNION ALL
+SELECT s.started_at::timestamptz, NULL::timestamptz, done.at
+FROM allocation_execution_steps s
+JOIN channel_listings l ON l.id = s.listing_id
+JOIN allocation_plans p ON p.id = s.plan_id
+CROSS JOIN LATERAL (SELECT CASE WHEN s.status IN ('pending', 'in_progress', 'awaiting_verification') AND p.finished_at IS NULL
+                                THEN NULL ELSE COALESCE(s.verified_at, p.finished_at, s.updated_at) END AS at) done
+WHERE l.channel_id = $1::uuid
+  AND s.started_at <= $2::timestamptz
+  AND (done.at IS NULL OR done.at > $3::timestamptz)
 `
 
 type SyncHealthJobsParams struct {
@@ -2075,7 +2093,9 @@ type SyncHealthJobsRow struct {
 	FinishedAt pgtype.Timestamptz `json:"finished_at"`
 }
 
-// Jobs of one channel that existed at some point in (since, until]: for queue depth and age.
+// Work of one channel that existed at some point in (since, until]: for queue depth and age. An allocation step
+// counts from its first try until the channel confirmed it. Before that try it may be waiting for another channel,
+// which says nothing about this one. Its row in the delivery log is left out, or the same write would count twice.
 func (q *Queries) SyncHealthJobs(ctx context.Context, arg SyncHealthJobsParams) ([]SyncHealthJobsRow, error) {
 	rows, err := q.db.Query(ctx, syncHealthJobs, arg.ChannelID, arg.Until, arg.Since)
 	if err != nil {

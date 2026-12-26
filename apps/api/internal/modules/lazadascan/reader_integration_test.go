@@ -266,10 +266,14 @@ func TestLazadaRefreshAndGenerationFence(t *testing.T) {
 				t.Fatal(e)
 			}
 			defer single.Close()
+			var backend int // the pool's only connection; other tests may hold transactions in the same database
+			if e = single.QueryRow(context.Background(), `SELECT pg_backend_pid()`).Scan(&backend); e != nil {
+				t.Fatal(e)
+			}
 			repo := lazada.NewRepository(single, fixtureConfig().TokenEncryptionKey)
 			f.native.onRefresh = func() {
 				var active int
-				if e := f.db.Pool.QueryRow(context.Background(), `SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid() AND xact_start IS NOT NULL`).Scan(&active); e != nil || active != 0 {
+				if e := f.db.Pool.QueryRow(context.Background(), `SELECT count(*) FROM pg_stat_activity WHERE pid=$1 AND xact_start IS NOT NULL`, backend).Scan(&active); e != nil || active != 0 {
 					t.Fatalf("HTTP refresh held transaction: %v count=%d", e, active)
 				}
 				if mode == "refresh_disconnect" {

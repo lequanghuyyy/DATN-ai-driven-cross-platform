@@ -100,8 +100,11 @@ func TestOnboardingShopifyFenceUpgradeFrom124(t *testing.T) {
 		t.Fatal(e)
 	}
 	channel, _ := sessionShopifyFixture(t, f)
+	// Today's service writes scan_mode, which migration 142 adds. Lend the old schema the column for the setup.
+	mustSessionSQL(t, f.db.Pool, `ALTER TABLE onboarding_sessions ADD COLUMN scan_mode text`)
 	session := f.create(t, channel)
 	lease := f.claim(t)
+	mustSessionSQL(t, f.db.Pool, `ALTER TABLE onboarding_sessions DROP COLUMN scan_mode`)
 	if e := f.db.Migrate(f.db.MigrationDir, "up"); e != nil {
 		t.Fatal(e)
 	}

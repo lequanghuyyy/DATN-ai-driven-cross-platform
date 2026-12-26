@@ -158,7 +158,7 @@ Trạng thái trong bảng: **Đã triển khai** — có luồng API/UI trong r
 | FR-AI-02 | Hệ thống chỉ trả dự báo khi có kết quả hợp lệ; nếu chưa sẵn sàng, trả trạng thái chưa sẵn sàng thay vì dữ liệu giả. | Trung bình | Có điều kiện (cần dịch vụ AI) |
 | FR-AI-03 | AI không được ghi trực tiếp vào số dư tồn, giá hoặc trạng thái đơn. Thay đổi hạn mức trên kênh phải đi qua kế hoạch phân bổ. | Cao | Đã triển khai |
 | FR-AI-04 | Hệ thống phải dự báo lượng bán 24 giờ tới của từng SKU có ít nhất 7 ngày lịch sử, kèm khoảng P10–P90, phương pháp và phiên bản mô hình. Có thêm dự báo 7, 14 và 30 ngày. | Cao | Có điều kiện (cần dịch vụ AI) |
-| FR-AI-05 | Với SKU bán trên 2 đến 4 kênh, hệ thống phải gợi ý tồn chung hay chia riêng cho kỳ 08:00 hôm nay đến 08:00 hôm sau, kèm lý do và số lượng trước/sau trên từng kênh. | Cao | Có điều kiện (cần dịch vụ AI) |
+| FR-AI-05 | Với SKU có ít nhất hai nơi bán (tối đa 4 kênh online, cộng quầy nếu quầy có bán SKU đó), hệ thống phải gợi ý tồn chung hay chia riêng cho kỳ 08:00 hôm nay đến 08:00 hôm sau, kèm lý do và số lượng trước/sau tại từng nơi bán. Hạn mức quầy do người bán tự đặt phải được giữ nguyên. | Cao | Có điều kiện (cần dịch vụ AI) |
 | FR-AI-06 | Gợi ý mặc định cần Admin duyệt. Admin có thể đổi sang tự áp dụng mỗi sáng hoặc tắt. | Cao | Đã triển khai |
 | FR-AI-07 | Hệ thống có thể đề xuất chia hàng giữa các kênh; Admin xem trước và xác nhận. | Trung bình | Có điều kiện |
 | FR-AI-08 | Hệ thống có thể cảnh báo bất thường khi đồng bộ từ độ trễ và lỗi đo được của từng kênh. | Trung bình | Có điều kiện (cần dịch vụ AI) |

@@ -1071,6 +1071,9 @@ func (o *AllocationOrchestrator) processAllocationStep(ctx context.Context, veri
 		return readErr
 	})
 	if err != nil {
+		if logErr := recordAllocationDelivery(ctx, o.pool, plan.id, item.channelID, step.id, err, allocationReadFailureGap); logErr != nil {
+			return logErr
+		}
 		return o.deferAllocationStep(ctx, step, "REMOTE_READ_UNVERIFIED", err.Error(), 3*time.Second)
 	}
 	if before.ListingID != "" && before.ListingID != item.listingID {
@@ -1164,6 +1167,9 @@ func (o *AllocationOrchestrator) processAllocationStep(ctx context.Context, veri
 		if pushErr != nil {
 			_ = recordAttemptEvidence(ctx, o.pool, request, pushResult, pushErr)
 		}
+		if logErr := recordAllocationDelivery(ctx, o.pool, plan.id, item.channelID, step.id, readErr, 0); logErr != nil {
+			return logErr
+		}
 		return o.deferAllocationStep(ctx, step, "REMOTE_READ_UNVERIFIED", readErr.Error(), retryDelay(attempt))
 	}
 	if after.ListingID != "" && after.ListingID != item.listingID {
@@ -1176,6 +1182,15 @@ func (o *AllocationOrchestrator) processAllocationStep(ctx context.Context, veri
 	}
 	if after.Quantity != step.before {
 		return o.pauseAllocationPlan(ctx, plan.id, "REMOTE_WRITE_UNCERTAIN", "The channel quantity changed but independent read-back did not match the target")
+	}
+	message := "channel accepted no verifiable change"
+	if pushErr != nil {
+		message = pushErr.Error()
+	} else if pushResult.Message != "" {
+		message = pushResult.Message
+	}
+	if err := recordAllocationDelivery(ctx, o.pool, plan.id, item.channelID, step.id, errors.New(message), 0); err != nil {
+		return err
 	}
 	if pushErr != nil {
 		var deferred *DeferredError
@@ -1193,12 +1208,6 @@ func (o *AllocationOrchestrator) processAllocationStep(ctx context.Context, veri
 	}
 	if attempt >= o.maxAttempts() {
 		return o.blockAllocationPlan(ctx, plan.id, "RETRY_LIMIT_REACHED", "The listing could not be verified after repeated inventory writes")
-	}
-	message := "channel accepted no verifiable change"
-	if pushErr != nil {
-		message = pushErr.Error()
-	} else if pushResult.Message != "" {
-		message = pushResult.Message
 	}
 	return o.deferAllocationStep(ctx, step, "CHANNEL_WRITE_UNVERIFIED", message, retryDelay(attempt))
 }
@@ -1527,6 +1536,9 @@ func (o *AllocationOrchestrator) persistAllocationVerification(ctx context.Conte
 		}
 	}
 	if step.id != "" {
+		if err := recordAllocationDelivery(ctx, tx, plan.id, item.channelID, step.id, nil, 0); err != nil {
+			return err
+		}
 		body := snapshotEvidence(after)
 		_, err = tx.Exec(ctx, `UPDATE allocation_execution_steps SET status='verified',observed_quantity=$2,verified_at=clock_timestamp(),
 			lease_token=NULL,lease_until=NULL,last_error=NULL,evidence=$3::jsonb,updated_at=clock_timestamp() WHERE id=$1::uuid`,

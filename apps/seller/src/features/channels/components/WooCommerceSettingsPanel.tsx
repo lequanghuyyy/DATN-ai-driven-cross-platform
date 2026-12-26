@@ -99,7 +99,7 @@ export function WooCommerceSettingsPanel({ channel, canManage, onUpdated }: { ch
     <Card className="grid min-w-0 gap-3 p-5">
       <header className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-body text-caption font-semibold uppercase tracking-[0.13em] text-graphite">Thông báo và khôi phục đơn hàng</p><h3 className="mt-1 font-display text-base font-bold text-on-surface">Webhook và đồng bộ dự phòng</h3></div><StatusBadge tone={health?.active ? 'success' : health?.status === 'partial' ? 'warning' : ['unavailable', 'error'].includes(health?.status ?? '') ? 'danger' : 'neutral'}>{webhookLabel(health?.status)}</StatusBadge></header>
       {health ? <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        <Fact label="Chủ đề webhook đang hoạt động" value={health.active_topics.join(', ') || 'Chưa có'} />
+        <Fact label="Chủ đề webhook đang hoạt động" value={(health.active_topics ?? []).join(', ') || 'Chưa có'} />
         <Fact label="Địa chỉ nhận webhook" value={health.callback_configured ? 'Đã cấu hình ở máy chủ' : 'Chưa cấu hình'} />
         <Fact label="Nhận thông báo thành công gần nhất" value={formatTime(health.last_successful_at)} />
         <Fact label="Thông báo lỗi / bị chặn" value={`${health.failed_receipts} cần thử lại · ${health.dead_receipts} bị chặn`} />
