@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
 )
 
 // PendingOrderGuard is deliberately limited to an order identity. Raw receipts can
@@ -45,15 +47,55 @@ func (r *Repository) LockInventoryWrite(ctx context.Context, channelID, listingI
 }
 
 func (r *Repository) PendingInventoryGuard(ctx context.Context, tx pgx.Tx, channelID, variantID string) (PendingOrderGuard, error) {
+	return r.pendingInventoryGuard(ctx, tx, channelID, variantID, nil)
+}
+
+type orderLookup func(context.Context, string) (ShopifyOrderRecord, error)
+
+// A retry temporarily clears line_scope. Older completed retries can still have
+// NULL scope. Re-read only a confirmed cancellation of the exact same revision.
+// The reconstructed lines go through the normal mapping and quantity checks.
+func verifiedCancellationScope(ctx context.Context, read orderLookup, id string, updated, cancelled *time.Time) []byte {
+	if read == nil || updated == nil || cancelled == nil || !shopifyOrderGIDPattern.MatchString(id) {
+		return nil
+	}
+	order, err := read(ctx, id)
+	if err != nil || order.ID != id || order.CancelledAt == nil ||
+		!order.CancelledAt.Equal(*cancelled) || !order.UpdatedAt.Equal(*updated) {
+		return nil
+	}
+	return pollOrderScope(order)
+}
+
+func (r *Repository) pendingInventoryGuard(ctx context.Context, tx pgx.Tx, channelID, variantID string, read orderLookup) (PendingOrderGuard, error) {
 	rows, err := tx.Query(ctx, `
-		SELECT 'inbound',external_order_id,payload::text::bytea,false FROM inbound_order_events
-		WHERE channel_id=$1::uuid AND status IN ('received','quarantined')
+		SELECT 'inbound',external_order_id,payload::text::bytea,false,NULL::timestamptz,NULL::timestamptz FROM inbound_order_events e
+		WHERE channel_id=$1::uuid AND status IN ('received','quarantined') `+orders.ExcludeSettledStockFailure+`
+		-- Legacy contact-only polling updates carried no lines. A later,
+		-- fully imported cancellation of that same order is terminal. Keep
+		-- the quarantine record and block on any missing or newer evidence.
+		AND NOT EXISTS (
+			SELECT 1 FROM shopify_order_poll_receipts p JOIN orders o ON o.id=p.core_order_id
+			WHERE e.status='quarantined' AND e.event_type='updated' AND e.reason_code='LINES_UNVERIFIED'
+			  AND e.payload->>'source'='polling' AND e.external_event_id ~ '^shopify_poll_[a-f0-9]{48}$'
+			  AND NOT (e.payload ? 'lines') AND COALESCE(e.payload->>'lifecycle_target','')=''
+			  AND p.channel_id=e.channel_id AND p.external_order_id=e.external_order_id
+			  AND p.ingestion_status='imported' AND p.cancelled_at IS NOT NULL AND p.line_scope IS NOT NULL
+			  AND p.last_modified_at>=e.event_timestamp AND o.channel_id=p.channel_id
+			  AND o.external_id=p.external_order_id AND o.status='cancelled'
+		)
 		UNION ALL
-		SELECT 'webhook',COALESCE(external_order_id,''),payload,false FROM shopify_webhook_receipts
+		SELECT 'webhook',COALESCE(external_order_id,''),payload,false,NULL,NULL FROM shopify_webhook_receipts w
 		WHERE channel_id=$1::uuid AND topic IN ('orders/create','orders/cancelled','orders/updated') AND state<>'processed'
+		AND NOT EXISTS (
+			SELECT 1 FROM inbound_order_events e WHERE w.topic='orders/cancelled' AND w.state='quarantined'
+			  AND e.channel_id=w.channel_id AND e.shop_id=w.shop_id AND e.external_order_id=w.external_order_id
+			  AND e.external_event_id=w.event_id AND `+orders.SettledShopifyCancellation+`
+		)
 		UNION ALL
 		SELECT 'poll',external_order_id,COALESCE(line_scope::text::bytea,''::bytea),
-		       ingestion_status='dead' AND COALESCE(safe_error_code,'')='REMOTE_ORDER_INVALID' AND cancelled_at IS NULL
+		       ingestion_status='dead' AND COALESCE(safe_error_code,'')='REMOTE_ORDER_INVALID' AND cancelled_at IS NULL,
+		       last_modified_at,CASE WHEN ingestion_status='dead' AND line_scope IS NULL THEN cancelled_at END
 		FROM shopify_order_poll_receipts
 		WHERE channel_id=$1::uuid AND ingestion_status<>'imported'`, channelID)
 	if err != nil {
@@ -61,14 +103,15 @@ func (r *Repository) PendingInventoryGuard(ctx context.Context, tx pgx.Tx, chann
 	}
 	defer rows.Close()
 	type receipt struct {
-		kind, orderID  string
-		raw            []byte
-		checkAccounted bool
+		kind, orderID      string
+		raw                []byte
+		checkAccounted     bool
+		updated, cancelled *time.Time
 	}
 	var receipts []receipt
 	for rows.Next() {
 		var item receipt
-		if err := rows.Scan(&item.kind, &item.orderID, &item.raw, &item.checkAccounted); err != nil {
+		if err := rows.Scan(&item.kind, &item.orderID, &item.raw, &item.checkAccounted, &item.updated, &item.cancelled); err != nil {
 			return PendingOrderGuard{}, err
 		}
 		receipts = append(receipts, item)
@@ -76,8 +119,13 @@ func (r *Repository) PendingInventoryGuard(ctx context.Context, tx pgx.Tx, chann
 	if err := rows.Err(); err != nil {
 		return PendingOrderGuard{}, err
 	}
+	lookups := 0
 	for _, item := range receipts {
 		ref := safeOrderReference(item.orderID)
+		if item.kind == "poll" && len(item.raw) == 0 && item.cancelled != nil && lookups < 4 {
+			lookups++
+			item.raw = verifiedCancellationScope(ctx, read, item.orderID, item.updated, item.cancelled)
+		}
 		lines, complete := pendingReceiptLines(item.kind, item.raw)
 		if !complete {
 			return PendingOrderGuard{Blocked: true, Unknown: true, Reference: ref}, nil

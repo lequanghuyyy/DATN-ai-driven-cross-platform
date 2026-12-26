@@ -187,6 +187,12 @@ func (s *LLMService) SuggestContent(ctx context.Context, request ContentRequest,
 	if err == nil {
 		var suggestion ContentSuggestion
 		if suggestion, err = ParseContentSuggestion(text); err == nil {
+			// The model may copy the category into an empty brand field.
+			// Only the seller can supply a brand or change an existing category.
+			suggestion.Brand = cleanLine(request.Brand, 100)
+			if category := cleanLine(request.Category, 100); category != "" {
+				suggestion.Category = category
+			}
 			s.audit(ctx, "content", userID, cfg, started, chars, nil)
 			return suggestion, nil
 		}

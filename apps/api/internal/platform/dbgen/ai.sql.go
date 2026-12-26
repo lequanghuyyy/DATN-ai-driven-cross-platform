@@ -1730,7 +1730,7 @@ func (q *Queries) ScenarioShopAccess(ctx context.Context, actor pgtype.UUID) (bo
 }
 
 const scenarioStocks = `-- name: ScenarioStocks :many
-SELECT v.id::text AS variant_id, v.sku, p.name AS product_name, v.color, v.size,
+SELECT v.id::text AS variant_id, p.id::text AS product_id, v.sku, p.name AS product_name, v.color, v.size,
        st.available_online::bigint AS budget, st.stock_mode::text AS stock_mode,
        COALESCE(a.held_online,0)::bigint AS held_online,
        CASE WHEN pa.mode='dedicated' THEN pa.remaining_quota ELSE 0 END::bigint AS pos_remaining,
@@ -1762,6 +1762,7 @@ ORDER BY p.name,v.sku
 
 type ScenarioStocksRow struct {
 	VariantID     string `json:"variant_id"`
+	ProductID     string `json:"product_id"`
 	SKU           string `json:"sku"`
 	ProductName   string `json:"product_name"`
 	Color         string `json:"color"`
@@ -1790,6 +1791,7 @@ func (q *Queries) ScenarioStocks(ctx context.Context, variantID pgtype.UUID) ([]
 		var i ScenarioStocksRow
 		if err := rows.Scan(
 			&i.VariantID,
+			&i.ProductID,
 			&i.SKU,
 			&i.ProductName,
 			&i.Color,
@@ -1826,6 +1828,139 @@ type SetSKUForecastProvisionalParams struct {
 func (q *Queries) SetSKUForecastProvisional(ctx context.Context, arg SetSKUForecastProvisionalParams) error {
 	_, err := q.db.Exec(ctx, setSKUForecastProvisional, arg.Units, arg.ID)
 	return err
+}
+
+const stockModeCatalog = `-- name: StockModeCatalog :many
+SELECT v.id::text AS variant_id, p.id::text AS product_id, v.sku, p.name AS product_name,
+       COALESCE(p.master_sku,'')::text AS master_sku, v.color, v.size, p.status,
+       v.is_active, COALESCE(st.stock_mode,'split')::text AS stock_mode,
+       COALESCE(st.available_online,0)::bigint AS online,
+       COALESCE(CASE WHEN pos.transition_state='pending' THEN pos.desired_quota ELSE pos.remaining_quota END,0)::bigint AS pos_reserved,
+       COALESCE(pos.transition_state='pending',false)::boolean AS pos_pending,
+       COALESCE(pos.mode='dedicated',false)::boolean AS pos_dedicated,
+       -- The shop counter is one more seller of this stock (see AIOperationalListings).
+       (COALESCE(pos.mode='dedicated',false) OR EXISTS (
+         SELECT 1 FROM order_items oi JOIN orders o ON o.id=oi.order_id
+         WHERE oi.variant_id=v.id AND o.channel_code='pos' AND o.status<>'cancelled'
+           AND o.placed_at>=$1::timestamptz-interval '28 days' AND o.placed_at<$1::timestamptz
+       ))::boolean AS with_counter,
+       COALESCE((SELECT jsonb_agg(jsonb_build_object('listing_id', l.id, 'channel', c.code,
+                       'quota_now', COALESCE(l.target_quantity,-1)) ORDER BY l.id)
+                 FROM channel_listings l JOIN channels c ON c.id=l.channel_id
+                 WHERE l.variant_id=v.id AND l.listed AND l.allocation_state='participating'
+                   AND (NOT $2::boolean OR c.environment<>'simulated')),
+                '[]'::jsonb)::jsonb AS channels
+FROM products p JOIN product_variants v ON v.product_id=p.id
+LEFT JOIN variant_publication_stock st ON st.variant_id=v.id
+LEFT JOIN variant_pos_allocations pos ON pos.variant_id=v.id
+WHERE NOT $2::boolean OR (SELECT count(*) FROM shops)=1
+ORDER BY p.name,p.id,v.sku,v.id
+LIMIT $4::int OFFSET $3::int
+`
+
+type StockModeCatalogParams struct {
+	Cutoff      pgtype.Timestamptz `json:"cutoff"`
+	Operational bool               `json:"operational"`
+	RowOffset   int32              `json:"row_offset"`
+	RowLimit    int32              `json:"row_limit"`
+}
+
+type StockModeCatalogRow struct {
+	VariantID    string `json:"variant_id"`
+	ProductID    string `json:"product_id"`
+	SKU          string `json:"sku"`
+	ProductName  string `json:"product_name"`
+	MasterSKU    string `json:"master_sku"`
+	Color        string `json:"color"`
+	Size         string `json:"size"`
+	Status       string `json:"status"`
+	IsActive     bool   `json:"is_active"`
+	StockMode    string `json:"stock_mode"`
+	Online       int64  `json:"online"`
+	PosReserved  int64  `json:"pos_reserved"`
+	PosPending   bool   `json:"pos_pending"`
+	PosDedicated bool   `json:"pos_dedicated"`
+	WithCounter  bool   `json:"with_counter"`
+	Channels     []byte `json:"channels"`
+}
+
+// Page the seller catalogue independently of forecast eligibility. Drafts and
+// unlisted variants are display-only, never additional forecast candidates.
+func (q *Queries) StockModeCatalog(ctx context.Context, arg StockModeCatalogParams) ([]StockModeCatalogRow, error) {
+	rows, err := q.db.Query(ctx, stockModeCatalog,
+		arg.Cutoff,
+		arg.Operational,
+		arg.RowOffset,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []StockModeCatalogRow{}
+	for rows.Next() {
+		var i StockModeCatalogRow
+		if err := rows.Scan(
+			&i.VariantID,
+			&i.ProductID,
+			&i.SKU,
+			&i.ProductName,
+			&i.MasterSKU,
+			&i.Color,
+			&i.Size,
+			&i.Status,
+			&i.IsActive,
+			&i.StockMode,
+			&i.Online,
+			&i.PosReserved,
+			&i.PosPending,
+			&i.PosDedicated,
+			&i.WithCounter,
+			&i.Channels,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const stockModeProductsWithoutVariants = `-- name: StockModeProductsWithoutVariants :many
+SELECT p.id::text AS product_id, p.name AS product_name, COALESCE(p.master_sku,'')::text AS master_sku
+FROM products p
+WHERE NOT EXISTS (SELECT FROM product_variants v WHERE v.product_id=p.id)
+  AND (NOT $1::boolean OR (SELECT count(*) FROM shops)=1)
+ORDER BY p.name,p.id
+`
+
+type StockModeProductsWithoutVariantsRow struct {
+	ProductID   string `json:"product_id"`
+	ProductName string `json:"product_name"`
+	MasterSKU   string `json:"master_sku"`
+}
+
+// Keep parent products searchable without inventing a SKU or an approval.
+func (q *Queries) StockModeProductsWithoutVariants(ctx context.Context, operational bool) ([]StockModeProductsWithoutVariantsRow, error) {
+	rows, err := q.db.Query(ctx, stockModeProductsWithoutVariants, operational)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []StockModeProductsWithoutVariantsRow{}
+	for rows.Next() {
+		var i StockModeProductsWithoutVariantsRow
+		if err := rows.Scan(&i.ProductID, &i.ProductName, &i.MasterSKU); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const syncHealthAttempts = `-- name: SyncHealthAttempts :many

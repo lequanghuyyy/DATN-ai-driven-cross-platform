@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/posquota"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/products"
 
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
@@ -74,6 +75,11 @@ func testInitialWorkflow(t *testing.T, retry bool, online int64) {
 		projection, err := svc.previewVariantAllocation(ctx, v, selections, codes, ready)
 		if err != nil || !projection.CanExecute || projection.AvailableOnline != v.onHand-8 || len(projection.Items) != 2 {
 			t.Fatalf("preview %+v %v", projection, err)
+		}
+		for _, item := range projection.Items {
+			if item.Issues == nil {
+				t.Fatalf("preview listing %s would send null instead of an empty issues array", item.ListingID)
+			}
 		}
 		return projection
 	}
@@ -182,4 +188,98 @@ func testInitialWorkflow(t *testing.T, retry bool, online int64) {
 	}
 	publish(second)
 	verify()
+}
+
+func TestPublicationSettingsScopeAndPOS(t *testing.T) {
+	d := testdb.New(t)
+	ctx := t.Context()
+	id := func(q string, args ...any) string {
+		t.Helper()
+		var id string
+		if err := d.Pool.QueryRow(ctx, q, args...).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	actor := id(`INSERT INTO users(email,password_hash,role) VALUES('settings@example.invalid',repeat('x',60),'ADMIN') RETURNING id::text`)
+	ctx = auth.WithPrincipal(ctx, auth.Principal{User: auth.User{ID: actor, Role: auth.RoleAdmin}})
+	shop := id(`INSERT INTO shops(name,currency) VALUES('Test','VND') RETURNING id::text`)
+	ch := id(`INSERT INTO channels(shop_id,code,name,type,environment,status) VALUES($1,'shopify','Test','marketplace','simulated','connected') RETURNING id::text`, shop)
+	product := id(`INSERT INTO products(name,description,status,currency) VALUES('Test','T','active','VND') RETURNING id::text`)
+	for _, sku := range []string{"HM-SET-A", "HM-SET-B"} {
+		v := id(`INSERT INTO product_variants(product_id,sku,color,size,price_minor) VALUES($1,$2::text,$2::text,'M',100) RETURNING id::text`, product, sku)
+		id(`INSERT INTO inventory_balances(variant_id,on_hand,reserved,safety_buffer,version) VALUES($1,12,1,1,1) RETURNING variant_id::text`, v)
+	}
+	repo := products.NewRepository(d.Pool)
+	detail, err := repo.Get(ctx, product)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := detail.Variants[0], detail.Variants[1]
+	if !a.CanReserveBeforePublish || !b.CanReserveBeforePublish {
+		t.Fatal("expected first-publication reservations")
+	}
+	s := &Service{pool: d.Pool}
+	var input PublicationSettings
+	if err = json.Unmarshal([]byte(`{"reservations":[{"quantity":3}]}`), &input); err != nil {
+		t.Fatal(err)
+	}
+	input.ExpectedProductVersion = detail.ProductVersion
+	input.ChannelIDs = []string{ch}
+	input.VariantIDs = []string{b.ID}
+	input.Reservations[0].VariantID = b.ID
+	input.Reservations[0].Revision = b.POSRevision
+	if err = s.SaveSettings(ctx, product, input); err != nil {
+		t.Fatal(err)
+	}
+	detail, err = repo.Get(ctx, product)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(detail.Variants[0].ExcludedChannels) != 1 || detail.Variants[0].ExcludedChannels[0] != ch || detail.Variants[0].AvailableOnline != 10 || detail.Variants[1].AvailableOnline != 7 || detail.Variants[1].POSRemaining != 3 {
+		t.Fatal(detail.Variants)
+	}
+	input.VariantIDs = []string{a.ID, b.ID}
+	if err = s.SaveSettings(ctx, product, input); err != ErrConflict {
+		t.Fatal("stale POS revision", err)
+	}
+	if got := id(`SELECT sku FROM product_variants WHERE product_id=$1 AND publication_selected($2,product_id,id)`, product, ch); got != b.SKU {
+		t.Fatal("selection rollback", got)
+	}
+	input.Reservations[0].Revision = detail.Variants[1].POSRevision
+	*input.Reservations[0].Quantity = 11
+	if err = s.SaveSettings(ctx, product, input); err != ErrConflict {
+		t.Fatal("reserve exceeds ATS", err)
+	}
+
+	// A legacy simulated H&M mapping is ignored only while the variant has
+	// never been sold on an external channel. A real listing must block this path.
+	demo := id(`INSERT INTO channels(shop_id,code,name,type,environment,status) VALUES($1,'hm-demo-a','Old demo','marketplace','simulated','connected') RETURNING id::text`, shop)
+	addListing := func(channel string) {
+		t.Helper()
+		id(`INSERT INTO channel_listings(channel_id,variant_id,external_sku,external_product_id,external_variant_id,
+			external_verified_at,quantity_basis,listed,allocation_state)
+			VALUES ($1,$2,$3,'p1','v1',clock_timestamp(),'ats',true,'participating') RETURNING id::text`, channel, a.ID, a.SKU)
+	}
+	addListing(demo)
+	input.ChannelIDs = nil
+	input.VariantIDs = []string{a.ID}
+	input.Reservations[0].VariantID = a.ID
+	input.Reservations[0].Revision = a.POSRevision
+	*input.Reservations[0].Quantity = 2
+	if err = s.SaveSettings(ctx, product, input); err != nil {
+		t.Fatal("legacy simulator", err)
+	}
+	if _, err = posquota.NewRepository(d.Pool).CheckSale(ctx, a.ID, 1); err != nil {
+		t.Fatal("reserved sale", err)
+	}
+	addListing(ch)
+	detail, err = repo.Get(ctx, product)
+	if err != nil || detail.Variants[0].CanReserveBeforePublish {
+		t.Fatal("external listing still reservable", err)
+	}
+	input.Reservations[0].Revision = detail.Variants[0].POSRevision
+	if err = s.SaveSettings(ctx, product, input); err != ErrConflict {
+		t.Fatal("must use verified plan", err)
+	}
 }

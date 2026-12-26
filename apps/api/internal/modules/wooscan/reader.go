@@ -172,9 +172,6 @@ func (r *Reader) verify(ctx context.Context, s onboarding.ReadScope) (facts, err
 	if e != nil || f.Location == nil {
 		return f, failure("TIMEZONE_UNVERIFIED")
 	}
-	if s.CatalogOnly {
-		return f, nil
-	}
 	args := map[string]json.RawMessage{}
 	for _, ep := range site.Routes["/wc/v3/orders"].Endpoints {
 		for _, method := range ep.Methods {
@@ -183,9 +180,13 @@ func (r *Reader) verify(ctx context.Context, s onboarding.ReadScope) (facts, err
 			}
 		}
 	}
-	for _, key := range []string{"after", "before", "dates_are_gmt"} {
-		if _, ok := args[key]; !ok {
-			return f, failure("GMT_FILTER_UNSUPPORTED")
+	// Keep the same source metadata on scans and catalog-only detail reads.
+	// Only order scans require the GMT filters.
+	if !s.CatalogOnly {
+		for _, key := range []string{"after", "before", "dates_are_gmt"} {
+			if _, ok := args[key]; !ok {
+				return f, failure("GMT_FILTER_UNSUPPORTED")
+			}
 		}
 	}
 	_, a := args["modified_after"]

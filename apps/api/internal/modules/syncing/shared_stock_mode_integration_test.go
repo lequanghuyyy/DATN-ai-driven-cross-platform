@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/posquota"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/seed"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/testdb"
 )
@@ -510,5 +511,109 @@ func TestRollingBackSharedModeIsRefusedWhileItIsInUse(t *testing.T) {
 	}
 	if columns != 0 || shared != 0 {
 		t.Fatalf("after the rollback: stock_mode columns = %d, plans with a label the old code does not know = %d", columns, shared)
+	}
+}
+
+func TestPOSReserveSurvivesSaleAndStockModeSwitch(t *testing.T) {
+	f := newSMFixture(t)
+	ctx := t.Context()
+	var actor string
+	if err := f.db.Pool.QueryRow(ctx, `INSERT INTO users(email,password_hash,role) VALUES('pos@example.invalid',repeat('x',60),'ADMIN') RETURNING id::text`).Scan(&actor); err != nil {
+		t.Fatal(err)
+	}
+	mode, qty, revision := posquota.Dedicated, int64(3), int64(1)
+	f.execute(t, f.preview(t, AllocationPreviewRequest{StockMode: StockModeShared, DesiredPOSMode: &mode, DesiredPOSQuota: &qty, POSRevision: &revision, ActorUserID: actor}))
+	if a, b := f.remote(t); a != 4 || b != 4 {
+		t.Fatal("shared", a, b)
+	}
+	tx, err := f.db.Pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	repo := posquota.NewRepository(tx)
+	if _, err = repo.CheckSale(ctx, smVariant, 4); !errors.Is(err, posquota.ErrQuotaExceeded) {
+		t.Fatal(err)
+	}
+	if _, err = repo.CheckSale(ctx, smVariant, 2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, `UPDATE inventory_balances SET on_hand=on_hand-2,version=version+1 WHERE variant_id=$1`, smVariant); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = repo.Consume(ctx, smVariant, 2, actor); err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	split := f.preview(t, AllocationPreviewRequest{StockMode: StockModeSplit, StockModeAdvice: true, Weights: map[string]int64{"shopify": 3, "ebay": 1}})
+	if split.PlannedPOSRemaining != 1 || split.OnlineBudget != 4 {
+		t.Fatal(split)
+	}
+	f.execute(t, split)
+	if a, b := f.remote(t); a != 3 || b != 1 {
+		t.Fatal("split", a, b)
+	}
+	if _, err = posquota.NewRepository(f.db.Pool).CheckSale(ctx, smVariant, 2); !errors.Is(err, posquota.ErrQuotaExceeded) {
+		t.Fatal(err)
+	}
+}
+
+func TestThreeChannelScenarioPlan(t *testing.T) {
+	f := newSMFixture(t)
+	ctx := t.Context()
+	var actor string
+	if err := f.db.Pool.QueryRow(ctx, `INSERT INTO users(email,password_hash,role) VALUES('plan@example.invalid',repeat('x',60),'ADMIN') RETURNING id::text`).Scan(&actor); err != nil {
+		t.Fatal(err)
+	}
+	// eBay has an excluded mapping, but only the three participating channels
+	// should receive a target. Their shared budget is 7 minus 3 kept for POS.
+	ids := []string{f.listings[smShopify]}
+	for _, code := range []string{"woocommerce", "lazada"} {
+		var channel, listing string
+		if err := f.db.Pool.QueryRow(ctx, `INSERT INTO channels(shop_id,code,name,type,environment,status)
+			VALUES($1,$2::text,$2::text,'marketplace','simulated','connected') RETURNING id::text`, smShop, code).Scan(&channel); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.db.Pool.QueryRow(ctx, `INSERT INTO channel_listings(channel_id,variant_id,external_sku,external_product_id,external_variant_id,
+			external_verified_at,quantity_basis,listed,allocation_state,woocommerce_stock_managed)
+			VALUES($1,$2,$3,'1001',CASE WHEN $4::boolean THEN 'wc:1001:1002' ELSE '1002' END,clock_timestamp(),'ats',true,'excluded',CASE WHEN $4 THEN true END) RETURNING id::text`, channel, smVariant, smSKU, code == "woocommerce").Scan(&listing); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.adapter.base.Report(ctx, channel, smSKU, 0); err != nil {
+			t.Fatal(err)
+		}
+		if code == "lazada" {
+			smExec(t, f.db, `INSERT INTO lazada_connections(channel_id,shop_id,seller_id,country,status) VALUES($1,$2,'12345','vn','connected')`, channel, smShop)
+			smExec(t, f.db, `INSERT INTO lazada_order_poll_checkpoints(channel_id,cursor_at,last_success_at) VALUES($1,now(),now())`, channel)
+		}
+		ids = append(ids, listing)
+	}
+	mode, qty, revision := posquota.Dedicated, int64(3), int64(1)
+	shared, err := f.service.PreviewAllocation(ctx, AllocationPreviewRequest{VariantID: smVariant, ListingIDs: ids, StockMode: StockModeShared, DesiredPOSMode: &mode, DesiredPOSQuota: &qty, POSRevision: &revision, ActorUserID: actor})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.execute(t, shared)
+	f.service.WithAllocationReader(f.adapter)
+	request := AllocationPreviewRequest{VariantID: smVariant, ListingIDs: ids, Interactive: true, StockModeAdvice: true, ActorUserID: actor,
+		ScenarioReview: []byte(`{"mode":"split"}`), StockMode: StockModeSplit, Weights: map[string]int64{"shopify": 2, "woocommerce": 1, "lazada": 1},
+		ReviewedBefore: map[string]int64{ids[0]: 4, ids[1]: 4, ids[2]: 4}, ReviewedAfter: map[string]int64{ids[0]: 2, ids[1]: 1, ids[2]: 1}}
+	split, err := f.service.PreviewAllocation(ctx, request)
+	if err != nil || !split.CanExecute || len(split.Items) != 3 || split.OnlineBudget != 4 || split.PlannedPOSRemaining != 3 {
+		t.Fatalf("three-channel plan: %v, issues=%v items=%+v", err, split.Issues, split.Items)
+	}
+	var count int
+	if err = f.db.Pool.QueryRow(ctx, `SELECT count(*) FROM allocation_plan_items WHERE plan_id=$1 AND listing_id<>$2`, split.ID, f.listings[smEbay]).Scan(&count); err != nil || count != 3 {
+		t.Fatalf("wrong plan items: %d %v", count, err)
+	}
+	request.ListingIDs = ids[:2]
+	delete(request.ReviewedBefore, ids[2])
+	delete(request.ReviewedAfter, ids[2])
+	request.Weights = map[string]int64{"shopify": 1, "woocommerce": 1}
+	request.ReviewedAfter[ids[1]] = 2
+	if _, err = f.service.PreviewAllocation(ctx, request); !errors.Is(err, ErrAllocationPlanConflict) {
+		t.Fatalf("missing participating channel: %v", err)
 	}
 }

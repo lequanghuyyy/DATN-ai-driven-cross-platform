@@ -1,5 +1,7 @@
 # AI-01: tồn chung hay chia riêng cho từng sản phẩm
 
+**Kết quả dùng trong báo cáo và poster.** [So sánh có kiểm soát 224 ngày](rolling224/README.md) giữ cùng quy tắc phân bổ cho Mean7, hồi quy Poisson, hồi quy NB2 và LightGBM. Với k = 5 và r = 3, LightGBM đạt 0,29665 điểm trên 1.000 yêu cầu, giảm 6,25% so với Mean7. Phép thử 56 ngày dưới đây đi sâu vào độ trễ và chuyển hạn mức ở đợt cuối của cùng giai đoạn.
+
 **Kiểm chứng bổ sung ngày 24/12/2026.** Xem [bốn câu trả lời và giới hạn](evaluation/results.md) cùng [kiểm thử và hướng dẫn tái lập](evaluation/replay.md). Bản thử dùng cùng hạn mức khi tính chi phí và lập kế hoạch được bật riêng bằng `AI_STOCK_MODE_FORECAST_QUOTA=1`. Mặc định vẫn giữ cách tính cũ.
 
 Bản tích hợp ngày 21/12/2026 dùng [LightGBM 22 đặc trưng](../forecast/hm_full/final/HANDOFF.md) của nhánh `ai01-hm-lightgbm-walk-forward` tại commit `e10b47a1`. Xem [kết quả cuốn chiếu và phân tích độ nhạy](../forecast/hm_full/README.md) để đối chiếu số liệu.

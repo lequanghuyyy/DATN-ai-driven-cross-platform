@@ -8,6 +8,7 @@ import { StatusBadge } from '../../../components/common/StatusBadge';
 import { ProductChannelNotice } from './ProductChannelUi';
 import { LazadaPublicationPanel } from '../../channels/components/LazadaPublicationPanel';
 import { LazadaProductPreflightPanel, type LazadaSetupSummary } from '../../channels/components/LazadaProductPreflightPanel';
+import { selectedForChannel } from './PublicationSettings';
 import type { ProductApiDetail } from '../product.detail.api';
 
 export function LazadaProductDetailPanel({ product, canWrite }: { product: ProductApiDetail; canWrite: boolean }) {
@@ -46,7 +47,7 @@ export function LazadaProductDetailPanel({ product, canWrite }: { product: Produ
         {channels.map((channel) => <option key={channel.id} value={channel.id}>{channel.name}</option>)}
       </select>
     </label>
-    <LazadaConnectedProductPanel key={selected} product={product} canWrite={canWrite} selectedChannelId={selected} />
+    <LazadaConnectedProductPanel key={selected} product={selectedForChannel(product, selected)} canWrite={canWrite} selectedChannelId={selected} />
   </div>;
 }
 

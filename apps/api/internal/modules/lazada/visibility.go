@@ -28,12 +28,12 @@ func checkVisibility(ctx context.Context, db interface {
  AND core.shopify_sync_version=$4 AND core.is_active AND core.status='active'
  AND onboarding_product_write_allowed(p.channel_id,p.product_id)
  AND p.mapping_state='mapped' AND p.expected_sku_count>0 AND p.expected_sku_count=p.verified_sku_count
- AND p.expected_sku_count=(SELECT count(*) FROM product_variants WHERE product_id=p.product_id)
+ AND p.expected_sku_count=(SELECT count(*) FROM product_variants WHERE product_id=p.product_id AND publication_selected(p.channel_id,p.product_id,id))
  AND (($5='deactivate' AND p.state='live') OR ($5='reactivate' AND p.state='inactive'
  AND p.price_state='verified' AND p.product_version=$4
  AND EXISTS(SELECT 1 FROM lazada_product_publish_jobs j WHERE j.channel_id=p.channel_id AND j.product_id=p.product_id
  AND j.remote_item_id=p.remote_item_id AND j.operation='deactivate' AND j.state='inactive' AND j.verified_at IS NOT NULL)))
- AND NOT EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id=p.product_id AND NOT EXISTS (
+ AND NOT EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id=p.product_id AND publication_selected(p.channel_id,p.product_id,v.id) AND NOT EXISTS (
  SELECT 1 FROM channel_listings l WHERE l.variant_id=v.id AND l.channel_id=p.channel_id AND v.is_active
  AND l.external_product_id=p.remote_item_id AND l.external_verified_at IS NOT NULL AND listing_identity_verified(l.id)
  AND l.external_sku=v.sku AND l.quantity_basis='ats' AND l.listed=($5='deactivate')

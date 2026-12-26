@@ -71,3 +71,21 @@ FROM onboarding_native_draft_jobs WHERE job_id=$1`, job, prod).Scan(&ok)
 		t.Fatalf("missing verified draft or media evidence: %v", err)
 	}
 }
+
+func TestShopifyExportSelectedSKUsAndMedia(t *testing.T) {
+	p := testdb.New(t).Pool
+	ctx := context.Background()
+	shop := testfixtures.ID(t, p, `INSERT INTO shops(name) VALUES('Fixture') RETURNING id::text`)
+	actor := testfixtures.ID(t, p, `INSERT INTO users(email,password_hash,role) VALUES('scope@example.invalid',repeat('x',32),'ADMIN') RETURNING id::text`)
+	ch := testfixtures.ID(t, p, `INSERT INTO channels(shop_id,code,name,type,environment,status) VALUES($1,'shopify','Sandbox','website','sandbox','connected') RETURNING id::text`, shop)
+	prod := testfixtures.ID(t, p, `INSERT INTO products(name,description,status,currency,brand,category) VALUES('Shirt','Fixture','active','VND','Fixture','Apparel') RETURNING id::text`)
+	id := testfixtures.ID(t, p, `INSERT INTO product_variants(product_id,sku,color,size,price_minor) VALUES($1,'SHIRT-BLACK','BLACK','FREE',563000) RETURNING id::text`, prod)
+	testfixtures.SQL(t, p, `INSERT INTO product_variants(product_id,sku,color,size) VALUES($1,'SHIRT-RED','RED','FREE')`, prod)
+	testfixtures.SQL(t, p, `INSERT INTO product_media(product_id,variant_id,position,mime_type,byte_size,sha256,image_data,created_by)
+		SELECT product_id,id,0,'image/jpeg',length(sku),encode(sha256(sku::bytea),'hex'),sku::bytea,$2 FROM product_variants WHERE product_id=$1`, prod, actor)
+	testfixtures.SQL(t, p, `INSERT INTO publication_variant_selections(product_id,channel_id,variant_ids,actor_user_id) VALUES($1,$2,ARRAY[$3::uuid],$4)`, prod, ch, id, actor)
+	got, err := NewRepository(p).productForExport(ctx, ch, prod)
+	if err != nil || len(got.Variants) != 1 || got.Variants[0].ID != id || len(got.Media) != 1 || got.Media[0].VariantID != id {
+		t.Fatalf("export: variants=%v media=%v err=%v", got.Variants, got.Media, err)
+	}
+}

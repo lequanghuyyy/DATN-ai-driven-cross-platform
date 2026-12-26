@@ -33,13 +33,16 @@ func (h *ScenarioHandler) EnableApproval(skus []string, plans syncing.Allocation
 }
 
 func (a *scenarioApproval) allowed(v scenarioVariant) bool {
-	if a == nil || !slices.Contains(a.skus, v.SKU) || v.Virtual || !v.verified || v.Blocked != "" || v.Budget <= 0 || len(v.Channels) != 4 {
+	if a == nil || !slices.Contains(a.skus, v.SKU) || v.Virtual || !v.verified || v.Blocked != "" || v.Budget <= 0 || len(v.Channels) < 2 || len(v.Channels) > SKUMaxListings {
 		return false
 	}
-	for i, env := range []string{"sandbox", "development", "production", "production"} {
-		if v.Channels[i].Code != scenarioCodes[i] || v.Channels[i].Environment != env {
+	environments := map[string]string{"shopify": "sandbox", "woocommerce": "development", "lazada": "production", "tiki": "production"}
+	for _, channel := range v.Channels {
+		expected, ok := environments[channel.Code]
+		if !ok || channel.Environment != expected {
 			return false
 		}
+		delete(environments, channel.Code)
 	}
 	return true
 }

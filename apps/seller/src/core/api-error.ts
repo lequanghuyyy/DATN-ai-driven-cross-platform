@@ -105,6 +105,7 @@ export function presentApiError(error: unknown): ErrorPresentation {
     // to reload after a number collision sends them to a page that will not explain anything.
     DUPLICATE_REFERENCE: { title: 'Số hoá đơn đã tồn tại', detail: 'Số hoá đơn này đã thuộc về đơn khác. In lại với số mới rồi bán tiếp; đơn cũ không bị ảnh hưởng.' },
     INSUFFICIENT_BUFFER: { title: 'Không thể giảm tồn kho', detail: 'Mức giảm sẽ đưa tồn xuống dưới số đang giữ chỗ hoặc dưới ngưỡng an toàn.' },
+    INACTIVE_SKU: { title: 'SKU chưa hoạt động', detail: 'Kiểm tra trạng thái của sản phẩm và SKU trước khi điều chỉnh tồn kho.' },
     STALE_INVENTORY: { title: 'Tồn kho đã thay đổi', detail: 'Một thao tác khác đã cập nhật SKU này. Tải lại số tồn rồi kiểm đếm và xác nhận lại.' },
     PRODUCTS_UNAVAILABLE: { title: 'Danh mục tạm thời không khả dụng', detail: 'Chưa thể đọc danh mục. Hãy thử lại sau.' },
     PRODUCTS_INCONSISTENT: { title: 'Danh mục cần đối soát', detail: 'Dữ liệu danh mục không nhất quán, cần kiểm tra lại.' },

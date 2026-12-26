@@ -269,6 +269,13 @@ func (s *Service) planMappings(ctx context.Context, commit bool) (MappingReport,
 	for _, row := range remote {
 		seen[row.Identity] = struct{}{}
 		_, imported, resolveErr := listingidentity.PreserveImported(ctx, queryer, listingidentity.Request{ShopID: shopID, ChannelID: channelID, ExternalProductID: strconv.FormatInt(row.ProductID, 10), ExternalVariantID: row.Identity, ObservedSKU: row.SKU})
+		// Keep the existing alias intact. Only the read-only preview can
+		// continue past an unverified row without deactivating a listing.
+		if !commit && errors.Is(resolveErr, listingidentity.ErrUnverified) {
+			result.Conflicts++
+			result.Issues = append(result.Issues, *issueFor(row, "mapping_conflict"))
+			continue
+		}
 		if resolveErr != nil {
 			return result, resolveErr
 		}

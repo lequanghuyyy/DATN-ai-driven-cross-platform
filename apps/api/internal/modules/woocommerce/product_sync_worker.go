@@ -287,6 +287,13 @@ func (w *WooProductSyncWorker) process(ctx context.Context, job wooProductJob) e
 		if !complete {
 			return w.finishError(ctx, job, &ClientError{Code: "PUBLISHED_LISTING_MAPPING_INCOMPLETE"}, "conflict")
 		}
+		pending, err := syncing.WithdrawalHasPendingOrders(ctx, w.Pool, job.ChannelID, job.ProductID)
+		if err != nil {
+			return err
+		}
+		if pending {
+			return w.finishError(ctx, job, &ClientError{Code: "INBOUND_ORDERS_PENDING"}, "blocked")
+		}
 		ready, err := syncing.RequestProductAllocationWithdrawal(ctx, w.Pool, job.ChannelID, job.ProductID, job.ID)
 		if err != nil {
 			return err
@@ -414,7 +421,7 @@ func (w *WooProductSyncWorker) loadProduct(ctx context.Context, channelID, produ
 	product.Variants = make([]wooCoreVariant, 0, 4)
 	rows, err := tx.Query(ctx, `SELECT v.id::text,v.sku,v.color,v.size,v.price_minor,COALESCE(cp.override_amount::text,''),COALESCE(cp.currency,'')
 		FROM product_variants v LEFT JOIN channel_variant_prices cp ON cp.channel_id=$2::uuid AND cp.variant_id=v.id
-		WHERE v.product_id=$1::uuid ORDER BY v.sku,v.id`, productID, channelID)
+		WHERE v.product_id=$1::uuid AND publication_selected($2,v.product_id,v.id) ORDER BY v.sku,v.id`, productID, channelID)
 	if err != nil {
 		return wooCoreProduct{}, err
 	}
@@ -457,7 +464,11 @@ func (w *WooProductSyncWorker) loadProduct(ctx context.Context, channelID, produ
 	}
 	rows.Close()
 	product.Media = make([]wooCoreMedia, 0)
-	mediaRows, err := tx.Query(ctx, `SELECT id::text,COALESCE(variant_id::text,''),COALESCE(color_code,''),position,is_primary,mime_type FROM product_media WHERE product_id=$1::uuid ORDER BY position,id`, productID)
+	mediaRows, err := tx.Query(ctx, `SELECT id::text,COALESCE(variant_id::text,''),COALESCE(color_code,''),position,is_primary,mime_type FROM product_media m WHERE m.product_id=$1::uuid
+        AND (m.variant_id IS NULL OR publication_selected($2,m.product_id,m.variant_id))
+        AND (m.color_code IS NULL OR EXISTS(SELECT FROM product_variants v WHERE v.product_id=m.product_id
+            AND v.color=m.color_code AND publication_selected($2,m.product_id,v.id)))
+        ORDER BY position,id`, productID, channelID)
 	if err != nil {
 		return wooCoreProduct{}, err
 	}
@@ -1317,7 +1328,7 @@ func (w *WooProductSyncWorker) allListingsPresent(ctx context.Context, job wooPr
 	err := w.Pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE v.is_active),
 		count(*) FILTER (WHERE v.is_active AND l.listed)
 		FROM product_variants v LEFT JOIN channel_listings l ON l.variant_id=v.id AND l.channel_id=$1::uuid
-		WHERE v.product_id=$2::uuid`, job.ChannelID, product.ID).Scan(&active, &listed)
+		WHERE v.product_id=$2::uuid AND publication_selected($1,v.product_id,v.id)`, job.ChannelID, product.ID).Scan(&active, &listed)
 	if err != nil {
 		return false, err
 	}

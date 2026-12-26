@@ -953,6 +953,7 @@ func (s *Service) transitionTx(ctx context.Context, tx pgx.Tx, q *dbgen.Queries,
 				return Order{}, err
 			}
 			if err := recorder.Record(ctx, outbox.Event{
+				ChannelID: channelIDForOrder(order),
 				VariantID: row.VariantID, SKU: skuMap[row.VariantID],
 				Operation: outbox.OpRestored, Source: outbox.SourceOrders,
 				Before: outbox.Snapshot{OnHand: beforeBal.OnHand, Reserved: beforeBal.Reserved,

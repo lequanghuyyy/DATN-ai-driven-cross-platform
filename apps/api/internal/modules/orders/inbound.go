@@ -15,6 +15,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
@@ -342,22 +343,62 @@ func (s *InboundService) receiveCanonical(ctx context.Context, event CanonicalOr
 			return InboundResult{}, err
 		}
 	}
+	// Keep the event identity and intake preparation across rolled-back attempts.
+	for attempt := 1; ; attempt++ {
+		result, committing, err := s.receiveAttempt(ctx, event)
+		delay := inboundRetryDelay(attempt, committing, err)
+		if delay == 0 {
+			return result, err
+		}
+		select {
+		case <-ctx.Done():
+			return InboundResult{}, ctx.Err()
+		case <-time.After(delay):
+		}
+	}
+}
+
+// PostgreSQL aborts the entire transaction on a serialization failure or
+// deadlock. A lost connection is safe to retry only before sending COMMIT.
+func inboundRetryDelay(attempt int, committing bool, err error) time.Duration {
+	if err == nil || attempt >= 3 || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return 0
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		switch pgErr.Code {
+		case "40P01", "40001":
+			return time.Duration(attempt) * 15 * time.Millisecond
+		case "57P01", "57P02", "57P03": // shutting down, crashed or still recovering
+		default:
+			return 0
+		}
+	} else if !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return 0
+	}
+	if committing {
+		return 0
+	}
+	return time.Duration(attempt) * 250 * time.Millisecond
+}
+
+// The second return value says whether COMMIT was attempted.
+func (s *InboundService) receiveAttempt(ctx context.Context, event CanonicalOrderEvent) (InboundResult, bool, error) {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
-		return InboundResult{}, err
+		return InboundResult{}, false, err
 	}
 	defer tx.Rollback(context.Background())
 	result, err := s.receiveCanonicalTx(ctx, tx, event)
 	if err != nil {
-		return InboundResult{}, err
+		return InboundResult{}, false, err
 	}
 	if err = tx.Commit(ctx); err != nil {
-		return InboundResult{}, err
+		return InboundResult{}, true, err
 	}
-	return result, nil
+	return result, true, nil
 }
 
-// ReceiveTx keeps connector generation/lease fencing and the shared business outbox atomic.
 // The caller owns commit; this uses exactly the same canonical validation and lifecycle.
 func (s *InboundService) ReceiveTx(ctx context.Context, tx pgx.Tx, adapter ChannelAdapter, raw []byte) (InboundResult, error) {
 	if s == nil || s.pool == nil || tx == nil || adapter == nil || len(raw) == 0 || len(raw) > maxInboundPayload {
@@ -501,6 +542,15 @@ func (s *InboundService) applyInboundTx(ctx context.Context, tx pgx.Tx, q *dbgen
 			return InboundResult{}, e
 		} else if !ok {
 			return s.updateInbound(ctx, q, eventRowID, InboundQuarantined, reasonMappingMissing, "approved external identity changed or is not active", nil, nil)
+		}
+		if channel.Code == "woocommerce" && event.Source == "polling" && event.ExternalStatus == "cancelled" {
+			closed, err := closeRefusedWooSale(ctx, tx, eventRowID)
+			if err != nil {
+				return InboundResult{}, err
+			}
+			if closed {
+				return s.updateInbound(ctx, q, eventRowID, InboundProcessed, "", "cancelled before any Core reservation", nil, nil)
+			}
 		}
 		return s.processInboundCancellation(ctx, tx, q, event, eventRowID)
 	}
@@ -1144,6 +1194,34 @@ func nullableTime(value *time.Time) any {
 	return value.UTC()
 }
 
+// closeRefusedWooSale pairs a verified polling cancellation with the prior
+// out-of-stock refusal under the same external-order lock. Nothing was ever
+// reserved. Retain the original reason and payload for oversell reporting.
+func closeRefusedWooSale(ctx context.Context, tx pgx.Tx, cancelID string) (bool, error) {
+	tag, err := tx.Exec(ctx, `UPDATE inbound_order_events sale
+		SET status='processed',processed_at=clock_timestamp()
+		FROM inbound_order_events c JOIN woocommerce_order_poll_receipts p
+		  ON p.channel_id=c.channel_id AND p.external_order_id=c.external_order_id
+		WHERE c.id=$1::uuid AND c.event_type='cancelled' AND c.external_status='cancelled'
+		  AND c.internal_order_id IS NULL AND c.payload->>'source'='polling'
+		  AND c.external_event_id ~ '^woo_[a-f0-9]{48}$'
+		  AND p.ingestion_status='processing' AND p.external_status='cancelled'
+		  AND p.last_modified_at=c.event_timestamp AND p.currency=c.currency AND p.core_order_id IS NULL
+		  AND sale.shop_id=c.shop_id AND sale.channel_id=c.channel_id AND sale.external_order_id=c.external_order_id
+		  AND sale.internal_order_id IS NULL AND sale.event_type='created' AND sale.status='quarantined'
+		  AND sale.reason_code='insufficient_stock' AND sale.payload->>'source'='polling'
+		  AND sale.external_event_id ~ '^woo_[a-f0-9]{48}$'
+		  AND sale.event_timestamp<c.event_timestamp AND sale.currency=c.currency
+		  AND sale.payload->>'external_created_at'=c.payload->>'external_created_at'
+		  AND sale.payload->>'marketplace_total'=c.payload->>'marketplace_total'
+		  AND jsonb_typeof(c.payload->'lines')='array' AND c.payload->'lines'<>'[]'::jsonb
+		  AND sale.payload->'lines'=c.payload->'lines'
+		  AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.channel_id=c.channel_id AND o.external_id=c.external_order_id)
+		  AND NOT EXISTS (SELECT 1 FROM inbound_order_events other WHERE other.channel_id=c.channel_id
+		    AND other.external_order_id=c.external_order_id AND other.id NOT IN (sale.id,c.id))`, cancelID)
+	return tag.RowsAffected() == 1, err
+}
+
 func (s *InboundService) processInboundCancellation(ctx context.Context, tx pgx.Tx, q *dbgen.Queries, event CanonicalOrderEvent, eventRowID string) (InboundResult, error) {
 	row, err := q.GetInboundOrder(ctx, dbgen.GetInboundOrderParams{ShopID: event.ShopID, ChannelID: event.ChannelID, ExternalOrderID: event.ExternalOrderID})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -1396,6 +1474,7 @@ func (h InboundHandler) ReceiveSimulator(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if err != nil {
+		logInboundFailure(ctx, err)
 		http.Error(w, "inbound event unavailable", http.StatusServiceUnavailable)
 		return
 	}
@@ -1430,6 +1509,7 @@ func (h InboundHandler) Reprocess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
+		logInboundFailure(ctx, err)
 		http.Error(w, "inbound event unavailable", http.StatusServiceUnavailable)
 		return
 	}
@@ -1445,4 +1525,16 @@ func (h InboundHandler) timeout() time.Duration {
 		return h.Timeout
 	}
 	return 3 * time.Second
+}
+
+func logInboundFailure(ctx context.Context, err error) {
+	// Log the failure class without channel payloads, query details or customer data.
+	var pgErr *pgconn.PgError
+	class := fmt.Sprintf("%T", err)
+	if errors.As(err, &pgErr) {
+		class = pgErr.Code
+	} else if errors.Is(err, context.DeadlineExceeded) {
+		class = "deadline_exceeded"
+	}
+	slog.WarnContext(ctx, "inbound event unavailable", "cause", class)
 }

@@ -10,6 +10,12 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
 )
 
+// Do not let a pending order leave sellable stock on an empty warehouse.
+// Never authorize a transfer, a manual plan or a delisting with this exception.
+func automaticStockout(automatic bool, onHand, onlineBudget, target int64) bool {
+	return automatic && onHand == 0 && onlineBudget == 0 && target == 0
+}
+
 type allocationPublicationExec interface {
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
 }
@@ -28,7 +34,7 @@ func updateAllocationPublicationState(ctx context.Context, exec allocationPublic
 			WHERE i.plan_id=$1::uuid
 		)
 		UPDATE ` + table + ` pub SET inventory_sync_state=CASE WHEN $2='verified' AND EXISTS (
-			SELECT 1 FROM product_variants v WHERE v.product_id=touched.product_id AND v.is_active AND NOT EXISTS (
+			SELECT 1 FROM product_variants v WHERE v.product_id=touched.product_id AND publication_selected(touched.channel_id,v.product_id,v.id) AND v.is_active AND NOT EXISTS (
 				SELECT 1 FROM channel_listings l WHERE l.channel_id=touched.channel_id AND l.variant_id=v.id AND l.listed)
 			) OR $2='verified' AND EXISTS (
 			SELECT 1 FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id
@@ -59,7 +65,7 @@ func refreshProductInventorySyncState(ctx context.Context, exec allocationPublic
 	}
 	query := `WITH product AS (SELECT product_id FROM product_variants WHERE id=$2::uuid)
 		UPDATE ` + table + ` pub SET inventory_sync_state=CASE WHEN EXISTS (
-			SELECT 1 FROM product_variants v WHERE v.product_id=(SELECT product_id FROM product) AND v.is_active
+			SELECT 1 FROM product_variants v WHERE v.product_id=(SELECT product_id FROM product) AND publication_selected($1,v.product_id,v.id) AND v.is_active
 			AND NOT EXISTS (SELECT 1 FROM channel_listings l WHERE l.channel_id=$1::uuid AND l.variant_id=v.id AND l.listed)
 		) OR EXISTS (
 			SELECT 1 FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id
@@ -165,9 +171,9 @@ func ProductAllocationWithdrawalReady(ctx context.Context, pool *pgxpool.Pool, c
 	var safe bool
 	err := pool.QueryRow(ctx, `SELECT NOT EXISTS (
 			SELECT 1 FROM product_variants v JOIN allocation_plans p ON p.variant_id=v.id
-			WHERE v.product_id=$2::uuid AND p.status IN ('applying','paused','blocked'))
+			WHERE v.product_id=$2::uuid AND publication_selected($1,v.product_id,v.id) AND p.status IN ('applying','paused','blocked'))
 		AND NOT EXISTS (
-			SELECT 1 FROM product_variants v WHERE v.product_id=$2::uuid AND v.is_active
+			SELECT 1 FROM product_variants v WHERE v.product_id=$2::uuid AND publication_selected($1,v.product_id,v.id) AND v.is_active
 			AND NOT EXISTS (SELECT 1 FROM channel_listings l WHERE l.channel_id=$1::uuid AND l.variant_id=v.id AND l.listed))
 		AND NOT EXISTS (
 			SELECT 1 FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id
@@ -187,7 +193,7 @@ func ProductAllocationWithdrawalReady(ctx context.Context, pool *pgxpool.Pool, c
 	if !safe {
 		return false, nil
 	}
-	pending, err := (&Reconciler{pool: pool}).hasPendingInboundForProduct(ctx, channelID, productID)
+	pending, err := WithdrawalHasPendingOrders(ctx, pool, channelID, productID)
 	if err != nil {
 		return false, err
 	}

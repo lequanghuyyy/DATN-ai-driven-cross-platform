@@ -266,6 +266,15 @@ type AuthSession struct {
 	RevokedAt  pgtype.Timestamptz `json:"revoked_at"`
 }
 
+type BaseVariantPublicationStock struct {
+	VariantID       pgtype.UUID `json:"variant_id"`
+	CoreVersion     int64       `json:"core_version"`
+	PosRevision     int64       `json:"pos_revision"`
+	DefaultShared   bool        `json:"default_shared"`
+	StockMode       string      `json:"stock_mode"`
+	AvailableOnline int64       `json:"available_online"`
+}
+
 type Channel struct {
 	ID          pgtype.UUID        `json:"id"`
 	ShopID      pgtype.UUID        `json:"shop_id"`
@@ -1465,6 +1474,26 @@ type OnboardingMatchBatch struct {
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 }
 
+type OnboardingNativeDraftJob struct {
+	JobID          pgtype.UUID        `json:"job_id"`
+	ChannelID      pgtype.UUID        `json:"channel_id"`
+	ProductID      pgtype.UUID        `json:"product_id"`
+	ProductVersion int64              `json:"product_version"`
+	Generation     int64              `json:"generation"`
+	AccountKey     string             `json:"account_key"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	VerifiedAt     pgtype.Timestamptz `json:"verified_at"`
+}
+
+type OnboardingNativeListing struct {
+	ListingID         pgtype.UUID `json:"listing_id"`
+	JobID             pgtype.UUID `json:"job_id"`
+	VariantID         pgtype.UUID `json:"variant_id"`
+	ExternalSKU       string      `json:"external_sku"`
+	ExternalProductID string      `json:"external_product_id"`
+	ExternalVariantID string      `json:"external_variant_id"`
+}
+
 type OnboardingOrderCapture struct {
 	ID                   pgtype.UUID        `json:"id"`
 	SessionID            pgtype.UUID        `json:"session_id"`
@@ -2166,6 +2195,14 @@ type ProductVariantCreateAudit struct {
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
+type PublicationVariantSelection struct {
+	ProductID   pgtype.UUID        `json:"product_id"`
+	ChannelID   pgtype.UUID        `json:"channel_id"`
+	VariantIds  []pgtype.UUID      `json:"variant_ids"`
+	ActorUserID pgtype.UUID        `json:"actor_user_id"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
 type Receipt struct {
 	ID                  pgtype.UUID        `json:"id"`
 	ReceiptNumber       string             `json:"receipt_number"`
@@ -2601,6 +2638,7 @@ type ShopifyProductSyncJob struct {
 	FinishedAt      pgtype.Timestamptz `json:"finished_at"`
 	VerifiedAt      pgtype.Timestamptz `json:"verified_at"`
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	FirstDraft      bool               `json:"first_draft"`
 }
 
 type ShopifySandboxSKUEvidence struct {
@@ -3044,7 +3082,7 @@ type VariantPublicationStock struct {
 	VariantID       pgtype.UUID `json:"variant_id"`
 	CoreVersion     int64       `json:"core_version"`
 	PosRevision     int64       `json:"pos_revision"`
-	DefaultShared   bool        `json:"default_shared"`
+	DefaultShared   pgtype.Bool `json:"default_shared"`
 	StockMode       string      `json:"stock_mode"`
 	AvailableOnline int64       `json:"available_online"`
 }
@@ -3061,6 +3099,13 @@ type VariantUpdateAudit struct {
 	ToSize    string             `json:"to_size"`
 	Reason    string             `json:"reason"`
 	ChangedAt pgtype.Timestamptz `json:"changed_at"`
+}
+
+type VerifiedStockPublication struct {
+	VariantID      pgtype.UUID        `json:"variant_id"`
+	FirstChannelID pgtype.UUID        `json:"first_channel_id"`
+	CoreVersion    int64              `json:"core_version"`
+	PublishedAt    pgtype.Timestamptz `json:"published_at"`
 }
 
 type WoocommerceConnection struct {

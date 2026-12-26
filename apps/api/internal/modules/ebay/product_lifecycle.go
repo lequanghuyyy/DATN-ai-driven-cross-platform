@@ -138,14 +138,14 @@ func (s *EbayProductLifecycle) State(ctx context.Context, channelID, productID s
 		COALESCE((SELECT array_agg(DISTINCT l.allocation_state::text ORDER BY l.allocation_state::text)
 			FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id
 			WHERE l.channel_id=c.id AND v.product_id=p.id AND l.listed),ARRAY[]::text[]),
-		(EXISTS(SELECT 1 FROM product_variants v WHERE v.product_id=p.id AND v.is_active) AND NOT EXISTS(
-			SELECT 1 FROM product_variants v WHERE v.product_id=p.id AND v.is_active AND NOT EXISTS(
+		(EXISTS(SELECT 1 FROM product_variants v WHERE v.product_id=p.id AND v.is_active AND publication_selected(c.id,v.product_id,v.id)) AND NOT EXISTS(
+			SELECT 1 FROM product_variants v WHERE v.product_id=p.id AND v.is_active AND publication_selected(c.id,v.product_id,v.id) AND NOT EXISTS(
 				SELECT 1 FROM channel_listings l WHERE l.channel_id=c.id AND l.variant_id=v.id
 				AND l.external_offer_id IS NOT NULL AND l.external_marketplace_id IS NOT NULL AND l.merchant_location_key IS NOT NULL))),
 		(COALESCE(pub.publication_state='published' AND pub.inventory_sync_state='verified',false) AND NOT EXISTS(
 			SELECT 1 FROM product_variants v LEFT JOIN channel_listings l ON l.variant_id=v.id AND l.channel_id=c.id
 			LEFT JOIN inventory_balances b ON b.variant_id=v.id LEFT JOIN variant_allocation_state s ON s.variant_id=v.id
-			WHERE v.product_id=p.id AND v.is_active AND (l.id IS NULL OR NOT l.listed OR l.allocation_state<>'participating'
+			WHERE v.product_id=p.id AND v.is_active AND publication_selected(c.id,v.product_id,v.id) AND (l.id IS NULL OR NOT l.listed OR l.allocation_state<>'participating'
 				OR l.external_offer_id IS NULL OR l.external_marketplace_id IS NULL OR l.merchant_location_key IS NULL
 				OR b.variant_id IS NULL OR s.variant_id IS NULL OR l.target_quantity IS NULL
 				OR l.target_version IS DISTINCT FROM b.version OR l.target_allocation_revision IS DISTINCT FROM s.current_revision
@@ -277,7 +277,7 @@ func (s *EbayProductLifecycle) Queue(ctx context.Context, channelID, productID, 
 		return EbayProductJob{}, ErrProductLifecycleStale
 	}
 	if input.Operation != EbayProductWithdraw {
-		if issue, err := hmcatalog.Check(ctx, tx, productID); err != nil {
+		if issue, err := hmcatalog.CheckChannel(ctx, tx, productID, channelID, nil); err != nil {
 			return EbayProductJob{}, err
 		} else if issue.Code != "" {
 			return EbayProductJob{}, ErrProductLifecycleNotReady
@@ -290,7 +290,7 @@ func (s *EbayProductLifecycle) Queue(ctx context.Context, channelID, productID, 
 		return EbayProductJob{}, ErrProductLifecycleNotReady
 	}
 	var skus []string
-	rows, err := tx.Query(ctx, `SELECT sku FROM product_variants WHERE product_id=$1::uuid AND is_active ORDER BY sku`, productID)
+	rows, err := tx.Query(ctx, `SELECT sku FROM product_variants WHERE product_id=$1::uuid AND is_active AND publication_selected($2,product_id,id) ORDER BY sku`, productID, channelID)
 	if err != nil {
 		return EbayProductJob{}, err
 	}

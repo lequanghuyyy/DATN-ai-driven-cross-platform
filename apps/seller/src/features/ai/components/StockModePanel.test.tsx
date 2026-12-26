@@ -591,3 +591,28 @@ describe('stock mode wording', () => {
     expect(reasonSentence(item({ variant_id: 'v', sku: 'S', reason: 'forecast_scope_mismatch' }))).toContain('Danh sách kênh của sản phẩm vừa thay đổi');
   });
 });
+
+it('shows unlisted catalogue SKUs, searchable by master SKU, without enabling approval', async () => {
+  const unlisted = item({ variant_id: 'new', id: '', sku: 'NEW-BLACK', product_id: 'p', master_sku: 'PARENT',
+    reason: 'no_listing', channels: [], pos_reserved: 3, stock: 7, expected: null, updated_at: '' });
+  await show(report([unlisted, plenty]));
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'parent' } });
+  const row = within(rowOf('NEW-BLACK'));
+  expect(row.getByText(/Online 7 · POS 3 · 0 kênh/)).toBeVisible();
+  expect(row.queryByRole('checkbox')).toBeNull();
+  fireEvent.click(row.getByRole('button', { name: /Vì sao/ }));
+  expect(row.getByRole('link')).toHaveAttribute('href', '/products/p?allocation=1&sku=NEW-BLACK');
+});
+
+it('finds products without variants by master SKU without adding a stock decision', async () => {
+  await show(report([{ ...plenty, product_id: 'p1' }], {
+    products_without_variants: [{ product_id: 'p2', product_name: 'AeroGlide Runner', master_sku: 'SHOE-AG1' }],
+  }));
+  expect(screen.getByText('2 sản phẩm')).toBeVisible();
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'shoe-ag1' } });
+  const parent = within(screen.getByText('AeroGlide Runner').closest('tr')!);
+  expect(parent.getByText('Chưa có SKU')).toBeVisible();
+  expect(parent.getByRole('link')).toHaveAttribute('href', '/products/p2');
+  expect(parent.queryByRole('checkbox')).toBeNull();
+  expect(screen.queryByText('Không có sản phẩm nào trong nhóm này.')).toBeNull();
+});

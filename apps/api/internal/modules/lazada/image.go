@@ -381,7 +381,9 @@ func (r *Repository) loadProductImages(ctx context.Context, channelID, productID
 	}
 	rows, err := r.pool.Query(ctx, `SELECT m.id::text,COALESCE(v.id::text,m.variant_id::text,''),m.position,m.is_primary,m.mime_type,m.byte_size,m.sha256
 		FROM product_media m LEFT JOIN product_variants v ON m.color_code IS NOT NULL AND v.product_id=m.product_id AND v.color=m.color_code AND v.is_active
-		WHERE m.product_id=$1::uuid AND (m.color_code IS NULL OR v.id IS NOT NULL) ORDER BY COALESCE(v.id,m.variant_id) NULLS FIRST,m.position,m.id`, productID)
+		WHERE m.product_id=$1::uuid AND (m.color_code IS NULL OR v.id IS NOT NULL)
+        AND (COALESCE(v.id,m.variant_id) IS NULL OR publication_selected($2,m.product_id,COALESCE(v.id,m.variant_id)))
+        ORDER BY COALESCE(v.id,m.variant_id) NULLS FIRST,m.position,m.id`, productID, channelID)
 	if err != nil {
 		return 0, nil, nil, err
 	}

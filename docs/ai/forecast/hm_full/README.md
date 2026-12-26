@@ -1,6 +1,6 @@
 # AI-01 · So sánh dự báo 24 giờ trên toàn bộ giao dịch H&M
 
-> **Kết luận hiện tại** · [Nghiên cứu bốn mô hình và quyết định k = 5 cho LightGBM](final/README.md) · [Mô hình và hướng dẫn bàn giao](final/HANDOFF.md). Phần dưới ghi nhận thí nghiệm ban đầu với Mean7 và hai hồi quy dùng **12 đặc trưng**. Báo cáo đồ án dùng bản sau với **22 đặc trưng**, vì vậy số của Poisson và NB2 khác nhau: WAPE của Poisson là 67,48% ở đây và 63,47% trong báo cáo, của NB2 là 72,74% và 65,28%. Mean7 không đổi, 79,57%.
+> **Kết luận hiện tại** · [So sánh phân bổ với bốn mô hình trên 224 ngày](../../stock-mode/rolling224/README.md) · [Nghiên cứu bốn mô hình và quyết định k = 5 cho LightGBM](final/README.md) · [Mô hình và hướng dẫn bàn giao](final/HANDOFF.md). Phần dưới ghi nhận thí nghiệm ban đầu với Mean7 và hai hồi quy dùng **12 đặc trưng**. Báo cáo đồ án dùng bản sau với **22 đặc trưng**, vì vậy số của Poisson và NB2 khác nhau: WAPE của Poisson là 67,48% ở đây và 63,47% trong báo cáo, của NB2 là 72,74% và 65,28%. Mean7 không đổi, 79,57%.
 
 **NB2 đạt điểm xác suất tốt nhất trên toàn bộ mã đủ lịch sử. Poisson có sai số số lượng thấp hơn NB2.** Trên 224 ngày kiểm tra, NB2 giảm điểm Brier 7,16% so với Mean7 làm trơn và 0,48% so với Poisson. Nếu chỉ xét những ngày mà mã hàng có bán trong 28 ngày trước đó, lợi thế so với Poisson còn 0,061%. Hiệu quả kinh doanh của việc chuyển chế độ tồn kho vẫn cần được đo riêng.
 

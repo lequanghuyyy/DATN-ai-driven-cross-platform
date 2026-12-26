@@ -150,7 +150,7 @@ const channelProductCTE = `WITH product_rows AS (
         SELECT count(*) AS variant_count,
                count(*) FILTER (WHERE v.is_active AND p.is_active AND btrim(v.sku)<>'' AND v.price_minor IS NOT NULL AND v.price_minor>=0
                                     AND btrim(v.color)<>'' AND btrim(v.size)<>'') AS eligible_count
-        FROM product_variants v WHERE v.product_id=p.id
+        FROM product_variants v WHERE v.product_id=p.id AND publication_selected(c.id,p.id,v.id)
     ) variants ON true
     LEFT JOIN LATERAL (
         SELECT count(*) AS listing_count,count(*) FILTER (WHERE l.listed) AS listed_count

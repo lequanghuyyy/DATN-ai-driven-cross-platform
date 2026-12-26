@@ -1,0 +1,171 @@
+{
+  "protocol": "6b5ddb1da66bdde4981af1d6495095827ac89db36669daeb256900c53f89f7a8",
+  "python": "3.12.1",
+  "numpy": "1.26.2",
+  "lightgbm": "4.7.0",
+  "go": "go version go1.26.8 windows/amd64",
+  "v1_differences": {
+    "apps/api/internal/modules/ai/stock_mode_service.go": "6d22c95e7643f1f8b9f2d9807ae51e9c6ff3eb818ef9ce4543df9d0fd77c649e"
+  },
+  "sha256": {
+    "apps/ai/models/sku24h_lgbm_hm.txt": "730fc26c9c1357ed34653c1a870802236ccae3e551b0830ac37f9b4507c23e10",
+    "apps/ai/models/sku24h_lgbm_hm.json": "2dbbb46b33b7a9565288db515ff5e1caa30c1a7e67ec2e5d678bc58e0f562ad7",
+    "docs/ai/stock-mode/evaluation/PROTOCOL.md": "94857b899e27f2a98d64bb1edcfd0fbb153cb26e4b3d21a78310235e0da11a7f",
+    "ml-forecasting/ai02/may_ai02.py": "6ce1b2fb685298d68ad9d1e00f3c989532613f73e5c901a4cfe34b0d7c1685d5",
+    "docs/ai/forecast/hm_full/model22_significance/inference.py": "8f4701dfba3fbe7bce56476e447af2d0402ceec6f291dbd45809e22fade3e69b",
+    "ml-forecasting/ai01/out/ket_qua_test.json": "fe8f07605f6f8e004d47165953ebf7858eafec3310cc3653dbfbd61f97d1358d",
+    "ml-forecasting/ai02/out/ket_qua_test.json": "d136563316639dda18bb6e6fcd8efb1c4d81247e9faeb697a9158bcf7c9378f8",
+    "apps/ai/results/hm_all/q.npy": "c255f84d25d7b2c18c90089321aa64a16ffb3ccf32e800c3cf3fac2ad7a43564",
+    "apps/ai/results/hm_all/channel1.npy": "1d4e444d6c780181abef834987664a239839e94a6d400cba00222ca611e7f280",
+    "apps/ai/results/hm_all/channel2.npy": "64d50ccccff07ffa9e8e2d729e17c1a69f863af5ac3fa6be7ebbf7cfffe69cc7",
+    "apps/ai/results/hm_all/meta.npz": "1fc678ecb45bde9917d0d657a94062ede9426313c2f75643e9fd752405ff3d61",
+    "apps/ai/results/hm_all/stock-eval-v1/forest.json": "29fb053101257e8e399fb9ecf09bd9d1b7c717ba596619d684fec5a49dde8b6c",
+    "apps/ai/results/hm_all/stock-eval-v1/panel.json": "9b16c1f2a465232c6249afca9059dce64cc84bde78de2411d6d94fd45738242b",
+    "apps/ai/results/hm_all/stock-eval-v1/reference.json": "5bcef827891e2c10b69f66572e0179eaf9fc71f868ec6df3d72e51ceba11788b",
+    "apps/ai/results/hm_all/stock-eval-v1/events.json": "95a1144735168d3cf6ac7da1929879146cc2d3639bb7e1ba7d6c6aef737be2a1",
+    "apps/api/cmd/stockeval/events.go": "0c5d6ea499b182725b6bceaf092f9e303a7ef6aa95abbec640bd96e4c9a88b57",
+    "apps/api/cmd/stockeval/main.go": "ddb14da104f586d00ba7b4cc8983d2829b6d44a3985c5475ae7f1337fbbea642",
+    "apps/api/cmd/stockeval/model.go": "9ef6d3fe161d22a66fd9b9f6f6ad56eb8a3e25bedb4b0cd1ebaec2f29271212e",
+    "apps/api/cmd/stockeval/policy.go": "ffe51fb39137ccbc5e1f6ed9dec148d38f4cfb2c66911635b4c306f5dc8c2edf",
+    "apps/api/internal/modules/ai/stock_mode.go": "5b21675ff15e918213a2f8d89c194ba899f5544121a71e533d66aee33e54092a",
+    "apps/api/internal/modules/ai/stock_split.go": "7316b309915b90e1366ec7044216f31f30b03e60a8bd09496d25af9d1d90e0a2",
+    "apps/api/internal/modules/ai/stock_mode_service.go": "42b2740022d16cbfe0d46c0c71294815da5fa89d4bfa139046b94ff739c57ed4",
+    "apps/api/internal/modules/ai/exposure.go": "0ecb73f2fb7e1711e407cf7b5cb2e87eda7fbd1221a21a90284128cfcb9fa004",
+    "apps/api/internal/modules/ai/allocation.go": "96aa04761fd7c858cdc815b64d05bc338767b5fb54aee492830b4ff40e84a659",
+    "apps/api/internal/modules/ai/buffer.go": "963044c356da22ba7a35d040c63d3773ca6bd4ee12f1a3ea40f7d50c98ed3f63",
+    "ml-forecasting/stock-mode-eval/prepare.py": "0ecb25cdd6faf0660b4341636322b4518dcb872f3cf6cabb06b370409811772f",
+    "ml-forecasting/stock-mode-eval/freeze.py": "3b8b8d265dc70fc61cdd7aef78abd974f590a8eed80bfd8db5d0e4bce4397476",
+    "config.json": "6fadff9ec11066fd52a18ac33b4910bdd3eb87dd9bb43311bd6818c5f9476665",
+    "docs/ai/stock-mode/rolling224/PROTOCOL.md": "6b5ddb1da66bdde4981af1d6495095827ac89db36669daeb256900c53f89f7a8",
+    "ml-forecasting/stock-mode-eval/rolling224/inputs.py": "f3020d5a1c3d87e8bc9ad1d2e9b591ed01686d4cfe4149cbbf95078270ae1a45",
+    "apps/api/cmd/stockeval/rolling224_test.go": "2e7282202eb44ee8c628b6f3025b6a4e1d861ddba5109cf583a23f9f02f462c5",
+    "apps/ai/forecast/sku24h/features.py": "e0a9829764652cbea547a12bed5eb5d464130c1c6722ecb5d623fc89ac7bd904",
+    "docs/ai/forecast/hm_full/feature_ablation/results.json": "07da5030e29058e4e8cef81f793c71f6d11b0a804d2a644f33d28418527bde77",
+    "docs/ai/forecast/hm_full/feature_stock_mode/results.json": "465497381e23913768660bf716fc342b83529165bd3a5c7d4ba51152051cd16e",
+    "docs/ai/forecast/hm_full/model22_significance/models.json": "d34764ee4bda6919cfa1924ef2090317107760d57526d9a8d22d6aaeafa58036",
+    "docs/ai/forecast/hm_full/model22_significance/inputs.json": "b08939c9594c23819c664c9dca2bcce3d3dd7ee683b2c6d0e26e8fe1a3ca1cb5",
+    "docs/ai/forecast/hm_full/model22_significance/checks.json": "590bec6a26b1cbadfaf6bf3da6c7ba19195bb672ab15fc33625121e26e11257f",
+    "docs/ai/stock-mode/evaluation/lock.json": "91e934efb44ca099f0a6f3a73c16d28d3a1010d2066a35fae25ee0abb2bbfc61",
+    "docs/ai/stock-mode/evaluation/checks.json": "5a59c4376dc34168c3e863ece9819f18322fcfbbd6e4f8ad8e3c23c034629948",
+    "docs/ai/stock-mode/evaluation/summary.csv": "85e1427804d362b0d47f733d0904fb0e63bcf4c18a3a55219f1076ce3dead3bc",
+    "docs/ai/stock-mode/evaluation/paired_counts.csv.gz": "28e6af3fba8b3d9fce34e8b48af51cbdaa08e566ba2768f0296099495a035737",
+    "docs/ai/stock-mode/evaluation/paired.csv": "d32d4907a3f6250fbb0fa6a3c8b31c50aa42d08c769102aabe9d9d935048c6ab",
+    "apps/api/go.mod": "7f4c8f689fc45c4905c2eaab0e22e2f1e8cced8e215f14bbd997d538a63f9007",
+    "apps/api/go.sum": "cd382b7a65a5b9ef1d9786e218669074fb853fe8b850cb613448dbc5023f0094",
+    "feature_ablation/f0-22.txt": "61118756e6191205e6fde5fa82301036fa1c70ab07ed10f9bf11e625427c0c9e",
+    "model22_significance/fit-0.json": "3e6adb0103779b2b2163df2b0a6b4a313caf6a31eafd9663c710b29e0c65fa2b",
+    "model22_significance/state-0.npz": "97ca1fb5eaa39ef02705eaf3b3645a9a19e5951c60b23c065ad2dcfcc5980336",
+    "feature_ablation/f1-22.txt": "593e41332d1845a2657c408ba9bc5c1f7ad5fabd7dfc94610fb2e3bf2d5bb018",
+    "model22_significance/fit-1.json": "97f55045bbfcca418a2531d98e57420b6ee209e0f3579c9d45f76747be7a6944",
+    "model22_significance/state-1.npz": "4ef1782d3be7863f327acb23219f0467751efffd8d7d14e17efc04c6e6f4bfd5",
+    "feature_ablation/f2-22.txt": "f68d3379641f3fade22ffd236231719410d6a0c85c4add556aab271d482dda26",
+    "model22_significance/fit-2.json": "3f2b10e6f371596e4d52ca7b66a7713e56b95ce2c00ba6210e8735962412e910",
+    "model22_significance/state-2.npz": "124070f5ae61272d33b43bdb20ef864605551af506019d64c6aee96c05f3ac1a",
+    "feature_ablation/f3-22.txt": "9240b1ca65d0b0b279ef096c5826038caad5f51f6473285e09c414b7802f3768",
+    "model22_significance/fit-3.json": "8788a56abf30cbcde930d77ea2dacc2fa8975c190242c0b5e45e1df28d3893fa",
+    "model22_significance/state-3.npz": "4cf922b333440f8b363bc75f6d0efd6f6141df01132f413f2250d7f022c3c533"
+  },
+  "run": "036fa14c2c6e22526a960a3fd87c69554e767e34a58e0d1abc317f44ddd3a149",
+  "folds": [
+    {
+      "fold": 0,
+      "train_end": "2020-06-30",
+      "validation": [
+        "2020-07-01",
+        "2020-07-28"
+      ],
+      "test": [
+        "2020-07-29",
+        "2020-09-22"
+      ],
+      "trees": 240,
+      "alpha": 0.24253659839174654,
+      "poisson_l2": 0.0001,
+      "nb_l2": 0.0001,
+      "clusters": 4637,
+      "skus": 8505,
+      "requests": 831737,
+      "inactive": 274,
+      "sha256": {
+        "config.json": "9e2c553b3287f62a8a9399b2f6fdab465cd3e8df01cb4252f97de0777954ce0b",
+        "model.json": "5bca54d2ffdbef3a1a82e74e2a5ec8a0c4864462dd5b9d6d5ceccc2e2a43fca5",
+        "panel.json": "9b16c1f2a465232c6249afca9059dce64cc84bde78de2411d6d94fd45738242b"
+      }
+    },
+    {
+      "fold": 1,
+      "train_end": "2020-05-05",
+      "validation": [
+        "2020-05-06",
+        "2020-06-02"
+      ],
+      "test": [
+        "2020-06-03",
+        "2020-07-28"
+      ],
+      "trees": 136,
+      "alpha": 0.34390106636606527,
+      "poisson_l2": 0.001,
+      "nb_l2": 0.001,
+      "clusters": 1396,
+      "skus": 2609,
+      "requests": 734296,
+      "inactive": 2,
+      "sha256": {
+        "config.json": "036da5126765a10b4161c1842376923c0469818c69809463b4b0e41b51e6d6f0",
+        "model.json": "72bf47175902c47c0ea4982d8df2c021be860b7757914cd4ed9d4e09e3189f62",
+        "panel.json": "1ec5dd5d7a1dbef39495960651bde190a86c11bb3a1b52a51410cede2a10aa59"
+      }
+    },
+    {
+      "fold": 2,
+      "train_end": "2020-03-10",
+      "validation": [
+        "2020-03-11",
+        "2020-04-07"
+      ],
+      "test": [
+        "2020-04-08",
+        "2020-06-02"
+      ],
+      "trees": 240,
+      "alpha": 0.3791985239123055,
+      "poisson_l2": 0.0001,
+      "nb_l2": 0.0001,
+      "clusters": 4356,
+      "skus": 7767,
+      "requests": 849623,
+      "inactive": 656,
+      "sha256": {
+        "config.json": "bd0441218ca81bb1606d1b7d57526d4fc591074d703a85ed3ee00a0ec477cebd",
+        "model.json": "d184213902f17b5a2f766154440996562b9acf281b456c84ba626ea11a36a191",
+        "panel.json": "c997e1696c42c7179f1fb0980a1e71a8504e8b966b5602af39c0fca8cc1081f0"
+      }
+    },
+    {
+      "fold": 3,
+      "train_end": "2020-01-14",
+      "validation": [
+        "2020-01-15",
+        "2020-02-11"
+      ],
+      "test": [
+        "2020-02-12",
+        "2020-04-07"
+      ],
+      "trees": 240,
+      "alpha": 0.27524554660364187,
+      "poisson_l2": 0.0001,
+      "nb_l2": 0.0001,
+      "clusters": 4501,
+      "skus": 7935,
+      "requests": 707660,
+      "inactive": 418,
+      "sha256": {
+        "config.json": "89056e00f163ecf61e88a7a2b4f65a201c31ed04d315085aba71a2796888fb86",
+        "model.json": "570e52542980724357261fccaa80ba2263829adfd4d27a5fe60601f728515ec4",
+        "panel.json": "28b799460d8caa7b3a68868e0927ea3b0c9386cd30029d7bb65d0c5224dd610f"
+      }
+    }
+  ]
+}

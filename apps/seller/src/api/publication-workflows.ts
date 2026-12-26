@@ -60,3 +60,10 @@ export async function retryPublicationWorkflowChannel(productId: string, workflo
   notifyChannelChanged({ channelId, productId, kind: 'catalog' });
   return result;
 }
+
+export async function savePublicationSettings(productId: string, input: components['schemas']['PublicationSettings']) {
+  const { response, error } = await createApiClient().POST('/api/v1/products/{productId}/publication-settings', {
+    params: { path: { productId } }, body: input, cache: 'no-store',
+  });
+  if (!response.ok) throw new ApiRequestError(parseApiError(error), response.status);
+}

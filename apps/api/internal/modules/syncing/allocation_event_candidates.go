@@ -124,6 +124,12 @@ func (o *AllocationOrchestrator) discoverCoreSyncEventCandidate(ctx context.Cont
 	var variantID string
 	err := o.pool.QueryRow(ctx, `SELECT b.variant_id::text `+coreEventCandidateFrom+`
 		WHERE `+coreEventCandidatePredicate+`
+		-- Skip a fenced candidate before LIMIT, not just under its lease.
+		-- It keeps its watermark and becomes eligible when the fence clears.
+		AND NOT EXISTS (SELECT 1 FROM channel_listings l
+			WHERE l.variant_id=b.variant_id AND l.listed
+			  AND l.allocation_state IN ('participating','joining','leaving')
+			  AND NOT onboarding_variant_write_allowed(l.channel_id,l.variant_id))
 		ORDER BY b.updated_at,b.variant_id LIMIT 1`).Scan(&variantID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil

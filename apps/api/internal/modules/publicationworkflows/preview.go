@@ -112,7 +112,7 @@ func (s *Service) Preview(ctx context.Context, productID string, input PreviewIn
 		preview.Blockers = append(preview.Blockers, Blocker{Code: "PRODUCT_NOT_PUBLISHABLE", Message: "Sản phẩm phải đang kinh doanh trước khi đăng lên kênh."})
 	}
 
-	variants, allVariants, err := s.loadPreviewVariants(ctx, productID)
+	variants, err := s.loadPreviewVariants(ctx, productID)
 	if err != nil {
 		return Preview{}, err
 	}
@@ -125,7 +125,7 @@ func (s *Service) Preview(ctx context.Context, productID string, input PreviewIn
 			return Preview{}, ErrInvalid
 		}
 	}
-	issue, err := hmcatalog.Check(ctx, s.pool, productID)
+	issue, err := hmcatalog.CheckSelection(ctx, s.pool, productID, input.VariantIDs)
 	if err != nil {
 		return Preview{}, err
 	}
@@ -134,7 +134,13 @@ func (s *Service) Preview(ctx context.Context, productID string, input PreviewIn
 	}
 	preview.Variants, preview.Blockers = mergeVariantPreview(preview.Blockers, variants, selectedVariants)
 
-	channelPreviews, channelBlockers, err := s.loadPreviewChannels(ctx, productID, preview.ProductVersion, input.Channels, allVariants)
+	selectedSKUs := make([]string, 0, len(selectedVariants))
+	for _, v := range variants {
+		if selectedVariants[v.id] {
+			selectedSKUs = append(selectedSKUs, v.sku)
+		}
+	}
+	channelPreviews, channelBlockers, err := s.loadPreviewChannels(ctx, productID, preview.ProductVersion, input.Channels, selectedSKUs)
 	if err != nil {
 		return Preview{}, err
 	}
@@ -218,7 +224,7 @@ func (s *Service) Preview(ctx context.Context, productID string, input PreviewIn
 	return preview, nil
 }
 
-func (s *Service) loadPreviewVariants(ctx context.Context, productID string) ([]previewVariant, []string, error) {
+func (s *Service) loadPreviewVariants(ctx context.Context, productID string) ([]previewVariant, error) {
 	rows, err := s.pool.Query(ctx, `SELECT v.id::text,v.sku,v.color,v.size,v.is_active,(p.status='active'),
 		COALESCE(b.variant_id IS NOT NULL),COALESCE(b.on_hand,0),COALESCE(b.reserved,0),COALESCE(b.safety_buffer,0),COALESCE(b.version,0),COALESCE(s.current_revision,0)
 		FROM product_variants v JOIN products p ON p.id=v.product_id
@@ -226,26 +232,24 @@ func (s *Service) loadPreviewVariants(ctx context.Context, productID string) ([]
 		LEFT JOIN variant_allocation_state s ON s.variant_id=v.id
 		WHERE v.product_id=$1::uuid ORDER BY v.sku,v.id`, productID)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	defer rows.Close()
 	variants := make([]previewVariant, 0)
-	allSKUs := make([]string, 0)
+
 	for rows.Next() {
 		var item previewVariant
 		if err := rows.Scan(&item.id, &item.sku, &item.color, &item.size, &item.active, &item.productActive,
 			&item.hasBalance, &item.onHand, &item.reserved, &item.safetyBuffer, &item.coreVersion, &item.allocationRevision); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		if item.active {
-			allSKUs = append(allSKUs, item.sku)
-		}
+
 		variants = append(variants, item)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	return variants, allSKUs, nil
+	return variants, nil
 }
 
 // mergeVariantPreview returns every variant so the seller can compare Core stock across the
@@ -434,7 +438,7 @@ func (s *Service) loadPublicationStates(ctx context.Context, productID string) (
 }
 
 func (s *Service) loadListedChannels(ctx context.Context, variantIDs []string) (map[string]bool, error) {
-	rows, err := s.pool.Query(ctx, `SELECT channel_id::text,bool_or(listed) FROM channel_listings
+	rows, err := s.pool.Query(ctx, `SELECT channel_id::text,count(*)=cardinality($1::uuid[]) AND bool_and(listed) FROM channel_listings
 		WHERE variant_id=ANY($1::uuid[]) GROUP BY channel_id`, variantIDs)
 	if err != nil {
 		return nil, err
@@ -513,7 +517,7 @@ func (s *Service) previewVariantAllocation(ctx context.Context, variant previewV
 		selected[selection.ChannelID] = true
 		listing, exists := byChannel[selection.ChannelID]
 		item := AllocationItem{ChannelID: selection.ChannelID, ChannelCode: channelCodes[selection.ChannelID],
-			ExternalSKU: variant.sku, Existing: exists, Selected: true, Eligible: true}
+			ExternalSKU: variant.sku, Existing: exists, Selected: true, Eligible: true, Issues: []string{}}
 		if exists {
 			item.ListingID = listing.id
 			if item.ChannelCode == "" {

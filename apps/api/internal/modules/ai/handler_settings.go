@@ -121,7 +121,7 @@ func (h Handler) ProposeAllocation(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, ErrValidation):
 		fail(http.StatusBadRequest, "VALIDATION_ERROR", "variant_id must be a valid variant id")
 	case errors.Is(err, ErrUnknownOption):
-		fail(http.StatusBadRequest, "VALIDATION_ERROR", "strategy must be fixed, recent_share or forecast_risk")
+		fail(http.StatusBadRequest, "VALIDATION_ERROR", "strategy must be "+AllocationFixed+", "+AllocationRecentShare+" or "+AllocationRecencyWeights)
 	case errors.Is(err, ErrVariantNotFound):
 		fail(http.StatusNotFound, "VARIANT_NOT_FOUND", "The variant was not found")
 	case errors.Is(err, ErrProposalRejected):
@@ -191,6 +191,8 @@ func (h Handler) ProposeSKUTransfer(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	result, err := h.Service.ProposeSKUTransfer(ctx, request.VariantID, principal.User.ID)
 	switch {
+	case errors.Is(err, ErrSKUStale):
+		h.skuFail(w, err)
 	case errors.Is(err, ErrValidation):
 		fail(http.StatusBadRequest, "VALIDATION_ERROR", "variant_id must be a valid variant id")
 	case errors.Is(err, ErrVariantNotFound):
@@ -269,7 +271,7 @@ func (h Handler) ListStockModes(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := h.context(r)
 	defer cancel()
-	report, err := h.Service.ListStockModes(ctx, query.Get("date"), limit, offset)
+	report, err := h.Service.listStockModes(ctx, query.Get("date"), limit, offset, true)
 	if err != nil {
 		h.stockModeFail(w, err)
 		return

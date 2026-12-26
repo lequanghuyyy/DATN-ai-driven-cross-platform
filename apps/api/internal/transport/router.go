@@ -341,6 +341,7 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		workflowHandler := publicationworkflows.Handler{Service: deps.PublicationWorkflows, Timeout: h.Timeout}
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/products/{productId}/publication-workflows", workflowHandler.List)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/products/{productId}/publication-workflows/{workflowId}", workflowHandler.Get)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products/{productId}/publication-settings", workflowHandler.SaveSettings)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products/{productId}/publication-workflows/preview", workflowHandler.Preview)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products/{productId}/publication-workflows", workflowHandler.Create)
 		r.With(security.Authenticate, adminOnly, security.CSRF).Post("/api/v1/products/{productId}/publication-workflows/{workflowId}/channels/{channelId}/retry", workflowHandler.Retry)

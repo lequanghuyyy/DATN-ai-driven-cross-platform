@@ -971,7 +971,7 @@
             }
           },
           "409": {
-            "description": "INSUFFICIENT_BUFFER, IDEMPOTENCY_CONFLICT or STALE_INVENTORY",
+            "description": "INSUFFICIENT_BUFFER, IDEMPOTENCY_CONFLICT, INACTIVE_SKU or STALE_INVENTORY",
             "content": {
               "application/json": {
                 "schema": {
@@ -5460,6 +5460,27 @@
         }
       }
     },
+    "/api/v1/products/{productId}/publication-settings": {
+      "post": {
+        "operationId": "savePublicationSettings",
+        "summary": "Save channel SKU selection and POS reservations before first publication",
+        "description": "Requires an administrator. Does not submit a publication or change physical stock.",
+        "parameters": [
+          { "$ref": "#/components/parameters/CSRFToken" },
+          { "name": "productId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PublicationSettings" } } } },
+        "responses": {
+          "204": { "description": "Saved" },
+          "400": { "$ref": "#/components/responses/WriteValidation" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/WriteNotFound" },
+          "409": { "$ref": "#/components/responses/WriteConflict" },
+          "503": { "$ref": "#/components/responses/WriteUnavailable" }
+        }
+      }
+    },
     "/api/v1/products/{productId}/publication-workflows/preview": {
       "post": {
         "operationId": "previewProductPublicationWorkflow",
@@ -6385,7 +6406,7 @@
     },
     "/api/v1/ai/scenarios/plan": {
       "post": {
-        "summary": "Recompute a PA3 scenario and read four channel stocks before explicit approval",
+        "summary": "Recompute a PA3 scenario and read stock on all participating channels (2–4) before explicit approval",
         "operationId": "planAiScenario",
         "tags": [
           "ai"
@@ -18058,7 +18079,7 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0,
-            "description": "Required integer price in VND for this product variant."
+            "description": "Required integer price in VND minor units for this product variant."
           },
           "barcode": {
             "type": "string",
@@ -18284,6 +18305,24 @@
           "tiki_spec": { "$ref": "#/components/schemas/TikiPublicationSpec" }
         },
         "additionalProperties": false
+      },
+      "PublicationSettings": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["expected_product_version", "variant_ids", "channel_ids", "reservations"],
+        "properties": {
+          "expected_product_version": {"type":"integer","minimum":1},
+          "variant_ids": {"type":"array","minItems":1,"maxItems":100,"uniqueItems":true,"items":{"type":"string","format":"uuid"}},
+          "channel_ids": {"type":"array","maxItems":3,"uniqueItems":true,"items":{"type":"string","format":"uuid"}},
+          "reservations": {"type":"array","maxItems":100,"items":{
+            "type":"object","required":["variant_id","pos_revision","quantity"],
+            "properties":{
+              "variant_id":{"type":"string","format":"uuid"},
+              "pos_revision":{"type":"integer","minimum":1},
+              "quantity":{"type":"integer","minimum":0}
+            }
+          }}
+        }
       },
       "PublicationWorkflowPreviewRequest": {
         "type": "object",
@@ -18922,6 +18961,10 @@
         "properties": {
           "default_shared": {"type": "boolean"},
           "publication_shared": {"type": "boolean"},
+          "pos_revision": {"type":"integer"},
+          "pos_remaining": {"type":"integer"},
+          "can_reserve_before_publish": {"type":"boolean"},
+          "excluded_channels": {"type":"array","items":{"type":"string","format":"uuid"}},
           "available_online": {"type": "integer", "format": "int64", "minimum": 0},
           "id": {
             "type": "string",
@@ -19239,8 +19282,8 @@
             "minimum": 0,
             "description": "Integer minor units after the persisted POS discount. Clients must not perform money arithmetic in floating point."
           },
-          "subtotal_minor": { "type":"integer", "format":"int64", "minimum":0 },
-          "discount_minor": { "type":"integer", "format":"int64", "minimum":0 },
+          "subtotal_minor": { "type":"integer", "format":"int64", "minimum":0, "description": "Amount in integer minor units of the corresponding currency." },
+          "discount_minor": { "type":"integer", "format":"int64", "minimum":0, "description": "Amount in integer minor units of the corresponding currency." },
           "pos_payment": { "allOf":[{"$ref":"#/components/schemas/POSPaymentDetails"}], "nullable":true },
           "manual_payment_confirmation": { "allOf":[{"$ref":"#/components/schemas/ManualPaymentConfirmation"}], "nullable":true, "description":"Employee-recorded payment confirmation. It is not bank or processor settlement verification." },
           "placed_at": {
@@ -19291,7 +19334,7 @@
         "type": "object",
         "required": ["last_observed_at","source","fingerprint","external_status","currency","amount_observation"],
         "properties": {
-          "external_order_number":{"type":"string","nullable":true},"external_created_at":{"type":"string","format":"date-time","nullable":true},"external_updated_at":{"type":"string","format":"date-time","nullable":true},"last_observed_at":{"type":"string","format":"date-time"},"source":{"type":"string","enum":["webhook","polling","simulator"]},"external_revision":{"type":"string","nullable":true},"fingerprint":{"type":"string"},"external_status":{"type":"string"},"currency":{"type":"string","pattern":"^[A-Z]{3}$"},"core_currency":{"type":"string","pattern":"^[A-Z]{3}$"},"core_catalogue_total_minor":{"type":"integer","format":"int64","minimum":0},"amount_observation":{"type":"string","enum":["unknown","partial","observed"]},"items_subtotal":{"type":"string","nullable":true},"discount_total":{"type":"string","nullable":true},"shipping_total":{"type":"string","nullable":true},"tax_total":{"type":"string","nullable":true},"extra_charges":{"type":"string","nullable":true},"marketplace_total":{"type":"string","nullable":true},"payment_status":{"type":"string","nullable":true},"payment_method":{"type":"string","nullable":true},"payment_provider":{"type":"string","nullable":true},"amount_paid":{"type":"string","nullable":true},"amount_due":{"type":"string","nullable":true},"payment_observed_at":{"type":"string","format":"date-time","nullable":true},"payment_observation_source":{"type":"string","nullable":true},"settlement_status":{"type":"string","nullable":true}
+          "external_order_number":{"type":"string","nullable":true},"external_created_at":{"type":"string","format":"date-time","nullable":true},"external_updated_at":{"type":"string","format":"date-time","nullable":true},"last_observed_at":{"type":"string","format":"date-time"},"source":{"type":"string","enum":["webhook","polling","simulator"]},"external_revision":{"type":"string","nullable":true},"fingerprint":{"type":"string"},"external_status":{"type":"string"},"currency":{"type":"string","pattern":"^[A-Z]{3}$"},"core_currency":{"type":"string","pattern":"^[A-Z]{3}$"},"core_catalogue_total_minor":{"type":"integer","format":"int64","minimum":0, "description": "Amount in integer minor units of the corresponding currency."},"amount_observation":{"type":"string","enum":["unknown","partial","observed"]},"items_subtotal":{"type":"string","nullable":true},"discount_total":{"type":"string","nullable":true},"shipping_total":{"type":"string","nullable":true},"tax_total":{"type":"string","nullable":true},"extra_charges":{"type":"string","nullable":true},"marketplace_total":{"type":"string","nullable":true},"payment_status":{"type":"string","nullable":true},"payment_method":{"type":"string","nullable":true},"payment_provider":{"type":"string","nullable":true},"amount_paid":{"type":"string","nullable":true},"amount_due":{"type":"string","nullable":true},"payment_observed_at":{"type":"string","format":"date-time","nullable":true},"payment_observation_source":{"type":"string","nullable":true},"settlement_status":{"type":"string","nullable":true}
         }
       },
       "ExternalOrderLine": {
@@ -19301,7 +19344,7 @@
         "type":"object","required":["source","currency","observed_at","evidence_fingerprint"],"properties":{"source":{"type":"string","enum":["webhook","polling","manual"]},"external_status":{"type":"string","nullable":true},"payment_method":{"type":"string","nullable":true},"provider":{"type":"string","nullable":true},"currency":{"type":"string"},"amount_paid":{"type":"string","nullable":true},"amount_due":{"type":"string","nullable":true},"transaction_reference":{"type":"string","nullable":true},"note":{"type":"string"},"observed_at":{"type":"string","format":"date-time"},"actor_email":{"type":"string","nullable":true},"evidence_fingerprint":{"type":"string"}}
       },
       "POSPaymentDetails": {
-        "type":"object","required":["method","currency","amount_due_minor","created_at"],"properties":{"method":{"type":"string","enum":["cash","bank_transfer","cod"]},"currency":{"type":"string"},"amount_due_minor":{"type":"integer","format":"int64","minimum":0},"cash_received_minor":{"type":"integer","format":"int64","minimum":0,"nullable":true},"change_minor":{"type":"integer","format":"int64","minimum":0,"nullable":true},"recorded_by_email":{"type":"string","nullable":true},"created_at":{"type":"string","format":"date-time"}}
+        "type":"object","required":["method","currency","amount_due_minor","created_at"],"properties":{"method":{"type":"string","enum":["cash","bank_transfer","cod"]},"currency":{"type":"string"},"amount_due_minor":{"type":"integer","format":"int64","minimum":0, "description": "Amount in integer minor units of the corresponding currency."},"cash_received_minor":{"type":"integer","format":"int64","minimum":0,"nullable":true, "description": "Amount in integer minor units of the corresponding currency."},"change_minor":{"type":"integer","format":"int64","minimum":0,"nullable":true, "description": "Amount in integer minor units of the corresponding currency."},"recorded_by_email":{"type":"string","nullable":true},"created_at":{"type":"string","format":"date-time"}}
       },
       "ManualPaymentConfirmation": {
         "type":"object","required":["note","confirmed_at"],"properties":{"note":{"type":"string"},"confirmed_by_email":{"type":"string","nullable":true},"confirmed_at":{"type":"string","format":"date-time"}}
@@ -19449,19 +19492,23 @@
           },
           "gross_order_value_minor": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "Amount in integer minor units of the corresponding currency."
           },
           "non_cancelled_order_value_minor": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "Amount in integer minor units of the corresponding currency."
           },
           "manually_paid_order_value_minor": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "Amount in integer minor units of the corresponding currency."
           },
           "cancelled_order_value_minor": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "Amount in integer minor units of the corresponding currency."
           }
         }
       },
@@ -20606,7 +20653,8 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0,
-            "nullable": true
+            "nullable": true,
+            "description": "Amount in integer minor units of the corresponding currency."
           },
           "currency": {
             "type": "string",
@@ -24153,10 +24201,7 @@
           "channels"
         ],
         "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
+          "id": { "type":"string", "description":"Decision UUID or empty for a catalogue row without actionable advice." },
           "variant_id": {
             "type": "string",
             "format": "uuid"
@@ -24173,6 +24218,9 @@
           "size": {
             "type": "string"
           },
+          "product_id": { "type": "string", "format": "uuid" },
+          "master_sku": { "type": "string" },
+          "pos_reserved": { "type": "integer", "minimum": 0 },
           "current_mode": {
             "type": "string",
             "enum": [
@@ -24224,10 +24272,7 @@
             "type": "string",
             "description": "allocation_changed, plan_blocked, change_running, timeout or apply_failed."
           },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time"
-          },
+          "updated_at": { "type":"string", "description":"Update timestamp or empty when no decision exists." },
           "stock": {
             "type": "integer",
             "format": "int64",
@@ -24430,6 +24475,19 @@
               "$ref": "#/components/schemas/AIStockModeItem"
             }
           },
+          "products_without_variants": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["product_id", "product_name", "master_sku"],
+              "properties": {
+                "product_id": { "type": "string", "format": "uuid" },
+                "product_name": { "type": "string" },
+                "master_sku": { "type": "string" }
+              }
+            }
+          },
           "advisory": {
             "type": "string"
           }
@@ -24553,6 +24611,7 @@
         ],
         "properties": {
           "execution_enabled": { "type": "boolean" },
+            "product_id": {"type":"string","format":"uuid"},
           "restorable": { "type": "boolean" },
           "variant_id": {
             "type": "string",
@@ -26070,7 +26129,8 @@
           "price_minor": {
             "type": "integer",
             "format": "int64",
-            "minimum": 0
+            "minimum": 0,
+            "description": "Amount in integer minor units of the corresponding currency."
           }
         }
       },
@@ -29431,7 +29491,7 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0,
-            "description": "Required integer price in VND for this product variant."
+            "description": "Required integer price in VND minor units for this product variant."
           },
           "barcode": {
             "type": "string",

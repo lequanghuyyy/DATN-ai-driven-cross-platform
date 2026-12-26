@@ -138,7 +138,7 @@ func (s *Service) List(ctx context.Context, productID string) (PublicationCollec
 				map.variant_count>0 AND map.tracking_ready_variants=map.variant_count AND NOT EXISTS (
 					SELECT 1 FROM product_variants v LEFT JOIN channel_listings l ON l.variant_id=v.id AND l.channel_id=c.id
 					LEFT JOIN inventory_balances b ON b.variant_id=v.id LEFT JOIN variant_allocation_state s ON s.variant_id=v.id
-					WHERE v.product_id=$1::uuid AND v.is_active AND (l.id IS NULL OR NOT l.listed OR l.allocation_state<>'participating'
+					WHERE v.product_id=$1::uuid AND v.is_active AND publication_selected(c.id,v.product_id,v.id) AND (l.id IS NULL OR NOT l.listed OR l.allocation_state<>'participating'
 						OR b.variant_id IS NULL OR s.variant_id IS NULL OR l.target_quantity IS NULL OR
 						l.target_version IS DISTINCT FROM b.version OR l.target_allocation_revision IS DISTINCT FROM s.current_revision OR
 						s.core_version IS DISTINCT FROM b.version OR l.pushed_quantity IS DISTINCT FROM l.target_quantity OR
@@ -202,7 +202,7 @@ func (s *Service) List(ctx context.Context, productID string) (PublicationCollec
 				string_agg(DISTINCT l.external_product_id, ', ' ORDER BY l.external_product_id) FILTER (WHERE l.external_product_id IS NOT NULL) AS remote_product_ids,
 			(count(l.external_variant_id)-count(DISTINCT l.external_variant_id))::bigint AS duplicate_remote_variants
 			FROM product_variants v LEFT JOIN channel_listings l ON l.variant_id=v.id AND l.channel_id=c.id
-			WHERE v.product_id=$1::uuid AND v.is_active
+			WHERE v.product_id=$1::uuid AND v.is_active AND publication_selected(c.id,v.product_id,v.id)
 		) map ON true
 		WHERE c.type IN ('marketplace','website')
 		ORDER BY c.code,c.id`, productID, version, s.shopifyDraftEnabled,
@@ -324,7 +324,7 @@ func (s *Service) preflight(ctx context.Context, q queryer, productID string, in
 		return Preview{}, ErrStaleProductVersion
 	}
 	if input.Operation != OperationUnpublish {
-		issue, err := hmcatalog.Check(ctx, q, productID)
+		issue, err := hmcatalog.CheckChannel(ctx, q, productID, input.ChannelID, nil)
 		if err != nil {
 			return Preview{}, err
 		}
@@ -461,7 +461,7 @@ func (s *Service) preflight(ctx context.Context, q queryer, productID string, in
 		OR (cp.override_amount IS NOT NULL AND (cp.currency<>$3 OR cp.override_amount<>trunc(cp.override_amount))))
 		FROM product_variants v
 		LEFT JOIN channel_variant_prices cp ON cp.channel_id=$2::uuid AND cp.variant_id=v.id
-		WHERE v.product_id=$1::uuid`, productID, input.ChannelID, productCurrency).Scan(&variantCount, &invalidVariants)
+		WHERE v.product_id=$1::uuid AND publication_selected($2,v.product_id,v.id)`, productID, input.ChannelID, productCurrency).Scan(&variantCount, &invalidVariants)
 	if err != nil {
 		return Preview{}, err
 	}
@@ -481,7 +481,7 @@ func (s *Service) preflight(ctx context.Context, q queryer, productID string, in
 		}
 		if err := q.QueryRow(ctx, `SELECT count(*) FROM product_variants v
 			LEFT JOIN channel_variant_prices cp ON cp.channel_id=$2::uuid AND cp.variant_id=v.id
-			WHERE v.product_id=$1::uuid AND (
+			WHERE v.product_id=$1::uuid AND publication_selected($2,v.product_id,v.id) AND (
 				COALESCE(cp.override_amount,v.price_minor::numeric) IS NULL
 				OR COALESCE(cp.override_amount,v.price_minor::numeric)<=0
 				OR COALESCE(cp.override_amount,v.price_minor::numeric)<>trunc(COALESCE(cp.override_amount,v.price_minor::numeric))
@@ -550,7 +550,7 @@ func (s *Service) preflight(ctx context.Context, q queryer, productID string, in
 				AND l.external_variant_id IS NOT NULL AND l.external_inventory_item_id IS NOT NULL
 				AND l.external_location_id IS NOT NULL)
 				FROM product_variants v LEFT JOIN channel_listings l ON l.channel_id=$3::uuid AND l.variant_id=v.id
-				WHERE v.product_id=$1::uuid`, productID, remoteProductID, input.ChannelID).Scan(&total, &mapped); err != nil {
+				WHERE v.product_id=$1::uuid AND publication_selected($3,v.product_id,v.id)`, productID, remoteProductID, input.ChannelID).Scan(&total, &mapped); err != nil {
 				return Preview{}, err
 			}
 			if total == 0 || total != mapped {

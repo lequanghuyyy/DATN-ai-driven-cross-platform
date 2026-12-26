@@ -78,7 +78,7 @@ type ProductPushVariant struct {
 	ConfiguredLocationHasLevel bool   `json:"configured_location_has_level"`
 }
 
-// productForExport reads the product and all variants from one read-only snapshot so a price
+// productForExport reads the product and its selected variants from one read-only snapshot so a price
 // edit cannot split the Shopify payload across two Core catalogue versions.
 func (r *Repository) productForExport(ctx context.Context, channelID, productID string) (coreProductExport, error) {
 	if r == nil || r.pool == nil || !productUUIDPattern.MatchString(channelID) || !productUUIDPattern.MatchString(productID) {
@@ -111,7 +111,7 @@ func (r *Repository) productForExport(ctx context.Context, channelID, productID 
 	rows, err := tx.Query(ctx, `SELECT v.id::text,v.sku,v.color,v.size,v.price_minor,v.barcode,
 		COALESCE(cp.override_amount::text,''),COALESCE(cp.currency,'')
 		FROM product_variants v LEFT JOIN channel_variant_prices cp ON cp.channel_id=$2::uuid AND cp.variant_id=v.id
-		WHERE v.product_id=$1::uuid ORDER BY v.sku,v.id`, productID, channelID)
+		WHERE v.product_id=$1::uuid AND publication_selected($2,v.product_id,v.id) ORDER BY v.sku,v.id`, productID, channelID)
 	if err != nil {
 		return coreProductExport{}, err
 	}
@@ -157,7 +157,11 @@ func (r *Repository) productForExport(ctx context.Context, channelID, productID 
 	}
 	rows.Close()
 	mediaRows, err := tx.Query(ctx, `SELECT id::text,COALESCE(variant_id::text,''),COALESCE(color_code,''),position,is_primary,mime_type,sha256,image_data
-		FROM product_media WHERE product_id=$1::uuid ORDER BY variant_id NULLS FIRST,position,id`, productID)
+		FROM product_media m WHERE m.product_id=$1::uuid
+        AND (m.variant_id IS NULL OR publication_selected($2,m.product_id,m.variant_id))
+        AND (m.color_code IS NULL OR EXISTS(SELECT FROM product_variants v WHERE v.product_id=m.product_id
+            AND v.color=m.color_code AND publication_selected($2,m.product_id,v.id)))
+        ORDER BY variant_id NULLS FIRST,position,id`, productID, channelID)
 	if err != nil {
 		return coreProductExport{}, err
 	}
@@ -248,7 +252,7 @@ func (a *ShopifyAdapter) pushProductVersion(ctx context.Context, productID strin
 	if _, err := a.Channel(ctx, connection.ChannelID); err != nil {
 		return ProductPushResult{}, err
 	}
-	if issue, err := hmcatalog.Check(ctx, a.repo.pool, productID); err != nil {
+	if issue, err := hmcatalog.CheckChannel(ctx, a.repo.pool, productID, connection.ChannelID, nil); err != nil {
 		return ProductPushResult{}, err
 	} else if issue.Code != "" {
 		return ProductPushResult{}, ErrProductInvalid

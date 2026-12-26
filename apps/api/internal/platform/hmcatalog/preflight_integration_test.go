@@ -62,6 +62,30 @@ func TestHMPreflightAndColourImport(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("")
+	// Choose just one of two colours. A missing image for the other one
+	// must not prevent publication, including when a job is retried.
+	var multi, selected string
+	if err = d.Pool.QueryRow(ctx, `SELECT product_id::text,min(variant_id::text) FROM hm_catalog_items GROUP BY product_id HAVING count(*)>1 LIMIT 1`).Scan(&multi, &selected); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = d.Pool.Exec(ctx, `INSERT INTO product_media(product_id,variant_id,position,mime_type,byte_size,sha256,image_data,created_by)
+		VALUES ($1,$2,0,'image/jpeg',1,encode(sha256('x'::bytea),'hex'),'x'::bytea,$3)`, multi, selected, admin); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := hmcatalog.CheckSelection(ctx, d.Pool, multi, []string{selected}); err != nil || got.Code != "HM_PACKAGE" || got.VariantID != selected {
+		t.Fatalf("selected colour: %+v err=%v", got, err)
+	}
+	var channel string
+	if err = d.Pool.QueryRow(ctx, `WITH shop AS (INSERT INTO shops(name) VALUES('Fixture') RETURNING id)
+		INSERT INTO channels(shop_id,code,name,type,environment,status) SELECT id,'shopify','Sandbox','website','sandbox','connected' FROM shop RETURNING id::text`).Scan(&channel); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = d.Pool.Exec(ctx, `INSERT INTO publication_variant_selections(product_id,channel_id,variant_ids,actor_user_id) VALUES($1,$2,ARRAY[$3::uuid],$4)`, multi, channel, selected, admin); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := hmcatalog.CheckChannel(ctx, d.Pool, multi, channel, []string{selected}); err != nil || got.Code != "" {
+		t.Fatalf("persisted colour: %+v err=%v", got, err)
+	}
 	if _, err = d.Pool.Exec(ctx, `INSERT INTO hm_demo_scope DEFAULT VALUES`); err != nil {
 		t.Fatal(err)
 	}

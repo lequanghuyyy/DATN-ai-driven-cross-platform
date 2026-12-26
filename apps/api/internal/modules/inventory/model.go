@@ -10,6 +10,7 @@ import (
 var (
 	ErrInvalidSKU   = errors.New("invalid canonical SKU")
 	ErrNotFound     = errors.New("SKU not found")
+	ErrInactiveSKU  = errors.New("inventory adjustment requires an active SKU")
 	ErrInconsistent = errors.New("inventory integrity error")
 )
 var skuPattern = regexp.MustCompile(`^[A-Z0-9][A-Z0-9._-]{0,63}$`)

@@ -182,7 +182,7 @@ func (r *Repository) commitRecheck(ctx context.Context, channel, job string, sku
 	tag, err := tx.Exec(ctx, `UPDATE onboarding_native_draft_jobs SET generation=$2,verified_at=clock_timestamp()
  WHERE job_id=$1::uuid AND verified_at IS NOT NULL AND generation=$3
  AND $4::bigint=(SELECT count(*) FROM onboarding_native_listings WHERE job_id=$1::uuid)
- AND $4::bigint=(SELECT count(*) FROM product_variants WHERE product_id=onboarding_native_draft_jobs.product_id)`,
+ AND $4::bigint=(SELECT count(*) FROM product_variants WHERE product_id=onboarding_native_draft_jobs.product_id AND publication_selected(onboarding_native_draft_jobs.channel_id,product_id,id))`,
 		job, now[0].Generation, now[0].Previous, len(now))
 	if err != nil {
 		return 0, err

@@ -433,11 +433,8 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 				channelCode: listing.channelCode, current: listing.currentTarget.Int64, currentValid: listing.currentTarget.Valid})
 		}
 		if !membershipChanged {
-			sold, err := coreSalesByChannel(ctx, tx, request.VariantID, approvedCoreVersion, plan.CoreVersion)
-			if err != nil {
-				return AllocationPlanPreview{}, err
-			}
-			targets, _, err = calculateCoreSyncTargets(allocationBudget, current, sold, policy)
+			targets, _, err = coreSyncTargets(ctx, tx, request.VariantID, baseRevision, approvedCoreVersion, plan.CoreVersion,
+				allocationBudget, current, policy)
 			if err != nil {
 				return AllocationPlanPreview{}, err
 			}
@@ -636,7 +633,7 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 		if err != nil {
 			return AllocationPlanPreview{}, err
 		}
-		if pendingInbound {
+		if pendingInbound && !automaticStockout(request.automaticCore, listing.onHand, plan.OnlineBudget, item.ProposedQuantity) {
 			item.Issues = append(item.Issues, "INBOUND_ORDERS_PENDING")
 		}
 		item.CanExecute = coreCanExecute && len(item.Issues) == 0
@@ -670,7 +667,7 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 	}
 	plan.Status = "projected"
 	if request.ScenarioReview != nil {
-		if request.previewSource() != "ai_seller" || len(plan.Items) != len(request.ReviewedAfter) || len(request.ReviewedBefore) != len(plan.Items) || len(plan.Items) != 4 || request.Adjustment != nil || request.DesiredPOSMode != nil {
+		if request.previewSource() != "ai_seller" || len(plan.Items) != len(request.ReviewedAfter) || len(request.ReviewedBefore) != len(plan.Items) || len(plan.Items) < 2 || len(plan.Items) > 4 || request.Adjustment != nil || request.DesiredPOSMode != nil {
 			return AllocationPlanPreview{}, ErrValidation
 		}
 		for _, l := range listings {

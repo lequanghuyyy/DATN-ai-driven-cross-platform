@@ -152,7 +152,7 @@ func (r *Repository) QueueProductPublish(ctx context.Context, input PublishQueue
 	if operation == "" {
 		return PublishJob{}, ErrPublishPayload
 	}
-	core, err := r.corePublicationProduct(ctx, input.ProductID)
+	core, err := r.corePublicationProduct(ctx, input.ProductID, input.ChannelID)
 	if err != nil {
 		return PublishJob{}, err
 	}
@@ -205,7 +205,7 @@ func (r *Repository) QueueProductPublish(ctx context.Context, input PublishQueue
 		return PublishJob{}, ErrStaleSpec
 	}
 	if operation != "deactivate" && operation != publishOperationReconcile {
-		if issue, err := hmcatalog.CheckWithPackages(ctx, tx, input.ProductID, validatedPackages(core, persisted)); err != nil {
+		if issue, err := hmcatalog.CheckChannel(ctx, tx, input.ProductID, input.ChannelID, validatedPackages(core, persisted)); err != nil {
 			return PublishJob{}, err
 		} else if issue.Code != "" {
 			return PublishJob{}, ErrPublishNotReady
@@ -438,7 +438,7 @@ func (r *Repository) ProductPublication(ctx context.Context, channelID, productI
 		LEFT JOIN channel_listings cl ON cl.channel_id=$1::uuid AND cl.variant_id=v.id
 		LEFT JOIN channel_variant_prices cp ON cp.channel_id=$1::uuid AND cp.variant_id=v.id
 		LEFT JOIN lazada_listing_metadata lm ON lm.listing_id=cl.id
-		WHERE v.product_id=$2::uuid ORDER BY v.sku,v.id`, channelID, productID)
+		WHERE v.product_id=$2::uuid AND publication_selected($1,v.product_id,v.id) ORDER BY v.sku,v.id`, channelID, productID)
 	if err != nil {
 		return PublicationView{}, err
 	}

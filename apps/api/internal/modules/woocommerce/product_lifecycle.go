@@ -111,8 +111,8 @@ func (s *WooProductLifecycle) State(ctx context.Context, productID string) (WooP
 			FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id
 			JOIN channels c ON c.id=l.channel_id JOIN woocommerce_connections w ON w.channel_id=c.id
 			WHERE v.product_id=p.id AND l.listed AND c.code='woocommerce' AND w.store_origin=$2),ARRAY[]::text[]),
-		(EXISTS(SELECT 1 FROM product_variants v WHERE v.product_id=p.id AND v.is_active) AND NOT EXISTS(
-			SELECT 1 FROM product_variants v WHERE v.product_id=p.id AND v.is_active AND NOT EXISTS(
+		(EXISTS(SELECT 1 FROM product_variants v WHERE v.product_id=p.id AND v.is_active AND publication_selected(pub.channel_id,v.product_id,v.id)) AND NOT EXISTS(
+			SELECT 1 FROM product_variants v WHERE v.product_id=p.id AND v.is_active AND publication_selected(pub.channel_id,v.product_id,v.id) AND NOT EXISTS(
 				SELECT 1 FROM channel_listings l JOIN channels c ON c.id=l.channel_id
 				JOIN woocommerce_connections w ON w.channel_id=c.id
 				WHERE l.variant_id=v.id AND l.woocommerce_stock_managed
@@ -120,7 +120,7 @@ func (s *WooProductLifecycle) State(ctx context.Context, productID string) (WooP
 		(COALESCE(pub.publication_state='published' AND pub.inventory_sync_state='verified',false) AND NOT EXISTS(
 			SELECT 1 FROM product_variants v LEFT JOIN channel_listings l ON l.variant_id=v.id AND l.channel_id=pub.channel_id
 			LEFT JOIN inventory_balances b ON b.variant_id=v.id LEFT JOIN variant_allocation_state s ON s.variant_id=v.id
-			WHERE v.product_id=p.id AND v.is_active AND (l.id IS NULL OR NOT l.listed OR l.allocation_state<>'participating'
+			WHERE v.product_id=p.id AND v.is_active AND publication_selected(pub.channel_id,v.product_id,v.id) AND (l.id IS NULL OR NOT l.listed OR l.allocation_state<>'participating'
 				OR NOT COALESCE(l.woocommerce_stock_managed,false) OR b.variant_id IS NULL OR s.variant_id IS NULL
 				OR l.target_quantity IS NULL OR l.target_version IS DISTINCT FROM b.version
 				OR l.target_allocation_revision IS DISTINCT FROM s.current_revision OR s.core_version IS DISTINCT FROM b.version
@@ -282,7 +282,7 @@ func (s *WooProductLifecycle) Queue(ctx context.Context, productID, idempotencyK
 			AND (cp.override_amount IS NULL OR cp.currency=$3))::bigint,
 		count(v.id) FILTER (WHERE v.is_active)::bigint,count(DISTINCT v.sku)::bigint
 		FROM product_variants v LEFT JOIN channel_variant_prices cp ON cp.variant_id=v.id AND cp.channel_id=$2::uuid
-		WHERE v.product_id=$1::uuid`, productID, channelID, currency).
+		WHERE v.product_id=$1::uuid AND publication_selected($2,v.product_id,v.id)`, productID, channelID, currency).
 		Scan(&variants, &priced, &active, &uniqueSKU)
 	if err != nil {
 		return WooProductSyncJob{}, err
@@ -291,7 +291,7 @@ func (s *WooProductLifecycle) Queue(ctx context.Context, productID, idempotencyK
 		return WooProductSyncJob{}, ErrProductActionStale
 	}
 	if input.Operation != WooProductUnpublish {
-		if issue, err := hmcatalog.Check(ctx, tx, productID); err != nil {
+		if issue, err := hmcatalog.CheckChannel(ctx, tx, productID, channelID, nil); err != nil {
 			return WooProductSyncJob{}, err
 		} else if issue.Code != "" {
 			return WooProductSyncJob{}, ErrProductActionNotReady

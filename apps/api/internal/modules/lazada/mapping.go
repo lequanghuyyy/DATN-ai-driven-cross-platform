@@ -198,10 +198,13 @@ func (r *Repository) mapCatalog(ctx context.Context, channelID string, client *C
 		if candidate.Reason == "" {
 			q := listingidentity.QueryRowFunc(func(_ context.Context, sql string, args ...any) pgx.Row { return query(sql, args...) })
 			rel, imported, e := listingidentity.PreserveImported(ctx, q, listingidentity.Request{ShopID: shopID, ChannelID: channelID, ExternalProductID: row.ProductID, ExternalVariantID: row.SKUID, ObservedSKU: row.SellerSKU})
-			if e != nil {
+			// Preview can report a disputed alias. Keep imports atomic and
+			// never allow the exact-SKU fallback to overwrite that alias.
+			if !commit && errors.Is(e, listingidentity.ErrUnverified) {
+				candidate.Reason = "mapping_conflict"
+			} else if e != nil {
 				return report, e
-			}
-			if imported {
+			} else if imported {
 				candidate.CoreVariantID = rel.VariantID
 				candidate.Status = "already_mapped"
 				report.Candidates = append(report.Candidates, candidate)

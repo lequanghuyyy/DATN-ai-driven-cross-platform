@@ -69,6 +69,11 @@ function shortReason(item: AiStockModeItem): string {
       if (isResplit(item)) return 'giữ chia riêng, chia lại phần theo dự báo';
       if (item.recommended_mode === 'split') return 'giảm rủi ro bán trùng';
       return (item.sell_out_chance ?? 0) < 0.05 ? 'hàng còn nhiều' : 'chia ra mất đơn nhiều hơn';
+    case 'draft': return 'sản phẩm nháp';
+    case 'inactive': return 'đang ngừng bán';
+    case 'pos_pending': return 'đang điều chỉnh tồn POS';
+    case 'stock_changed': return 'tồn online vừa thay đổi';
+    case 'not_calculated': return 'chưa tính trong kỳ này';
     case 'test_channels': return 'có kênh thử';
     case 'unverified_sales': return 'chưa xác minh nguồn đơn';
     case 'insufficient_history': return 'chưa đủ lịch sử bán';
@@ -110,6 +115,11 @@ export function reasonSentence(item: AiStockModeItem): string {
       }
       return `Còn ${stock}, dự báo bán khoảng ${expected} trong 24 giờ${counted}, khả năng bán hết ${sellOut}. Nếu chia riêng, nơi bán chạy sẽ hết phần sớm và mất khoảng ${fmtForecast(item.expected_lost ?? 0)} cái. Rủi ro bán trùng khi để chung nhỏ hơn thế.`;
     }
+    case 'draft': return 'Sản phẩm đang ở bản nháp. Mở bán và đồng bộ SKU trước khi chia tồn.';
+    case 'inactive': return 'Sản phẩm hoặc SKU đang ngừng bán. Không áp dụng thay đổi tồn.';
+    case 'pos_pending': return 'Đang xác minh hạn mức tại quầy. Chờ đồng bộ hoàn tất rồi tính lại.';
+    case 'stock_changed': return 'Tồn online đã thay đổi sau lần tính gần nhất. Chọn Tính lại trước khi duyệt.';
+    case 'not_calculated': return 'Chưa có gợi ý cho kỳ này. Chọn Tính lại để kiểm tra dữ liệu hiện tại.';
     case 'test_channels':
       return 'SKU có kênh thử. Giữ nguyên vì chưa thể xác minh nhu cầu thực trên tất cả các kênh.';
     case 'unverified_sales':
@@ -314,9 +324,13 @@ export function StockModePanel({ canApply = false, onOpenSettings, initial, onCo
 
   const items = data?.items ?? [];
   const search = query.trim().toLocaleLowerCase('vi');
+  const parents = data?.current ? data.products_without_variants ?? [] : [];
+  const withoutSKUs = filter === 'all' && page === 1 ? parents.filter(p =>
+    [p.product_name, p.master_sku].join(' ').toLocaleLowerCase('vi').includes(search)) : [];
+  const productCount = new Set(items.map(item => item.product_id).filter(Boolean)).size + parents.length;
   const match = filters.find((option) => option.key === filter)!;
   const filtered = items.filter((item) => match.matches(item) &&
-    [item.sku, item.product_name, item.color, item.size].join(' ').toLocaleLowerCase('vi').includes(search))
+    [item.sku, item.master_sku, item.product_name, item.color, item.size].join(' ').toLocaleLowerCase('vi').includes(search))
     .sort((a, b) => Number(reviewed.has(b.variant_id)) - Number(reviewed.has(a.variant_id)) ||
       Number(b.variant_id === pinned?.variantId) - Number(a.variant_id === pinned?.variantId) ||
       priority(a) - priority(b) || (b.sell_out_chance ?? 0) - (a.sell_out_chance ?? 0));
@@ -372,7 +386,7 @@ export function StockModePanel({ canApply = false, onOpenSettings, initial, onCo
           {pinned?.variantId && !items.some((item) => item.variant_id === pinned.variantId) ? (
             <p role="status" className="[overflow-wrap:anywhere]">Chưa có gợi ý cho <strong>{pinned.sku ?? 'SKU đã chọn'}</strong> trong kỳ này. Kiểm tra SKU có từ 2 nơi bán trở lên và đã đồng bộ tồn.</p>
           ) : null}
-          {items.length === 0 ? (
+          {items.length === 0 && !parents.length ? (
             <p>Chưa có gợi ý nào cho ngày này. {data.current
               ? off ? '' : 'AI tính lúc 8:00 sáng cho các SKU có từ 2 nơi bán trở lên (kênh online và quầy).'
               : 'Hệ thống không tính bù cho ngày đã qua.'}</p>
@@ -382,7 +396,10 @@ export function StockModePanel({ canApply = false, onOpenSettings, initial, onCo
                 <div className="grid gap-3 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="font-display text-lg font-semibold">Danh sách sản phẩm</h3>
-                    <span className="text-caption tabular-nums text-on-surface-variant">{fmt0(filtered.length)} / {fmt0(items.length)} SKU</span>
+                    <div className="flex flex-wrap gap-3 text-caption tabular-nums text-on-surface-variant">
+                      {data.current && productCount > 0 && <span>{fmt0(productCount)} sản phẩm</span>}
+                      <span>{fmt0(filtered.length)} / {fmt0(items.length)} SKU</span>
+                    </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <input type="search" aria-label="Tìm SKU hoặc tên sản phẩm" placeholder="Tìm SKU hoặc tên sản phẩm" value={query}
@@ -429,6 +446,14 @@ export function StockModePanel({ canApply = false, onOpenSettings, initial, onCo
                       </tr>
                     </thead>
                     <tbody className="grid divide-y divide-outline-variant">
+                      {withoutSKUs.map(product => (
+                        <tr key={product.product_id} className="grid min-w-0 gap-3 p-4 [overflow-wrap:anywhere] sm:grid-cols-2 xl:grid-cols-[1.2fr_1fr_1fr_1fr] xl:items-center xl:gap-4">
+                          <td><p className="font-semibold">{product.product_name}</p><p className="font-mono text-caption">{product.master_sku}</p></td>
+                          <td>Chưa có SKU</td>
+                          <td className="text-caption text-graphite">Thêm biến thể để phân bổ tồn.</td>
+                          <td><a className="font-semibold text-channel-accent-ink underline" href={`/products/${product.product_id}`}>Mở sản phẩm</a></td>
+                        </tr>
+                      ))}
                       {shown.map((item) => {
                         const id = item.variant_id;
                         const expanded = open.has(id);
@@ -450,7 +475,7 @@ export function StockModePanel({ canApply = false, onOpenSettings, initial, onCo
                               <div className="min-w-0">
                                 {item.product_name ? <p className="font-semibold">{item.product_name}</p> : null}
                                 <p className="font-mono text-caption">{[item.sku, item.color, item.size].filter(Boolean).join(' · ')}</p>
-                                <p className="mt-1 text-caption text-on-surface-variant">Còn bán {fmt0(item.stock)} cái · Dự báo 24 giờ {item.expected == null ? '—' : `${fmtForecast(item.expected)} cái`}</p>
+                                <p className="mt-1 text-caption text-on-surface-variant">{dividedCounter(item) ? `Có thể bán ${fmt0(item.stock)}, gồm cả quầy` : `Online ${fmt0(item.stock)} · POS ${fmt0(item.pos_reserved ?? 0)}`} · {item.channels.length} kênh{item.counter ? ' và quầy' : ''} · Dự báo 24 giờ {item.expected == null ? '—' : `${fmtForecast(item.expected)} cái`}</p>
                               </div>
                             </td>
                             <td>
@@ -483,13 +508,14 @@ export function StockModePanel({ canApply = false, onOpenSettings, initial, onCo
                             {expanded ? (
                               <td colSpan={4} className="col-span-full grid min-w-0 gap-3 border-t border-outline-variant pt-3">
                                 <Detail item={item} />
-                                {onOpenForecast ? <Button size="sm" variant="secondary" className="justify-self-start" onClick={() => onOpenForecast(context)}>Xem dự báo và lịch sử bán →</Button> : null}
+                                {data.current && item.product_id && <a className="justify-self-start font-semibold text-channel-accent-ink underline" href={`/products/${item.product_id}?allocation=1&sku=${encodeURIComponent(item.sku)}`}>Chừa hàng cho POS và phân bổ kênh →</a>}
+                                {onOpenForecast && item.id ? <Button size="sm" variant="secondary" className="justify-self-start" onClick={() => onOpenForecast(context)}>Xem dự báo và lịch sử bán →</Button> : null}
                               </td>
                             ) : null}
                           </tr>
                         );
                       })}
-                      {!shown.length ? <tr className="p-4"><td colSpan={4}>Không có sản phẩm nào trong nhóm này.</td></tr> : null}
+                      {!shown.length && !withoutSKUs.length ? <tr className="p-4"><td colSpan={4}>Không có sản phẩm nào trong nhóm này.</td></tr> : null}
                     </tbody>
                   </table>
                 </div>
@@ -585,18 +611,18 @@ function Detail({ item }: { item: AiStockModeItem }) {
           </div>
         ) : null}
         <div className="grid content-start gap-2 rounded-card border border-outline-variant bg-pure-white p-4">
-          <h4 className="font-body text-body-sm font-semibold text-on-surface">Tồn từng nơi bán lúc tính và theo gợi ý</h4>
+          <h4 className="font-body text-body-sm font-semibold text-on-surface">{item.id ? 'Tồn từng nơi bán lúc tính và theo gợi ý' : 'Tồn hiện tại trên kênh'}</h4>
           {item.channels.length ? <ChannelPreview item={item} /> : <p>Chưa có kênh tham gia phân bổ.</p>}
         </div>
       </div>
-      <p className="font-body text-caption text-graphite">
+      {item.id && <p className="font-body text-caption text-graphite">
         {item.forecast_source ? <>Dự báo từ {sourceLabel[item.forecast_source] ?? item.forecast_source}. </> : null}
         {item.fallback_reason ? 'Đây là dự báo dự phòng do phương pháp đã chọn không khả dụng. ' : ''}
         Độ trễ {delayText(item.delay_seconds)} gồm thời gian nhận đơn {delayText(item.order_delay_seconds)}
         {item.push_delay_measured ? <>, cộng {delayText(item.push_delay_seconds)} để đẩy tồn lên kênh chậm nhất (đo trong 7 ngày qua)</> : <>. Chưa đủ số đo để cộng thêm thời gian cập nhật trên kênh</>}.
         {item.counter_delay_seconds != null ? ` Quầy bán thẳng trên tồn của hệ thống nên biết sớm hơn; tính trung bình giữa các nơi bán là ${delayText(item.counter_delay_seconds)}.` : ''}
         {item.catch_up ? ' Gợi ý được tính sau 9 giờ sáng nên không tự động áp dụng.' : ''}
-      </p>
+      </p>}
     </div>
   );
 }

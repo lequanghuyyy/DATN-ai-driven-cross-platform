@@ -189,7 +189,7 @@ func (w *EbayProductSyncWorker) process(ctx context.Context, job ebayProductJob)
 		return w.finishError(ctx, job, &ebayLifecycleFailure{Code: "PRODUCT_SYNC_LOCK_BUSY", State: "retrying", Retryable: true})
 	}
 	defer unlock()
-	product, err := w.loadProduct(ctx, job.ProductID)
+	product, err := w.loadProduct(ctx, job.ProductID, job.ChannelID)
 	if err != nil {
 		return w.finishError(ctx, job, &ebayLifecycleFailure{Code: "CORE_PRODUCT_UNAVAILABLE", State: "conflict"})
 	}
@@ -287,7 +287,7 @@ func (w *EbayProductSyncWorker) verifyChannel(ctx context.Context, channelID str
 	return nil
 }
 
-func (w *EbayProductSyncWorker) loadProduct(ctx context.Context, productID string) (ebayCoreProduct, error) {
+func (w *EbayProductSyncWorker) loadProduct(ctx context.Context, productID, channelID string) (ebayCoreProduct, error) {
 	tx, err := w.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return ebayCoreProduct{}, err
@@ -314,7 +314,7 @@ func (w *EbayProductSyncWorker) loadProduct(ctx context.Context, productID strin
 	product.Attributes, product.WeightGrams, product.LengthMM, product.WidthMM, product.HeightMM = fields.Attributes, fields.Weight, fields.Length, fields.Width, fields.Height
 	rows, err := tx.Query(ctx, `SELECT v.id::text,v.sku,v.color,v.size,v.is_active,
 		GREATEST(0,COALESCE(b.on_hand,0)::bigint-COALESCE(b.reserved,0)::bigint-COALESCE(b.safety_buffer,0)::bigint)
-		FROM product_variants v LEFT JOIN inventory_balances b ON b.variant_id=v.id WHERE v.product_id=$1::uuid AND v.is_active ORDER BY v.sku`, productID)
+		FROM product_variants v LEFT JOIN inventory_balances b ON b.variant_id=v.id WHERE v.product_id=$1::uuid AND v.is_active AND publication_selected($2,v.product_id,v.id) ORDER BY v.sku`, productID, channelID)
 	if err != nil {
 		return product, err
 	}
@@ -853,7 +853,7 @@ func (w *EbayProductSyncWorker) publish(ctx context.Context, job ebayProductJob,
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	rows, err := tx.Query(ctx, `SELECT l.variant_id::text,v.sku,l.listed FROM channel_listings l
 		JOIN product_variants v ON v.id=l.variant_id
-		WHERE l.channel_id=$1::uuid AND v.product_id=$2::uuid AND v.is_active
+		WHERE l.channel_id=$1::uuid AND v.product_id=$2::uuid AND v.is_active AND publication_selected($1,v.product_id,v.id)
 		AND (NOT l.listed OR l.allocation_state NOT IN ('joining','participating'))
 		ORDER BY l.variant_id FOR UPDATE OF l`, job.ChannelID, job.ProductID)
 	if err != nil {
@@ -880,7 +880,7 @@ func (w *EbayProductSyncWorker) publish(ctx context.Context, job ebayProductJob,
 	if _, err := tx.Exec(ctx, `UPDATE channel_listings SET listed=true,allocation_state=CASE
 		WHEN listed AND allocation_state='participating' THEN 'participating' ELSE 'joining' END,
 		external_listing_id=$3,external_verified_at=clock_timestamp(),updated_at=clock_timestamp()
-		WHERE channel_id=$1::uuid AND variant_id IN (SELECT id FROM product_variants WHERE product_id=$2::uuid AND is_active)`, job.ChannelID, job.ProductID, result.ListingID); err != nil {
+		WHERE channel_id=$1::uuid AND variant_id IN (SELECT id FROM product_variants WHERE product_id=$2::uuid AND is_active AND publication_selected($1,product_id,id))`, job.ChannelID, job.ProductID, result.ListingID); err != nil {
 		return "", err
 	}
 	for _, item := range joining {
