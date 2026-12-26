@@ -16,12 +16,13 @@ type coreAllocationTarget struct {
 	currentValid                      bool
 }
 
-func calculateCoreSyncTargets(onlineBudget int64, current []coreAllocationTarget, soldByChannel map[string]int64, policy *QuotaPolicy) (map[string]int64, bool, error) {
+func calculateCoreSyncTargets(onlineBudget int64, current []coreAllocationTarget, netSales map[string]int64, policy *QuotaPolicy) (map[string]int64, bool, error) {
 	if onlineBudget < 0 || len(current) == 0 || policy == nil {
 		return nil, false, ErrInconsistent
 	}
 	allocListings := make([]AllocationListing, 0, len(current))
 	byChannel := make(map[string]int, len(current))
+	listingChannels := make(map[string]string, len(current))
 	targets := make(map[string]int64, len(current))
 	for index, item := range current {
 		if item.listingID == "" || item.channelID == "" || item.channelCode == "" || item.current < 0 {
@@ -31,7 +32,11 @@ func calculateCoreSyncTargets(onlineBudget int64, current []coreAllocationTarget
 			return nil, false, ErrInconsistent
 		}
 		allocListings = append(allocListings, AllocationListing{ID: item.listingID, ChannelCode: item.channelCode})
+		if _, exists := byChannel[item.channelID]; exists {
+			return nil, false, ErrInconsistent
+		}
 		byChannel[item.channelID] = index
+		listingChannels[item.listingID] = item.channelID
 		targets[item.listingID] = item.current
 	}
 	if policy.Shared() {
@@ -49,7 +54,7 @@ func calculateCoreSyncTargets(onlineBudget int64, current []coreAllocationTarget
 		}
 		return allocListings[i].ID < allocListings[j].ID
 	})
-	for channelID, quantity := range soldByChannel {
+	for channelID, quantity := range netSales {
 		index, exists := byChannel[channelID]
 		if !exists || quantity <= 0 {
 			continue
@@ -63,6 +68,18 @@ func calculateCoreSyncTargets(onlineBudget int64, current []coreAllocationTarget
 	var targetTotal int64
 	for _, quantity := range targets {
 		targetTotal += quantity
+	}
+	// Restore cancelled units at their source before distributing unrelated
+	// receipts. A simultaneous stock correction or POS claim may limit credit.
+	for _, listing := range allocListings {
+		if targetTotal >= onlineBudget {
+			break
+		}
+		if net := netSales[listingChannels[listing.ID]]; net < 0 {
+			credit := min(-net, onlineBudget-targetTotal)
+			targets[listing.ID] += credit
+			targetTotal += credit
+		}
 	}
 	if onlineBudget > targetTotal {
 		increments, err := policy.Allocate(onlineBudget-targetTotal, allocListings)
@@ -99,12 +116,17 @@ func calculateCoreSyncTargets(onlineBudget int64, current []coreAllocationTarget
 	return targets, changed, nil
 }
 
-func coreSalesByChannel(ctx context.Context, tx pgx.Tx, variantID string, oldVersion, liveVersion int64) (map[string]int64, error) {
-	rows, err := tx.Query(ctx, `SELECT e.channel_id::text,COALESCE(sum(oi.quantity),0)::bigint
-		FROM sync_events e JOIN order_items oi ON oi.reservation_id=e.correlation_id
-		WHERE e.variant_id=$1::uuid AND e.operation='sold' AND e.source='orders'
-		  AND e.channel_id IS NOT NULL AND e.version>$2 AND e.version<=$3
-		GROUP BY e.channel_id`, variantID, oldVersion, liveVersion)
+func coreNetSalesByChannel(ctx context.Context, tx pgx.Tx, variantID string, oldVersion, liveVersion int64) (map[string]int64, error) {
+	// A sale correlates to a reservation, a cancellation to its order.
+	// Count the signed physical change once per event within the watermark.
+	rows, err := tx.Query(ctx, `SELECT COALESCE(e.channel_id,o.channel_id)::text,
+		sum((e.before->>'on_hand')::bigint - (e.after->>'on_hand')::bigint)::bigint
+		FROM sync_events e
+		LEFT JOIN orders o ON e.operation='restored' AND e.channel_id IS NULL
+		  AND o.id=e.correlation_id AND o.status='cancelled'
+		WHERE e.variant_id=$1::uuid AND e.operation IN ('sold','restored') AND e.source='orders'
+		  AND COALESCE(e.channel_id,o.channel_id) IS NOT NULL AND e.version>$2 AND e.version<=$3
+		GROUP BY COALESCE(e.channel_id,o.channel_id)`, variantID, oldVersion, liveVersion)
 	if err != nil {
 		return nil, err
 	}
@@ -116,8 +138,8 @@ func coreSalesByChannel(ctx context.Context, tx pgx.Tx, variantID string, oldVer
 		if err := rows.Scan(&channelID, &quantity); err != nil {
 			return nil, err
 		}
-		if quantity > 0 {
-			sold[channelID] += quantity
+		if quantity != 0 {
+			sold[channelID] = quantity
 		}
 	}
 	return sold, rows.Err()
@@ -145,12 +167,18 @@ func (o *AllocationOrchestrator) scheduleCoreSyncEvent(ctx context.Context) (int
 //
 //   - A plan without execution steps has not written stock, so it may always be replanned
 //     after a fresh read.
+//
 //   - A plan paused as PLAN_STALE may be replanned even when some steps already ran. Core
 //     changed underneath it, so its targets are obsolete, and on a SKU that sells often it was
 //     otherwise stranded forever: every new sale paused it again, the variant stayed excluded
 //     from automatic planning, and the channels drifted above Core stock with no time limit.
 //     Replacing it is still guarded: the same read-back of every channel's real quantity
 //     (coreRecoveryBaselinesReady) must succeed before it is superseded.
+//
+//   - The source can restock while final verification is running, before
+//     cancellation reaches Core. Only revisit a higher final observation when a
+//     subsequent cancellation on that listing accounts for the exact difference.
+//     Recovery still requires fresh independent baselines on every channel.
 //
 // The predicate uses the alias p for allocation_plans.
 const recoverableCorePlan = `p.plan_kind IN ('core_sync','core_reallocation') AND (
@@ -159,7 +187,19 @@ const recoverableCorePlan = `p.plan_kind IN ('core_sync','core_reallocation') AN
 		   OR (p.status='paused' AND (p.last_error LIKE 'REMOTE_READ_UNVERIFIED:%'
 		     OR p.last_error LIKE 'REMOTE_CHANGED_AFTER_PREVIEW:%' OR p.last_error LIKE 'PLAN_STALE:%'
 		     OR p.last_error LIKE 'POS_ALLOCATION_STALE:%'))))
-		OR (p.status='paused' AND p.last_error LIKE 'PLAN_STALE:%'))`
+		OR (p.status='paused' AND p.last_error LIKE 'PLAN_STALE:%')
+		OR (p.status='paused' AND p.last_error LIKE 'FINAL_QUANTITY_MISMATCH:%'
+		  AND EXISTS (
+			SELECT 1 FROM allocation_execution_steps step
+			JOIN channel_listings l ON l.id=step.listing_id AND l.variant_id=p.variant_id
+			JOIN sync_events e ON e.variant_id=l.variant_id AND e.channel_id=l.channel_id
+			JOIN orders o ON o.id=e.correlation_id AND o.channel_id=l.channel_id
+			WHERE step.plan_id=p.id AND step.final_verification_error LIKE 'FINAL_QUANTITY_MISMATCH:%'
+			  AND step.final_observed_quantity>step.target_quantity
+			  AND e.operation='restored' AND e.source='orders' AND e.version>p.core_version AND o.status='cancelled'
+			  AND (e.after->>'on_hand')::bigint-(e.before->>'on_hand')::bigint=step.final_observed_quantity-step.target_quantity
+			  AND step.final_observed_quantity-step.target_quantity=(
+				SELECT sum(oi.quantity) FROM order_items oi WHERE oi.order_id=o.id AND oi.variant_id=p.variant_id))))`
 
 func (o *AllocationOrchestrator) recoverCorePlanBeforeWrite(ctx context.Context) (int, error) {
 	var planID, variantID string
@@ -240,7 +280,7 @@ func (o *AllocationOrchestrator) recoverCorePlanBeforeWrite(ctx context.Context)
 		if _, err := tx.Exec(ctx, `UPDATE allocation_execution_steps SET status='superseded',lease_token=NULL,lease_until=NULL,
 			last_error='The plan was replaced after Core changed during execution',updated_at=clock_timestamp()
 			WHERE plan_id=$1::uuid AND status NOT IN ('verified','superseded')
-			AND EXISTS (SELECT 1 FROM allocation_plans p WHERE p.id=$1::uuid AND p.status='paused' AND p.last_error LIKE 'PLAN_STALE:%')`, planID); err != nil {
+			AND EXISTS (SELECT 1 FROM allocation_plans p WHERE p.id=$1::uuid AND p.status='paused' AND `+recoverableCorePlan+`)`, planID); err != nil {
 			return err
 		}
 		tag, err := tx.Exec(ctx, `UPDATE allocation_plans p SET status='superseded',execution_phase='blocked',
@@ -567,12 +607,12 @@ func (o *AllocationOrchestrator) prepareCoreSyncPreviewUnderLease(ctx context.Co
 			return ErrInconsistent
 		}
 
-		soldByChannel, err := coreSalesByChannel(ctx, tx, variantID, oldCoreVersion, liveCoreVersion)
+		netSales, err := coreNetSalesByChannel(ctx, tx, variantID, oldCoreVersion, liveCoreVersion)
 		if err != nil {
 			return err
 		}
 
-		proposed, changed, err = calculateCoreSyncTargets(preview.OnlineBudget-preview.HeldOnline, currentTargets, soldByChannel, policy)
+		proposed, changed, err = calculateCoreSyncTargets(preview.OnlineBudget-preview.HeldOnline, currentTargets, netSales, policy)
 		if err != nil {
 			return err
 		}

@@ -121,6 +121,8 @@ func (h AdjustHandler) Adjust(w http.ResponseWriter, r *http.Request) {
 		fail(404, "SKU_NOT_FOUND", "Canonical SKU was not found")
 	case errors.Is(err, ErrInsufficientBuffer):
 		fail(409, "INSUFFICIENT_BUFFER", "Adjustment would push stock below reserved plus safety buffer")
+	case errors.Is(err, ErrInactiveSKU):
+		fail(409, "INACTIVE_SKU", "Activate the product and SKU before adjusting stock")
 	case errors.Is(err, ErrStaleInventory):
 		fail(409, "STALE_INVENTORY", "Stock changed while the adjustment form was open; refresh and review the new quantity")
 	case errors.Is(err, ErrIdempotencyConflict):

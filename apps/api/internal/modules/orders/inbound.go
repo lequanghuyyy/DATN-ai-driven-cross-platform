@@ -15,6 +15,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
@@ -342,22 +343,62 @@ func (s *InboundService) receiveCanonical(ctx context.Context, event CanonicalOr
 			return InboundResult{}, err
 		}
 	}
+	// Keep the event identity and intake preparation across rolled-back attempts.
+	for attempt := 1; ; attempt++ {
+		result, committing, err := s.receiveAttempt(ctx, event)
+		delay := inboundRetryDelay(attempt, committing, err)
+		if delay == 0 {
+			return result, err
+		}
+		select {
+		case <-ctx.Done():
+			return InboundResult{}, ctx.Err()
+		case <-time.After(delay):
+		}
+	}
+}
+
+// PostgreSQL aborts the entire transaction on a serialization failure or
+// deadlock. A lost connection is safe to retry only before sending COMMIT.
+func inboundRetryDelay(attempt int, committing bool, err error) time.Duration {
+	if err == nil || attempt >= 3 || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return 0
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		switch pgErr.Code {
+		case "40P01", "40001":
+			return time.Duration(attempt) * 15 * time.Millisecond
+		case "57P01", "57P02", "57P03": // shutting down, crashed or still recovering
+		default:
+			return 0
+		}
+	} else if !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return 0
+	}
+	if committing {
+		return 0
+	}
+	return time.Duration(attempt) * 250 * time.Millisecond
+}
+
+// The second return value says whether COMMIT was attempted.
+func (s *InboundService) receiveAttempt(ctx context.Context, event CanonicalOrderEvent) (InboundResult, bool, error) {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
-		return InboundResult{}, err
+		return InboundResult{}, false, err
 	}
 	defer tx.Rollback(context.Background())
 	result, err := s.receiveCanonicalTx(ctx, tx, event)
 	if err != nil {
-		return InboundResult{}, err
+		return InboundResult{}, false, err
 	}
 	if err = tx.Commit(ctx); err != nil {
-		return InboundResult{}, err
+		return InboundResult{}, true, err
 	}
-	return result, nil
+	return result, true, nil
 }
 
-// ReceiveTx keeps connector generation/lease fencing and the shared business outbox atomic.
 // The caller owns commit; this uses exactly the same canonical validation and lifecycle.
 func (s *InboundService) ReceiveTx(ctx context.Context, tx pgx.Tx, adapter ChannelAdapter, raw []byte) (InboundResult, error) {
 	if s == nil || s.pool == nil || tx == nil || adapter == nil || len(raw) == 0 || len(raw) > maxInboundPayload {
@@ -1396,6 +1437,7 @@ func (h InboundHandler) ReceiveSimulator(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if err != nil {
+		logInboundFailure(ctx, err)
 		http.Error(w, "inbound event unavailable", http.StatusServiceUnavailable)
 		return
 	}
@@ -1430,6 +1472,7 @@ func (h InboundHandler) Reprocess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
+		logInboundFailure(ctx, err)
 		http.Error(w, "inbound event unavailable", http.StatusServiceUnavailable)
 		return
 	}
@@ -1445,4 +1488,16 @@ func (h InboundHandler) timeout() time.Duration {
 		return h.Timeout
 	}
 	return 3 * time.Second
+}
+
+func logInboundFailure(ctx context.Context, err error) {
+	// Log the failure class without channel payloads, query details or customer data.
+	var pgErr *pgconn.PgError
+	class := fmt.Sprintf("%T", err)
+	if errors.As(err, &pgErr) {
+		class = pgErr.Code
+	} else if errors.Is(err, context.DeadlineExceeded) {
+		class = "deadline_exceeded"
+	}
+	slog.WarnContext(ctx, "inbound event unavailable", "cause", class)
 }

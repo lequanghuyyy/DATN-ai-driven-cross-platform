@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/writegate"
 )
 
@@ -725,7 +726,7 @@ func (r *Reconciler) hasPendingInboundForListing(ctx context.Context, listingID 
 		SELECT 1 FROM inbound_order_events e CROSS JOIN target t
 		CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(e.payload->'lines')='array'
 			THEN e.payload->'lines' ELSE '[]'::jsonb END) line
-		WHERE e.channel_id=t.channel_id AND e.status IN ('received','quarantined','rejected','conflict')
+		WHERE e.channel_id=t.channel_id AND e.status IN ('received','quarantined','rejected','conflict') `+orders.ExcludeSettledStockFailure+`
 		AND ((t.external_variant_id IS NOT NULL AND line->>'external_variant_id'=t.external_variant_id)
 			OR (t.external_sku IS NOT NULL AND upper(btrim(line->>'sku'))=upper(t.external_sku))
 			OR (t.canonical_sku IS NOT NULL AND upper(btrim(line->>'sku'))=upper(t.canonical_sku)))
@@ -739,19 +740,23 @@ func (r *Reconciler) hasPendingInboundForListing(ctx context.Context, listingID 
 	return pending, nil
 }
 
-func (r *Reconciler) hasPendingInboundForProduct(ctx context.Context, channelID, productID string) (bool, error) {
-	if r == nil || r.pool == nil || !uuidPattern.MatchString(channelID) || !uuidPattern.MatchString(productID) {
+// WithdrawalHasPendingOrders also covers participating peers because removing a listing can redistribute quota.
+func WithdrawalHasPendingOrders(ctx context.Context, pool *pgxpool.Pool, channelID, productID string) (bool, error) {
+	if pool == nil || !uuidPattern.MatchString(channelID) || !uuidPattern.MatchString(productID) {
 		return false, ErrValidation
 	}
 	var pending bool
-	err := r.pool.QueryRow(ctx, `SELECT EXISTS (
+	err := pool.QueryRow(ctx, `SELECT EXISTS (
 		SELECT 1 FROM inbound_order_events e
 		JOIN channel_listings l ON l.channel_id=e.channel_id
 		JOIN product_variants v ON v.id=l.variant_id
 		CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(e.payload->'lines')='array'
 			THEN e.payload->'lines' ELSE '[]'::jsonb END) line
-		WHERE e.channel_id=$1::uuid AND v.product_id=$2::uuid
-		AND e.status IN ('received','quarantined','rejected','conflict')
+		WHERE v.product_id=$2::uuid AND (e.channel_id=$1::uuid OR
+			(l.listed AND l.allocation_state IN ('participating','joining','leaving')
+			 AND EXISTS(SELECT 1 FROM channel_listings src WHERE src.channel_id=$1::uuid
+				AND src.variant_id=l.variant_id AND src.listed)))
+		AND e.status IN ('received','quarantined','rejected','conflict') `+orders.ExcludeSettledStockFailure+`
 		AND ((NULLIF(l.external_variant_id,'') IS NOT NULL AND line->>'external_variant_id'=l.external_variant_id)
 			OR (NULLIF(l.external_sku,'') IS NOT NULL AND upper(btrim(line->>'sku'))=upper(l.external_sku))
 			OR (NULLIF(v.sku,'') IS NOT NULL AND upper(btrim(line->>'sku'))=upper(v.sku)))

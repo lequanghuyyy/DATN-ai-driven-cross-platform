@@ -148,6 +148,7 @@ const publicationFailureMessages: Record<string, string> = {
   PRODUCT_MEDIA_CONFLICT: 'Ảnh trên Shopify không khớp với bản nháp đã gửi. Hãy đối chiếu ảnh và SKU trước khi tiếp tục.',
   PRODUCT_MEDIA_FAILED: 'Shopify không xử lý được ảnh. Hãy kiểm tra ảnh trên bản nháp trước khi tiếp tục.',
   API_REJECTED: 'Shopify đã từ chối yêu cầu. Kiểm tra điều kiện trước khi gửi lại.',
+  INBOUND_ORDERS_PENDING: 'Còn đơn chưa đối soát cho SKU này. Kiểm tra đơn chờ xử lý trên các kênh trước khi thử ẩn lại.',
   ALLOCATION_REBALANCING_TIMEOUT: 'Chưa xác minh được tồn kho sau 30 phút. Kiểm tra phân bổ tồn rồi thử ẩn lại.',
   PRODUCT_SET_METAFIELD_MISMATCH: 'Shopify từ chối mã định danh sản phẩm trong dữ liệu gửi lên.',
   SHOPIFY_OVERSALE_POLICY: 'Shopify đang cho bán tiếp khi hết hàng. Tắt tùy chọn này cho mọi SKU rồi đăng bán lại.',

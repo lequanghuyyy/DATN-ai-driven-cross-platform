@@ -10,6 +10,12 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/outbox"
 )
 
+// Do not let a pending order leave sellable stock on an empty warehouse.
+// Never authorize a transfer, a manual plan or a delisting with this exception.
+func automaticStockout(automatic bool, onHand, onlineBudget, target int64) bool {
+	return automatic && onHand == 0 && onlineBudget == 0 && target == 0
+}
+
 type allocationPublicationExec interface {
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
 }
@@ -187,7 +193,7 @@ func ProductAllocationWithdrawalReady(ctx context.Context, pool *pgxpool.Pool, c
 	if !safe {
 		return false, nil
 	}
-	pending, err := (&Reconciler{pool: pool}).hasPendingInboundForProduct(ctx, channelID, productID)
+	pending, err := WithdrawalHasPendingOrders(ctx, pool, channelID, productID)
 	if err != nil {
 		return false, err
 	}

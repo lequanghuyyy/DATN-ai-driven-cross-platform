@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"sync"
 	"time"
 
@@ -16,6 +17,8 @@ import (
 )
 
 var (
+	ErrInvalidID          = errors.New("order load identifier must be a UUID")
+	orderLoadUUID         = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 	ErrDisabled           = errors.New("order load simulator is disabled")
 	ErrSourceNotAllowed   = errors.New("order load source is not an allowed simulator channel")
 	ErrRunNotFound        = errors.New("order load run not found")
@@ -143,6 +146,9 @@ func (s *Service) Start(ctx context.Context, request Request) (RunView, error) {
 	if s.pool == nil || s.inbound == nil {
 		return RunView{}, ErrStorageUnavailable
 	}
+	if !orderLoadUUID.MatchString(request.ChannelID) || !orderLoadUUID.MatchString(request.ShopID) {
+		return RunView{}, ErrInvalidID
+	}
 	catalog, err := s.safeCatalog(ctx, request.ShopID, request.ChannelID, request.Catalog)
 	if err != nil {
 		return RunView{}, err
@@ -228,6 +234,9 @@ func (s *Service) Stop(ctx context.Context, runID string) (RunView, error) {
 	if s.pool == nil || s.inbound == nil {
 		return RunView{}, ErrStorageUnavailable
 	}
+	if !orderLoadUUID.MatchString(runID) {
+		return RunView{}, ErrInvalidID
+	}
 	s.mu.Lock()
 	control := s.active[runID]
 	s.mu.Unlock()
@@ -264,6 +273,9 @@ func (s *Service) Get(ctx context.Context, runID string) (RunView, error) {
 	}
 	if s.pool == nil {
 		return RunView{}, ErrStorageUnavailable
+	}
+	if !orderLoadUUID.MatchString(runID) {
+		return RunView{}, ErrInvalidID
 	}
 	row := s.pool.QueryRow(ctx, `SELECT id::text,config,config_hash,input_hash,generator_version,status,planned_events,sent_events,
 		processed_events,quarantined_events,failed_events,cancelled_events,COALESCE(error_message,''),simulator_only,created_at,started_at,completed_at
@@ -306,6 +318,9 @@ func (s *Service) Catalog(ctx context.Context, shopID, channelID string) (Catalo
 	if s.pool == nil {
 		return CatalogResponse{}, ErrStorageUnavailable
 	}
+	if !orderLoadUUID.MatchString(channelID) || (shopID != "" && !orderLoadUUID.MatchString(shopID)) {
+		return CatalogResponse{}, ErrInvalidID
+	}
 	resolvedShopID, err := s.resolveShopID(ctx, shopID, channelID)
 	if err != nil {
 		return CatalogResponse{}, err
@@ -343,6 +358,9 @@ func (s *Service) Events(ctx context.Context, runID string, limit, offset int) (
 	}
 	if s.pool == nil {
 		return nil, ErrStorageUnavailable
+	}
+	if !orderLoadUUID.MatchString(runID) {
+		return nil, ErrInvalidID
 	}
 	if limit < 1 || limit > 100000 {
 		limit = 100
@@ -416,6 +434,9 @@ func (s *Service) Input(ctx context.Context, runID string) ([]InputRecord, error
 	}
 	if s.pool == nil {
 		return nil, ErrStorageUnavailable
+	}
+	if !orderLoadUUID.MatchString(runID) {
+		return nil, ErrInvalidID
 	}
 	var seed int64
 	var version string

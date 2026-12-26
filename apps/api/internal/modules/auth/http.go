@@ -60,7 +60,10 @@ func (c HTTPConfig) login(w http.ResponseWriter, r *http.Request, client ClientT
 		httpjson.WriteError(w, http.StatusTooManyRequests, "LOGIN_RATE_LIMITED", "Too many login attempts. Try again later.")
 		return
 	}
-	ctx, cancel := contextTimeout(r, c.Timeout)
+	// Login includes a user lookup, bounded password verification and a
+	// session insert. Allow more time than a single database probe while
+	// respecting an earlier deadline on the request itself.
+	ctx, cancel := contextTimeout(r, max(c.Timeout, 8*time.Second))
 	defer cancel()
 	result, err := c.Manager.Login(ctx, input.Email, input.Password, client)
 	switch {

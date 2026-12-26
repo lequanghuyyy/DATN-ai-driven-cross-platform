@@ -346,10 +346,12 @@ func (p *ShopifyOrderPoller) enrichImportedOrder(ctx context.Context, target sho
 	if !imported {
 		return nil
 	}
-	contact := order
-	contact.LineItems = nil
-	contact.HasMoreLineItems = false
-	return p.receiveCustomerEnrichment(ctx, target, contact)
+	// CustomerOnly suppresses lifecycle changes, but the intake gate still
+	// needs all native lines to establish ownership of this observation.
+	if order.HasMoreLineItems || len(order.LineItems) == 0 || len(order.LineItems) > 100 {
+		return &ClientError{Code: "ORDER_LINE_ITEMS_INCOMPLETE"}
+	}
+	return p.receiveCustomerEnrichment(ctx, target, order)
 }
 
 func (p *ShopifyOrderPoller) receiveCustomerEnrichment(ctx context.Context, target shopifyOrderPollTarget, order ShopifyOrderRecord) error {
@@ -358,8 +360,9 @@ func (p *ShopifyOrderPoller) receiveCustomerEnrichment(ctx context.Context, targ
 		return err
 	}
 	result, err := p.Inbound.Receive(ctx, ShopifyOrderAdapter{ShopID: target.ShopID, ChannelID: target.ChannelID,
-		Topic: "orders/updated", EventID: shopifyOrderEventID(target.ChannelID, order, "customer"),
-		Source: "polling", CustomerOnly: true}, raw)
+		Topic:   "orders/updated", // The previous immutable observation lacked lines. Do not reuse its ID.
+		EventID: shopifyOrderEventID(target.ChannelID, order, "customer-with-lines"),
+		Source:  "polling", CustomerOnly: true}, raw)
 	if err != nil {
 		return err
 	}
@@ -577,6 +580,7 @@ func (p *ShopifyOrderPoller) finishOrderReceipt(ctx context.Context, channelID s
 	}
 	result, err := p.Pool.Exec(ctx, `UPDATE shopify_order_poll_receipts SET ingestion_status=$4::varchar(24),safe_error_code=NULLIF($5::text,''),
 		core_order_id=NULLIF($6,'')::uuid,
+		line_scope=COALESCE($7::jsonb,line_scope),
 		processing_duration_ms=CASE WHEN processing_started_at IS NULL THEN processing_duration_ms
 			ELSE GREATEST(0,(extract(epoch FROM (clock_timestamp()-processing_started_at))*1000)::bigint) END,
 		processing_started_at=NULL,
@@ -584,7 +588,7 @@ func (p *ShopifyOrderPoller) finishOrderReceipt(ctx context.Context, channelID s
 			next_retry_at=CASE WHEN $4::varchar(24) IN ('quarantined','failed') AND $5::text=ANY(ARRAY['MAPPING_MISSING','CHANNEL_UNAVAILABLE','CANCEL_BEFORE_CREATE','CORE_ORDER_QUARANTINED','ORDER_PROCESSING_FAILED','REMOTE_TIMEOUT','RATE_LIMITED','MISSING_SCOPE','STALE_REMOTE_READ']) THEN clock_timestamp()+interval '5 minutes' ELSE NULL END,
 		last_seen_at=clock_timestamp(),updated_at=clock_timestamp()
 		WHERE channel_id=$1::uuid AND external_order_id=$2 AND last_modified_at=$3`,
-		channelID, order.ID, order.UpdatedAt.UTC(), status, safeCode, coreOrderID)
+		channelID, order.ID, order.UpdatedAt.UTC(), status, safeCode, coreOrderID, pollOrderScope(order))
 	if err != nil {
 		return err
 	}

@@ -70,6 +70,7 @@ func (a shopifyOrderAddress) webhookAddress() map[string]string {
 }
 
 type ShopifyOrderLine struct {
+	ID        string
 	SKU       string
 	Quantity  int64
 	VariantID string
@@ -159,6 +160,7 @@ type shopifyOrderNode struct {
 			HasNextPage bool `json:"hasNextPage"`
 		} `json:"pageInfo"`
 		Nodes []struct {
+			ID       string `json:"id"`
 			SKU      string `json:"sku"`
 			Quantity int64  `json:"quantity"`
 			Variant  *struct {
@@ -200,7 +202,7 @@ const shopifyOrdersQuery = `query OctoFlowChangedOrders($first: Int!, $after: St
       shippingLines(first: 100) { nodes { title discountedPriceSet { shopMoney { amount currencyCode } } } }
       lineItems(first: 101) {
         pageInfo { hasNextPage }
-        nodes { sku quantity variant { id product { id } } }
+        nodes { id sku quantity variant { id product { id } } }
       }
     }
   }
@@ -234,7 +236,7 @@ const shopifyOrderByIDQuery = `query OctoFlowChangedOrder($id: ID!, $withCustome
       shippingLines(first: 100) { nodes { title discountedPriceSet { shopMoney { amount currencyCode } } } }
       lineItems(first: 101) {
         pageInfo { hasNextPage }
-        nodes { sku quantity variant { id product { id } } }
+        nodes { id sku quantity variant { id product { id } } }
       }
     }
   }
@@ -388,7 +390,7 @@ func parseShopifyOrder(node shopifyOrderNode) (ShopifyOrderRecord, error) {
 		order.CancelledAt = &cancelled
 	}
 	for _, line := range node.LineItems.Nodes {
-		entry := ShopifyOrderLine{SKU: strings.TrimSpace(line.SKU), Quantity: line.Quantity}
+		entry := ShopifyOrderLine{ID: line.ID, SKU: strings.TrimSpace(line.SKU), Quantity: line.Quantity}
 		if line.Variant != nil {
 			if !variantGIDPattern.MatchString(line.Variant.ID) {
 				return ShopifyOrderRecord{}, &ClientError{Code: "ORDER_DATA_INVALID"}
@@ -532,6 +534,9 @@ func (order ShopifyOrderRecord) webhookPayload() ([]byte, error) {
 	lines := make([]map[string]any, 0, len(order.LineItems))
 	for _, item := range order.LineItems {
 		line := map[string]any{"sku": item.SKU, "quantity": item.Quantity}
+		if item.ID != "" {
+			line["id"] = item.ID
+		}
 		if item.ProductID != "" {
 			line["product_id"] = item.ProductID
 		}

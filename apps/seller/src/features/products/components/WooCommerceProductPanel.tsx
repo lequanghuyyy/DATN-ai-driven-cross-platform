@@ -321,6 +321,7 @@ function wooOperationLabel(operation: string) {
 function wooStateLabel(state: string) { return jobLabels[state] ?? 'Đang cập nhật'; }
 
 export function wooJobError(code: string, priceReady = false): string {
+  if (code === 'INBOUND_ORDERS_PENDING') return 'Còn đơn chưa đối soát cho SKU này. Kiểm tra đơn chờ xử lý trên các kênh trước khi thử ẩn lại.';
   if (code === 'ALLOCATION_REBALANCING_TIMEOUT') return 'Không thể hoàn tất đưa sản phẩm ra khỏi phân bổ sau 30 phút. Kế hoạch tồn vẫn chưa được xác minh; hãy kiểm tra trạng thái phân bổ trước khi thử lại.';
   if (code === 'CORE_PRICE_MISSING') return priceReady
     ? 'Lần thử trước chưa dùng được giá riêng đã lưu. Hãy tạo lại bản nháp để máy chủ kiểm tra và đồng bộ giá.'

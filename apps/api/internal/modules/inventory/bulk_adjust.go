@@ -124,7 +124,7 @@ func (s *BulkAdjustService) Preview(ctx context.Context, raw BulkAdjustRequest) 
 			item.ProjectedOnHand = row.OnHand + int64(line.Delta)
 			if !row.IsActive.Bool {
 				item.Valid = false
-				item.Errors = append(item.Errors, "SKU đã ngừng hoạt động")
+				item.Errors = append(item.Errors, "Sản phẩm và SKU phải đang hoạt động để điều chỉnh tồn")
 			}
 			if row.Version != line.ExpectedVersion {
 				item.Valid = false
@@ -212,7 +212,7 @@ func (s *BulkAdjustService) Commit(ctx context.Context, key string, raw BulkAdju
 				return BulkAdjustResult{}, ErrInconsistent
 			}
 			if !row.IsActive.Bool {
-				return BulkAdjustResult{}, ErrInconsistent
+				return BulkAdjustResult{}, ErrInactiveSKU
 			}
 			var variantID pgtype.UUID
 			if err := variantID.Scan(row.VariantID); err != nil {
@@ -341,6 +341,8 @@ func (h BulkAdjustHandler) handle(w http.ResponseWriter, r *http.Request, commit
 		fail(400, "VALIDATION_ERROR", "Invalid reason or items; provide 1-100 unique SKUs with non-zero deltas and current versions")
 	case errors.Is(err, ErrNotFound):
 		fail(404, "SKU_NOT_FOUND", "One or more SKUs were not found")
+	case errors.Is(err, ErrInactiveSKU):
+		fail(409, "INACTIVE_SKU", "Activate the product and SKU before adjusting stock")
 	case errors.Is(err, ErrStaleInventory):
 		fail(409, "STALE_INVENTORY", "Inventory changed; refresh and preview again")
 	case errors.Is(err, ErrInsufficientBuffer):

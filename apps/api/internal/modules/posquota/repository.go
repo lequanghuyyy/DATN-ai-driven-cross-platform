@@ -426,12 +426,28 @@ func (r *Repository) lockCoreATS(ctx context.Context, variantID string) (ats, ve
 // that each hold their own part add up. Listings in shared stock mode all show the same units, so there the largest
 // one is the whole online commitment.
 func (r *Repository) onlineQuantities(ctx context.Context, variantID string, coreVersion int64) (approved, observed, missing int64, err error) {
-	err = r.db.QueryRow(ctx, `SELECT COALESCE(CASE WHEN bool_or(s.stock_mode='shared') THEN max(l.target_quantity) ELSE sum(l.target_quantity) END,0)::bigint,
-		COALESCE(CASE WHEN bool_or(s.stock_mode='shared') THEN max(l.reported_quantity) ELSE sum(l.reported_quantity) END,0)::bigint,
+	// A split listing's last verified quantity may predate a sale that
+	// already reduced Core ATS. Count that sale once, only at its source
+	// and only until the next projection or read-back. Later observations
+	// and shared, missing or inconsistent baselines retain the full guard.
+	err = r.db.QueryRow(ctx, `SELECT COALESCE(CASE WHEN bool_or(s.stock_mode='shared') THEN max(l.target_quantity) ELSE sum(l.target_quantity-recent.sold) END,0)::bigint,
+		COALESCE(CASE WHEN bool_or(s.stock_mode='shared') THEN max(l.reported_quantity) ELSE sum(l.reported_quantity-recent.sold) END,0)::bigint,
 		count(*) FILTER (WHERE l.target_quantity IS NULL OR l.reported_quantity IS NULL OR
 			($2<>0 AND l.target_version IS DISTINCT FROM $2) OR
 			l.target_allocation_revision<>COALESCE(s.current_revision,0))::bigint
 		FROM channel_listings l LEFT JOIN variant_allocation_state s ON s.variant_id=l.variant_id
+		CROSS JOIN LATERAL (
+			SELECT CASE WHEN s.stock_mode='split' AND l.allocation_state='participating'
+				AND l.target_version=s.core_version AND l.pushed_version=s.core_version
+				AND l.reported_quantity=l.target_quantity AND l.pushed_quantity=l.target_quantity
+				THEN LEAST(l.target_quantity,GREATEST(0,COALESCE(sum(
+					(e.before->>'on_hand')::bigint-(e.after->>'on_hand')::bigint),0)))
+				ELSE 0 END AS sold
+			FROM sync_events e
+			WHERE e.variant_id=l.variant_id AND e.channel_id=l.channel_id AND e.source='orders'
+				AND e.operation IN ('sold','restored') AND e.version>s.core_version
+				AND e.occurred_at>l.reported_at
+		) recent
 		WHERE l.variant_id=$1::uuid AND l.listed
 		AND NOT (legacy_hm_first_publication(l.variant_id,NULL) AND EXISTS (
 			SELECT FROM channels c WHERE c.id=l.channel_id AND c.environment='simulated' AND c.code IN ('hm-demo-a','hm-demo-b')))`, variantID, coreVersion).

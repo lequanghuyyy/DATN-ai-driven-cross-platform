@@ -430,7 +430,7 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 				channelCode: listing.channelCode, current: listing.currentTarget.Int64, currentValid: listing.currentTarget.Valid})
 		}
 		if !membershipChanged {
-			sold, err := coreSalesByChannel(ctx, tx, request.VariantID, approvedCoreVersion, plan.CoreVersion)
+			sold, err := coreNetSalesByChannel(ctx, tx, request.VariantID, approvedCoreVersion, plan.CoreVersion)
 			if err != nil {
 				return AllocationPlanPreview{}, err
 			}
@@ -633,7 +633,7 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 		if err != nil {
 			return AllocationPlanPreview{}, err
 		}
-		if pendingInbound {
+		if pendingInbound && !automaticStockout(request.automaticCore, listing.onHand, plan.OnlineBudget, item.ProposedQuantity) {
 			item.Issues = append(item.Issues, "INBOUND_ORDERS_PENDING")
 		}
 		item.CanExecute = coreCanExecute && len(item.Issues) == 0

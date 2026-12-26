@@ -287,6 +287,13 @@ func (w *WooProductSyncWorker) process(ctx context.Context, job wooProductJob) e
 		if !complete {
 			return w.finishError(ctx, job, &ClientError{Code: "PUBLISHED_LISTING_MAPPING_INCOMPLETE"}, "conflict")
 		}
+		pending, err := syncing.WithdrawalHasPendingOrders(ctx, w.Pool, job.ChannelID, job.ProductID)
+		if err != nil {
+			return err
+		}
+		if pending {
+			return w.finishError(ctx, job, &ClientError{Code: "INBOUND_ORDERS_PENDING"}, "blocked")
+		}
 		ready, err := syncing.RequestProductAllocationWithdrawal(ctx, w.Pool, job.ChannelID, job.ProductID, job.ID)
 		if err != nil {
 			return err

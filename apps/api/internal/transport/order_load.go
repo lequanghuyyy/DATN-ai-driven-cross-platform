@@ -121,6 +121,8 @@ func (h OrderLoadHandler) error(w http.ResponseWriter, r *http.Request, err erro
 	switch {
 	case errors.Is(err, orderload.ErrDisabled):
 		status, code, message = http.StatusNotFound, "NOT_FOUND", "Endpoint is not implemented"
+	case errors.Is(err, orderload.ErrInvalidID):
+		status, code, message = http.StatusBadRequest, "INVALID_REQUEST", "Expected a valid shop, channel or run ID"
 	case errors.Is(err, orderload.ErrSourceNotAllowed):
 		status, code, message = http.StatusNotFound, "SOURCE_NOT_FOUND", "Simulator source not found"
 	case errors.Is(err, orderload.ErrRunNotFound):

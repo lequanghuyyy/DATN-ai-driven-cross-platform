@@ -235,7 +235,10 @@ func assertExpectedVersion(ctx context.Context, q *dbgen.Queries, sku string, ex
 		return ErrNotFound
 	}
 	variant := variants[0]
-	if !variant.IsActive.Bool || !variant.HasBalance || variant.Version < 1 {
+	if !variant.IsActive.Bool {
+		return ErrInactiveSKU
+	}
+	if !variant.HasBalance || variant.Version < 1 {
 		return ErrInconsistent
 	}
 	var id pgtype.UUID
@@ -288,7 +291,7 @@ func apply(ctx context.Context, q *dbgen.Queries, input AdjustRequest) (adjustOu
 	// The conditional UPDATE is what enforces the floor; the predicate below is only a
 	// friendlier first rejection for an inactive product.
 	if !variant.IsActive {
-		return adjustOutcome{}, ErrInconsistent
+		return adjustOutcome{}, ErrInactiveSKU
 	}
 	row, err := q.AdjustOnHand(ctx, dbgen.AdjustOnHandParams{VariantID: variant.VariantID, Delta: input.Delta})
 	if errors.Is(err, pgx.ErrNoRows) {

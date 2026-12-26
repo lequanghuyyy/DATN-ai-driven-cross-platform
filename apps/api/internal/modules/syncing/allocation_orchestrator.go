@@ -434,7 +434,11 @@ func (o *AllocationOrchestrator) Step(ctx context.Context) (int, error) {
 func (o *AllocationOrchestrator) nextApplyingPlan(ctx context.Context) (string, string, error) {
 	var planID, variantID string
 	err := o.pool.QueryRow(ctx, `SELECT id::text,variant_id::text FROM allocation_plans
-		WHERE status='applying' AND (
+		WHERE status='applying'
+		AND NOT (execution_phase='final_verification' AND EXISTS(
+			SELECT 1 FROM allocation_execution_steps s WHERE s.plan_id=allocation_plans.id
+			AND s.final_verification_error='FINAL_READ_DEFERRED' AND s.next_attempt_at>clock_timestamp()))
+		AND (
 			execution_phase IN ('checking_conditions','verifying_decreases','verifying_increases','final_verification')
 			OR execution_phase NOT IN ('decreasing','increasing')
 			OR (execution_phase='decreasing' AND (
@@ -936,7 +940,7 @@ func (o *AllocationOrchestrator) validateAllocationPlan(ctx context.Context, pla
 		if err != nil {
 			return nil, err
 		}
-		if pending {
+		if pending && !automaticStockout(plan.kind == "core_sync" || plan.kind == "core_reallocation", onHand, plan.onlineBudget, item.proposed) {
 			return nil, o.pauseAllocationPlan(ctx, plan.id, "INBOUND_ORDERS_PENDING", "A planned listing has a matching unresolved order line; resolve it and preview again")
 		}
 		items = append(items, item)
@@ -1329,6 +1333,24 @@ func (o *AllocationOrchestrator) finalVerifyPlan(ctx context.Context, verifyVari
 			return readErr
 		})
 		if err != nil {
+			// A connector queue can defer a read without contacting the store.
+			// Retry the read once after its cooldown, keeping all writes verified.
+			var deferred *DeferredError
+			if errors.As(err, &deferred) {
+				delay := max(time.Second, deferred.RetryAfter)
+				tag, updateErr := o.pool.Exec(ctx, `UPDATE allocation_execution_steps
+					SET final_verified_at=NULL,final_verification_error='FINAL_READ_DEFERRED',
+					    next_attempt_at=clock_timestamp()+$3::interval,updated_at=clock_timestamp()
+					WHERE plan_id=$1::uuid AND listing_id=$2::uuid AND status='verified'
+					  AND final_verification_error IS DISTINCT FROM 'FINAL_READ_DEFERRED'`,
+					plan.id, item.listingID, pgtype.Interval{Microseconds: delay.Microseconds(), Valid: true})
+				if updateErr != nil {
+					return updateErr
+				}
+				if tag.RowsAffected() > 0 {
+					return nil
+				}
+			}
 			message := truncate("REMOTE_READ_UNVERIFIED: "+err.Error(), 500)
 			if _, updateErr := o.pool.Exec(ctx, `UPDATE allocation_execution_steps SET final_verified_at=NULL,
 				final_verification_error=$3,updated_at=clock_timestamp() WHERE plan_id=$1::uuid AND listing_id=$2::uuid`,

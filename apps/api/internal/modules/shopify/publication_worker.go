@@ -317,6 +317,13 @@ func (w *ShopifyLifecycleWorker) process(ctx context.Context, job shopifyLifecyc
 		if expired {
 			return w.finish(ctx, job, "blocked", "ALLOCATION_REBALANCING_TIMEOUT", "", "")
 		}
+		pending, err := syncing.WithdrawalHasPendingOrders(ctx, w.Pool, job.ChannelID, job.ProductID)
+		if err != nil {
+			return err
+		}
+		if pending {
+			return w.finish(ctx, job, "blocked", "INBOUND_ORDERS_PENDING", "", "")
+		}
 		ready, err := syncing.RequestProductAllocationWithdrawal(ctx, w.Pool, job.ChannelID, job.ProductID, job.ID)
 		if err != nil {
 			return err

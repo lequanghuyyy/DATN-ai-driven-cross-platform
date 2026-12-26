@@ -121,7 +121,7 @@ func (h Handler) ProposeAllocation(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, ErrValidation):
 		fail(http.StatusBadRequest, "VALIDATION_ERROR", "variant_id must be a valid variant id")
 	case errors.Is(err, ErrUnknownOption):
-		fail(http.StatusBadRequest, "VALIDATION_ERROR", "strategy must be fixed, recent_share or forecast_risk")
+		fail(http.StatusBadRequest, "VALIDATION_ERROR", "strategy must be "+AllocationFixed+", "+AllocationRecentShare+" or "+AllocationRecencyWeights)
 	case errors.Is(err, ErrVariantNotFound):
 		fail(http.StatusNotFound, "VARIANT_NOT_FOUND", "The variant was not found")
 	case errors.Is(err, ErrProposalRejected):

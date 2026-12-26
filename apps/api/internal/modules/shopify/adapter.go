@@ -433,7 +433,7 @@ func (a *ShopifyAdapter) Push(ctx context.Context, req syncing.PushRequest) (syn
 			return failedReadbackResultWithCode(before, "DEFERRED", "REMOTE_RESERVED", "Shopify holds inventory for this variant"),
 				&syncing.DeferredError{Reason: "Shopify reserved inventory for this variant; upward write deferred", RetryAfter: 15 * time.Second}
 		}
-		pending, err := a.repo.PendingInventoryGuard(ctx, guardTx, req.ChannelID, record.VariantID)
+		pending, err := a.repo.pendingInventoryGuard(ctx, guardTx, req.ChannelID, record.VariantID, a.client.OrderByID)
 		if err != nil {
 			return evidenceResult("UNVERIFIED", "ORDER_STATE_UNAVAILABLE"), err
 		}

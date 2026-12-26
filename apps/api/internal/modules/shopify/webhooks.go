@@ -298,17 +298,11 @@ func (w *WebhookWorker) process(ctx context.Context, receipt webhookReceipt) {
 				w.finish(ctx, receipt, "failed", "Shopify order read-back is older than the webhook", true)
 				return
 			}
-			target := shopifyCoreLifecycleTarget(order.FulfillmentStatus)
-			if target != "" &&
-				(order.HasMoreLineItems || len(order.LineItems) == 0 || len(order.LineItems) > 100) {
+			// Even a status-only observation must prove line ownership at intake.
+			statusOnly := shopifyCoreLifecycleTarget(order.FulfillmentStatus) == ""
+			if order.HasMoreLineItems || len(order.LineItems) == 0 || len(order.LineItems) > 100 {
 				w.finish(ctx, receipt, "quarantined", "Shopify order lines were unavailable; Core progress was not changed", false)
 				return
-			}
-			if target == "" {
-				// No Core lifecycle transition is inferred from holds, partial fulfillment, or
-				// other Shopify states. Keep only the state watermark in the inbound snapshot.
-				order.LineItems = nil
-				order.HasMoreLineItems = false
 			}
 			orderPayload, readErr = order.webhookPayload()
 			if readErr != nil {
@@ -321,6 +315,10 @@ func (w *WebhookWorker) process(ctx context.Context, receipt webhookReceipt) {
 				return
 			}
 			orderEventID = shopifyWebhookOrderEventID(receipt.ChannelID, order)
+			if statusOnly {
+				// Earlier versions persisted an immutable observation without lines.
+				orderEventID += "_lines"
+			}
 			if err := w.saveObservedOrderExternalStatus(ctx, receipt, order); err != nil {
 				w.finish(ctx, receipt, "failed", "Shopify order status could not be saved", true)
 				return
@@ -767,17 +765,22 @@ func (a ShopifyOrderAdapter) Normalize(raw []byte) (orders.CanonicalOrderEvent, 
 		if event.Reason == "" {
 			event.Reason = "cancelled_by_shopify"
 		}
-		if err := orders.ValidateCanonicalOrderEvent(event); err != nil {
-			return orders.CanonicalOrderEvent{}, err
-		}
-		return event, nil
+		// Keep native line evidence on cancellations too. A thin cancellation
+		// still has no lines and is subject to the usual intake guards.
 	}
 	for _, item := range payload.LineItems {
 		if item.Quantity < 1 {
 			return orders.CanonicalOrderEvent{}, orders.ErrValidation
 		}
 		line := orders.CanonicalOrderLine{Quantity: item.Quantity, ExternalListingID: strings.TrimSpace(item.SKU)}
-		line.ExternalLineID = shopifyScalar(item.ID)
+		// Polling returns a GID, native webhook deliveries use numeric IDs.
+		// A missing ID stays missing so the intake gate can quarantine it.
+		if shopifyScalar(item.ID) != "" {
+			line.ExternalLineID, err = shopifyGID(item.ID, "LineItem")
+			if err != nil {
+				return orders.CanonicalOrderEvent{}, orders.ErrValidation
+			}
+		}
 		if len(item.ProductID) > 0 && string(item.ProductID) != "null" {
 			line.ExternalProductID, err = shopifyGID(item.ProductID, "Product")
 			if err != nil {
