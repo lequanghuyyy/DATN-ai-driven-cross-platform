@@ -154,9 +154,12 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 	if request.WorkflowID != "" && !uuidPattern.MatchString(request.WorkflowID) {
 		return AllocationPlanPreview{}, ErrValidation
 	}
+	// Changing the counter's quota needs a person, except in the morning run of the stock mode advice, which the shop
+	// switched on: the plan then carries no actor and its source is ai_auto.
+	morningAdvice := request.StockModeAdvice && !request.Interactive && request.ActorUserID == ""
 	if (request.DesiredPOSMode == nil) != (request.DesiredPOSQuota == nil) ||
 		(request.POSRevision != nil && *request.POSRevision < 1) ||
-		(request.DesiredPOSMode != nil && (request.POSRevision == nil || !uuidPattern.MatchString(request.ActorUserID))) ||
+		(request.DesiredPOSMode != nil && (request.POSRevision == nil || !morningAdvice && !uuidPattern.MatchString(request.ActorUserID))) ||
 		(request.ActorUserID != "" && !uuidPattern.MatchString(request.ActorUserID)) {
 		return AllocationPlanPreview{}, ErrValidation
 	}

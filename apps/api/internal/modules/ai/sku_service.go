@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/posquota"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
 )
 
@@ -142,13 +143,22 @@ type skuInputs struct {
 	stockMode string
 	// held is online stock the seller withdrew from the channels; the engine keeps it off them.
 	held int64
+	// counter is the shop counter, one more seller of the same stock.
+	counter skuCounter
+	// onlineSince is when the first listing was linked. Counter sales before it are not evidence that nothing was
+	// sold online, so the history starts there. Zero when unknown.
+	onlineSince time.Time
 }
 
 func (s *Service) gatherSKUInputs(ctx context.Context, variantID string, cutoff time.Time) (*skuInputs, error) {
-	if err := s.checkOperational(ctx, variantID, cutoff, false); err != nil {
+	linked, err := s.checkOperational(ctx, variantID, cutoff, false)
+	if err != nil {
 		return nil, err
 	}
 	in := &skuInputs{variantID: variantID, cutoff: cutoff, listingIDs: []string{}, channelCodes: []string{}, perChannel: map[string][]float64{}}
+	if linked != nil {
+		in.onlineSince = linked.since
+	}
 	if err := in.variant.Scan(variantID); err != nil {
 		return nil, ErrValidation
 	}
@@ -198,6 +208,20 @@ func (s *Service) gatherSKUInputs(ctx context.Context, variantID string, cutoff 
 	sort.Strings(in.listingIDs)
 	sort.Strings(in.channelCodes)
 	in.channelCodes = slices.Compact(in.channelCodes)
+	in.counter = skuCounter{dedicated: stock.PosMode == string(posquota.Dedicated), pending: stock.PosPending, revision: stock.PosRevision}
+	in.counter.manual = in.counter.dedicated && !stock.PosSetByAdvice
+	if in.counter.dedicated {
+		in.counter.remaining = in.pos
+		if !in.counter.manual {
+			in.counter.returned = max(0, in.ats-in.held) - in.budget
+		}
+	}
+	if len(in.listings) > 0 && !slices.Contains(in.channelCodes, counterChannel) {
+		if in.counter.sells, err = s.repo.queries.VariantSoldAtCounter(ctx, dbgen.VariantSoldAtCounterParams{VariantID: in.variant,
+			Since: pgtype.Timestamptz{Time: cutoff.AddDate(0, 0, -skuLookback), Valid: true}, Until: pgtype.Timestamptz{Time: cutoff, Valid: true}}); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.loadSKUHistory(ctx, in); err != nil {
 		return nil, err
 	}
@@ -212,13 +236,26 @@ func (s *Service) loadSKUHistory(ctx context.Context, in *skuInputs) error {
 		}
 	}
 	cutoff := in.cutoff
+	codes := in.scope()
 	first, err := s.repo.queries.VariantFirstOrderAt(ctx, dbgen.VariantFirstOrderAtParams{
-		VariantID: in.variant, ChannelCodes: in.channelCodes})
+		VariantID: in.variant, ChannelCodes: codes})
 	if err != nil {
 		return err
 	}
 	if !first.Valid {
 		return nil
+	}
+	if in.counter.sells && first.Time.Before(in.onlineSince) {
+		// The counter sold before any listing was linked. Those days say nothing about online demand.
+		start := in.onlineSince
+		online, err := s.repo.queries.VariantFirstOrderAt(ctx, dbgen.VariantFirstOrderAtParams{VariantID: in.variant, ChannelCodes: in.channelCodes})
+		if err != nil {
+			return err
+		}
+		if online.Valid && online.Time.Before(start) {
+			start = online.Time
+		}
+		first.Time = start
 	}
 	in.hasOrders = true
 	in.n = min(skuLookback, int(cutoff.Sub(skuCutoff(first.Time.UTC())).Hours()/24))
@@ -232,14 +269,14 @@ func (s *Service) loadSKUHistory(ctx context.Context, in *skuInputs) error {
 	if err != nil {
 		return err
 	}
-	for _, code := range in.channelCodes {
+	for _, code := range codes {
 		in.perChannel[code] = make([]float64, in.n)
 	}
 	in.total = make([]float64, in.n)
 	for _, r := range rows {
 		series, ok := in.perChannel[r.ChannelCode]
 		if !ok || !r.Period.Valid {
-			continue // an order on a channel that is not a participating listing is outside this forecast's scope
+			continue // an order on a channel that is neither a participating listing nor the counter is out of scope
 		}
 		t := r.Period.Time
 		idx := int(time.Date(t.Year(), t.Month(), t.Day(), skuPeriodHour, 0, 0, 0, vnZone).Sub(start).Hours() / 24)
@@ -278,7 +315,7 @@ func (s *Service) ensureSKUForecast(ctx context.Context, in *skuInputs, catchUp 
 		return row, err
 	}
 	params := dbgen.InsertSKUForecastParams{VariantID: in.variant, PeriodStart: period, Strategy: SKUTransferStrategy, Status: "insufficient_history",
-		PeriodsUsable: int32(in.n), ListingIds: in.listingIDs, ChannelCodes: in.channelCodes, Shadow: []byte("{}"), CatchUp: catchUp}
+		PeriodsUsable: int32(in.n), ListingIds: in.listingIDs, ChannelCodes: in.scope(), Shadow: []byte("{}"), CatchUp: catchUp}
 	if in.n >= skuMinCommon {
 		local := s.skuLocal()
 		if local == nil {
@@ -434,7 +471,7 @@ func (s *Service) ProposeSKUTransfer(ctx context.Context, variantID, actor strin
 		return SKUTransferResult{}, err
 	}
 	res.ForecastID, res.Forecast = row.ID, forecastView(row)
-	if !sameStrings(row.ListingIds, in.listingIDs) || !sameStrings(row.ChannelCodes, in.channelCodes) {
+	if !sameStrings(row.ListingIds, in.listingIDs) || !sameStrings(row.ChannelCodes, in.scope()) {
 		// The listings changed after the forecast was published. Do not re-split a total that described another set.
 		return blocked(SKUBlockScopeChange)
 	}
@@ -451,7 +488,8 @@ func (s *Service) ProposeSKUTransfer(ctx context.Context, variantID, actor strin
 		healthy := state != ChannelAlarm && l.ChannelStatus != "error" && l.ChannelStatus != "disconnected"
 		channels = append(channels, SKUChannel{ID: l.ListingID, Quota: l.Quota, Daily: in.perChannel[l.ChannelCode], Healthy: healthy})
 	}
-	res.Decision = DecideSKUTransfer(row.Expected.Float64, channels, in.budget, limits)
+	// The listings only meet the online part of the forecast; the counter serves the rest.
+	res.Decision = DecideSKUTransfer(row.Expected.Float64*in.onlineShare(), channels, in.budget, limits)
 
 	// Advice built at the cutoff is only actionable for a short window, only while nothing has sold since, and only once.
 	sold, soldErr := s.repo.queries.VariantUnitsSince(ctx, dbgen.VariantUnitsSinceParams{VariantID: in.variant, Since: pgtype.Timestamptz{Time: cutoff, Valid: true}})

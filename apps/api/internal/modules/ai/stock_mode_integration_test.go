@@ -14,6 +14,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/auth"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/posquota"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/syncing"
 )
 
@@ -283,11 +284,15 @@ SELECT $1::uuid, $2::uuid, sku, true, 'participating' FROM product_variants WHER
 	e.service = skuService(d, fc, t, e.now)
 	// The same steps as cmd/server: preview with the real checks, then start the plan on the orchestrator.
 	e.service.WithStockModeApplier(func(ctx context.Context, change StockModeChange) (string, error) {
-		plan, err := resync.PreviewAllocation(ctx, syncing.AllocationPreviewRequest{VariantID: change.VariantID, ListingIDs: change.ListingIDs,
+		request := syncing.AllocationPreviewRequest{VariantID: change.VariantID, ListingIDs: change.ListingIDs,
 			StockMode: change.Mode, Weights: change.Weights, ActorUserID: change.Actor, Interactive: change.Actor != "", StockModeAdvice: true,
-			ReviewedBefore: change.Before, ReviewedAfter: change.After})
+			ReviewedBefore: change.Before, ReviewedAfter: change.After}
+		if counter := change.Counter; counter != nil {
+			request.POSRevision, request.DesiredPOSMode, request.DesiredPOSQuota = &counter.Revision, &counter.Mode, &counter.Quota
+		}
+		plan, err := resync.PreviewAllocation(ctx, request)
 		switch {
-		case errors.Is(err, syncing.ErrAllocationPlanConflict), errors.Is(err, syncing.ErrValidation):
+		case errors.Is(err, syncing.ErrAllocationPlanConflict), errors.Is(err, syncing.ErrValidation), errors.Is(err, posquota.ErrRevisionConflict):
 			return "", ErrSKUStale
 		case err != nil:
 			return "", err

@@ -13,7 +13,7 @@ import { useSkuPagination } from './useSkuPagination';
 import { usePeriodReport, type SkuContext, type SkuNavigation } from '../usePeriodReport';
 import { ChannelPreview, StockModeReview, modeLabel, periodText, type Review } from './StockModeReview';
 import { channelCodeLabel } from '../../inventory/allocation.presentation';
-import { StockOverview, hasPreview, isResplit, modeSetting, needsChange } from './StockOverview';
+import { StockOverview, dividedCounter, hasPreview, isResplit, modeSetting, needsChange } from './StockOverview';
 
 const zone = 'Asia/Ho_Chi_Minh';
 const clock = (iso: string) => new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso));
@@ -53,11 +53,13 @@ function applyError(code?: string) {
   return 'Chưa đổi được chế độ tồn. Kiểm tra tình trạng đồng bộ và tính lại trước khi thử lại.';
 }
 
-/** "Shopify 0 → 7, Lazada 8 → 1": each channel's part now and today's part, for a resplit. */
+/** "Shopify 0 → 7, Lazada 8 → 1, Quầy 1 → 2": each seller's part now and today's part, for a resplit. */
 export function partsChange(item: AiStockModeItem): string {
-  return item.channels
-    .map((channel) => `${channelCodeLabel(channel.channel)} ${fmt0(channel.quota_now)} → ${fmt0(channel.quota_if_split ?? channel.quota_now)}`)
-    .join(', ');
+  const parts = item.channels
+    .map((channel) => `${channelCodeLabel(channel.channel)} ${fmt0(channel.quota_now)} → ${fmt0(channel.quota_if_split ?? channel.quota_now)}`);
+  const counter = dividedCounter(item);
+  if (counter?.quota_if_split != null) parts.push(`Quầy ${counter.quota_now == null ? 'dùng chung' : fmt0(counter.quota_now)} → ${fmt0(counter.quota_if_split)}`);
+  return parts.join(', ');
 }
 
 /** The few words that sit under the recommended mode in the table. */
@@ -77,9 +79,9 @@ function shortReason(item: AiStockModeItem): string {
     case 'no_listing': return 'chưa có kênh tham gia';
     case 'not_in_sync': return 'kênh chưa đồng bộ';
     case 'invalid_quota': return 'hạn mức vượt tồn';
-    case 'single_listing': return 'chỉ có 1 kênh tham gia';
+    case 'single_listing': return 'chỉ có 1 nơi bán';
     case 'quota_unknown': return 'chưa rõ tồn trên kênh';
-    case 'scope_too_large': return 'cần từ 2 đến 4 kênh';
+    case 'scope_too_large': return 'nhiều hơn 4 kênh online';
     case 'forecast_scope_mismatch': return 'kênh vừa đổi, giữ nguyên';
     default: return 'chưa đủ cơ sở để đổi';
   }
@@ -89,6 +91,7 @@ function shortReason(item: AiStockModeItem): string {
 export function reasonSentence(item: AiStockModeItem): string {
   const stock = `${fmt0(item.stock)} cái`;
   const expected = item.expected !== null && item.expected !== undefined ? `${fmtForecast(item.expected)} cái` : null;
+  const counted = item.counter && item.counter.managed_by === 'advice' ? ' (tính cả quầy)' : '';
   if (item.reason === 'cost_rule' && !expected) return 'Chưa có số dự báo. Hãy tính lại trước khi duyệt.';
   switch (item.reason) {
     case 'cost_rule': {
@@ -96,16 +99,16 @@ export function reasonSentence(item: AiStockModeItem): string {
       if (item.recommended_mode === 'split') {
         if (isResplit(item)) {
           const parts = partsChange(item);
-          if (item.status === 'in_effect') return `Đã chia lại phần từng kênh theo dự báo (${parts}).`;
-          if (item.status === 'applying') return `Đang chia lại phần từng kênh theo dự báo (${parts}).`;
-          return `Dự báo bán khoảng ${expected} trong 24 giờ. Chia lại ${stock} theo sức bán từng kênh (${parts}) để kênh bán chạy ít bị hết phần sớm.`;
+          if (item.status === 'in_effect') return `Đã chia lại phần từng nơi bán theo dự báo (${parts}).`;
+          if (item.status === 'applying') return `Đang chia lại phần từng nơi bán theo dự báo (${parts}).`;
+          return `Dự báo bán khoảng ${expected} trong 24 giờ${counted}. Chia lại ${stock} theo sức bán từng nơi (${parts}) để nơi bán chạy ít bị hết phần sớm.`;
         }
-        return `Chỉ còn ${stock} mà dự báo bán khoảng ${expected} trong 24 giờ. Khả năng bán hết là ${sellOut}. Một đơn mất khoảng ${delayText(item.delay_seconds)} mới tới được các kênh khác, nên hai kênh dễ cùng bán cái cuối. Chia riêng để giảm rủi ro bán trùng.`;
+        return `Chỉ còn ${stock} mà dự báo bán khoảng ${expected} trong 24 giờ${counted}. Khả năng bán hết là ${sellOut}. Một đơn mất khoảng ${delayText(item.delay_seconds)} mới tới được các kênh khác, nên hai nơi dễ cùng bán cái cuối. Chia riêng để giảm rủi ro bán trùng.`;
       }
       if ((item.sell_out_chance ?? 0) < 0.05) {
-        return `Còn ${stock}, dự báo bán khoảng ${expected} trong 24 giờ. Khả năng bán hết là ${sellOut}, nên rủi ro bán trùng thấp. Để chung thì kênh nào cũng bán được đến cái cuối.`;
+        return `Còn ${stock}, dự báo bán khoảng ${expected} trong 24 giờ${counted}. Khả năng bán hết là ${sellOut}, nên rủi ro bán trùng thấp. Để chung thì nơi nào cũng bán được đến cái cuối.`;
       }
-      return `Còn ${stock}, dự báo bán khoảng ${expected} trong 24 giờ (khả năng bán hết ${sellOut}). Nếu chia riêng, kênh bán chạy sẽ hết phần sớm và mất khoảng ${fmtForecast(item.expected_lost ?? 0)} cái. Rủi ro bán trùng khi để chung nhỏ hơn thế.`;
+      return `Còn ${stock}, dự báo bán khoảng ${expected} trong 24 giờ${counted}, khả năng bán hết ${sellOut}. Nếu chia riêng, nơi bán chạy sẽ hết phần sớm và mất khoảng ${fmtForecast(item.expected_lost ?? 0)} cái. Rủi ro bán trùng khi để chung nhỏ hơn thế.`;
     }
     case 'test_channels':
       return 'SKU có kênh thử. Giữ nguyên vì chưa thể xác minh nhu cầu thực trên tất cả các kênh.';
@@ -122,15 +125,15 @@ export function reasonSentence(item: AiStockModeItem): string {
     case 'quota_unknown':
       return 'Chưa xác định được tồn trên từng kênh. Kiểm tra đồng bộ rồi tính lại.';
     case 'no_listing':
-      return 'Chưa có kênh bán tham gia phân bổ. Có thể xem dự báo khi có lịch sử. Cần 2 đến 4 kênh đã đồng bộ để so sánh chế độ tồn.';
+      return 'Chưa có kênh bán tham gia phân bổ. Có thể xem dự báo khi có lịch sử. Cần ít nhất 2 nơi bán (tối đa 4 kênh online và quầy) đã đồng bộ để so sánh chế độ tồn.';
     case 'single_listing':
-      return 'Mới có 1 kênh tham gia. Dự báo chỉ tính doanh số trong phạm vi kênh đó. Hãy kết nối và xác minh thêm một kênh trước khi chia tồn.';
+      return 'Mới có 1 kênh tham gia và quầy chưa bán SKU này trong 28 ngày qua, nên chưa có ai để chia tồn. Hãy kết nối và xác minh thêm một kênh.';
     case 'not_in_sync':
       return 'Chờ kênh kết nối và xác minh tồn khớp với hệ thống, sau đó tính lại.';
     case 'invalid_quota':
       return 'Hạn mức kênh vượt tồn có thể bán. Kiểm tra phân bổ và đồng bộ trước khi tính lại.';
     case 'scope_too_large':
-      return 'Chỉ so sánh chế độ tồn cho SKU đang bán trên 2 đến 4 kênh.';
+      return 'Chỉ so sánh chế độ tồn cho SKU đang bán trên tối đa 4 kênh online.';
     case 'no_stock':
       return 'Không còn hàng để mở bán online, nên không có gì để chia hay để chung. Giữ nguyên chế độ đang dùng.';
     case 'forecast_scope_mismatch':
@@ -367,11 +370,11 @@ export function StockModePanel({ canApply = false, onOpenSettings, initial, onCo
             <p className="rounded-card bg-surface-container-low p-3">AI chỉ tự đổi từ 08:00 đến trước 09:00 nếu đủ dữ liệu, chưa phát sinh đơn và kênh sẵn sàng. Gợi ý tính muộn cần quản trị viên duyệt.</p>
           ) : null}
           {pinned?.variantId && !items.some((item) => item.variant_id === pinned.variantId) ? (
-            <p role="status" className="[overflow-wrap:anywhere]">Chưa có gợi ý cho <strong>{pinned.sku ?? 'SKU đã chọn'}</strong> trong kỳ này. Kiểm tra SKU có bán trên 2 đến 4 kênh và đã đồng bộ tồn.</p>
+            <p role="status" className="[overflow-wrap:anywhere]">Chưa có gợi ý cho <strong>{pinned.sku ?? 'SKU đã chọn'}</strong> trong kỳ này. Kiểm tra SKU có từ 2 nơi bán trở lên và đã đồng bộ tồn.</p>
           ) : null}
           {items.length === 0 ? (
             <p>Chưa có gợi ý nào cho ngày này. {data.current
-              ? off ? '' : 'AI tính lúc 8:00 sáng cho các SKU bán trên 2 đến 4 kênh.'
+              ? off ? '' : 'AI tính lúc 8:00 sáng cho các SKU có từ 2 nơi bán trở lên (kênh online và quầy).'
               : 'Hệ thống không tính bù cho ngày đã qua.'}</p>
           ) : (
             <>
@@ -506,7 +509,8 @@ export function StockModePanel({ canApply = false, onOpenSettings, initial, onCo
                 Dự báo 24 giờ cho biết số lượng có thể bán. Khi dùng <strong>tồn chung</strong>, hệ thống ước tính số chiếc có thể bán trùng trong lúc các kênh cập nhật.
                 Khi <strong>chia riêng</strong>, hệ thống ước tính số chiếc có thể mất bán vì một kênh hết hàng trước các kênh khác. Hai ước tính được quy đổi thành điểm rủi ro.
               </p>
-              <p>Khi SKU vẫn cần chia riêng, mỗi sáng hệ thống tính lại phần từng kênh theo dự báo. Nếu đủ hàng, mỗi kênh nhận trước một chiếc. Từng chiếc còn lại được phân cho kênh có khả năng bán được chiếc đó cao nhất. SKU có hàng đang giữ lại sẽ không được gợi ý chia lại.</p>
+              <p>Khi SKU vẫn cần chia riêng, mỗi sáng hệ thống tính lại phần từng nơi bán theo dự báo. Nếu đủ hàng, mỗi nơi nhận trước một chiếc. Từng chiếc còn lại được phân cho nơi có khả năng bán được chiếc đó cao nhất. SKU có hàng đang giữ lại sẽ không được gợi ý chia lại.</p>
+              <p><strong>Quầy cũng là một nơi bán.</strong> Nếu quầy có bán SKU trong 28 ngày qua, số bán tại quầy được tính vào dự báo và quầy được chia phần như các kênh online. Nếu quản trị viên đã tự đặt số dành cho quầy, AI giữ nguyên số đó và chỉ chia phần còn lại.</p>
               <p>Khi hàng sắp hết, độ trễ đồng bộ càng dài thì rủi ro bán trùng càng cao. Nếu chưa đủ lịch sử hoặc chưa có đơn gần đây, hệ thống giữ nguyên chế độ tồn.</p>
               <p>
                 Nhóm đã thử nghiệm mô hình LightGBM với dữ liệu bán hàng H&amp;M và mô phỏng tồn kho, giờ đặt đơn cùng độ trễ. Hiệu quả trên đơn thực tế của shop cần được kiểm chứng riêng.
@@ -581,7 +585,7 @@ function Detail({ item }: { item: AiStockModeItem }) {
           </div>
         ) : null}
         <div className="grid content-start gap-2 rounded-card border border-outline-variant bg-pure-white p-4">
-          <h4 className="font-body text-body-sm font-semibold text-on-surface">Tồn từng kênh lúc tính và theo gợi ý</h4>
+          <h4 className="font-body text-body-sm font-semibold text-on-surface">Tồn từng nơi bán lúc tính và theo gợi ý</h4>
           {item.channels.length ? <ChannelPreview item={item} /> : <p>Chưa có kênh tham gia phân bổ.</p>}
         </div>
       </div>
@@ -590,6 +594,7 @@ function Detail({ item }: { item: AiStockModeItem }) {
         {item.fallback_reason ? 'Đây là dự báo dự phòng do phương pháp đã chọn không khả dụng. ' : ''}
         Độ trễ {delayText(item.delay_seconds)} gồm thời gian nhận đơn {delayText(item.order_delay_seconds)}
         {item.push_delay_measured ? <>, cộng {delayText(item.push_delay_seconds)} để đẩy tồn lên kênh chậm nhất (đo trong 7 ngày qua)</> : <>. Chưa đủ số đo để cộng thêm thời gian cập nhật trên kênh</>}.
+        {item.counter_delay_seconds != null ? ` Quầy bán thẳng trên tồn của hệ thống nên biết sớm hơn; tính trung bình giữa các nơi bán là ${delayText(item.counter_delay_seconds)}.` : ''}
         {item.catch_up ? ' Gợi ý được tính sau 9 giờ sáng nên không tự động áp dụng.' : ''}
       </p>
     </div>

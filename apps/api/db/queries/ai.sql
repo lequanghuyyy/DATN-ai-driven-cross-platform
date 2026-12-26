@@ -41,7 +41,13 @@ SELECT v.id::text AS variant_id,v.sku,v.color,v.size,p.name AS product_name,
                AND eo.payload @> '{"sales_origin":"natural","test":false}'::jsonb
                AND NOT EXISTS (SELECT 1 FROM external_order_intake_conflicts ic WHERE ic.registry_id=er.id)
            )
-       )::boolean AS separated
+       )::boolean AS separated,
+       -- The shop counter sells from the same stock, so one listing plus the counter are already two sellers.
+       (EXISTS (
+         SELECT 1 FROM order_items oi JOIN orders o ON o.id=oi.order_id
+         WHERE oi.variant_id=v.id AND o.channel_code='pos' AND o.status<>'cancelled'
+           AND o.placed_at>=sqlc.arg(cutoff)::timestamptz-interval '28 days' AND o.placed_at<sqlc.arg(cutoff)::timestamptz
+       ) OR EXISTS (SELECT 1 FROM variant_pos_allocations pa WHERE pa.variant_id=v.id AND pa.mode='dedicated'))::boolean AS with_counter
 FROM product_variants v JOIN products p ON p.id=v.product_id
 JOIN channel_listings l ON l.variant_id=v.id JOIN channels c ON c.id=l.channel_id
 LEFT JOIN variant_allocation_state a ON a.variant_id=v.id
@@ -281,7 +287,10 @@ LIMIT sqlc.arg(row_limit)::int;
 -- What the allocation proposal needs to know about one variant: stock and the POS share. Read-only.
 -- pos_planning_remaining is what the allocation engine keeps for the POS when it plans (posquota.PlanningRemaining):
 -- the quota a pending change will activate, else what a dedicated POS has not sold yet. held_online is stock the
--- seller withdrew from the channels and the engine keeps off them.
+-- seller withdrew from the channels and the engine keeps off them. pos_set_by_advice says who chose the counter's
+-- current quota: true when the finished plan that brought it to this number came from the stock mode advice, false when
+-- a person chose it (or nothing did). The allocation screen sends the counter's number along with every other change, so
+-- a later plan that only repeats the number does not count as a choice.
 SELECT pv.id::text AS variant_id,
        pv.sku,
        COALESCE(sum(b.on_hand), 0)::bigint AS on_hand,
@@ -292,6 +301,14 @@ SELECT pv.id::text AS variant_id,
        (CASE WHEN pa.transition_state = 'pending' THEN CASE WHEN pa.desired_mode = 'dedicated' THEN pa.desired_quota ELSE 0 END
              WHEN pa.mode = 'dedicated' THEN pa.remaining_quota
              ELSE 0 END)::bigint AS pos_planning_remaining,
+       COALESCE(pa.revision, 1)::bigint AS pos_revision,
+       (COALESCE(pa.transition_state, 'stable') = 'pending')::boolean AS pos_pending,
+       COALESCE((SELECT p.preview_source IN ('ai_seller', 'ai_auto') FROM allocation_plans p
+                 WHERE p.variant_id = pv.id AND p.pos_target_explicit AND p.status = 'completed'
+                   AND p.allocation_revision > COALESCE((SELECT max(q.allocation_revision) FROM allocation_plans q
+                       WHERE q.variant_id = pv.id AND q.pos_target_explicit AND q.status = 'completed'
+                         AND (q.pos_target_mode <> pa.mode OR q.pos_target_quota <> pa.active_quota)), 0)
+                 ORDER BY p.allocation_revision LIMIT 1), false)::boolean AS pos_set_by_advice,
        COALESCE(vas.held_online, 0)::bigint AS held_online,
        COALESCE(vas.stock_mode, 'split')::text AS stock_mode
 FROM product_variants pv
@@ -300,7 +317,15 @@ LEFT JOIN variant_pos_allocations pa ON pa.variant_id = pv.id
 LEFT JOIN variant_allocation_state vas ON vas.variant_id = pv.id
 WHERE pv.id = sqlc.arg(variant_id)::uuid
 GROUP BY pv.id, pv.sku, pa.mode, pa.active_quota, pa.transition_state, pa.desired_mode, pa.desired_quota, pa.remaining_quota,
-         vas.held_online, vas.stock_mode;
+         pa.revision, vas.held_online, vas.stock_mode;
+
+-- name: VariantSoldAtCounter :one
+-- Did the shop counter (POS) sell this variant in the window? Then it is one more seller of the same stock.
+SELECT EXISTS (
+    SELECT 1 FROM order_items oi JOIN orders o ON o.id = oi.order_id
+    WHERE oi.variant_id = sqlc.arg(variant_id)::uuid AND o.channel_code = 'pos' AND o.status <> 'cancelled'
+      AND o.placed_at >= sqlc.arg(since)::timestamptz AND o.placed_at < sqlc.arg(until)::timestamptz
+)::boolean AS sold;
 
 -- name: VariantParticipatingListings :many
 -- The online listings that currently share this variant's stock. Only these can be given a quota.
@@ -593,25 +618,30 @@ LIMIT 1;
 
 -- name: ListSKUModeDecisions :many
 -- The recommendations of one period with the variant's mode as it is NOW and, when a plan was created, how far the
--- plan got. Variants with something to do come first: a recommendation that differs from the current mode, or a split
--- variant whose parts should be divided again today (detail.resplit).
+-- plan got. Variants with something to do come first: a recommendation that differs from the current mode, or a
+-- variant whose parts should be divided again today (detail.resplit). The mode counts the shop counter: a counter with
+-- its own part means split, and one listing beside a counter without one means shared (skuInputs.currentMode).
 SELECT d.id::text AS id, d.variant_id::text AS variant_id, v.sku, p.name AS product_name, v.color, v.size,
        d.period_start, d.strategy, d.mode_at_decision, d.recommended_mode, d.reason, d.detail, d.status,
        COALESCE(d.applied_by, '')::text AS applied_by, d.applied_at, COALESCE(d.plan_id::text, '')::text AS plan_id,
        COALESCE(pl.status, '')::text AS plan_status, d.attempts, COALESCE(d.last_error, '')::text AS last_error,
-       COALESCE(vas.stock_mode, 'split')::text AS current_mode, f.listing_ids, f.channel_codes, d.created_at, d.updated_at
+       cur.mode::text AS current_mode, f.listing_ids, f.channel_codes, d.created_at, d.updated_at
 FROM ai_sku_mode_decisions d
 JOIN product_variants v ON v.id = d.variant_id
 JOIN products p ON p.id = v.product_id
 LEFT JOIN ai_sku_forecasts f ON f.id=d.forecast_id
 LEFT JOIN variant_allocation_state vas ON vas.variant_id = d.variant_id
+LEFT JOIN variant_pos_allocations pa ON pa.variant_id = d.variant_id
 LEFT JOIN allocation_plans pl ON pl.id = d.plan_id
+CROSS JOIN LATERAL (SELECT CASE
+    WHEN d.detail #>> '{counter,managed_by}' = 'advice' AND pa.mode = 'dedicated' THEN 'split'
+    WHEN d.detail #>> '{counter,managed_by}' = 'advice' AND jsonb_array_length(d.detail -> 'channels') = 1 THEN 'shared'
+    ELSE COALESCE(vas.stock_mode, 'split') END AS mode) cur
 WHERE d.period_start = sqlc.arg(period_start)::timestamptz
   AND (sqlc.narg(variant_id)::uuid IS NULL OR d.variant_id = sqlc.narg(variant_id)::uuid)
   AND (sqlc.narg(scope_ids)::text[] IS NULL OR d.variant_id::text = ANY(sqlc.narg(scope_ids)::text[]))
-ORDER BY (d.recommended_mode <> COALESCE(vas.stock_mode, 'split')
-         OR (d.recommended_mode = 'split' AND COALESCE(vas.stock_mode, 'split') = 'split' AND d.detail @> '{"resplit": true}'::jsonb
-             AND COALESCE(pl.status, '') <> 'completed')) DESC, v.sku
+ORDER BY (d.recommended_mode <> cur.mode
+         OR (d.detail @> '{"resplit": true}'::jsonb AND COALESCE(pl.status, '') <> 'completed')) DESC, v.sku
 LIMIT sqlc.arg(row_limit)::int OFFSET sqlc.arg(row_offset)::int;
 
 -- name: MarkSKUModeDecisionSubmitted :one
@@ -637,11 +667,15 @@ WHERE variant_id = sqlc.arg(variant_id)::uuid AND period_start = sqlc.arg(period
 SELECT d.variant_id::text AS variant_id
 FROM ai_sku_mode_decisions d
 LEFT JOIN variant_allocation_state vas ON vas.variant_id = d.variant_id
+LEFT JOIN variant_pos_allocations pa ON pa.variant_id = d.variant_id
 LEFT JOIN allocation_plans pl ON pl.id = d.plan_id
+CROSS JOIN LATERAL (SELECT CASE
+    WHEN d.detail #>> '{counter,managed_by}' = 'advice' AND pa.mode = 'dedicated' THEN 'split'
+    WHEN d.detail #>> '{counter,managed_by}' = 'advice' AND jsonb_array_length(d.detail -> 'channels') = 1 THEN 'shared'
+    ELSE COALESCE(vas.stock_mode, 'split') END AS mode) cur
 WHERE d.period_start = sqlc.arg(period_start)::timestamptz
   AND d.reason = 'cost_rule'
-  AND (d.recommended_mode <> COALESCE(vas.stock_mode, 'split')
-       OR (d.recommended_mode = 'split' AND COALESCE(vas.stock_mode, 'split') = 'split' AND d.detail @> '{"resplit": true}'::jsonb))
+  AND (d.recommended_mode <> cur.mode OR d.detail @> '{"resplit": true}'::jsonb)
   AND COALESCE(pl.status, '') NOT IN ('applying', 'completed')
   AND d.attempts < sqlc.arg(max_attempts)::int
   AND (sqlc.narg(scope_ids)::text[] IS NULL OR d.variant_id::text = ANY(sqlc.narg(scope_ids)::text[]))

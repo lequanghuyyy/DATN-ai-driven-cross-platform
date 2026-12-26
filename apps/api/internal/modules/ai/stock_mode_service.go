@@ -17,11 +17,11 @@ import (
 
 // Stock mode advice in the product (AI-01).
 //
-// Once per 08:00 period and per SKU sold on two to four channels, the service runs the rule of stock_mode.go on the
-// figures it already has (online stock, the stored 24-hour forecast with its spread, each channel's share of recent
-// sales, the measured sync delay) and stores the answer. Reading the advice changes nothing. Applying it creates an
-// ordinary allocation plan through the sync module, with the same checks and channel read-backs as a plan a person
-// makes by hand.
+// Once per 08:00 period and per SKU with at least two sellers (up to four listings, and the shop counter when it sells
+// the SKU too, see sku_counter.go), the service runs the rule of stock_mode.go on the figures it already has (the stock,
+// the stored 24-hour forecast with its spread, each seller's share of recent sales, the measured sync delay) and stores
+// the answer. Reading the advice changes nothing. Applying it creates an ordinary allocation plan through the sync
+// module, with the same checks and channel read-backs as a plan a person makes by hand.
 const (
 	// k=5 was validated only for the exported H&M walk-forward model and its fixed NB2 dispersion.
 	stockModeRelease            = "hm_x22_last_walk_f0"
@@ -51,10 +51,12 @@ var (
 
 // StockModeChange carries the quantities and the final check needed after channel reads.
 type StockModeChange struct {
-	VariantID     string
-	ListingIDs    []string
-	Mode          string
-	Weights       map[string]int64
+	VariantID  string
+	ListingIDs []string
+	Mode       string
+	Weights    map[string]int64
+	// Counter moves the shop counter to its own part or back to the common stock in the same plan; nil leaves it as is.
+	Counter       *StockModeCounterTarget
 	Actor         string
 	Before, After map[string]int64
 	BeforeStart   func() error
@@ -76,7 +78,7 @@ func (s *Service) WithStockModeApplier(a StockModeApplier) *Service {
 type StockModeChannel struct {
 	ListingID string  `json:"listing_id"`
 	Channel   string  `json:"channel"`
-	Share     float64 `json:"share"`     // of recent sales; 0 when unknown
+	Share     float64 `json:"share"`     // of recent sales, counter included; 0 when unknown
 	QuotaNow  int64   `json:"quota_now"` // what the listing shows now
 	// QuotaIfSplit is the part this listing would get; nil when the rule did not run.
 	QuotaIfSplit *int64 `json:"quota_if_split"`
@@ -85,12 +87,15 @@ type StockModeChannel struct {
 // StockModeDetail is every figure the advice was computed from, stored with it.
 type StockModeDetail struct {
 	SKUForecastTrace
-	ForecastQuota    bool     `json:"forecast_quota,omitempty"`
-	Stock            int64    `json:"stock"`
-	Expected         *float64 `json:"expected"`        // forecast for the 24 hours; nil without a usable forecast
-	Dispersion       *float64 `json:"dispersion"`      // NB2 alpha of that forecast
-	ForecastSource   string   `json:"forecast_source"` // published method for this period
-	DelaySeconds     float64  `json:"delay_seconds"`   // order delay + push delay
+	ForecastQuota  bool     `json:"forecast_quota,omitempty"`
+	Stock          int64    `json:"stock"`
+	Expected       *float64 `json:"expected"`        // forecast for the 24 hours; nil without a usable forecast
+	Dispersion     *float64 `json:"dispersion"`      // NB2 alpha of that forecast
+	ForecastSource string   `json:"forecast_source"` // published method for this period
+	DelaySeconds   float64  `json:"delay_seconds"`   // order delay + push delay
+	// CounterDelay is the delay the rule used when the counter shares the stock: it learns of a sale sooner than a
+	// listing does. Absent without the counter, when the rule uses DelaySeconds.
+	CounterDelay     *float64 `json:"counter_delay_seconds,omitempty"`
 	OrderDelay       float64  `json:"order_delay_seconds"`
 	PushDelay        float64  `json:"push_delay_seconds"`
 	PushMeasured     bool     `json:"push_delay_measured"`
@@ -101,10 +106,12 @@ type StockModeDetail struct {
 	SellOutChance    *float64 `json:"sell_out_chance"`
 	PreviousSplit    bool     `json:"previous_split"`
 	CatchUp          bool     `json:"catch_up"`
-	// Resplit is true when the SKU was split, stays split, and the parts the channels hold differ from today's parts.
+	// Resplit is true when the SKU was split, stays split, and the parts held, the counter's included, differ from today's.
 	// Applying it divides the stock again (AI-02: kept parts strand units on slow channels until the next restock).
 	Resplit  bool               `json:"resplit"`
 	Channels []StockModeChannel `json:"channels"`
+	// Counter is the shop counter's line; nil when the counter does not sell this SKU.
+	Counter *StockModeCounter `json:"counter,omitempty"`
 }
 
 // StockModeItem is one SKU's advice as the screen shows it.
@@ -237,18 +244,17 @@ func usableStockForecast(f *SKUForecastResult) bool {
 // buildStockModeAdvice is the decision for one SKU. It reads only its arguments.
 func buildStockModeAdvice(in *skuInputs, row dbgen.GetSKUForecastByPeriodRow, env stockModeEnv, previousSplit bool) (recommended, reason string, detail StockModeDetail) {
 	env.catchUp = env.catchUp || row.CatchUp
-	sameScope := sameStrings(row.ListingIds, in.listingIDs) && sameStrings(row.ChannelCodes, in.channelCodes)
+	sameScope := sameStrings(row.ListingIds, in.listingIDs) && sameStrings(row.ChannelCodes, in.scope())
 	return calculateStockMode(in, forecastView(row), env, previousSplit, sameScope)
 }
 
 // A scenario uses the same decision rule without publishing a forecast or reading a previous decision.
 func calculateStockMode(in *skuInputs, f *SKUForecastResult, env stockModeEnv, previousSplit, sameScope bool) (recommended, reason string, detail StockModeDetail) {
-	current := in.stockMode
-	if current != StockModeShared {
-		current = StockModeSplit
-	}
-	detail = StockModeDetail{Stock: in.budget, Coefficient: env.coefficient, OrderDelay: env.orderDelay, PreviousSplit: previousSplit,
-		CatchUp: env.catchUp, Channels: make([]StockModeChannel, 0, len(in.listings))}
+	current := in.currentMode()
+	// A quota the advice itself gave the counter is divided again with the rest; one fixed by hand stays out.
+	stock := in.budget + in.counter.returned
+	detail = StockModeDetail{Stock: stock, Coefficient: env.coefficient, OrderDelay: env.orderDelay, PreviousSplit: previousSplit,
+		CatchUp: env.catchUp, Channels: make([]StockModeChannel, 0, len(in.listings)), Counter: in.counterView()}
 	// The other channels learn about a sale only after the slowest of them has been updated.
 	for _, l := range in.listings {
 		if p, ok := env.profiles[l.ChannelCode]; ok && p.Measured() {
@@ -261,9 +267,7 @@ func calculateStockMode(in *skuInputs, f *SKUForecastResult, env stockModeEnv, p
 	}
 	detail.DelaySeconds = detail.OrderDelay + detail.PushDelay
 
-	channels := make([]SKUChannel, 0, len(in.listings))
 	for _, l := range in.listings {
-		channels = append(channels, SKUChannel{ID: l.ListingID, Quota: l.Quota, Daily: in.perChannel[l.ChannelCode]})
 		detail.Channels = append(detail.Channels, StockModeChannel{ListingID: l.ListingID, Channel: l.ChannelCode, QuotaNow: l.Quota})
 	}
 	ok := usableStockForecast(f)
@@ -277,7 +281,7 @@ func calculateStockMode(in *skuInputs, f *SKUForecastResult, env stockModeEnv, p
 	switch {
 	case len(in.listings) == 0:
 		return current, "no_listing", detail
-	case len(in.listings) == 1:
+	case len(in.listings) == 1 && !in.counter.divided():
 		return current, StockModeReasonSingle, detail
 	case len(in.listings) > SKUMaxListings:
 		return current, StockModeReasonTooMany, detail
@@ -285,16 +289,19 @@ func calculateStockMode(in *skuInputs, f *SKUForecastResult, env stockModeEnv, p
 		return current, SKUBlockDuplicateChannel, detail
 	case in.quotaUnknown:
 		return current, StockModeReasonQuotaUnknown, detail
-	case in.notInSync:
+	case in.notInSync, in.counter.present() && in.counter.pending:
 		return current, "not_in_sync", detail
-	case in.budget <= 0:
+	case stock <= 0:
 		return current, StockModeReasonNoStock, detail
 	case in.invalidQuota:
 		return current, "invalid_quota", detail
 	}
-	shares, _, why := skuSalesShares(channels)
+	shares, _, why := skuSalesShares(in.skuChannels())
 	for i := range detail.Channels {
 		detail.Channels[i].Share = shares[detail.Channels[i].ListingID]
+	}
+	if detail.Counter != nil {
+		detail.Counter.Share = shares[counterChannel]
 	}
 	switch {
 	case !sameScope:
@@ -307,17 +314,32 @@ func calculateStockMode(in *skuInputs, f *SKUForecastResult, env stockModeEnv, p
 	case why != "":
 		return current, why, detail
 	}
-	weights := make([]float64, len(in.listings))
+	mu, delay := f.Expected, detail.DelaySeconds
+	weights := make([]float64, len(in.listings), len(in.listings)+1)
 	for i, l := range in.listings {
 		weights[i] = shares[l.ListingID]
 	}
-	input := StockModeInput{Stock: in.budget, Mu: f.Expected, Alpha: f.Dispersion, Weights: weights, DelaySecs: detail.DelaySeconds,
+	switch {
+	case !in.counter.sells:
+	case in.counter.manual:
+		// The counter lives on its fixed quota, so the stock divided here only meets the online part of the demand.
+		online := 1 - shares[counterChannel]
+		mu *= online
+		for i := range weights {
+			weights[i] /= online
+		}
+	default:
+		weights = append(weights, shares[counterChannel])
+		delay = counterDelay(detail.OrderDelay, detail.PushDelay, weights)
+		detail.CounterDelay = &delay
+	}
+	input := StockModeInput{Stock: stock, Mu: mu, Alpha: f.Dispersion, Weights: weights, DelaySecs: delay,
 		Coefficient: detail.Coefficient, PreviousSplit: previousSplit}
-	parts := ForecastSplit(in.budget, f.Expected, f.Dispersion, weights)
+	parts := ForecastSplit(stock, mu, f.Dispersion, weights)
 	scored := parts
 	detail.ForecastQuota = env.forecastQuota
 	if !env.forecastQuota {
-		scored = SplitQuota(in.budget, weights)
+		scored = SplitQuota(stock, weights)
 	}
 	advice := adviseStockModeWithQuota(input, scored)
 	detail.Gap, detail.ExpectedOversold, detail.ExpectedLost, detail.SellOutChance = &advice.Gap, &advice.ExpectedOversold, &advice.ExpectedLost, &advice.SellOutChance
@@ -329,6 +351,13 @@ func calculateStockMode(in *skuInputs, f *SKUForecastResult, env stockModeEnv, p
 		if resplittable && detail.Channels[i].QuotaNow != q {
 			detail.Resplit = true
 		}
+	}
+	if len(parts) > len(detail.Channels) {
+		q := parts[len(detail.Channels)]
+		detail.Counter.QuotaIfSplit = &q
+	}
+	if resplittable && in.counterTarget(advice.Mode, detail.Counter) != nil {
+		detail.Resplit = true
 	}
 	return advice.Mode, StockModeReasonRule, detail
 }
@@ -352,7 +381,7 @@ func (s *Service) ensureStockModeAdvice(ctx context.Context, in *skuInputs, row 
 	prior := dbgen.PreviousSKUModeRecommendationParams{VariantID: in.variant, PeriodStart: period}
 	if s.operationalScope {
 		prior.ScopeListings = in.listingIDs
-		prior.ScopeChannels = in.channelCodes
+		prior.ScopeChannels = in.scope()
 	}
 	previous, err := s.repo.queries.PreviousSKUModeRecommendation(ctx, prior)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -363,10 +392,7 @@ func (s *Service) ensureStockModeAdvice(ctx context.Context, in *skuInputs, row 
 	if err != nil {
 		return false, err
 	}
-	current := StockModeSplit
-	if in.stockMode == StockModeShared {
-		current = StockModeShared
-	}
+	current := in.currentMode()
 	var forecast pgtype.UUID
 	_ = forecast.Scan(row.ID)
 	_, err = s.repo.queries.InsertSKUModeDecision(ctx, dbgen.InsertSKUModeDecisionParams{VariantID: in.variant, PeriodStart: period, ForecastID: forecast,
@@ -563,8 +589,9 @@ func stockModeErrorCode(err error) string {
 // today's parts for the stock as it is now (ForecastSplit), so the plan pushes what the screen showed. The plan keeps
 // these weights, so units that arrive later are shared out in the same proportions until the next morning.
 func stockModeWeights(in *skuInputs, detail StockModeDetail) map[string]int64 {
-	// applyStockMode has revalidated these exact parts against fresh stock and listings.
-	if detail.ForecastQuota {
+	// applyStockMode has revalidated these exact parts against fresh stock and listings. With the counter the parts of
+	// the listings do not add up to the stock, so only the stored ones are right.
+	if detail.ForecastQuota || detail.Counter != nil {
 		out := make(map[string]int64)
 		for _, c := range detail.Channels {
 			if c.QuotaIfSplit != nil && *c.QuotaIfSplit > 0 {
@@ -623,7 +650,7 @@ func (s *Service) applyStockMode(ctx context.Context, variantID, actor string, c
 	if !skuCutoff(now).Equal(cutoff) {
 		return StockModeItem{}, ErrSKUStale
 	}
-	if err := s.checkOperational(ctx, variantID, cutoff, true); err != nil {
+	if _, err := s.checkOperational(ctx, variantID, cutoff, true); err != nil {
 		return StockModeItem{}, err
 	}
 	by := stockModeAppliedBySeller
@@ -675,7 +702,7 @@ func (s *Service) applyStockMode(ctx context.Context, variantID, actor string, c
 		return failed, cause
 	}
 	// Never turn an earlier recommendation into a different plan without a fresh review.
-	if item.Reason != StockModeReasonRule || in.quotaUnknown || in.notInSync || len(in.listings) < 2 || len(in.listings) > SKUMaxListings {
+	if item.Reason != StockModeReasonRule || in.quotaUnknown || in.notInSync || in.sellers() < 2 || len(in.listings) > SKUMaxListings {
 		return fail(ErrSKUStale)
 	}
 	row, err := s.repo.queries.GetSKUForecastByPeriod(ctx, dbgen.GetSKUForecastByPeriodParams{VariantID: variant, PeriodStart: period})
@@ -685,7 +712,7 @@ func (s *Service) applyStockMode(ctx context.Context, variantID, actor string, c
 	recommended, reason, fresh := buildStockModeAdvice(in, row, env, item.PreviousSplit)
 	if reason != StockModeReasonRule || recommended != item.RecommendedMode || fresh.Stock != item.Stock || fresh.Resplit != item.Resplit ||
 		fresh.Coefficient != item.Coefficient || fresh.ForecastSource != item.ForecastSource || fresh.ForecastQuota != item.ForecastQuota ||
-		len(fresh.Channels) != len(item.Channels) || in.stockMode != item.CurrentMode {
+		len(fresh.Channels) != len(item.Channels) || in.currentMode() != item.CurrentMode || !fresh.Counter.equal(item.Counter) {
 		return fail(ErrSKUStale)
 	}
 	for i, c := range fresh.Channels {
@@ -751,7 +778,8 @@ func (s *Service) applyStockMode(ctx context.Context, variantID, actor string, c
 		}
 	}
 	planID, err := s.modeApplier(ctx, StockModeChange{VariantID: variantID, ListingIDs: in.listingIDs,
-		Mode: item.RecommendedMode, Weights: weights, Actor: actor, Before: before, After: after, BeforeStart: beforeStart})
+		Mode: item.RecommendedMode, Weights: weights, Counter: in.counterTarget(recommended, fresh.Counter), Actor: actor,
+		Before: before, After: after, BeforeStart: beforeStart})
 	if err != nil {
 		return fail(err)
 	}

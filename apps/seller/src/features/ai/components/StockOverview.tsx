@@ -10,12 +10,18 @@ export const needsChange = (item: AiStockModeItem) =>
   item.reason === 'cost_rule' && (item.current_mode !== item.recommended_mode || isResplit(item)) &&
   (item.status === 'suggested' || item.status === 'failed');
 
+const isCount = (value: number | null | undefined): value is number => value != null && Number.isSafeInteger(value) && value >= 0;
+
+/** The shop counter when the advice also decides its part; a quota someone fixed by hand is not up for division. */
+export const dividedCounter = (item: AiStockModeItem) => (item.counter?.managed_by === 'advice' ? item.counter : undefined);
+
 export function hasPreview(item: AiStockModeItem) {
-  return item.channels.length >= 2 && item.channels.length <= 4 && item.stock > 0 &&
-    item.channels.every((channel) => Number.isSafeInteger(channel.quota_now) && channel.quota_now >= 0) &&
+  const counter = dividedCounter(item);
+  const parts = [...item.channels, ...(counter ? [counter] : [])].map((seller) => seller.quota_if_split);
+  return item.channels.length >= 1 && item.channels.length <= 4 && item.channels.length + (item.counter ? 1 : 0) >= 2 && item.stock > 0 &&
+    item.channels.every((channel) => isCount(channel.quota_now)) &&
     (item.recommended_mode === 'shared' || (
-      item.channels.every((channel) => channel.quota_if_split != null && Number.isSafeInteger(channel.quota_if_split) && channel.quota_if_split >= 0) &&
-      item.channels.reduce((sum, channel) => sum + (channel.quota_if_split ?? 0), 0) === item.stock
+      parts.every(isCount) && parts.reduce<number>((sum, part) => sum + (part ?? 0), 0) === item.stock
     ));
 }
 

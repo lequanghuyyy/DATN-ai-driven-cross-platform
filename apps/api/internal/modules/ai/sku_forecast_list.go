@@ -96,10 +96,10 @@ func (s *Service) SKUForecastHistory(ctx context.Context, variantID, date string
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return SKUForecastHistory{}, err
 	}
-	if s.operationalScope && err == nil && (!sameStrings(row.ListingIds, in.listingIDs) || !sameStrings(row.ChannelCodes, in.channelCodes)) {
+	if s.operationalScope && err == nil && (!sameStrings(row.ListingIds, in.listingIDs) || !sameStrings(row.ChannelCodes, in.scope())) {
 		return SKUForecastHistory{}, ErrSKUStale
 	}
-	if err == nil && len(row.ChannelCodes) > 0 && !sameStrings(row.ChannelCodes, in.channelCodes) {
+	if err == nil && len(row.ChannelCodes) > 0 && !sameStrings(row.ChannelCodes, in.scope()) {
 		in = &skuInputs{variant: in.variant, variantID: in.variantID, sku: in.sku, cutoff: start, channelCodes: row.ChannelCodes, perChannel: map[string][]float64{}}
 		if err := s.loadSKUHistory(ctx, in); err != nil {
 			return SKUForecastHistory{}, err
@@ -114,7 +114,7 @@ func (s *Service) SKUForecastHistory(ctx context.Context, variantID, date string
 	}
 	stored := make(map[string]*SKUForecastResult, len(rows))
 	for _, r := range rows {
-		if !r.PeriodStart.Valid || s.operationalScope && (!sameStrings(r.ListingIds, in.listingIDs) || !sameStrings(r.ChannelCodes, in.channelCodes)) {
+		if !r.PeriodStart.Valid || s.operationalScope && (!sameStrings(r.ListingIds, in.listingIDs) || !sameStrings(r.ChannelCodes, in.scope())) {
 			continue
 		}
 		stored[r.PeriodStart.Time.In(vnZone).Format("2006-01-02")] = forecastView(dbgen.GetSKUForecastByPeriodRow{
@@ -140,7 +140,7 @@ func (s *Service) SKUForecastHistory(ctx context.Context, variantID, date string
 	return out, nil
 }
 
-// skuPeriodSold counts the units of one period on the variant's participating listings, the scope the forecast covers.
+// skuPeriodSold counts the units of one period on the scope the forecast covers: the participating listings and the counter.
 func (s *Service) skuPeriodSold(ctx context.Context, in *skuInputs, start time.Time) (float64, error) {
 	if !in.hasOrders {
 		return 0, nil
@@ -150,8 +150,8 @@ func (s *Service) skuPeriodSold(ctx context.Context, in *skuInputs, start time.T
 	if err != nil {
 		return 0, err
 	}
-	scope := make(map[string]bool, len(in.channelCodes))
-	for _, code := range in.channelCodes {
+	scope := make(map[string]bool, len(in.channelCodes)+1)
+	for _, code := range in.scope() {
 		scope[code] = true
 	}
 	var sold float64

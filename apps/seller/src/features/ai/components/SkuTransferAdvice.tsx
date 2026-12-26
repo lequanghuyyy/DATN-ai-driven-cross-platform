@@ -245,7 +245,7 @@ export function SkuTransferAdvice({ variantId, request }: { variantId: string; r
           <details className="group rounded-card bg-surface-container-low px-4 py-3 font-body text-caption text-graphite">
             <summary className="cursor-pointer font-semibold text-on-surface">Cách AI tính</summary>
             <ul className="mt-2 grid list-disc gap-1 pl-4">
-              <li>AI đoán cả ngày sản phẩm bán được bao nhiêu, rồi chia cho từng kênh theo phần trăm số bán gần đây (ngày càng gần càng được tính nặng).</li>
+              <li>AI đoán cả ngày sản phẩm bán được bao nhiêu, rồi chia cho từng nơi bán theo phần trăm số bán gần đây (ngày càng gần càng được tính nặng). Phần bán tại quầy, nếu có, không tính vào nhu cầu của các kênh online.</li>
               <li>Khả năng hết hàng là xác suất một kênh bán hết số hàng đang mở bán trước 8:00 sáng mai. Đây là ước tính, không phải chuyện đã xảy ra.</li>
               <li>Chỉ gợi ý chuyển khi bán thêm được từ {fmtForecast(d.threshold)} cái trở lên; mỗi lần tối đa 2 cái, kênh cho đi còn ít nhất 1 cái, mỗi ngày một lần.</li>
               {data.advisory ? <li>{data.advisory}</li> : null}

@@ -24,6 +24,7 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/onboarding"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orderload"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/orders"
+	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/posquota"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/pricing"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/products"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/publications"
@@ -683,11 +684,15 @@ func run(logger *slog.Logger) error {
 			deps.Scenarios.EnableApproval(cfg.AIScenarioSKUs, previewer, allocationOrchestrator)
 		}
 		deps.AI.WithStockModeApplier(func(ctx context.Context, change aimod.StockModeChange) (string, error) {
-			plan, err := previewer.PreviewAllocation(ctx, syncing.AllocationPreviewRequest{VariantID: change.VariantID, ListingIDs: change.ListingIDs,
+			request := syncing.AllocationPreviewRequest{VariantID: change.VariantID, ListingIDs: change.ListingIDs,
 				StockMode: change.Mode, Weights: change.Weights, ActorUserID: change.Actor, Interactive: change.Actor != "", StockModeAdvice: true,
-				ReviewedBefore: change.Before, ReviewedAfter: change.After})
+				ReviewedBefore: change.Before, ReviewedAfter: change.After}
+			if counter := change.Counter; counter != nil {
+				request.POSRevision, request.DesiredPOSMode, request.DesiredPOSQuota = &counter.Revision, &counter.Mode, &counter.Quota
+			}
+			plan, err := previewer.PreviewAllocation(ctx, request)
 			switch {
-			case errors.Is(err, syncing.ErrAllocationPlanConflict), errors.Is(err, syncing.ErrValidation):
+			case errors.Is(err, syncing.ErrAllocationPlanConflict), errors.Is(err, syncing.ErrValidation), errors.Is(err, posquota.ErrRevisionConflict):
 				return "", aimod.ErrSKUStale
 			case err != nil:
 				return "", err

@@ -49,7 +49,13 @@ SELECT v.id::text AS variant_id,v.sku,v.color,v.size,p.name AS product_name,
                AND eo.payload @> '{"sales_origin":"natural","test":false}'::jsonb
                AND NOT EXISTS (SELECT 1 FROM external_order_intake_conflicts ic WHERE ic.registry_id=er.id)
            )
-       )::boolean AS separated
+       )::boolean AS separated,
+       -- The shop counter sells from the same stock, so one listing plus the counter are already two sellers.
+       (EXISTS (
+         SELECT 1 FROM order_items oi JOIN orders o ON o.id=oi.order_id
+         WHERE oi.variant_id=v.id AND o.channel_code='pos' AND o.status<>'cancelled'
+           AND o.placed_at>=$1::timestamptz-interval '28 days' AND o.placed_at<$1::timestamptz
+       ) OR EXISTS (SELECT 1 FROM variant_pos_allocations pa WHERE pa.variant_id=v.id AND pa.mode='dedicated'))::boolean AS with_counter
 FROM product_variants v JOIN products p ON p.id=v.product_id
 JOIN channel_listings l ON l.variant_id=v.id JOIN channels c ON c.id=l.channel_id
 LEFT JOIN variant_allocation_state a ON a.variant_id=v.id
@@ -78,6 +84,7 @@ type AIOperationalListingsRow struct {
 	MappedAt    pgtype.Timestamptz `json:"mapped_at"`
 	Observed    bool               `json:"observed"`
 	Separated   pgtype.Bool        `json:"separated"`
+	WithCounter bool               `json:"with_counter"`
 }
 
 // Keep linked variants visible, but do not let a partial set or unclassified orders train a forecast.
@@ -106,6 +113,7 @@ func (q *Queries) AIOperationalListings(ctx context.Context, cutoff pgtype.Times
 			&i.MappedAt,
 			&i.Observed,
 			&i.Separated,
+			&i.WithCounter,
 		); err != nil {
 			return nil, err
 		}
@@ -943,19 +951,23 @@ SELECT d.id::text AS id, d.variant_id::text AS variant_id, v.sku, p.name AS prod
        d.period_start, d.strategy, d.mode_at_decision, d.recommended_mode, d.reason, d.detail, d.status,
        COALESCE(d.applied_by, '')::text AS applied_by, d.applied_at, COALESCE(d.plan_id::text, '')::text AS plan_id,
        COALESCE(pl.status, '')::text AS plan_status, d.attempts, COALESCE(d.last_error, '')::text AS last_error,
-       COALESCE(vas.stock_mode, 'split')::text AS current_mode, f.listing_ids, f.channel_codes, d.created_at, d.updated_at
+       cur.mode::text AS current_mode, f.listing_ids, f.channel_codes, d.created_at, d.updated_at
 FROM ai_sku_mode_decisions d
 JOIN product_variants v ON v.id = d.variant_id
 JOIN products p ON p.id = v.product_id
 LEFT JOIN ai_sku_forecasts f ON f.id=d.forecast_id
 LEFT JOIN variant_allocation_state vas ON vas.variant_id = d.variant_id
+LEFT JOIN variant_pos_allocations pa ON pa.variant_id = d.variant_id
 LEFT JOIN allocation_plans pl ON pl.id = d.plan_id
+CROSS JOIN LATERAL (SELECT CASE
+    WHEN d.detail #>> '{counter,managed_by}' = 'advice' AND pa.mode = 'dedicated' THEN 'split'
+    WHEN d.detail #>> '{counter,managed_by}' = 'advice' AND jsonb_array_length(d.detail -> 'channels') = 1 THEN 'shared'
+    ELSE COALESCE(vas.stock_mode, 'split') END AS mode) cur
 WHERE d.period_start = $1::timestamptz
   AND ($2::uuid IS NULL OR d.variant_id = $2::uuid)
   AND ($3::text[] IS NULL OR d.variant_id::text = ANY($3::text[]))
-ORDER BY (d.recommended_mode <> COALESCE(vas.stock_mode, 'split')
-         OR (d.recommended_mode = 'split' AND COALESCE(vas.stock_mode, 'split') = 'split' AND d.detail @> '{"resplit": true}'::jsonb
-             AND COALESCE(pl.status, '') <> 'completed')) DESC, v.sku
+ORDER BY (d.recommended_mode <> cur.mode
+         OR (d.detail @> '{"resplit": true}'::jsonb AND COALESCE(pl.status, '') <> 'completed')) DESC, v.sku
 LIMIT $5::int OFFSET $4::int
 `
 
@@ -995,8 +1007,9 @@ type ListSKUModeDecisionsRow struct {
 }
 
 // The recommendations of one period with the variant's mode as it is NOW and, when a plan was created, how far the
-// plan got. Variants with something to do come first: a recommendation that differs from the current mode, or a split
-// variant whose parts should be divided again today (detail.resplit).
+// plan got. Variants with something to do come first: a recommendation that differs from the current mode, or a
+// variant whose parts should be divided again today (detail.resplit). The mode counts the shop counter: a counter with
+// its own part means split, and one listing beside a counter without one means shared (skuInputs.currentMode).
 func (q *Queries) ListSKUModeDecisions(ctx context.Context, arg ListSKUModeDecisionsParams) ([]ListSKUModeDecisionsRow, error) {
 	rows, err := q.db.Query(ctx, listSKUModeDecisions,
 		arg.PeriodStart,
@@ -1526,11 +1539,15 @@ const sKUModeDecisionsToApply = `-- name: SKUModeDecisionsToApply :many
 SELECT d.variant_id::text AS variant_id
 FROM ai_sku_mode_decisions d
 LEFT JOIN variant_allocation_state vas ON vas.variant_id = d.variant_id
+LEFT JOIN variant_pos_allocations pa ON pa.variant_id = d.variant_id
 LEFT JOIN allocation_plans pl ON pl.id = d.plan_id
+CROSS JOIN LATERAL (SELECT CASE
+    WHEN d.detail #>> '{counter,managed_by}' = 'advice' AND pa.mode = 'dedicated' THEN 'split'
+    WHEN d.detail #>> '{counter,managed_by}' = 'advice' AND jsonb_array_length(d.detail -> 'channels') = 1 THEN 'shared'
+    ELSE COALESCE(vas.stock_mode, 'split') END AS mode) cur
 WHERE d.period_start = $1::timestamptz
   AND d.reason = 'cost_rule'
-  AND (d.recommended_mode <> COALESCE(vas.stock_mode, 'split')
-       OR (d.recommended_mode = 'split' AND COALESCE(vas.stock_mode, 'split') = 'split' AND d.detail @> '{"resplit": true}'::jsonb))
+  AND (d.recommended_mode <> cur.mode OR d.detail @> '{"resplit": true}'::jsonb)
   AND COALESCE(pl.status, '') NOT IN ('applying', 'completed')
   AND d.attempts < $2::int
   AND ($3::text[] IS NULL OR d.variant_id::text = ANY($3::text[]))
@@ -2057,6 +2074,14 @@ SELECT pv.id::text AS variant_id,
        (CASE WHEN pa.transition_state = 'pending' THEN CASE WHEN pa.desired_mode = 'dedicated' THEN pa.desired_quota ELSE 0 END
              WHEN pa.mode = 'dedicated' THEN pa.remaining_quota
              ELSE 0 END)::bigint AS pos_planning_remaining,
+       COALESCE(pa.revision, 1)::bigint AS pos_revision,
+       (COALESCE(pa.transition_state, 'stable') = 'pending')::boolean AS pos_pending,
+       COALESCE((SELECT p.preview_source IN ('ai_seller', 'ai_auto') FROM allocation_plans p
+                 WHERE p.variant_id = pv.id AND p.pos_target_explicit AND p.status = 'completed'
+                   AND p.allocation_revision > COALESCE((SELECT max(q.allocation_revision) FROM allocation_plans q
+                       WHERE q.variant_id = pv.id AND q.pos_target_explicit AND q.status = 'completed'
+                         AND (q.pos_target_mode <> pa.mode OR q.pos_target_quota <> pa.active_quota)), 0)
+                 ORDER BY p.allocation_revision LIMIT 1), false)::boolean AS pos_set_by_advice,
        COALESCE(vas.held_online, 0)::bigint AS held_online,
        COALESCE(vas.stock_mode, 'split')::text AS stock_mode
 FROM product_variants pv
@@ -2065,7 +2090,7 @@ LEFT JOIN variant_pos_allocations pa ON pa.variant_id = pv.id
 LEFT JOIN variant_allocation_state vas ON vas.variant_id = pv.id
 WHERE pv.id = $1::uuid
 GROUP BY pv.id, pv.sku, pa.mode, pa.active_quota, pa.transition_state, pa.desired_mode, pa.desired_quota, pa.remaining_quota,
-         vas.held_online, vas.stock_mode
+         pa.revision, vas.held_online, vas.stock_mode
 `
 
 type VariantAllocationInputsRow struct {
@@ -2077,6 +2102,9 @@ type VariantAllocationInputsRow struct {
 	PosMode              string `json:"pos_mode"`
 	PosQuota             int64  `json:"pos_quota"`
 	PosPlanningRemaining int64  `json:"pos_planning_remaining"`
+	PosRevision          int64  `json:"pos_revision"`
+	PosPending           bool   `json:"pos_pending"`
+	PosSetByAdvice       bool   `json:"pos_set_by_advice"`
 	HeldOnline           int64  `json:"held_online"`
 	StockMode            string `json:"stock_mode"`
 }
@@ -2084,7 +2112,10 @@ type VariantAllocationInputsRow struct {
 // What the allocation proposal needs to know about one variant: stock and the POS share. Read-only.
 // pos_planning_remaining is what the allocation engine keeps for the POS when it plans (posquota.PlanningRemaining):
 // the quota a pending change will activate, else what a dedicated POS has not sold yet. held_online is stock the
-// seller withdrew from the channels and the engine keeps off them.
+// seller withdrew from the channels and the engine keeps off them. pos_set_by_advice says who chose the counter's
+// current quota: true when the finished plan that brought it to this number came from the stock mode advice, false when
+// a person chose it (or nothing did). The allocation screen sends the counter's number along with every other change, so
+// a later plan that only repeats the number does not count as a choice.
 func (q *Queries) VariantAllocationInputs(ctx context.Context, variantID pgtype.UUID) (VariantAllocationInputsRow, error) {
 	row := q.db.QueryRow(ctx, variantAllocationInputs, variantID)
 	var i VariantAllocationInputsRow
@@ -2097,6 +2128,9 @@ func (q *Queries) VariantAllocationInputs(ctx context.Context, variantID pgtype.
 		&i.PosMode,
 		&i.PosQuota,
 		&i.PosPlanningRemaining,
+		&i.PosRevision,
+		&i.PosPending,
+		&i.PosSetByAdvice,
 		&i.HeldOnline,
 		&i.StockMode,
 	)
@@ -2315,6 +2349,28 @@ func (q *Queries) VariantSKUTransferListings(ctx context.Context, variantID pgty
 		return nil, err
 	}
 	return items, nil
+}
+
+const variantSoldAtCounter = `-- name: VariantSoldAtCounter :one
+SELECT EXISTS (
+    SELECT 1 FROM order_items oi JOIN orders o ON o.id = oi.order_id
+    WHERE oi.variant_id = $1::uuid AND o.channel_code = 'pos' AND o.status <> 'cancelled'
+      AND o.placed_at >= $2::timestamptz AND o.placed_at < $3::timestamptz
+)::boolean AS sold
+`
+
+type VariantSoldAtCounterParams struct {
+	VariantID pgtype.UUID        `json:"variant_id"`
+	Since     pgtype.Timestamptz `json:"since"`
+	Until     pgtype.Timestamptz `json:"until"`
+}
+
+// Did the shop counter (POS) sell this variant in the window? Then it is one more seller of the same stock.
+func (q *Queries) VariantSoldAtCounter(ctx context.Context, arg VariantSoldAtCounterParams) (bool, error) {
+	row := q.db.QueryRow(ctx, variantSoldAtCounter, arg.VariantID, arg.Since, arg.Until)
+	var sold bool
+	err := row.Scan(&sold)
+	return sold, err
 }
 
 const variantUnitsSince = `-- name: VariantUnitsSince :one

@@ -15,8 +15,22 @@ type linkedSKU struct {
 	row        dbgen.AIOperationalListingsRow
 	ids, codes []string
 	channels   []StockModeChannel
-	mapped     time.Time
+	mapped     time.Time // when the last listing was linked
+	since      time.Time // when the first one was
 	reason     string
+}
+
+// sellers counts the places that sell this SKU's stock: its listings, and the shop counter when it sells it too.
+func (v *linkedSKU) sellers() int {
+	if v.row.WithCounter {
+		return len(v.ids) + 1
+	}
+	return len(v.ids)
+}
+
+// divisible: there are at least two sellers to divide the stock between, and no more listings than the rule supports.
+func (v *linkedSKU) divisible() bool {
+	return len(v.ids) > 0 && v.sellers() >= 2 && len(v.ids) <= SKUMaxListings
 }
 
 func (s *Service) operational(ctx context.Context) (operationalScope, error) {
@@ -48,6 +62,9 @@ func indexListings(rows []dbgen.AIOperationalListingsRow) operationalScope {
 		if r.MappedAt.Time.After(v.mapped) {
 			v.mapped = r.MappedAt.Time
 		}
+		if v.since.IsZero() || r.MappedAt.Time.Before(v.since) {
+			v.since = r.MappedAt.Time
+		}
 		if r.Environment != "production" {
 			v.reason = "test_channels"
 		}
@@ -68,7 +85,7 @@ func indexListings(rows []dbgen.AIOperationalListingsRow) operationalScope {
 }
 
 func (v *linkedSKU) matches(ids, codes []string, period time.Time) bool {
-	return v != nil && v.reason == "" && !period.Before(v.mapped) && sameStrings(v.ids, ids) && sameStrings(v.codes, codes)
+	return v != nil && v.reason == "" && !period.Before(v.mapped) && sameStrings(v.ids, ids) && sameStrings(v.codes, onlineCodes(codes))
 }
 
 func (idx operationalScope) ids(stock, eligible bool) []string {
@@ -77,7 +94,7 @@ func (idx operationalScope) ids(stock, eligible bool) []string {
 	}
 	ids := []string{}
 	for id, v := range idx {
-		if stock && (len(v.ids) < 2 || len(v.ids) > SKUMaxListings) || eligible && v.reason != "" {
+		if stock && !v.divisible() || eligible && v.reason != "" {
 			continue
 		}
 		ids = append(ids, id)
@@ -98,16 +115,17 @@ func (s *Service) candidates(ctx context.Context, stock bool) ([]string, operati
 	return idx.ids(stock, true), idx, nil
 }
 
-func (s *Service) checkOperational(ctx context.Context, id string, period time.Time, stock bool) error {
+// checkOperational returns the linked SKU, or nil when this deployment has no operational scope.
+func (s *Service) checkOperational(ctx context.Context, id string, period time.Time, stock bool) (*linkedSKU, error) {
 	idx, err := s.operational(ctx)
 	if err != nil || idx == nil {
-		return err
+		return nil, err
 	}
 	v := idx[id]
-	if v == nil || v.reason != "" || period.Before(v.mapped) || stock && (len(v.ids) < 2 || len(v.ids) > SKUMaxListings) {
-		return ErrSKUStale
+	if v == nil || v.reason != "" || period.Before(v.mapped) || stock && !v.divisible() {
+		return nil, ErrSKUStale
 	}
-	return nil
+	return v, nil
 }
 
 // Merge unavailable linked variants before slicing the current period. Never

@@ -65,7 +65,7 @@ func (s *Service) RunSKUForecastPass(ctx context.Context) (SKUWorkerReport, erro
 			continue
 		}
 		report.Published++
-		if modes.selected == StockModeOff || scope != nil && (len(in.listings) < 2 || len(in.listings) > SKUMaxListings || !scope[id].matches(forecast.ListingIds, forecast.ChannelCodes, cutoff)) {
+		if modes.selected == StockModeOff || scope != nil && (in.sellers() < 2 || len(in.listings) > SKUMaxListings || !scope[id].matches(forecast.ListingIds, forecast.ChannelCodes, cutoff)) {
 			continue
 		}
 		if created, err := s.ensureStockModeAdvice(ctx, in, forecast, modes, false); err != nil {

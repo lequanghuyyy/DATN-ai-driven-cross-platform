@@ -264,5 +264,6 @@ func (s *Service) demoSeries(ctx context.Context, in *skuInputs) (bool, error) {
 		return false, ErrValidation
 	}
 	p.series(in)
+	in.counter.sells = false // the demo's figures replace the recorded sales, counter included
 	return true, nil
 }

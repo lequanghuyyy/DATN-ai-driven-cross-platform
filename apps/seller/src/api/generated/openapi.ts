@@ -8523,7 +8523,7 @@ export interface components {
             /** Format: uuid */
             listing_id: string;
             channel: string;
-            /** @description This channel's share of the SKU's recent sales (recency-weighted, half-life 7 days). 0 when unknown. */
+            /** @description This channel's share of the SKU's recent sales, the shop counter's included (recency-weighted, half-life 7 days). 0 when unknown. */
             share: number;
             /**
              * Format: int64
@@ -8533,6 +8533,26 @@ export interface components {
             /**
              * Format: int64
              * @description The part this listing would hold if stock were split today: one unit per channel first, then each unit to the channel most likely to sell it (forecast split, AI-02). Null when the rule did not run.
+             */
+            quota_if_split: number | null;
+        };
+        /** @description The shop counter (POS), one more seller of the same stock. Present when it sold this SKU in the last 28 days or holds its own quota. */
+        AIStockModeCounter: {
+            /**
+             * @description advice: the recommendation also decides the counter's part. manual: a person fixed the counter's quota; it is left alone and stock is what remains for the online channels.
+             * @enum {string}
+             */
+            managed_by: "advice" | "manual";
+            /** @description The counter's share of the SKU's recent sales. 0 when unknown. */
+            share: number;
+            /**
+             * Format: int64
+             * @description What the counter may still sell from its own part. Null when it sells from the common stock.
+             */
+            quota_now: number | null;
+            /**
+             * Format: int64
+             * @description The part the counter would hold if stock were split today. Together with the channels' quota_if_split it adds up to stock. Null when the quota is fixed by hand or the rule did not run.
              */
             quota_if_split: number | null;
         };
@@ -8572,10 +8592,10 @@ export interface components {
             updated_at: string;
             /**
              * Format: int64
-             * @description Units the online channels may sell in total when the advice was computed.
+             * @description Units the recommendation divides between the sellers, the shop counter included. When a person fixed the counter's quota, those units are not in it.
              */
             stock: number;
-            /** @description Forecast of the SKU's demand over the 24 hours. Null without a usable forecast. */
+            /** @description Forecast of the SKU's demand over the 24 hours, on the online channels and at the shop counter. Null without a usable forecast. */
             expected: number | null;
             /** @description NB2 alpha of that forecast. */
             dispersion: number | null;
@@ -8592,6 +8612,8 @@ export interface components {
             forecast_source: string;
             /** @description order_delay_seconds + push_delay_seconds: how long one channel's sale takes to show on the others. */
             delay_seconds: number;
+            /** @description Present when the shop counter shares the stock: the average delay the rule used. The counter works on this system's stock, so a sale reaches it, or leaves it, sooner than between two channels. */
+            counter_delay_seconds?: number;
             /** @description The configured time for an order to reach this system. */
             order_delay_seconds: number;
             /** @description Measured p95 of the slowest of this SKU's channels over 7 days; 0 when not measured. */
@@ -8611,9 +8633,10 @@ export interface components {
             previous_split: boolean;
             /** @description Computed after the first hour of the period. */
             catch_up: boolean;
-            /** @description The SKU was split, stays split, and the parts its listings hold differ from today's parts (quota_if_split, divided by the forecast). Applying divides the stock again. */
+            /** @description The SKU was split, stays split, and the parts its sellers hold differ from today's parts (quota_if_split, divided by the forecast). Applying divides the stock again. */
             resplit: boolean;
             channels: components["schemas"]["AIStockModeChannel"][];
+            counter?: components["schemas"]["AIStockModeCounter"];
         };
         AIStockModeReport: {
             /** Format: date */

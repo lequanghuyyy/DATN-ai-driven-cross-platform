@@ -82,6 +82,17 @@ async function show(data: AiStockModeReport, canApply = true) {
 }
 const rowOf = (sku: string) => screen.getByText(sku, { exact: false, selector: 'p.font-mono' }).closest('tr') as HTMLElement;
 
+// 12 units, three sellers: the counter has been taking from the common stock and now gets its own part.
+const withCounter = item({
+  variant_id: 'v-5', sku: 'AP-05-M', product_name: 'Áo polo', current_mode: 'shared', recommended_mode: 'split', stock: 12, expected: 9.8,
+  gap: 0.4, expected_oversold: 0.2, expected_lost: 0.6, sell_out_chance: 0.38, counter_delay_seconds: 220,
+  channels: [
+    { listing_id: 'l7', channel: 'shopify', share: 0.6, quota_now: 12, quota_if_split: 7 },
+    { listing_id: 'l8', channel: 'lazada', share: 0.1, quota_now: 12, quota_if_split: 1 },
+  ],
+  counter: { managed_by: 'advice', share: 0.3, quota_now: null, quota_if_split: 4 },
+});
+
 describe('StockModePanel', () => {
   it('lists each product with the mode it is in, the mode the AI recommends and why, in plain words', async () => {
     await show(report([lastUnits, plenty, settled]));
@@ -116,6 +127,43 @@ describe('StockModePanel', () => {
     expect(setting).toHaveTextContent('Đơn về hệ thống sau khoảng 5 phút');
   });
 
+  it('shows the shop counter as one more seller whose part comes out of the same stock', async () => {
+    await show(report([withCounter, plenty]));
+    expect(rowOf('AP-05-M')).toHaveTextContent('Nên đổi');
+    fireEvent.click(button('Vì sao AP-05-M?'));
+    const detail = screen.getByRole('region', { name: 'Lý do cho AP-05-M' });
+    expect(detail).toHaveTextContent('dự báo bán khoảng 9,8 cái trong 24 giờ (tính cả quầy)');
+    expect(detail).toHaveTextContent('tính trung bình giữa các nơi bán là 4 phút');
+    fireEvent.click(button('Duyệt riêng AP-05-M'));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('Quầy').closest('tr')).toHaveTextContent(/30% số bán gần đâyDùng chung4/);
+    expect(dialog).toHaveTextContent('Tổng số phân bổ là 12, gồm cả quầy.');
+    expect(dialog).toHaveTextContent('đổi số được bán tại quầy');
+  });
+
+  it('will not offer a split whose parts, the counter included, do not add up to the stock', async () => {
+    await show(report([{ ...withCounter, counter: { ...withCounter.counter!, quota_if_split: 5 } }]));
+    expect(screen.queryByRole('button', { name: 'Duyệt riêng AP-05-M' })).not.toBeInTheDocument();
+    expect(rowOf('AP-05-M')).toHaveTextContent('Cần tính lại');
+  });
+
+  it('offers a split between one online channel and the counter', async () => {
+    const pair = item({ ...withCounter, channels: [{ ...withCounter.channels[0]!, quota_if_split: 8 }] });
+    await show(report([pair]));
+    expect(partsChange(pair)).toBe('Shopify 12 → 8, Quầy dùng chung → 4');
+    expect(button('Duyệt riêng AP-05-M')).toBeEnabled();
+  });
+
+  it('leaves a counter quota set by hand alone and says how to hand it back', async () => {
+    const fixed = item({ ...withCounter, stock: 8, counter: { managed_by: 'manual', share: 0.3, quota_now: 4, quota_if_split: null } });
+    await show(report([fixed]));
+    fireEvent.click(button('Duyệt riêng AP-05-M'));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('Quầy').closest('tr')).toHaveTextContent(/Số cố định do người đặt44/);
+    expect(dialog).toHaveTextContent('Tổng số phân bổ là 8. Mỗi nơi chỉ bán trong phần của mình. Quầy giữ riêng 4 cái ngoài số này.');
+    expect(dialog).not.toHaveTextContent('đổi số được bán tại quầy');
+  });
+
   it('reviews the changed parts of a split SKU without submitting the other suggestions', async () => {
     const data = report([drifted, lastUnits, settled]);
     await show(data);
@@ -129,7 +177,7 @@ describe('StockModePanel', () => {
     expect(screen.getByRole('region', { name: 'Lý do cho SM-03-S' })).toHaveTextContent(partsChange(drifted));
     fireEvent.click(button('Duyệt riêng SM-03-S'));
     const dialog = screen.getByRole('dialog');
-    expect(dialog).toHaveTextContent('Giữ chế độ chia riêng, chia lại phần từng kênh');
+    expect(dialog).toHaveTextContent('Giữ chế độ chia riêng, chia lại phần từng nơi bán');
     expect(within(dialog).getByText('Shopify').closest('tr')).toHaveTextContent(/86% số bán gần đây07/);
     expect(applySelectedAiStockModes).not.toHaveBeenCalled();
     const updated = report([{ ...drifted, status: 'applying', plan_id: 'p-4' }, lastUnits, settled]);
@@ -147,7 +195,7 @@ describe('StockModePanel', () => {
     await show(report([done]));
     expect(rowOf(drifted.sku)).toHaveTextContent('AI tự chia lại lúc 08:00');
     expect(screen.queryByRole('button', { name: 'Duyệt riêng SM-03-S' })).toBeNull();
-    expect(reasonSentence(done)).toContain('Đã chia lại phần từng kênh');
+    expect(reasonSentence(done)).toContain('Đã chia lại phần từng nơi bán');
   });
 
   it('opens the reasoning of one product: the two costs compared, each channel, and where the inputs came from', async () => {
@@ -162,7 +210,7 @@ describe('StockModePanel', () => {
       'Tồn chung: điểm rủi ro 0,55 điểm',
       'Chia riêng: điểm rủi ro 0,4 điểm',
     ]);
-    const channels = within(detail).getByRole('table', { name: 'Số lượng của QJ-01-32 trên từng kênh' });
+    const channels = within(detail).getByRole('table', { name: 'Số lượng của QJ-01-32 tại từng nơi bán' });
     expect(within(channels).getByText('Shopify').closest('tr')).toHaveTextContent('60%');
     expect(within(channels).getByText('WooCommerce').closest('tr')).toHaveTextContent('40%');
     expect(detail).toHaveTextContent('Dự báo từ mô hình học máy LightGBM');
@@ -535,7 +583,7 @@ describe('stock mode wording', () => {
 
   it('gives a reason for every case the rule can answer, never a bare code', () => {
     const shared = item({ variant_id: 'v', sku: 'S', sell_out_chance: 0.4, expected_lost: 1.26 });
-    expect(reasonSentence(shared)).toContain('kênh bán chạy sẽ hết phần sớm và mất khoảng 1,26 cái');
+    expect(reasonSentence(shared)).toContain('nơi bán chạy sẽ hết phần sớm và mất khoảng 1,26 cái');
     const unknown = { expected: null, dispersion: null, gap: null, expected_oversold: null, expected_lost: null, sell_out_chance: null, forecast_source: '' };
     expect(reasonSentence(item({ variant_id: 'v', sku: 'S', reason: 'insufficient_history', ...unknown }))).toContain('chưa đủ 7 ngày dữ liệu');
     expect(reasonSentence(item({ variant_id: 'v', sku: 'S', reason: 'no_sales_evidence' }))).toContain('Chưa ghi nhận đơn trên các kênh tham gia');
