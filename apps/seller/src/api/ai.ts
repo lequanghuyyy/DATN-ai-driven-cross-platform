@@ -457,7 +457,22 @@ export type AiSkuForecastHistory = {
 };
 
 export type AiSimulatedHistory = AiSkuForecastHistory & { source_last_sale: string };
+export type AiRestockOption = components['schemas']['AIRestockOption'];
+const restockPath = '/api/v1/ai/sku-forecasts/simulated-restock';
+
+export function getAiSimulatedRestock(signal: AbortSignal) {
+  return aiJson<components['schemas']['AIRestockList']>(restockPath, { method: 'GET', signal }, 'Không tải được các SKU đang giả lập.');
+}
+
+export function setAiSimulatedRestock(id: string, enabled: boolean, confirmProduction: boolean) {
+  return aiJson<components['schemas']['AIRestockList']>(restockPath, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id, enabled, confirm_production: confirmProduction }),
+  }, 'Không lưu được lựa chọn phân bổ giả lập.');
+}
+
 export type AiSkuSimulation = {
+  restock?: Record<string, AiRestockOption>;
   generated_at: string;
   period: AiSkuForecastPeriod;
   histories: Record<string, AiSimulatedHistory>;

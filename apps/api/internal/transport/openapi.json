@@ -6770,6 +6770,34 @@
         }
       }
     },
+    "/api/v1/ai/sku-forecasts/simulated-restock": {
+      "get": {
+        "operationId": "getAiSimulatedRestock",
+        "tags": ["ai"],
+        "summary": "List enabled demo forecasts for automatic restock allocation",
+        "responses": {
+          "200": {"description": "Enabled SKU snapshots", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AIRestockList"}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      },
+      "put": {
+        "operationId": "setAiSimulatedRestock",
+        "tags": ["ai"],
+        "summary": "Enable or disable one server-owned forecast snapshot as an administrator",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "additionalProperties": false, "required": ["id", "enabled"],
+          "properties": {"id": {"type": "string", "format": "uuid"}, "enabled": {"type": "boolean"}, "confirm_production": {"type": "boolean"}}
+        }}}},
+        "responses": {
+          "200": {"description": "Enabled SKU snapshots", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AIRestockList"}}}},
+          "400": {"description": "Invalid request"},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "409": {"description": "Stale snapshot or missing production confirmation"}
+        }
+      }
+    },
     "/api/v1/ai/sku-forecasts/simulate": {
       "post": {
         "operationId": "simulateAiSkuForecasts",
@@ -24368,8 +24396,10 @@
           },
           "restock": {
             "type": "boolean",
-            "description": "This plan was computed when stock increased using the current published forecast."
+            "description": "This plan was computed when stock increased."
           },
+          "simulated": {"type": "boolean", "description": "Read-only restock decision using an explicitly enabled H&M replay."},
+          "simulation_target": {"type": "string", "format": "date"},
           "resplit": {
             "type": "boolean",
             "description": "The SKU was split, stays split, and the parts its sellers hold differ from today's parts (quota_if_split, divided by the forecast). Applying divides the stock again."
@@ -25672,12 +25702,35 @@
         },
         "additionalProperties": false
       },
+      "AIRestockOption": {
+        "type": "object",
+        "required": ["variant_id", "sku", "target", "expected", "expires_at", "production", "channels"],
+        "properties": {
+          "id": {"type": "string", "format": "uuid"},
+          "variant_id": {"type": "string", "format": "uuid"},
+          "sku": {"type": "string"},
+          "target": {"type": "string", "format": "date"},
+          "expected": {"type": "number"},
+          "expires_at": {"type": "string", "format": "date-time"},
+          "production": {"type": "boolean"},
+          "blocked": {"type": "string"},
+          "channels": {"type": "array", "items": {
+            "type": "object", "required": ["code", "environment", "units"],
+            "properties": {"code": {"type": "string"}, "environment": {"type": "string"}, "units": {"type": "integer"}}
+          }}
+        }
+      },
+      "AIRestockList": {
+        "type": "object", "required": ["items"],
+        "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/AIRestockOption"}}}
+      },
       "AISkuSimulation": {
         "type": "object",
         "required": ["generated_at", "period", "histories"],
         "properties": {
           "generated_at": {"type": "string", "format": "date-time"},
           "period": {"$ref": "#/components/schemas/AISkuForecastPeriod"},
+          "restock": {"type": "object", "additionalProperties": {"$ref": "#/components/schemas/AIRestockOption"}},
           "histories": {
             "type": "object",
             "additionalProperties": {"allOf": [

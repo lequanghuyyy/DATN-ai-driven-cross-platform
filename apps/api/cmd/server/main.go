@@ -667,6 +667,9 @@ func run(logger *slog.Logger) error {
 		allocationOrchestrator = syncing.NewAllocationOrchestrator(pool, delivery, stockReader, allocation, logger).
 			WithCoreSync(cfg.InventorySyncMode != "disabled")
 		if deps.AI != nil && cfg.InventorySyncMode != "disabled" {
+			if cfg.Env == "development" && !hmDemo {
+				deps.AI.WithRestockSimulations(cfg.AIScenarioSKUs)
+			}
 			allocationOrchestrator.WithRestockPlanner(deps.AI.WithRestockAllocation())
 		}
 		deps.SyncAllocation = allocationOrchestrator

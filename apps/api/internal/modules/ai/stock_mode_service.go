@@ -86,6 +86,8 @@ type StockModeChannel struct {
 
 // StockModeDetail is every figure the advice was computed from, stored with it.
 type StockModeDetail struct {
+	Simulated        bool   `json:"simulated,omitempty"`
+	SimulationTarget string `json:"simulation_target,omitempty"`
 	SKUForecastTrace
 	Restock        bool     `json:"restock,omitempty"`
 	ForecastQuota  bool     `json:"forecast_quota,omitempty"`

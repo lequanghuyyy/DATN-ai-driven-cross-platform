@@ -488,7 +488,7 @@ export function StockModePanel({ canApply = false, onOpenSettings, initial, onCo
                                   : item.reason === 'cost_rule' ? <ModeChip mode={item.recommended_mode} strong={item.current_mode !== item.recommended_mode} /> : <span>Giữ nguyên</span>}
                               </div>
                               <p className="mt-1 text-caption text-on-surface-variant">{shortReason(item)}</p>
-                              {item.restock ? <p className="mt-1 text-caption font-semibold text-channel-accent-ink">Tính lại sau nhập hàng</p> : item.catch_up ? <p className="mt-1 text-caption font-semibold text-channel-accent-ink">Tính muộn · Không tự áp dụng</p> : null}
+                              {item.simulated ? <p className="mt-1 text-caption font-semibold text-channel-accent-ink">Nhập hàng · Dự báo giả lập H&amp;M {item.simulation_target}</p> : item.restock ? <p className="mt-1 text-caption font-semibold text-channel-accent-ink">Tính lại sau nhập hàng</p> : item.catch_up ? <p className="mt-1 text-caption font-semibold text-channel-accent-ink">Tính muộn · Không tự áp dụng</p> : null}
                             </td>
                             <td>
                               {reviewed.has(id) ? <p className="mb-1 text-caption font-semibold text-channel-accent-ink">Vừa duyệt</p> : null}

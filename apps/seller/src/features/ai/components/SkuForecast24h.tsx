@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { Button } from '../../../components/ui/Button';
+import { SimulatedRestock } from './SimulatedRestock';
 import { useDatasetForecast } from './useDatasetForecast';
 import { skuPageSize, useSkuPagination } from './useSkuPagination';
 import { usePeriodReport, type SkuContext, type SkuNavigation } from '../usePeriodReport';
@@ -88,7 +89,8 @@ function matchingSkus(rows: AiSkuForecastRow[], query: string) {
 }
 
 /** AI-01 on the Forecast tab: what each product is expected to sell in one 08:00 → 08:00 day, and what it then sold. */
-export function SkuForecast24h({ initial, onContextChange, onOpenStock }: SkuNavigation & {
+export function SkuForecast24h({ canChange = false, initial, onContextChange, onOpenStock }: SkuNavigation & {
+  canChange?: boolean;
   onOpenStock?: (context: SkuContext) => void;
 } = {}) {
   const [date, setDate] = useState(initial?.date);
@@ -211,7 +213,7 @@ export function SkuForecast24h({ initial, onContextChange, onOpenStock }: SkuNav
           <h3 className="font-body text-body-sm font-semibold text-on-surface">Giả lập đơn hàng từ dữ liệu H&M</h3>
           <p className="mt-1 text-caption leading-5 text-graphite">
             {simulation ? <>Đã chạy lúc {new Date(simulation.generated_at).toLocaleString('vi-VN', { timeZone: zone, dateStyle: 'short', timeStyle: 'short' })} cho {rows.length} SKU. </> : null}
-            Dời lần bán cuối của mỗi SKU về hôm nay, giữ nguyên số bán trong 28 ngày. Không tạo đơn thật hoặc thay đổi tồn kho.
+            Dời lần bán cuối của mỗi SKU về hôm nay, giữ nguyên số bán trong 28 ngày. Chạy dự báo không tạo đơn thật hoặc thay đổi tồn kho.
           </p>
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -231,6 +233,9 @@ export function SkuForecast24h({ initial, onContextChange, onOpenStock }: SkuNav
         </div>
         {replay.error && <p role="alert" className="basis-full text-body-sm text-badge-blocked-text">{replay.error}</p>}
       </div>
+
+      {canChange && <SimulatedRestock running={replay.running} onOpenStock={onOpenStock}
+        option={selected && replaySku === selected.sku ? simulation?.restock?.[selected.variant_id] : undefined} />}
 
       {loading ? <p className="font-body text-caption text-graphite" role="status">Đang tải dự báo 24 giờ…</p> : null}
       {!loading && error ? (
@@ -350,7 +355,7 @@ export function SkuForecast24h({ initial, onContextChange, onOpenStock }: SkuNav
             <div className="mt-3 grid gap-2 font-body text-body-sm text-on-surface-variant">
               <p>
                 {mainMethod ? <>Số chính của ngày này tính bằng <strong>{methodLabel[mainMethod] ?? mainMethod}</strong>. </> : <>Ngày này có sản phẩm tính bằng cách khác nhau (xem cột "Cách tính" ở dạng bảng). </>}
-                LightGBM dùng 22 đặc trưng từ lịch sử bán tối đa 28 ngày và thứ trong tuần. {simulation ? 'Kết quả giả lập chỉ dùng để xem thử.' : 'Dự báo chính cũng là đầu vào để gợi ý chế độ tồn kho.'}
+                LightGBM dùng 22 đặc trưng từ lịch sử bán tối đa 28 ngày và thứ trong tuần. {simulation ? 'Kết quả giả lập được lưu riêng với dự báo từ đơn thật.' : 'Dự báo chính cũng là đầu vào để gợi ý chế độ tồn kho.'}
                 Nếu mô hình đã chọn không khả dụng, hệ thống dùng trung bình 7 ngày đã hiệu chỉnh bằng cách cộng 0,5 vào tổng số bán trước khi chia cho 7.
               </p>
               {simulation ? <p>AI-01 dùng số lượng bán theo ngày từ bộ dữ liệu H&M. Ngày không có đơn được tính là 0. Trước 8 giờ sáng, đơn thuộc kỳ bán bắt đầu từ hôm trước.</p> : <>

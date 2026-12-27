@@ -3,8 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiSkuForecastHistory, AiSkuForecastPeriod, AiSkuForecastRow, AiSkuHistoryPoint } from '../../../api/ai';
 import { SkuForecast24h } from './SkuForecast24h';
 
-const { getAiSkuForecasts, getAiSkuForecastHistory, simulateAiSkuForecasts } = vi.hoisted(() => ({ getAiSkuForecasts: vi.fn(), getAiSkuForecastHistory: vi.fn(), simulateAiSkuForecasts: vi.fn() }));
-vi.mock('../../../api/ai', () => ({ getAiSkuForecasts, getAiSkuForecastHistory, simulateAiSkuForecasts }));
+const { getAiSkuForecasts, getAiSkuForecastHistory, simulateAiSkuForecasts, getAiSimulatedRestock, setAiSimulatedRestock } = vi.hoisted(() => ({ getAiSkuForecasts: vi.fn(), getAiSkuForecastHistory: vi.fn(), simulateAiSkuForecasts: vi.fn(), getAiSimulatedRestock: vi.fn(), setAiSimulatedRestock: vi.fn() }));
+vi.mock('../../../api/ai', () => ({
+  getAiStockModes: vi.fn().mockResolvedValue({ items: [], summary: { applying: 0 }, setting: { selected: 'restock' } }),
+  getAiSkuForecasts, getAiSkuForecastHistory, simulateAiSkuForecasts, getAiSimulatedRestock, setAiSimulatedRestock }));
 
 function row(sku: string, expected: number, extra: Partial<AiSkuForecastRow> = {}): AiSkuForecastRow {
   return {
@@ -33,6 +35,8 @@ const showTable = () => fireEvent.click(screen.getByRole('button', { name: 'Bả
 
 beforeEach(() => {
   simulateAiSkuForecasts.mockReset();
+  getAiSimulatedRestock.mockReset().mockResolvedValue({ items: [] });
+  setAiSimulatedRestock.mockReset();
   getAiSkuForecasts.mockReset();
   getAiSkuForecastHistory.mockReset();
   getAiSkuForecastHistory.mockImplementation((variantId: string, date: string) => Promise.resolve(history(variantId, date, [2, 3, 2, 4, 3, 2, 3])));
@@ -40,6 +44,67 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('SkuForecast24h', () => {
+  const option = {
+    id: 'snapshot1', variant_id: 'v-HM-1', sku: 'HM-1', target: '2026-12-15', expected: 4,
+    expires_at: new Date(Date.now() + 86400000).toISOString(), production: false,
+    channels: [{ code: 'shopify', environment: 'sandbox', units: 34 }, { code: 'woocommerce', environment: 'development', units: 22 }],
+  };
+  const start = async (extra = {}) => {
+    getAiSkuForecasts.mockResolvedValue(period());
+    const forecast = row(option.sku, 4);
+    simulateAiSkuForecasts.mockResolvedValue({
+      generated_at: '2026-12-14T12:00:00+07:00',
+      period: period({ current: false, items: [forecast] }),
+      histories: { [forecast.variant_id]: { ...history(forecast.variant_id, option.target, Array(28).fill(2), { forecast }), source_last_sale: '2020-05-07' } },
+      restock: { [forecast.variant_id]: { ...option, ...extra } },
+    });
+    render(<SkuForecast24h canChange />);
+    await screen.findByText(/Chưa có dự báo nào/);
+    fireEvent.click(screen.getByRole('button', { name: 'Giả lập tất cả SKU' }));
+    return screen.findByRole('region', { name: 'Phân bổ theo dự báo giả lập' });
+  };
+
+  it('binds the selected preview to future receipts only on request and can turn it off from live view', async () => {
+    const panel = await start();
+    expect(panel).toHaveTextContent('thử nghiệm');
+    expect(setAiSimulatedRestock).not.toHaveBeenCalled();
+    setAiSimulatedRestock.mockResolvedValueOnce({ items: [option] }).mockResolvedValueOnce({ items: [] });
+    fireEvent.click(screen.getByRole('button', { name: 'Dùng cho AI-02 khi nhập hàng' }));
+    await screen.findByText(/Đang dùng dự báo giả lập cho 1 SKU/);
+    expect(setAiSimulatedRestock).toHaveBeenCalledWith(option.id, true, false);
+    fireEvent.click(screen.getByRole('button', { name: 'Về dữ liệu thật' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tắt giả lập HM-1' }));
+    expect(setAiSimulatedRestock).toHaveBeenCalledWith(option.id, false, false);
+    await waitFor(() => expect(panel).not.toBeInTheDocument());
+  });
+
+  it('shows active snapshots on reload and opens the current stock period', async () => {
+    getAiSkuForecasts.mockResolvedValue(period());
+    getAiSimulatedRestock.mockResolvedValue({ items: [option] });
+    const open = vi.fn();
+    render(<SkuForecast24h canChange onOpenStock={open} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Xem phân bổ' }));
+    expect(open).toHaveBeenCalledWith({ variantId: option.variant_id, sku: option.sku });
+  });
+
+  it('requires explicit consent when production and test channels share stock', async () => {
+    const mixed = { ...option, production: true, channels: [...option.channels, { code: 'tiki', environment: 'production', units: 4 }] };
+    await start(mixed);
+    const button = screen.getByRole('button', { name: 'Dùng cho AI-02 khi nhập hàng' });
+    expect(button).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /đồng ý cập nhật tồn bán thật/ }));
+    setAiSimulatedRestock.mockResolvedValue({ items: [mixed] });
+    fireEvent.click(button);
+    expect(setAiSimulatedRestock).toHaveBeenCalledWith(option.id, true, true);
+    await screen.findByText(/Đang dùng dự báo giả lập cho 1 SKU/);
+  });
+
+  it('explains why a forecast cannot drive allocation', async () => {
+    const panel = await start({ id: undefined, blocked: 'Chưa xác minh kênh.' });
+    expect(panel).toHaveTextContent('Chưa xác minh kênh.');
+    expect(within(panel).queryByRole('button')).not.toBeInTheDocument();
+  });
+
   it('replays dataset sales even with no published forecast and keeps simulation separate from live history', async () => {
     getAiSkuForecasts.mockResolvedValue(period());
     const forecast = row('HM-1', 4);

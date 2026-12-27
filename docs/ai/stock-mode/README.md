@@ -75,10 +75,21 @@ gợi ý ─► xem trước phân bổ (stock_mode = shared, hoặc split + tr�
 
 Phiếu nhận hàng đã cộng tồn hoặc điều chỉnh tăng (kể cả hàng loạt) kích hoạt tính lại trong lần đồng bộ kế tiếp của SKU. Hủy đơn, nhả giữ chỗ, bán hàng và điều chỉnh giảm không kích hoạt việc này. Nếu nhiều thay đổi đang chờ, hệ thống lấy số dư mới nhất và tính cả đơn đã ghi nhận.
 
-1. Kiểm tra dự báo đang có hiệu lực cho đúng các nơi bán. Nếu chưa có dự báo, hệ thống thử chạy AI-01 khi đủ lịch sử. Dữ liệu giả lập trong tab Dự báo không được dùng để phân bổ kho thật.
+1. Kiểm tra dự báo đang có hiệu lực cho đúng các nơi bán. Nếu chưa có dự báo, hệ thống thử chạy AI-01 khi đủ lịch sử. Trong môi trường phát triển, quản trị viên có thể chọn một dự báo giả lập cho riêng SKU như hướng dẫn bên dưới.
 2. So sánh hai mức rủi ro trên toàn bộ tồn khả dụng. Nếu chênh lệch không vượt 0,001 thì chọn tồn chung, kể cả khi kỳ trước chia riêng. Nếu vẫn cần tồn riêng, dùng `ForecastSplit` để chia lại toàn bộ. Trong ca thử Shopify và WooCommerce giữ 3 chiếc mỗi kênh, nhập thêm 1 chiếc cho kết quả 6 và 1. Nhập tiếp 100 chiếc cho kết quả tồn chung 107.
 3. Hệ thống lập một kế hoạch đồng bộ, kiểm tra lại kỳ bán, cài đặt, phiên bản kho, danh sách kênh và hạn mức quầy trước khi chạy. Xem kết quả mới nhất trong **Tồn chung / chia riêng** với nhãn **Tính lại sau nhập hàng**. Các kế hoạch trước vẫn nằm trong lịch sử phân bổ.
-4. Khi thiếu lịch sử, kênh chưa đủ điều kiện hoặc không có dự báo phù hợp, đồng bộ kho giữ chính sách hiện hành. Với `AI_OPERATIONAL_SCOPE_ENABLED=true`, các kênh thử và doanh số chưa xác minh không đủ điều kiện.
+4. Khi thiếu lịch sử, kênh chưa đủ điều kiện hoặc không có dự báo phù hợp, đồng bộ kho giữ chính sách hiện hành. Với `AI_OPERATIONAL_SCOPE_ENABLED=true`, các kênh thử và doanh số chưa xác minh không được dùng để dự báo từ đơn thật.
+
+### Dùng dự báo giả lập H&M khi nhập hàng
+
+1. Trong môi trường phát triển có đồng bộ tồn tự động, chọn **Tự áp dụng khi nhập hàng** hoặc chế độ tự động cả buổi sáng. Tính năng này dùng dịch vụ dự báo cục bộ và yêu cầu migration `00161`.
+2. Quản trị viên có quyền quản lý cửa hàng mở **Trợ lý AI → Dự báo → 24 giờ**, chạy **Giả lập SKU** hoặc **Giả lập tất cả SKU**. Chọn một SKU rồi bấm **Dùng cho AI-02 khi nhập hàng**. Chỉ chạy dự báo sẽ không bật hay thay thế lựa chọn đã có.
+3. AI-02 dùng đúng kết quả AI-01 đã chọn cho các lần nhập mới trong 24 giờ tính từ lúc giả lập. Tồn dành cho quầy và hàng đã giữ được loại khỏi phần chia. Mở **Xem phân bổ** để kiểm tra kết quả có nhãn **Dự báo giả lập H&M** trong kỳ nhập kho.
+4. **Tắt giả lập** dừng áp dụng cho những lần nhập sau. Nút **Về dữ liệu thật** chỉ đổi chế độ xem. Tắt hay hết hạn không hoàn tác kế hoạch đã thực hiện.
+
+Bản dữ liệu H&M theo ngày trong ứng dụng chỉ có tổng bán của từng SKU. Hệ thống giữ nguyên tổng từng ngày và giả định tỷ lệ 60/40 cho hai kênh, 50/30/20 cho ba kênh, 40/30/20/10 cho bốn kênh theo thứ tự hiển thị. AI-02 ưu tiên số bán gần đây nên tỷ lệ chia tồn có thể khác. Lịch sử giả lập không tạo đơn, không ghi đè dự báo và gợi ý buổi sáng.
+
+Cần 2–4 kênh đã xác minh, cùng tham gia phân bổ. Kênh mô phỏng, sandbox và development đều được hỗ trợ. Nếu SKU có cả kênh thật, hệ thống chỉ cho phép Tiki và Lazada với SKU trong `AI_SCENARIO_EXECUTION_SKUS`, mô hình LightGBM đã xác minh và xác nhận riêng của quản trị viên. Khi đó nhập kho **sẽ cập nhật tồn bán thật**. Hệ thống kiểm tra lại quyền, danh sách kênh và liên kết sản phẩm trước khi thực hiện kế hoạch.
 
 ### Khi duyệt gợi ý buổi sáng
 

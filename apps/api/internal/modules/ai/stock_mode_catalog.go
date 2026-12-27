@@ -48,6 +48,10 @@ func (s *Service) catalogModes(ctx context.Context, start time.Time, scope opera
 	for _, r := range rows {
 		decisions[r.VariantID] = r
 	}
+	replays, err := s.replayDecisions(ctx, start, ids)
+	if err != nil {
+		return nil, err
+	}
 	items := make([]StockModeItem, 0, len(page))
 	for _, v := range page {
 		var channels []StockModeChannel
@@ -75,6 +79,11 @@ func (s *Service) catalogModes(ctx context.Context, start time.Time, scope opera
 			item = StockModeItem{VariantID: v.VariantID, SKU: v.SKU, ProductName: v.ProductName, Color: v.Color, Size: v.Size,
 				CurrentMode: mode, RecommendedMode: mode, Reason: reason, Status: "in_effect",
 				StockModeDetail: StockModeDetail{Stock: v.Online, Channels: channels}}
+		}
+		if replay, ok := replays[v.VariantID]; ok {
+			replay.SKU, replay.ProductName, replay.Color, replay.Size = v.SKU, v.ProductName, v.Color, v.Size
+			replay.CurrentMode = v.StockMode
+			item = stockModeItem(replay)
 		}
 		item.ProductID, item.MasterSKU, item.POSReserved = v.ProductID, v.MasterSKU, v.PosReserved
 		items = append(items, item)

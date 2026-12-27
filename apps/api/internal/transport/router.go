@@ -567,6 +567,8 @@ func NewWithConfig(h health.Handler, cfg RouterConfig, logger *slog.Logger, depe
 		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/ai/allocation/proposals", handler.ProposeAllocation)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/ai/sku-forecasts", handler.ListSKUForecasts)
 		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/ai/sku-forecasts/simulate", handler.SimulateSKUForecasts)
+		r.With(security.Authenticate, adminOnly).Get("/api/v1/ai/sku-forecasts/simulated-restock", handler.SimulatedRestock)
+		r.With(security.Authenticate, adminOnly, security.CSRF).Put("/api/v1/ai/sku-forecasts/simulated-restock", handler.SimulatedRestock)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/ai/sku-forecasts/history", handler.SKUForecastHistory)
 		r.With(security.Authenticate, staffOrAdmin, security.CSRF).Post("/api/v1/ai/sku-transfer/proposals", handler.ProposeSKUTransfer)
 		r.With(security.Authenticate, staffOrAdmin).Get("/api/v1/ai/sku-transfer/proposals", handler.ListSKUTransfers)

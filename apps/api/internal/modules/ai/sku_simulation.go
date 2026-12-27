@@ -29,6 +29,7 @@ type simulatedHistory struct {
 }
 
 type skuSimulation struct {
+	Restock     map[string]replayOption     `json:"restock,omitempty"`
 	GeneratedAt string                      `json:"generated_at"`
 	Period      SKUForecastPeriod           `json:"period"`
 	Histories   map[string]simulatedHistory `json:"histories"`
@@ -113,6 +114,9 @@ func (s *Service) simulateSKUs(ctx context.Context, selected string) (skuSimulat
 		h := result.Histories[in.variantID]
 		h.Points = append(h.Points, SKUHistoryPoint{Date: h.Date, Partial: true, Target: true, Forecast: &f})
 		result.Histories[in.variantID] = h
+	}
+	if err := s.previewReplays(ctx, &result); err != nil {
+		return skuSimulation{}, err
 	}
 	return result, nil
 }

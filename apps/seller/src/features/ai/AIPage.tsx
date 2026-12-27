@@ -388,7 +388,7 @@ export function AIPage({ mode, canChange = false }: { mode: DemoMode; canChange?
             ) : null}
           </div>
 
-          {show24h ? <SkuForecast24h initial={skuContext} onContextChange={setSkuContext}
+          {show24h ? <SkuForecast24h canChange={canChange && !isHMDemo} initial={skuContext} onContextChange={setSkuContext}
             onOpenStock={(context) => openSku('stock-mode', context)} /> : null}
 
           {!show24h ? (<>

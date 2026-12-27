@@ -2307,6 +2307,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/sku-forecasts/simulated-restock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List enabled demo forecasts for automatic restock allocation */
+        get: operations["getAiSimulatedRestock"];
+        /** Enable or disable one server-owned forecast snapshot as an administrator */
+        put: operations["setAiSimulatedRestock"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai/sku-forecasts/simulate": {
         parameters: {
             query?: never;
@@ -8727,8 +8745,12 @@ export interface components {
             previous_split: boolean;
             /** @description Computed after the first hour of the period. */
             catch_up: boolean;
-            /** @description This plan was computed when stock increased using the current published forecast. */
+            /** @description This plan was computed when stock increased. */
             restock?: boolean;
+            /** @description Read-only restock decision using an explicitly enabled H&M replay. */
+            simulated?: boolean;
+            /** Format: date */
+            simulation_target?: string;
             /** @description The SKU was split, stays split, and the parts its sellers hold differ from today's parts (quota_if_split, divided by the forecast). Applying divides the stock again. */
             resplit: boolean;
             channels: components["schemas"]["AIStockModeChannel"][];
@@ -9179,10 +9201,35 @@ export interface components {
             method: string;
             pending: boolean;
         };
+        AIRestockOption: {
+            /** Format: uuid */
+            id?: string;
+            /** Format: uuid */
+            variant_id: string;
+            sku: string;
+            /** Format: date */
+            target: string;
+            expected: number;
+            /** Format: date-time */
+            expires_at: string;
+            production: boolean;
+            blocked?: string;
+            channels: {
+                code: string;
+                environment: string;
+                units: number;
+            }[];
+        };
+        AIRestockList: {
+            items: components["schemas"]["AIRestockOption"][];
+        };
         AISkuSimulation: {
             /** Format: date-time */
             generated_at: string;
             period: components["schemas"]["AISkuForecastPeriod"];
+            restock?: {
+                [key: string]: components["schemas"]["AIRestockOption"];
+            };
             histories: {
                 [key: string]: components["schemas"]["AISkuForecastHistory"] & {
                     /** Format: date */
@@ -17810,6 +17857,73 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Error"];
                 };
+            };
+        };
+    };
+    getAiSimulatedRestock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Enabled SKU snapshots */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIRestockList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    setAiSimulatedRestock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    id: string;
+                    enabled: boolean;
+                    confirm_production?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Enabled SKU snapshots */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIRestockList"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Stale snapshot or missing production confirmation */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

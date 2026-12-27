@@ -155,10 +155,29 @@ func (s *Service) gatherSKUInputs(ctx context.Context, variantID string, cutoff 
 	if err != nil {
 		return nil, err
 	}
-	in := &skuInputs{variantID: variantID, cutoff: cutoff, listingIDs: []string{}, channelCodes: []string{}, perChannel: map[string][]float64{}}
+	in, err := s.readSKUStock(ctx, variantID, cutoff)
+	if err != nil {
+		return nil, err
+	}
 	if linked != nil {
 		in.onlineSince = linked.since
 	}
+	if len(in.listings) > 0 && !slices.Contains(in.channelCodes, counterChannel) {
+		if in.counter.sells, err = s.repo.queries.VariantSoldAtCounter(ctx, dbgen.VariantSoldAtCounterParams{VariantID: in.variant,
+			Since: pgtype.Timestamptz{Time: cutoff.AddDate(0, 0, -skuLookback), Valid: true}, Until: pgtype.Timestamptz{Time: cutoff, Valid: true}}); err != nil {
+			return nil, err
+		}
+	}
+	if err := s.loadSKUHistory(ctx, in); err != nil {
+		return nil, err
+	}
+	return in, nil
+}
+
+// readSKUStock reads live budgets and listing state without mixing sales
+// histories. Each caller independently verifies its allowed channel scope.
+func (s *Service) readSKUStock(ctx context.Context, variantID string, cutoff time.Time) (*skuInputs, error) {
+	in := &skuInputs{variantID: variantID, cutoff: cutoff, listingIDs: []string{}, channelCodes: []string{}, perChannel: map[string][]float64{}}
 	if err := in.variant.Scan(variantID); err != nil {
 		return nil, ErrValidation
 	}
@@ -215,15 +234,6 @@ func (s *Service) gatherSKUInputs(ctx context.Context, variantID string, cutoff 
 		if !in.counter.manual {
 			in.counter.returned = max(0, in.ats-in.held) - in.budget
 		}
-	}
-	if len(in.listings) > 0 && !slices.Contains(in.channelCodes, counterChannel) {
-		if in.counter.sells, err = s.repo.queries.VariantSoldAtCounter(ctx, dbgen.VariantSoldAtCounterParams{VariantID: in.variant,
-			Since: pgtype.Timestamptz{Time: cutoff.AddDate(0, 0, -skuLookback), Valid: true}, Until: pgtype.Timestamptz{Time: cutoff, Valid: true}}); err != nil {
-			return nil, err
-		}
-	}
-	if err := s.loadSKUHistory(ctx, in); err != nil {
-		return nil, err
 	}
 	return in, nil
 }

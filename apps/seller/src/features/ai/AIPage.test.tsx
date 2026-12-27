@@ -16,7 +16,7 @@ const { getAiRecommendations, getAiFeatures, getAiSettings, setAiSetting, getAiS
   getAiSettingHistory: vi.fn(),
   proposeAiAllocation: vi.fn(),
 }));
-vi.mock('../../api/ai', () => ({ aiJson: vi.fn().mockResolvedValue({ items: [] }), getAiRecommendations, getAiFeatures, getAiSettings, setAiSetting, getAiSettingHistory, proposeAiAllocation, getAiSkuForecasts, getAiStockModes, refreshAiStockModes, getAiSkuForecastHistory, applySelectedAiStockModes }));
+vi.mock('../../api/ai', () => ({ aiJson: vi.fn().mockResolvedValue({ items: [] }), getAiSimulatedRestock: vi.fn().mockResolvedValue({ items: [] }), getAiRecommendations, getAiFeatures, getAiSettings, setAiSetting, getAiSettingHistory, proposeAiAllocation, getAiSkuForecasts, getAiStockModes, refreshAiStockModes, getAiSkuForecastHistory, applySelectedAiStockModes }));
 
 // The Forecast tab opens on the 24-hour period (AI-01). Tests about the 7/14/30-day view switch to it first.
 function showLongTerm() {
