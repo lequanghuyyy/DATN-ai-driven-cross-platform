@@ -8,6 +8,7 @@
 
 Cả nhóm chỉnh sửa chung bản Word trên nhánh `main`. Bản Chương 1 và đề cương ở cuối trang chỉ dùng để đối chiếu.
 
+- [Bộ file nộp ELIT](nop-elit/) gồm 8 file đã đặt tên sẵn: báo cáo Word và PDF, mã nguồn, dữ liệu, kết quả kiểm tra đạo văn, hai phiếu tiến độ và poster.
 - [Hướng dẫn nộp đồ án và danh sách cần kiểm tra](HUONG_DAN_NOP_DATN.md) theo thông báo của khoa.
 - [Poster phản biện dạng PowerPoint](poster/Poster_DATN_52300024_52300029.pptx) dùng để nộp trên ELIT. [Xem trước poster](poster/Poster_DATN_52300024_52300029_xem_truoc.png).
 - [Phiếu theo dõi tiến độ và phiếu chấm điểm của hai thành viên](phieu/) có bản Word và PDF. PDF phiếu tiến độ của hai thành viên là bản có chữ ký ở cột GVHD, đã sửa lại tên đề tài. Phiếu chấm điểm chưa có chữ ký.
