@@ -171,6 +171,7 @@ type Recommendation struct {
 
 type Service struct {
 	operationalScope bool
+	restockEnabled   bool
 	hmDemo           bool
 	repo             *Repository
 	provider         Provider

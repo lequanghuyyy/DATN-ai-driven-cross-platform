@@ -27,7 +27,8 @@ export function hasPreview(item: AiStockModeItem) {
 
 export const modeSetting = {
   suggest: 'Chỉ gợi ý · Quản trị viên duyệt',
-  auto: 'AI tự áp dụng mỗi sáng',
+  restock: 'AI tự áp dụng khi nhập hàng',
+  auto: 'AI tự áp dụng mỗi sáng và khi nhập hàng',
   off: 'Đang tắt',
 };
 

@@ -168,6 +168,15 @@ func TestScenarioReceiptComparesStockWithoutPermittingExecution(t *testing.T) {
 	if total != 20 {
 		t.Fatal("wrong budget", total)
 	}
+	// Once both costs are negligible, a previous split must not keep a
+	// plentiful SKU split. This comparison still cannot start a real plan.
+	large := p
+	large.SimulatedReceipt = 1000
+	full, err := runScenario(t.Context(), large, v, s, &scenarioModel{})
+	if err != nil || !full.Detail.Restock || !full.Detail.ForecastQuota || !full.Detail.PreviousSplit ||
+		full.Recommendation != StockModeShared || full.CanApply || actionable(full) {
+		t.Fatalf("large simulated receipt %+v %v", full, err)
+	}
 	for _, restore := range []bool{false, true} {
 		body := scenarioPlanRequest{Input: p, Restore: restore}
 		if !restore {

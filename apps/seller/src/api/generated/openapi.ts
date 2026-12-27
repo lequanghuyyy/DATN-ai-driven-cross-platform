@@ -2185,7 +2185,7 @@ export interface paths {
         get?: never;
         /**
          * Choose the method one AI feature uses (administrators only)
-         * @description Saves the choice and appends a history row in one statement. The option must exist in the feature's catalogue and be available in this deployment (otherwise 409). Parameters accepted: penalty_ratio (1-1000) for buffer/dynamic; delay_seconds (0-86400) for stock_mode/suggest and stock_mode/auto. A choice decides which advisory method is asked and writes no stock, with one exception an administrator must pick on purpose: stock_mode/auto lets the morning pass start the allocation plans its advice calls for.
+         * @description Saves the choice and appends a history row in one statement. The option must exist in the feature's catalogue and be available in this deployment (otherwise 409). Parameters accepted: penalty_ratio (1-1000) for buffer/dynamic; delay_seconds (0-86400) for stock_mode/suggest, restock and auto. Restock is the default when automatic stock sync and local forecasting are available. Restock and auto recalculate the entire sellable allocation on receipts and positive stock adjustments. Auto also applies eligible morning advice. Suggest and off disable automatic AI allocation.
          */
         put: operations["setAiSetting"];
         post?: never;
@@ -2454,7 +2454,7 @@ export interface paths {
         };
         /**
          * List the shared-or-split stock advice of one period, per SKU
-         * @description Read-only (AI-01). Once per 08:00 Asia/Ho_Chi_Minh period, for every SKU listed on two to four channels, the morning pass compares the expected cost of shared stock (units sold twice while a sale travels to the other channels) with the expected cost of split stock (units stranded on a slower channel) and stores the cheaper mode with the figures it used: online stock, the published 24-hour forecast and its spread, each channel's share of recent sales and the sync delay. current_mode and status are read live. Nothing is computed on request, and reading changes nothing.
+         * @description Read-only (AI-02). A receipt can replace the period decision with the latest automatic allocation, identified by restock. Once per 08:00 Asia/Ho_Chi_Minh period, for every SKU listed on two to four channels, the morning pass compares the expected cost of shared stock (units sold twice while a sale travels to the other channels) with the expected cost of split stock (units stranded on a slower channel) and stores the cheaper mode with the figures it used: online stock, the published 24-hour forecast and its spread, each channel's share of recent sales and the sync delay. current_mode and status are read live. Nothing is computed on request, and reading changes nothing.
          */
         get: operations["listAiStockModes"];
         put?: never;
@@ -8723,10 +8723,12 @@ export interface components {
             expected_lost: number | null;
             /** @description Probability that demand reaches the stock in the period. */
             sell_out_chance: number | null;
-            /** @description The rule's previous answer for this SKU was split; ties then stay split. */
+            /** @description The previous mode or recommendation was split. A restock reassesses both modes without retaining a split on a near tie. */
             previous_split: boolean;
             /** @description Computed after the first hour of the period. */
             catch_up: boolean;
+            /** @description This plan was computed when stock increased using the current published forecast. */
+            restock?: boolean;
             /** @description The SKU was split, stays split, and the parts its sellers hold differ from today's parts (quota_if_split, divided by the forecast). Applying divides the stock again. */
             resplit: boolean;
             channels: components["schemas"]["AIStockModeChannel"][];
@@ -8746,7 +8748,7 @@ export interface components {
             next_date?: string;
             setting: {
                 /** @enum {string} */
-                selected: "suggest" | "auto" | "off";
+                selected: "suggest" | "restock" | "auto" | "off";
                 coefficient: number;
                 delay_seconds: number;
                 /** @description False when this deployment has no allocation engine wired to the advice. */
@@ -8963,10 +8965,12 @@ export interface components {
                 expected_lost: number | null;
                 /** @description Probability that demand reaches the stock in the period. */
                 sell_out_chance: number | null;
-                /** @description The rule's previous answer for this SKU was split; ties then stay split. */
+                /** @description The previous mode or recommendation was split. A restock reassesses both modes without retaining a split on a near tie. */
                 previous_split: boolean;
                 /** @description Computed after the first hour of the period. */
                 catch_up: boolean;
+                /** @description Compared both modes after a simulated receipt. The result cannot be applied. */
+                restock?: boolean;
                 /** @description The SKU was split, stays split, and the parts its listings hold differ from today's parts (quota_if_split, divided by the forecast). Applying divides the stock again. */
                 resplit: boolean;
                 channels: {

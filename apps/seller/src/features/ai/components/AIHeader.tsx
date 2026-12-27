@@ -17,7 +17,7 @@ export function AIHeader({ catalog = false }: { catalog?: boolean }) {
       </div>
       <p className="flex shrink-0 items-center gap-2 self-start rounded-full bg-carbon px-3 py-1.5 font-body text-caption font-semibold text-pure-white lg:self-auto">
         <span className="material-symbols-outlined text-base" aria-hidden="true">verified_user</span>
-        {catalog ? 'Bạn xác nhận trước khi nhập sản phẩm' : 'AI chỉ gợi ý, chỉ tự áp dụng khi bạn bật'}
+        {catalog ? 'Bạn xác nhận trước khi nhập sản phẩm' : 'AI phân bổ hàng theo cài đặt tồn kho'}
       </p>
     </header>
   );

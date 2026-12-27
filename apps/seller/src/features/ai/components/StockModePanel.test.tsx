@@ -561,6 +561,16 @@ describe('StockModePanel', () => {
     expect(screen.getByRole('checkbox', { name: 'Chọn HM-1000' })).not.toBeChecked();
   });
 
+  it('shows the latest allocation after a receipt separately from the morning approval window', async () => {
+    await show(report([{ ...settled, restock: true, catch_up: true }], {
+      setting: { selected: 'restock', coefficient: 5, delay_seconds: 300, can_apply: true },
+    }));
+    expect(screen.getByLabelText('Cài đặt đang dùng')).toHaveTextContent('AI tự áp dụng khi nhập hàng');
+    expect(rowOf(settled.sku)).toHaveTextContent('Tính lại sau nhập hàng');
+    expect(rowOf(settled.sku)).toHaveTextContent('AI tự phân bổ');
+    expect(rowOf(settled.sku)).not.toHaveTextContent('Không tự áp dụng');
+  });
+
   it('opens the settings tab from the setting bar', async () => {
     const onOpenSettings = vi.fn();
     getAiStockModes.mockResolvedValue(report([plenty], { setting: { selected: 'auto', coefficient: 40, delay_seconds: 30, can_apply: true } }));

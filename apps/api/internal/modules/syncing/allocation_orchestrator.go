@@ -73,6 +73,7 @@ type AllocationOrchestrator struct {
 	Lease           time.Duration
 	MaxAttempts     int32
 	coreSyncEnabled bool
+	restockPlanner  RestockPlanner
 }
 
 func NewAllocationOrchestrator(pool *pgxpool.Pool, deliverer Deliverer, reader StockReader, policy *QuotaPolicy, logger *slog.Logger) *AllocationOrchestrator {
@@ -144,7 +145,7 @@ func (o *AllocationOrchestrator) startAllocation(ctx context.Context, planID str
 			return err
 		}
 		defer func() { _ = tx.Rollback(context.Background()) }()
-		var status, planKind, planPolicyType string
+		var status, planKind, planPolicyType, previewSource string
 		var review json.RawMessage
 		var fresh bool
 		var baseRevision, allocationRevision, currentRevision, planCoreVersion, liveCoreVersion int64
@@ -164,11 +165,11 @@ func (o *AllocationOrchestrator) startAllocation(ctx context.Context, planID str
 		}
 		if err := tx.QueryRow(ctx, `SELECT status,base_allocation_revision,allocation_revision,can_execute,plan_kind,core_version,
 			pos_revision,pos_expected_revision,pos_remaining,online_budget,pos_target_mode,pos_target_quota,pos_target_explicit,pos_actor_user_id::text,
-			policy_type,scenario_review,created_at>clock_timestamp()-interval '5 minutes'
+			policy_type,preview_source,scenario_review,created_at>clock_timestamp()-interval '5 minutes'
 			FROM allocation_plans WHERE id=$1::uuid AND variant_id=$2::uuid FOR UPDATE`, planID, variantID).
 			Scan(&status, &baseRevision, &allocationRevision, &canExecute, &planKind, &planCoreVersion,
 				&planPOSRevision, &planPOSExpectedRevision, &planPOSRemaining, &planOnlineBudget,
-				&planPOSTargetMode, &planPOSTargetQuota, &planPOSTargetExplicit, &planPOSActor, &planPolicyType, &review, &fresh); err != nil {
+				&planPOSTargetMode, &planPOSTargetQuota, &planPOSTargetExplicit, &planPOSActor, &planPolicyType, &previewSource, &review, &fresh); err != nil {
 			return err
 		}
 		if (review != nil) != (check != nil) {
@@ -205,6 +206,18 @@ func (o *AllocationOrchestrator) startAllocation(ctx context.Context, planID str
 		if liveCoreVersion != planCoreVersion {
 			startErr = ErrAllocationPlanConflict
 			return nil
+		}
+		if planKind == "core_reallocation" && previewSource == "ai_auto" {
+			if o.restockPlanner == nil || !o.coreSyncEnabled || !fresh {
+				return ErrAllocationPlanConflict
+			}
+			valid, err := o.restockPlanner.RestockStillValid(ctx, tx, variantID, planID)
+			if err != nil {
+				return err
+			}
+			if !valid {
+				return ErrAllocationPlanConflict
+			}
 		}
 		quota, err := posquota.NewRepository(tx).Lock(ctx, variantID)
 		if err != nil {

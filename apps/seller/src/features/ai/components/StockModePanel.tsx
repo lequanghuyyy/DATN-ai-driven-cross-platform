@@ -380,8 +380,11 @@ export function StockModePanel({ canApply = false, onOpenSettings, initial, onCo
           {!data.current ? <p role="status">Đây là gợi ý của một ngày đã qua, chỉ để xem lại. Chế độ đang dùng là hiện tại. Số tồn từng kênh được lưu tại lúc tính.</p>
             : !off && !canApply ? <p>Chỉ quản trị viên được bấm áp dụng hoặc tính lại. Bạn có thể xem gợi ý và lý do.</p>
             : !off && !data.setting.can_apply ? <p>Máy chủ này chưa nối bộ phân bổ với gợi ý. Vui lòng liên hệ quản trị viên.</p> : null}
-          {data.current && data.setting.selected === 'auto' ? (
-            <p className="rounded-card bg-surface-container-low p-3">AI chỉ tự đổi từ 08:00 đến trước 09:00 nếu đủ dữ liệu, chưa phát sinh đơn và kênh sẵn sàng. Gợi ý tính muộn cần quản trị viên duyệt.</p>
+          {data.current && (data.setting.selected === 'auto' || data.setting.selected === 'restock') ? (
+            <p className="rounded-card bg-surface-container-low p-3">
+              Khi nhập kho hoặc điều chỉnh tăng, AI dùng dự báo hiện tại để chuyển sang tồn chung nếu đủ điều kiện. Nếu cần chia riêng, AI chia lại toàn bộ tồn khả dụng theo nhu cầu từng kênh.
+              {data.setting.selected === 'auto' ? ' AI cũng tự áp dụng gợi ý từ 08:00 đến trước 09:00 nếu đủ dữ liệu, chưa phát sinh đơn và kênh sẵn sàng.' : ' Gợi ý buổi sáng vẫn cần quản trị viên duyệt.'}
+            </p>
           ) : null}
           {pinned?.variantId && !items.some((item) => item.variant_id === pinned.variantId) ? (
             <p role="status" className="[overflow-wrap:anywhere]">Chưa có gợi ý cho <strong>{pinned.sku ?? 'SKU đã chọn'}</strong> trong kỳ này. Kiểm tra SKU có từ 2 nơi bán trở lên và đã đồng bộ tồn.</p>
@@ -485,7 +488,7 @@ export function StockModePanel({ canApply = false, onOpenSettings, initial, onCo
                                   : item.reason === 'cost_rule' ? <ModeChip mode={item.recommended_mode} strong={item.current_mode !== item.recommended_mode} /> : <span>Giữ nguyên</span>}
                               </div>
                               <p className="mt-1 text-caption text-on-surface-variant">{shortReason(item)}</p>
-                              {item.catch_up ? <p className="mt-1 text-caption font-semibold text-channel-accent-ink">Tính muộn · Không tự áp dụng</p> : null}
+                              {item.restock ? <p className="mt-1 text-caption font-semibold text-channel-accent-ink">Tính lại sau nhập hàng</p> : item.catch_up ? <p className="mt-1 text-caption font-semibold text-channel-accent-ink">Tính muộn · Không tự áp dụng</p> : null}
                             </td>
                             <td>
                               {reviewed.has(id) ? <p className="mb-1 text-caption font-semibold text-channel-accent-ink">Vừa duyệt</p> : null}
@@ -535,7 +538,7 @@ export function StockModePanel({ canApply = false, onOpenSettings, initial, onCo
                 Dự báo 24 giờ cho biết số lượng có thể bán. Khi dùng <strong>tồn chung</strong>, hệ thống ước tính số chiếc có thể bán trùng trong lúc các kênh cập nhật.
                 Khi <strong>chia riêng</strong>, hệ thống ước tính số chiếc có thể mất bán vì một kênh hết hàng trước các kênh khác. Hai ước tính được quy đổi thành điểm rủi ro.
               </p>
-              <p>Khi SKU vẫn cần chia riêng, mỗi sáng hệ thống tính lại phần từng nơi bán theo dự báo. Nếu đủ hàng, mỗi nơi nhận trước một chiếc. Từng chiếc còn lại được phân cho nơi có khả năng bán được chiếc đó cao nhất. SKU có hàng đang giữ lại sẽ không được gợi ý chia lại.</p>
+              <p>Khi cần chia riêng, AI tính phần của từng nơi bán theo dự báo. Nếu đủ hàng, mỗi nơi nhận trước một chiếc. Từng chiếc còn lại được phân cho nơi có khả năng bán được chiếc đó cao nhất. Phần hàng đã rút khỏi kênh vẫn được giữ lại.</p>
               <p><strong>Quầy cũng là một nơi bán.</strong> Nếu quầy có bán SKU trong 28 ngày qua, số bán tại quầy được tính vào dự báo và quầy được chia phần như các kênh online. Nếu quản trị viên đã tự đặt số dành cho quầy, AI giữ nguyên số đó và chỉ chia phần còn lại.</p>
               <p>Khi hàng sắp hết, độ trễ đồng bộ càng dài thì rủi ro bán trùng càng cao. Nếu chưa đủ lịch sử hoặc chưa có đơn gần đây, hệ thống giữ nguyên chế độ tồn.</p>
               <p>
@@ -560,7 +563,7 @@ function RowStatus({ item }: { item: AiStockModeItem }) {
     return (
       <div className="grid justify-items-start gap-1">
         <StatusBadge tone="success">Đã đúng</StatusBadge>
-        {item.applied_at ? <p className="font-body text-caption text-graphite">{resplit ? (item.applied_by === 'auto' ? 'AI tự chia lại' : 'Đã chia lại') : (item.applied_by === 'auto' ? 'AI tự đổi' : 'Đã áp dụng')} lúc {clock(item.applied_at)}</p> : null}
+        {item.applied_at ? <p className="font-body text-caption text-graphite">{item.restock ? 'AI tự phân bổ' : resplit ? (item.applied_by === 'auto' ? 'AI tự chia lại' : 'Đã chia lại') : (item.applied_by === 'auto' ? 'AI tự đổi' : 'Đã áp dụng')} lúc {clock(item.applied_at)}</p> : null}
       </div>
     );
   }
@@ -621,7 +624,7 @@ function Detail({ item }: { item: AiStockModeItem }) {
         Độ trễ {delayText(item.delay_seconds)} gồm thời gian nhận đơn {delayText(item.order_delay_seconds)}
         {item.push_delay_measured ? <>, cộng {delayText(item.push_delay_seconds)} để đẩy tồn lên kênh chậm nhất (đo trong 7 ngày qua)</> : <>. Chưa đủ số đo để cộng thêm thời gian cập nhật trên kênh</>}.
         {item.counter_delay_seconds != null ? ` Quầy bán thẳng trên tồn của hệ thống nên biết sớm hơn; tính trung bình giữa các nơi bán là ${delayText(item.counter_delay_seconds)}.` : ''}
-        {item.catch_up ? ' Gợi ý được tính sau 9 giờ sáng nên không tự động áp dụng.' : ''}
+        {item.catch_up && !item.restock ? ' Gợi ý được tính sau 9 giờ sáng nên không tự động áp dụng.' : ''}
       </p>}
     </div>
   );

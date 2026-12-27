@@ -15,7 +15,7 @@ import (
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/platform/dbgen"
 )
 
-// Stock mode advice in the product (AI-01).
+// Stock mode advice in the product (AI-02).
 //
 // Once per 08:00 period and per SKU with at least two sellers (up to four listings, and the shop counter when it sells
 // the SKU too, see sku_counter.go), the service runs the rule of stock_mode.go on the figures it already has (the stock,
@@ -87,6 +87,7 @@ type StockModeChannel struct {
 // StockModeDetail is every figure the advice was computed from, stored with it.
 type StockModeDetail struct {
 	SKUForecastTrace
+	Restock        bool     `json:"restock,omitempty"`
 	ForecastQuota  bool     `json:"forecast_quota,omitempty"`
 	Stock          int64    `json:"stock"`
 	Expected       *float64 `json:"expected"`        // forecast for the 24 hours; nil without a usable forecast
@@ -191,6 +192,7 @@ const stockModeAdvisory = "Gợi ý dựa trên dự báo 24 giờ và độ tr�
 
 // stockModeEnv is what one pass needs to know once: the saved choice, its two numbers and each channel's delay.
 type stockModeEnv struct {
+	restock       bool
 	forecastQuota bool
 	selected      string
 	coefficient   float64
@@ -258,7 +260,7 @@ func calculateStockMode(in *skuInputs, f *SKUForecastResult, env stockModeEnv, p
 	// A quota the advice itself gave the counter is divided again with the rest; one fixed by hand stays out.
 	stock := in.budget + in.counter.returned
 	detail = StockModeDetail{Stock: stock, Coefficient: env.coefficient, OrderDelay: env.orderDelay, PreviousSplit: previousSplit,
-		CatchUp: env.catchUp, Channels: make([]StockModeChannel, 0, len(in.listings)), Counter: in.counterView()}
+		CatchUp: env.catchUp, Restock: env.restock, Channels: make([]StockModeChannel, 0, len(in.listings)), Counter: in.counterView()}
 	// The other channels learn about a sale only after the slowest of them has been updated.
 	for _, l := range in.listings {
 		if p, ok := env.profiles[l.ChannelCode]; ok && p.Measured() {
@@ -338,17 +340,18 @@ func calculateStockMode(in *skuInputs, f *SKUForecastResult, env stockModeEnv, p
 		detail.CounterDelay = &delay
 	}
 	input := StockModeInput{Stock: stock, Mu: mu, Alpha: f.Dispersion, Weights: weights, DelaySecs: delay,
-		Coefficient: detail.Coefficient, PreviousSplit: previousSplit}
+		Coefficient: detail.Coefficient, PreviousSplit: previousSplit && !env.restock}
 	parts := ForecastSplit(stock, mu, f.Dispersion, weights)
 	scored := parts
-	detail.ForecastQuota = env.forecastQuota
-	if !env.forecastQuota {
+	detail.ForecastQuota = env.forecastQuota || env.restock
+	if !detail.ForecastQuota {
 		scored = SplitQuota(stock, weights)
 	}
 	advice := adviseStockModeWithQuota(input, scored)
 	detail.Gap, detail.ExpectedOversold, detail.ExpectedLost, detail.SellOutChance = &advice.Gap, &advice.ExpectedOversold, &advice.ExpectedLost, &advice.SellOutChance
-	// Keep withdrawn stock untouched and avoid plans that cannot target each listing independently.
-	resplittable := current == StockModeSplit && advice.Mode == StockModeSplit && in.held == 0 && uniqueStrings(in.channelCodes)
+	// A restock plan divides only the budget left after withdrawals. Manual
+	// morning advice still declines to redistribute a partially held SKU.
+	resplittable := current == StockModeSplit && advice.Mode == StockModeSplit && (in.held == 0 || env.restock) && uniqueStrings(in.channelCodes)
 	for i := range detail.Channels {
 		q := parts[i]
 		detail.Channels[i].QuotaIfSplit = &q
@@ -418,7 +421,7 @@ func (s *Service) ensureStockModeAdvice(ctx context.Context, in *skuInputs, row 
 // been pushed yet (resplit); then it is a suggestion like a change of mode, until a plan for it completes.
 func stockModeStatus(current, recommended, planStatus, lastError string, resplit bool) string {
 	switch {
-	case planStatus == "applying":
+	case planStatus == "applying" || planStatus == "projected":
 		return "applying"
 	case current == recommended && (!resplit || current != StockModeSplit || planStatus == "completed"):
 		return "in_effect"
@@ -440,6 +443,9 @@ func stockModeItem(r dbgen.ListSKUModeDecisionsRow) StockModeItem {
 		item.Channels = []StockModeChannel{}
 	}
 	item.Status = stockModeStatus(r.CurrentMode, r.RecommendedMode, r.PlanStatus, r.LastError, item.Resplit)
+	if item.Restock && item.PlanStatus != "completed" && item.Status != "applying" {
+		item.Status = "failed"
+	}
 	return item
 }
 
@@ -625,6 +631,19 @@ func stockModeWeights(in *skuInputs, detail StockModeDetail) map[string]int64 {
 	return out
 }
 
+// Both kinds of allocation preview verify the exact targets in the decision.
+func (detail StockModeDetail) targets(mode string) (before, after map[string]int64) {
+	before, after = make(map[string]int64, len(detail.Channels)), make(map[string]int64, len(detail.Channels))
+	for _, ch := range detail.Channels {
+		before[ch.ListingID], after[ch.ListingID] = ch.QuotaNow, detail.Stock
+		if mode == StockModeSplit {
+			// Only called on a fresh cost-rule decision with verified parts.
+			after[ch.ListingID] = *ch.QuotaIfSplit
+		}
+	}
+	return before, after
+}
+
 // Only the morning worker may act without a reviewed row. Both paths pin the original period.
 func (s *Service) applyStockMode(ctx context.Context, variantID, actor string, cutoff time.Time, reviewed *StockModeSelection) (StockModeItem, error) {
 	if s == nil || s.repo == nil || dbgen.Missing(s.repo.db) {
@@ -757,16 +776,7 @@ func (s *Service) applyStockMode(ctx context.Context, variantID, actor string, c
 		}
 		return nil
 	}
-	before, after := make(map[string]int64, len(item.Channels)), make(map[string]int64, len(item.Channels))
-	for _, ch := range item.Channels {
-		before[ch.ListingID], after[ch.ListingID] = ch.QuotaNow, item.Stock
-		if recommended == StockModeSplit {
-			if ch.QuotaIfSplit == nil {
-				return fail(ErrSKUStale)
-			}
-			after[ch.ListingID] = *ch.QuotaIfSplit
-		}
-	}
+	before, after := fresh.targets(recommended)
 	planID, err := s.modeApplier(ctx, StockModeChange{VariantID: variantID, ListingIDs: in.listingIDs,
 		Mode: item.RecommendedMode, Weights: weights, Counter: in.counterTarget(recommended, fresh.Counter), Actor: actor,
 		Before: before, After: after, BeforeStart: beforeStart})

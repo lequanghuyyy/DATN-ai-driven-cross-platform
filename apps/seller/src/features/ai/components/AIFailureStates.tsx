@@ -64,8 +64,7 @@ export function AIFailureStates() {
         <span className="material-symbols-outlined text-base" aria-hidden="true">verified_user</span>
         <p>
           <strong className="text-on-surface">AI không tự sửa số tồn trong kho.</strong>{' '}
-          Dù AI chạy tốt hay lỗi, số hàng trong kho giữ nguyên. Cách đưa hàng lên kênh chỉ đổi khi người có quyền bấm áp dụng;
-          riêng mục "Chế độ tồn kho" có lựa chọn tự áp dụng mỗi sáng, và chỉ chạy khi bạn bật.
+          AI có thể tự phân bổ số hàng được bán trên từng kênh khi nhập thêm hàng hoặc mỗi sáng, tùy cài đặt “Chế độ tồn kho”.
         </p>
       </div>
     </section>

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sort"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/posquota"
@@ -504,11 +505,27 @@ const coreSyncCandidateFrom = `FROM inventory_balances b
 // It acquires the variant lease, rechecks the event predicate and runs the shared planner
 // against live Core, POS and listing state.
 func (o *AllocationOrchestrator) planCoreSyncEventVariant(ctx context.Context, variantID string) (bool, error) {
-	return o.planCoreSyncVariantWithEligibility(ctx, variantID, o.coreEventCandidateStillEligible)
+	planned, err := o.planCoreSyncVariantWithEligibility(ctx, variantID, o.coreEventCandidateStillEligible, o.restockPlanner)
+	if !errors.Is(err, ErrRestockForecastMissing) || o.restockPlanner == nil {
+		return planned, err
+	}
+	// Cold start or a receipt before the morning pass. Keep a slow or
+	// unavailable forecast service from preventing ordinary inventory sync.
+	forecastCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	ready, err := o.restockPlanner.PrepareRestockForecast(forecastCtx, variantID)
+	if err != nil {
+		o.logger.Warn("restock forecast unavailable", "variant_id", variantID, "error", err)
+	}
+	var planner RestockPlanner
+	if ready && err == nil {
+		planner = o.restockPlanner
+	}
+	return o.planCoreSyncVariantWithEligibility(ctx, variantID, o.coreEventCandidateStillEligible, planner)
 }
 
 func (o *AllocationOrchestrator) planCoreSyncVariantWithEligibility(ctx context.Context, variantID string,
-	stillEligible func(context.Context, string) (bool, error)) (bool, error) {
+	stillEligible func(context.Context, string) (bool, error), planner RestockPlanner) (bool, error) {
 	planned := false
 	err := withAllocationVariantLease(ctx, o.pool, variantID, func(verify func(context.Context) error) error {
 		if err := verify(ctx); err != nil {
@@ -544,11 +561,14 @@ func (o *AllocationOrchestrator) planCoreSyncVariantWithEligibility(ctx context.
 		}
 		service := NewInventoryResyncService(o.pool, o.capability).
 			WithAllocation(o.policy).WithAllocationCapability(o.capability)
-		preview, err := service.PreviewAllocation(ctx, AllocationPreviewRequest{VariantID: variantID, ListingIDs: listingIDs, automaticCore: true})
+		preview, err := service.PreviewAllocation(ctx, AllocationPreviewRequest{VariantID: variantID, ListingIDs: listingIDs, automaticCore: true, restockPlanner: planner})
 		if err != nil {
 			return err
 		}
 		planned = true
+		if preview.restock {
+			return verify(ctx)
+		}
 		return o.prepareCoreSyncPreviewUnderLease(ctx, verify, preview)
 	})
 	return planned, err

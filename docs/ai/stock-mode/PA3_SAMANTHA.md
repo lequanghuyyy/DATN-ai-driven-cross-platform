@@ -13,7 +13,7 @@ PA3 dùng chung dự án Compose `datt` với OctoFlow. **Chạy thử** chỉ t
 | Trước nhập | 12 | 39,823 | Chia riêng |
 | Sau nhập giả lập | 112 | 39,823 | Tồn chung |
 
-AI-01 chạy một lần. Hệ thống so sánh chi phí bán vượt và mất bán tại hai mức tồn với cùng lịch sử, tỷ trọng và độ trễ. Lần tính thứ hai giả định đã làm theo đề xuất đầu. Khi hai chi phí gần bằng nhau, quy tắc giữ chế độ kỳ trước để tránh đổi qua lại. Thử nhập thêm 1 chiếc thay cho 100 để xem trường hợp vẫn chia riêng. Kết quả tùy dữ liệu và mô hình.
+AI-01 chạy một lần. Hệ thống so sánh chi phí bán vượt và mất bán tại hai mức tồn với cùng lịch sử, tỷ trọng và độ trễ. Lần tính thứ hai giả định đã làm theo đề xuất đầu. Khi nhập thêm hàng, AI xét lại toàn bộ tồn khả dụng theo dự báo. Nếu hai chi phí gần bằng nhau, AI chọn tồn chung như trong luồng nhập kho thật. Thử nhập thêm 1 chiếc thay cho 100 để xem trường hợp vẫn chia riêng. Kết quả tùy dữ liệu và mô hình.
 
 Cột **Hiện tại** lấy từ OctoFlow. **Nếu chung** và **Nếu chia** tính trên tồn sau nhập giả lập. Bốn kênh cùng thấy 112 chiếc trong phương án chung vẫn chỉ có một quỹ 112 chiếc. AI-02 tính hạn mức nếu chia riêng để so sánh.
 

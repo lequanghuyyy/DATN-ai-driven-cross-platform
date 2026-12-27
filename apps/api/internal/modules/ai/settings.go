@@ -24,7 +24,7 @@ import (
 //   - the catalogue lives in code. A row in the database that names an option this build does not know is read as
 //     the default, never trusted;
 //   - an option this deployment cannot run is listed but marked unavailable, and cannot be saved;
-//   - a choice only decides WHICH advisory method is asked. No option here can write stock.
+//   - saving a setting never changes stock. Stock mode can automate later allocation plans.
 const (
 	FeatureAllocation  = "allocation"
 	FeatureSyncMonitor = "sync_monitor"
@@ -32,7 +32,7 @@ const (
 	// FeatureDailySKUForecast picks the number the 24-hour SKU forecast publishes (AI-01) and AI-02 then splits.
 	// The key has no digits because stored feature keys must match ^[a-z_]{1,32}$.
 	FeatureDailySKUForecast = "daily_sku_forecast"
-	// FeatureStockMode decides, per SKU and per morning, between shared stock and split stock (AI-01), and whether
+	// FeatureStockMode decides, per SKU after a receipt and each morning, between shared stock and split stock (AI-01), and whether
 	// that recommendation is only shown or also applied.
 	FeatureStockMode = "stock_mode"
 	// FeatureDemandForecast is declared in registry.go.
@@ -64,6 +64,7 @@ const (
 	SKUForecastLGBM    = "lgbm_nb"
 
 	StockModeSuggest = "suggest"
+	StockModeRestock = "restock"
 	StockModeAuto    = "auto"
 	StockModeOff     = "off"
 )
@@ -115,11 +116,12 @@ var settingsCatalog = []featureDef{
 		},
 	},
 	{
-		key: FeatureStockMode, label: "Chế độ tồn kho từng sản phẩm", question: "Sáng nay mỗi sản phẩm nên để tồn chung cho mọi kênh, hay chia riêng cho từng kênh?",
+		key: FeatureStockMode, label: "Chế độ tồn kho từng sản phẩm", question: "Khi nào AI được tự chuyển giữa tồn chung và tồn riêng hoặc chia lại hàng theo dự báo?",
 		defaultOpt: StockModeSuggest,
 		options: []optionDef{
 			{StockModeSuggest, "Chỉ gợi ý, tôi tự bấm áp dụng", "Mỗi sáng hệ thống so sánh rủi ro bán vượt khi để chung với nguy cơ mất đơn khi chia riêng. Sản phẩm thiếu dữ liệu giữ nguyên chế độ. Xem lý do ở tab Tồn chung / chia riêng."},
-			{StockModeAuto, "Tự áp dụng mỗi sáng", "Từ 8 đến 9 giờ sáng, hệ thống kiểm tra lại gợi ý đủ dữ liệu trước khi lập kế hoạch phân bổ và xác minh trên kênh."},
+			{StockModeRestock, "Tự áp dụng khi nhập hàng", "Khi nhập kho hoặc điều chỉnh tăng, AI xét lại tồn chung. Nếu cần chia riêng, AI chia lại toàn bộ tồn khả dụng theo dự báo từng kênh. Gợi ý buổi sáng vẫn cần duyệt."},
+			{StockModeAuto, "Tự áp dụng khi nhập hàng và mỗi sáng", "Ngoài mỗi lần nhập thêm, hệ thống còn tự áp dụng gợi ý đủ điều kiện từ 8 đến 9 giờ sáng."},
 			{StockModeOff, "Tắt", "Không tính lời khuyên. Sản phẩm giữ nguyên chế độ đang có."},
 		},
 	},
@@ -307,10 +309,10 @@ func (s *Service) optionAvailability(feature, option string, caps capabilities) 
 		if s.skuLocal() == nil {
 			return false, "needs_local_forecast_service"
 		}
-		if option == StockModeAuto && s.hmDemo {
+		if (option == StockModeAuto || option == StockModeRestock) && s.hmDemo {
 			return false, "demo_manual_only"
 		}
-		if option == StockModeAuto && s.modeApplier == nil {
+		if (option == StockModeRestock && !s.restockEnabled) || (option == StockModeAuto && s.modeApplier == nil) {
 			return false, "no_allocation_engine"
 		}
 	case FeatureSyncMonitor:
@@ -319,6 +321,15 @@ func (s *Service) optionAvailability(feature, option string, caps capabilities) 
 		}
 	}
 	return true, ""
+}
+
+// Only installations running Core sync can default to restock plans. A saved
+// manual-only or off choice still takes precedence over this default.
+func (s *Service) featureDefault(f featureDef) string {
+	if f.key == FeatureStockMode && s != nil && s.restockEnabled {
+		return StockModeRestock
+	}
+	return f.defaultOpt
 }
 
 // Settings returns the catalogue with the saved choices. It reads configuration only.
@@ -337,8 +348,9 @@ func (s *Service) Settings(ctx context.Context) (Settings, error) {
 	caps := s.probe(ctx)
 	out := Settings{Features: make([]FeatureSetting, 0, len(settingsCatalog))}
 	for _, feature := range settingsCatalog {
-		view := FeatureSetting{Key: feature.key, Label: feature.label, Question: feature.question, Default: feature.defaultOpt,
-			Selected: feature.defaultOpt, Params: map[string]any{}, Options: make([]OptionView, 0, len(feature.options))}
+		defaultOpt := s.featureDefault(feature)
+		view := FeatureSetting{Key: feature.key, Label: feature.label, Question: feature.question, Default: defaultOpt,
+			Selected: defaultOpt, Params: map[string]any{}, Options: make([]OptionView, 0, len(feature.options))}
 		if row, ok := saved[feature.key]; ok && feature.has(row.Selected) {
 			view.Selected, view.Saved = row.Selected, true
 			view.Params = decodeParams(row.Params)
@@ -379,13 +391,13 @@ func (s *Service) selection(ctx context.Context, feature string) (string, map[st
 	}
 	for _, row := range rows {
 		if row.Feature == feature && def.has(row.Selected) {
-			if s.hmDemo && feature == FeatureStockMode && row.Selected == StockModeAuto {
+			if s.hmDemo && feature == FeatureStockMode && (row.Selected == StockModeAuto || row.Selected == StockModeRestock) {
 				return StockModeSuggest, decodeParams(row.Params)
 			}
 			return row.Selected, decodeParams(row.Params)
 		}
 	}
-	return def.defaultOpt, map[string]any{}
+	return s.featureDefault(def), map[string]any{}
 }
 
 func decodeParams(raw []byte) map[string]any {
@@ -456,7 +468,7 @@ func (s *Service) SetSelection(ctx context.Context, feature, option string, para
 		_ = actorID.Scan(actor)
 	}
 	if _, err := s.repo.queries.UpsertAIFeatureSetting(ctx, dbgen.UpsertAIFeatureSettingParams{
-		FeatureKey: feature, Selected: option, Params: encoded, Actor: actorID, DefaultOption: def.defaultOpt,
+		FeatureKey: feature, Selected: option, Params: encoded, Actor: actorID, DefaultOption: s.featureDefault(def),
 	}); err != nil {
 		return FeatureSetting{}, err
 	}

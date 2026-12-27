@@ -60,7 +60,7 @@ describe('AIPage', () => {
     expect(screen.getByLabelText('Chỉ số AI')).toHaveTextContent('Chưa triển khai');
     expect(screen.getByText('Rà soát tồn đệm an toàn')).toBeInTheDocument();
     // The guardrail is stated once in the header instead of a formula block on every tab.
-    expect(screen.getByText('AI chỉ gợi ý, chỉ tự áp dụng khi bạn bật')).toBeInTheDocument();
+    expect(screen.getByText('AI phân bổ hàng theo cài đặt tồn kho')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Thực thi|Áp dụng/ })).toBeNull();
   });
 

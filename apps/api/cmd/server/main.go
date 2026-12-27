@@ -666,6 +666,9 @@ func run(logger *slog.Logger) error {
 	if delivery != nil && stockReader != nil {
 		allocationOrchestrator = syncing.NewAllocationOrchestrator(pool, delivery, stockReader, allocation, logger).
 			WithCoreSync(cfg.InventorySyncMode != "disabled")
+		if deps.AI != nil && cfg.InventorySyncMode != "disabled" {
+			allocationOrchestrator.WithRestockPlanner(deps.AI.WithRestockAllocation())
+		}
 		deps.SyncAllocation = allocationOrchestrator
 		allocationCtx, cancelAllocation := context.WithCancel(context.Background())
 		allocationDone := make(chan struct{})
@@ -678,7 +681,7 @@ func run(logger *slog.Logger) error {
 		defer func() { cancelAllocation(); <-allocationDone }()
 	}
 	if previewer, ok := deps.SyncInventoryResync.(syncing.AllocationPreviewer); ok && deps.AI != nil && allocationOrchestrator != nil {
-		// AI-01 stock mode advice becomes an ordinary allocation plan: previewed with the same checks as a manual
+		// AI-02 stock mode advice becomes an ordinary allocation plan: previewed with the same checks as a manual
 		// one, then started on the same orchestrator, which pushes and reads back every channel.
 		if deps.Scenarios != nil {
 			deps.Scenarios.EnableApproval(cfg.AIScenarioSKUs, previewer, allocationOrchestrator)

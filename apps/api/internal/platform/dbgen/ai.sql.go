@@ -2452,8 +2452,16 @@ func (q *Queries) VariantParticipatingListings(ctx context.Context, variantID pg
 }
 
 const variantSKUTransferListings = `-- name: VariantSKUTransferListings :many
+SELECT listing_id, channel_code, channel_status, quota,
+       (aligned AND target_version = live_version)::boolean AS in_sync,
+       (aligned AND target_version > 0 AND target_version <= live_version
+        AND (committed_version = 0 OR target_version = committed_version))::boolean AS restock_ready
+FROM (
 SELECT l.id::text AS listing_id, c.code AS channel_code, c.status AS channel_status,
        COALESCE(l.target_quantity, -1)::bigint AS quota,
+       COALESCE(l.target_version, 0) AS target_version,
+       COALESCE(b.version, 0) AS live_version,
+       COALESCE(vas.core_version, 0) AS committed_version,
        (l.target_quantity IS NOT NULL AND l.listed AND l.allocation_state='participating'
         AND c.status='connected'
         AND (NOT EXISTS (SELECT FROM hm_catalog_items h WHERE h.variant_id=l.variant_id)
@@ -2463,15 +2471,15 @@ SELECT l.id::text AS listing_id, c.code AS channel_code, c.status AS channel_sta
                  AND l.pushed_version=l.target_version))
         AND (l.reported_quantity IS NULL OR l.reported_quantity=l.target_quantity)
         AND (l.pushed_quantity IS NULL OR l.pushed_quantity=l.target_quantity)
-        AND COALESCE(l.target_version, 0) = COALESCE(b.version, 0)
-        AND COALESCE(l.target_allocation_revision, 0) = COALESCE(vas.current_revision, 0))::boolean AS in_sync
+        AND COALESCE(l.target_allocation_revision, 0) = COALESCE(vas.current_revision, 0))::boolean AS aligned
 FROM channel_listings l
 JOIN channels c ON c.id = l.channel_id
 LEFT JOIN inventory_balances b ON b.variant_id = l.variant_id
 LEFT JOIN variant_allocation_state vas ON vas.variant_id = l.variant_id
 WHERE l.variant_id = $1::uuid
   AND l.allocation_state IN ('participating', 'joining')
-ORDER BY l.id
+) AS targets
+ORDER BY listing_id
 `
 
 type VariantSKUTransferListingsRow struct {
@@ -2480,11 +2488,14 @@ type VariantSKUTransferListingsRow struct {
 	ChannelStatus string `json:"channel_status"`
 	Quota         int64  `json:"quota"`
 	InSync        bool   `json:"in_sync"`
+	RestockReady  bool   `json:"restock_ready"`
 }
 
 // The online listings that share one variant's stock, with each listing's current Core target quantity (its quota).
 // quota is -1 when neither is known; the caller must not guess it. in_sync is true when that target was computed
 // against the stock and the allocation revision as they are now: only then can the inventory preview adjust it.
+// A receipt advances Core *before* the worker runs. Only the restock planner
+// may use the last committed version instead of the new balance version.
 func (q *Queries) VariantSKUTransferListings(ctx context.Context, variantID pgtype.UUID) ([]VariantSKUTransferListingsRow, error) {
 	rows, err := q.db.Query(ctx, variantSKUTransferListings, variantID)
 	if err != nil {
@@ -2500,6 +2511,7 @@ func (q *Queries) VariantSKUTransferListings(ctx context.Context, variantID pgty
 			&i.ChannelStatus,
 			&i.Quota,
 			&i.InSync,
+			&i.RestockReady,
 		); err != nil {
 			return nil, err
 		}
