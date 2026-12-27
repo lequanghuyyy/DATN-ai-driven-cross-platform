@@ -3,7 +3,7 @@
 Soạn ngày 24/12/2026, cập nhật ngày 27/12/2026 theo bản báo cáo 82 trang. Số liệu lấy từ báo cáo, có ghi bảng để mở ra khi cần.
 Cột "Ai" là người nên trả lời chính: **Hoàng** (Core tồn kho, dự báo 24 giờ, chọn chế độ tồn và chia hạn mức) hoặc **Huy** (Seller App, kết nối kênh, ghép SKU, đánh giá LightGBM). Hai bạn đổi lại nếu phân công thực tế khác.
 
-Đề tài nghiên cứu hai chức năng AI: **dự báo nhu cầu 24 giờ** và **chọn chế độ tồn, chia hạn mức**. Phần mềm còn có **ghép SKU giữa các kênh** và các chức năng AI phụ ở Bảng 4.6 (dự báo 7–30 ngày, chia theo số bán gần đây, cảnh báo đồng bộ bất thường, soạn nội dung sản phẩm). Nếu hội đồng hỏi các thẻ khác trên màn hình Trợ lý AI, nói rõ là chức năng phụ, chưa đánh giá trong báo cáo. Khi trả lời cũng dùng các tên này. Hai thí nghiệm ở Bảng 5.3 và 5.4 gọi là **phép thử chọn chế độ** và **phép thử chia lại**.
+Báo cáo gọi ba chức năng AI bằng tên: **dự báo nhu cầu 24 giờ**, **chọn chế độ tồn và chia hạn mức**, **ghép SKU giữa các kênh**. Khi trả lời cũng dùng các tên này. Hai thí nghiệm ở Bảng 5.3 và 5.4 gọi là **phép thử chọn chế độ** và **phép thử chia lại**.
 
 ## Cách trả lời chung
 
