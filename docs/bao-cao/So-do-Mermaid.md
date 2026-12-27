@@ -249,9 +249,9 @@ Luồng UC09 tập trung vào quyết định của người dùng. Các bước
 
 ```mermaid
 flowchart TB
- A["Lịch sử bán 7–28 ngày của SKU"] --> B["AI-01 • 22 đặc trưng, LightGBM và NB2 dự báo 24 giờ"]
+ A["Lịch sử bán 7–28 ngày của SKU"] --> B["Dự báo nhu cầu • 22 đặc trưng, LightGBM và NB2 dự báo 24 giờ"]
  A -.->|Mô hình không khả dụng| M["Mean7 dự phòng, ghi lý do"]
- B --> C["AI-02 • Go xét tồn, tỷ trọng bán và độ trễ đồng bộ"]
+ B --> C["Chọn chế độ tồn • Go xét tồn, tỷ trọng bán và độ trễ đồng bộ"]
  M --> C
  C -.->|Thiếu dữ liệu| X["Giữ nguyên chế độ tồn"]
  C --> D{"k × số nhận vượt − số hụt giao"}
