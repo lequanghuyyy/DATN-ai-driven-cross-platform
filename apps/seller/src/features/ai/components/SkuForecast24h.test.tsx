@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiSkuForecastHistory, AiSkuForecastPeriod, AiSkuForecastRow, AiSkuHistoryPoint } from '../../../api/ai';
 import { SkuForecast24h } from './SkuForecast24h';
 
-const { getAiSkuForecasts, getAiSkuForecastHistory } = vi.hoisted(() => ({ getAiSkuForecasts: vi.fn(), getAiSkuForecastHistory: vi.fn() }));
-vi.mock('../../../api/ai', () => ({ getAiSkuForecasts, getAiSkuForecastHistory }));
+const { getAiSkuForecasts, getAiSkuForecastHistory, simulateAiSkuForecasts } = vi.hoisted(() => ({ getAiSkuForecasts: vi.fn(), getAiSkuForecastHistory: vi.fn(), simulateAiSkuForecasts: vi.fn() }));
+vi.mock('../../../api/ai', () => ({ getAiSkuForecasts, getAiSkuForecastHistory, simulateAiSkuForecasts }));
 
 function row(sku: string, expected: number, extra: Partial<AiSkuForecastRow> = {}): AiSkuForecastRow {
   return {
@@ -32,6 +32,7 @@ const chartButtons = () => within(screen.getByRole('list', { name: 'Dự báo t�
 const showTable = () => fireEvent.click(screen.getByRole('button', { name: 'Bảng' }));
 
 beforeEach(() => {
+  simulateAiSkuForecasts.mockReset();
   getAiSkuForecasts.mockReset();
   getAiSkuForecastHistory.mockReset();
   getAiSkuForecastHistory.mockImplementation((variantId: string, date: string) => Promise.resolve(history(variantId, date, [2, 3, 2, 4, 3, 2, 3])));
@@ -39,6 +40,59 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('SkuForecast24h', () => {
+  it('replays dataset sales even with no published forecast and keeps simulation separate from live history', async () => {
+    getAiSkuForecasts.mockResolvedValue(period());
+    const forecast = row('HM-1', 4);
+    const simulated = history(forecast.variant_id, '2026-12-15', Array(28).fill(2), { forecast });
+    simulateAiSkuForecasts.mockResolvedValue({
+      generated_at: '2026-12-14T12:00:00+07:00',
+      period: period({ date: '2026-12-15', period_start: simulated.period_start, current: false, items: [forecast] }),
+      histories: { [forecast.variant_id]: { ...simulated, source_last_sale: '2020-05-07' } },
+    });
+    const onContextChange = vi.fn();
+    render(<SkuForecast24h onContextChange={onContextChange} />);
+    await screen.findByText(/Chưa có dự báo nào/);
+    fireEvent.click(screen.getByRole('button', { name: 'Giả lập tất cả SKU' }));
+    await screen.findByText('Giả lập H&M');
+    expect(simulateAiSkuForecasts).toHaveBeenCalledWith(undefined, expect.any(AbortSignal));
+    expect(screen.getByRole('region', { name: 'AI dự báo từng sản phẩm' })).toHaveTextContent('HM-1');
+    expect(screen.getByText(/Tổng 28 ngày giả lập/)).toHaveTextContent('56 cái');
+    expect(screen.queryByText('Đã bán thật')).not.toBeInTheDocument();
+    expect(getAiSkuForecastHistory).not.toHaveBeenCalled();
+    fireEvent.click(chartButtons()[0]!);
+    expect(onContextChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Về dữ liệu thật' }));
+    await screen.findByText(/Chưa có dự báo nào/);
+    expect(screen.queryByText('Giả lập H&M')).not.toBeInTheDocument();
+  });
+
+  it('can run one typed SKU before any daily forecast has been published', async () => {
+    getAiSkuForecasts.mockResolvedValue(period());
+    simulateAiSkuForecasts.mockResolvedValue({ period: period() });
+    render(<SkuForecast24h />);
+    await screen.findByText(/Chưa có dự báo nào/);
+    const run = screen.getByRole('button', { name: 'Giả lập SKU' });
+    expect(run).toBeDisabled();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Mã SKU giả lập' }), { target: { value: ' hm-822789-light-pink ' } });
+    fireEvent.click(run);
+    await screen.findByRole('alert');
+    expect(simulateAiSkuForecasts).toHaveBeenCalledWith('HM-822789-LIGHT-PINK', expect.any(AbortSignal));
+    expect(simulateAiSkuForecasts).toHaveBeenCalledTimes(1);
+  });
+
+  it('targets the selected SKU and keeps the original data on an unmatched SKU or a failed request', async () => {
+    getAiSkuForecasts.mockResolvedValue(period({ items: [row('SKU-1', 4), row('SKU-2', 1)] }));
+    simulateAiSkuForecasts.mockResolvedValueOnce({ period: period() }).mockRejectedValueOnce(new Error());
+    render(<SkuForecast24h />);
+    await screen.findByRole('list', { name: 'Dự báo từng sản phẩm' });
+    fireEvent.click(chartButtons()[1]!);
+    fireEvent.click(screen.getByRole('button', { name: 'Giả lập SKU' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('SKU-2');
+    expect(simulateAiSkuForecasts).toHaveBeenCalledWith('SKU-2', expect.any(AbortSignal));
+    fireEvent.click(screen.getByRole('button', { name: 'Giả lập tất cả SKU' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Không chạy được');
+    expect(chartButtons()).toHaveLength(2);
+  });
   it('puts the best sellers first in the chart and the table, and leaves a SKU without enough history without a number', async () => {
     getAiSkuForecasts.mockResolvedValue(period({ items: [
       row('QUIET-1', 0.4),

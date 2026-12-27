@@ -6770,6 +6770,23 @@
         }
       }
     },
+    "/api/v1/ai/sku-forecasts/simulate": {
+      "post": {
+        "operationId": "simulateAiSkuForecasts",
+        "tags": ["ai"],
+        "summary": "Replay daily dataset sales for the next 24-hour AI-01 period",
+        "description": "Moves each matching active SKU's last sale to the request time in Vietnam. Returns forecasts and the simulated 28-day histories without writing live orders, forecasts, stock or allocation advice.",
+        "parameters": [{"name": "sku", "in": "query", "description": "Exact SKU, or omit for the entire matching catalogue.", "schema": {"type": "string", "minLength": 1, "maxLength": 128}}],
+        "responses": {
+          "200": {"description": "AI-01 simulation. No matching SKUs returns an empty period.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AISkuSimulation"}}}},
+          "400": {"description": "Invalid SKU.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "503": {"description": "Forecast service or storage unavailable.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "504": {"description": "Forecast timeout.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
     "/api/v1/ai/sku-forecasts/history": {
       "get": {
         "summary": "Read the sales history behind one SKU's 24-hour forecast",
@@ -25645,6 +25662,21 @@
           }
         },
         "additionalProperties": false
+      },
+      "AISkuSimulation": {
+        "type": "object",
+        "required": ["generated_at", "period", "histories"],
+        "properties": {
+          "generated_at": {"type": "string", "format": "date-time"},
+          "period": {"$ref": "#/components/schemas/AISkuForecastPeriod"},
+          "histories": {
+            "type": "object",
+            "additionalProperties": {"allOf": [
+              {"$ref": "#/components/schemas/AISkuForecastHistory"},
+              {"type": "object", "required": ["source_last_sale"], "properties": {"source_last_sale": {"type": "string", "format": "date"}}}
+            ]}
+          }
+        }
       },
       "AISkuForecastHistory": {
         "type": "object",

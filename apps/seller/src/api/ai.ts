@@ -456,6 +456,19 @@ export type AiSkuForecastHistory = {
   points: AiSkuHistoryPoint[];
 };
 
+export type AiSimulatedHistory = AiSkuForecastHistory & { source_last_sale: string };
+export type AiSkuSimulation = {
+  generated_at: string;
+  period: AiSkuForecastPeriod;
+  histories: Record<string, AiSimulatedHistory>;
+};
+
+export function simulateAiSkuForecasts(sku: string | undefined, signal: AbortSignal) {
+  const query = sku ? '?' + new URLSearchParams({ sku }).toString() : '';
+  return aiJson<AiSkuSimulation>('/api/v1/ai/sku-forecasts/simulate' + query,
+    { method: 'POST', signal }, 'Không chạy được dự báo giả lập. Hãy thử lại.');
+}
+
 export async function getAiSkuForecastHistory(variantId: string, date?: string, signal?: AbortSignal): Promise<AiSkuForecastHistory> {
   const query = new URLSearchParams({ variant_id: variantId });
   if (date) query.set('date', date);

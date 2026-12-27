@@ -2307,6 +2307,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/sku-forecasts/simulate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Replay daily dataset sales for the next 24-hour AI-01 period
+         * @description Moves each matching active SKU's last sale to the request time in Vietnam. Returns forecasts and the simulated 28-day histories without writing live orders, forecasts, stock or allocation advice.
+         */
+        post: operations["simulateAiSkuForecasts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai/sku-forecasts/history": {
         parameters: {
             query?: never;
@@ -9154,6 +9174,17 @@ export interface components {
             source: "SIMULATED";
             method: string;
             pending: boolean;
+        };
+        AISkuSimulation: {
+            /** Format: date-time */
+            generated_at: string;
+            period: components["schemas"]["AISkuForecastPeriod"];
+            histories: {
+                [key: string]: components["schemas"]["AISkuForecastHistory"] & {
+                    /** Format: date */
+                    source_last_sale: string;
+                };
+            };
         };
         AISkuForecastHistory: {
             /** Format: uuid */
@@ -17769,6 +17800,58 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             /** @description Storage is unavailable. */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    simulateAiSkuForecasts: {
+        parameters: {
+            query?: {
+                /** @description Exact SKU, or omit for the entire matching catalogue. */
+                sku?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description AI-01 simulation. No matching SKUs returns an empty period. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AISkuSimulation"];
+                };
+            };
+            /** @description Invalid SKU. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Forecast service or storage unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forecast timeout. */
+            504: {
                 headers: {
                     [name: string]: unknown;
                 };
