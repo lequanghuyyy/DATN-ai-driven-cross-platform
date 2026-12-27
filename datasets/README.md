@@ -41,7 +41,7 @@ Mã SHA-256 cần khớp: `cc704ba15d6802f8262e6ec7d4c6041e4ad6366a94365e8c84f72
 | Thí nghiệm | Cần dataset | Cách chạy |
 |---|---|---|
 | So sánh bốn mô hình trên toàn bộ H&M | H&M | [hm_full](../docs/ai/forecast/hm_full/README.md) |
-| AI-01, chọn tồn chung hoặc chia riêng | H&M và M5 | Gộp dữ liệu bằng `python ml-forecasting/ai01/a0_gop_hm.py`, rồi theo [hướng dẫn AI-01](../ml-forecasting/ai01/README.md) |
-| AI-02, chia lại hạn mức | Kết quả của AI-01 | [Hướng dẫn AI-02](../ml-forecasting/ai02/README.md) |
+| Phép thử chọn tồn chung hoặc chia riêng | H&M và M5 | Gộp dữ liệu bằng `python ml-forecasting/ai01/a0_gop_hm.py`, rồi theo [hướng dẫn phép thử](../ml-forecasting/ai01/README.md) |
+| Phép thử chia lại hạn mức | Kết quả của phép thử trên | [Hướng dẫn chia lại hạn mức](../ml-forecasting/ai02/README.md) |
 
-AI-01 và AI-02 cần thêm các thư viện trong `ml-forecasting/requirements.txt` và `numba`.
+Hai phép thử cuối cần thêm các thư viện trong `ml-forecasting/requirements.txt` và `numba`.

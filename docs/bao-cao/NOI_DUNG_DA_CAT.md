@@ -668,3 +668,51 @@ Không cắt câu nào của nội dung chính. Chỉ bỏ hoặc đổi những
 
 **4. Nới cột chữ ở Bảng 5.10, 5.11, 5.12** cho bớt xuống dòng (số liệu giữ nguyên).
 
+
+
+# Rút từ 115 trang xuống 82 trang (27/12/2026)
+
+Yêu cầu: tối đa 80–85 trang, mọi trang cùng lề, gọi chức năng AI bằng tên. Bản 115 trang đầy đủ nằm ở commit `50e1eb92`, tệp `docs/bao-cao/Bao-cao-tot-nghiep-rut-gon.docx`. Số bảng, hình và mục dưới đây theo bản 115 trang.
+
+**Bảng và hình bỏ khỏi phần chính.** Số liệu cần cho kết luận đã chuyển thành câu văn trong cùng mục.
+
+- Bảng 4.2: Phân quyền của quản trị viên và nhân viên
+- Bảng 4.4: Đối chiếu bộ định tuyến với đặc tả OpenAPI
+- Bảng 4.5: Phân loại lỗi và cách phục hồi đồng bộ
+- Bảng 4.6: Minh họa điều chuyển hạn mức giữa hai kênh
+- Bảng 5.1: Môi trường thực nghiệm và thông tin phiên bản
+- Bảng 5.2: Một số kết quả từ bộ hồ sơ thực nghiệm
+- Bảng 5.3: Kết quả giao dịch đồng thời theo từng SKU
+- Bảng 5.4: Đơn hàng trong kịch bản kênh sử dụng số tồn cũ
+- Bảng 5.5: Diễn biến tồn kho tại Core và kênh B
+- Bảng 5.7: Phiếu thu thập minh chứng phần mềm
+- Bảng 5.8: Trạng thái các lần đồng bộ theo kịch bản
+- Bảng 5.9: Kết quả phát hiện và xử lý sai lệch tồn kho
+- Bảng 5.14: Đối soát tồn trên hai kênh giả lập ngày 21/12/2026
+
+**Bảng và hình của phụ lục A, B, C cũ**, nay nằm ở [phụ lục chi tiết](../ai/PHU_LUC_CHI_TIET.pdf). Phụ lục A cũ là phần I, B là phần II, C là phần III.
+
+- Hình A.1: Dự báo 24 giờ và lịch sử bán của HM-768931-BLACK
+- Hình A.2: Đề xuất chuyển từ tồn chung sang chia riêng
+- Hình A.4: Xác nhận cấp một chiếc cho mỗi kênh giả lập
+- Hình A.5: HM-768931-BLACK sau khi áp dụng chế độ chia riêng
+- Hình A.6: Xác nhận dùng chung 29 chiếc của HM-768931-WHITE
+- Hình A.7: HM-768931-WHITE sau khi chuyển sang tồn chung
+- Bảng A.1: Đối soát tồn của hai SKU trên hai kênh ngày 23/12/2026
+- Hình A.8: HM-356289-BLACK chưa đủ bảy ngày lịch sử để dự báo
+- Hình A.9: Giữ nguyên trạng thái khi SKU chưa có kênh tham gia
+- Bảng B.1: Bốn đợt đánh giá cuốn chiếu trên H&M năm 2020
+- Bảng B.2: Ảnh hưởng của số đặc trưng đến dự báo của LightGBM
+- Bảng B.3: Sai số lượng bán và chất lượng dự báo xác suất trong 224 ngày
+- Bảng B.4: Kết quả phát lại 31.788.324 yêu cầu trên hai kênh H&M
+- Bảng B.6: Điểm thiệt hại theo hệ số quyết định khi r = 3
+- Hình B.1: Điểm của LightGBM trên tám đợt chọn hệ số khi r = 3
+- Hình B.2: Chênh lệch điểm giữa LightGBM và Mean7 theo tỷ lệ chi phí
+- Bảng C.1: Đối chiếu yêu cầu với ca kiểm thử tự động
+- Bảng C.2: Kết quả chạy bộ kiểm thử ngày 27/12/2026
+- Bảng C.3: Các nhóm bảng chính trong cơ sở dữ liệu
+- Bảng C.4: Trạng thái của các đối tượng nghiệp vụ
+
+**Phần chữ rút gọn.** Mục 2.3.1 được gộp vào 2.3, mục 2.3.2 thành 2.4. Biểu thức (4.2) và mười tài liệu tham khảo về công cụ (Docker, Ionic, NGINX, OpenAPI, React, Vite, WHATWG, hai trang PostgreSQL) được bỏ. Các đoạn mô tả cấu hình, đường dẫn API và câu lặp giữa các mục được viết ngắn lại.
+
+**Phần giữ nguyên.** Mọi giới hạn của nghiên cứu, kết quả bất lợi (tính quầy kém hơn 2,8% ở độ trễ 300 giây, chênh lệch 271 điểm chưa có ý nghĩa thống kê, trung bình bảy ngày không làm trơn đạt 65,07%) và kết quả kiểm thử ngày 27/12.

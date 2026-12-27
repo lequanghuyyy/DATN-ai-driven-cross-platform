@@ -19,7 +19,7 @@ Kho chỉ còn 5 chiếc áo. Cửa hàng nên cho cả hai kênh cùng bán 5 c
 | Phương pháp và kết quả nghiên cứu | 10–15 | 6 phút 15 giây | Hoàng 10, Huy 11–14, Hoàng 15 | Dự báo giúp ích đến đâu khi chọn chế độ tồn và chia lại hạn mức? |
 | Đóng góp, giới hạn và kết luận | 16–18 | 2 phút 15 giây | Hoàng | Nhóm đã chứng minh được gì và cần kiểm chứng thêm điều gì? |
 
-Huy trình bày 7 phút 40 giây, Hoàng 7 phút 20 giây. Các mốc đổi người là sau slide 6, 10 và 14. Đây là phân công đề xuất theo [bộ câu hỏi bảo vệ](CAU_HOI_BAO_VE.md). Số bảng, hình và mục dưới đây theo [bản báo cáo nộp 115 trang](Bao-cao-tot-nghiep-rut-gon.docx).
+Huy trình bày 7 phút 40 giây, Hoàng 7 phút 20 giây. Các mốc đổi người là sau slide 6, 10 và 14. Đây là phân công đề xuất theo [bộ câu hỏi bảo vệ](CAU_HOI_BAO_VE.md). Số bảng, hình và mục dưới đây theo [bản báo cáo nộp 82 trang](Bao-cao-tot-nghiep-rut-gon.docx).
 
 ## Phần 1. Bối cảnh, vấn đề và mục tiêu
 
@@ -93,7 +93,7 @@ Minh chứng riêng từ kết nối kênh gồm 7 cặp định danh Tiki khớ
 
 ### 07. Mỗi đơn chỉ được trừ kho một lần
 
-**Hoàng · 50 giây · A1, Hình 4.5, Bảng 5.3–5.6**
+**Hoàng · 50 giây · A1, Hình 4.5, mục 5.1, Bảng 5.1**
 
 Giải thích ngắn cách dùng khóa yêu cầu để nhận ra lệnh gửi lại. Hệ thống ghi đơn, biến động và số dư trong cùng giao dịch cơ sở dữ liệu.
 
@@ -108,7 +108,7 @@ Khi nói, bổ sung rằng phát lại lệnh xác nhận không trừ thêm hà
 
 ### 08. Khi nào có thể tăng hạn mức cho kênh nhận?
 
-**Hoàng · 45 giây · A3, Bảng 4.6 và Hình 4.7**
+**Hoàng · 45 giây · A3, mục 4.3.3 và Hình 4.7**
 
 Dùng ví dụ chuyển một chiếc từ B sang A. Vẽ ba bước có đánh số.
 
@@ -120,7 +120,7 @@ Nhấn mạnh điều kiện tổng hạn mức khi chia riêng không vượt l
 
 ### 09. Bốn kênh cùng xác nhận phương án chia 12 chiếc
 
-**Hoàng · 90 giây · Bảng 5.15**
+**Hoàng · 90 giây · Bảng 5.6**
 
 Mở bản ghi đã hoàn tất của SKU `HM-634426-WHITE` hoặc dùng ảnh quay sẵn. Dành 20 giây chỉ ra kho có 12 chiếc, 30 giây xem phương án quản trị viên duyệt, 25 giây đọc kết quả và 15 giây đặt câu hỏi chuyển sang nghiên cứu.
 
@@ -141,7 +141,7 @@ Ban đầu cả bốn kênh cùng hiển thị 12 chiếc của một kho. Sau k
 
 ### 10. Từ dự báo 24 giờ đến đề xuất cho từng SKU
 
-**Hoàng · 65 giây · Hình 4.9, Bảng 4.7 và 5.14**
+**Hoàng · 65 giây · Hình 4.9, Bảng 4.3 và mục 5.3(f)**
 
 Vẽ ba bước theo thứ tự xử lý.
 
@@ -157,7 +157,7 @@ Minh họa bằng phép thử trên **hai kênh giả lập**. Một mã còn 2 
 
 ### 11. Cách đánh giá dự báo và chính sách tồn kho
 
-**Huy · 70 giây · Mục 4.6, Bảng 4.9 và Hình 4.10**
+**Huy · 70 giây · Mục 4.6, Bảng 4.5 và Hình 4.10**
 
 Trình bày ba câu hỏi theo thứ tự xuất hiện trong phần kết quả. Ghi kỳ đánh giá và đối chứng ngay trên mỗi slide.
 
@@ -171,7 +171,7 @@ Trình bày ba câu hỏi theo thứ tự xuất hiện trong phần kết quả
 
 ### 12. WAPE của LightGBM thấp hơn Mean7 18,80 điểm phần trăm
 
-**Huy · 50 giây · B1, Bảng 5.13**
+**Huy · 50 giây · B1, Bảng 5.5**
 
 Vẽ biểu đồ thanh ngang, trục bắt đầu từ 0. WAPE là tổng sai số tuyệt đối chia cho tổng lượng bán quan sát, càng thấp càng tốt.
 
@@ -188,7 +188,7 @@ Kết quả trên 20.859.823 lượt SKU–ngày đủ lịch sử. Khoảng tin
 
 ### 13. LightGBM giảm 6,25% điểm thiệt hại khi giữ cùng quy tắc
 
-**Huy · 70 giây · B1, Bảng 5.13 và mục 5.3(e)**
+**Huy · 70 giây · B1, Bảng 5.5 và mục 5.3(e)**
 
 Nhóm phát lại 3.123.316 yêu cầu mua của H&M trong bốn đợt cuối, tổng cộng 224 ngày. Mỗi phương án trải qua 24 điều kiện, mỗi điều kiện lặp 4 lần. Các phương án cùng dùng NB2, `k = 5`, `r = 3`, cùng thông tin độ trễ và cách chia mỗi sáng, không tự điều chuyển trong ngày. Nhóm chỉ thay cách ước lượng số bán kỳ vọng.
 
@@ -206,7 +206,7 @@ Nhóm phát lại 3.123.316 yêu cầu mua của H&M trong bốn đợt cuối, 
 
 ### 14. Quy tắc chọn chế độ giảm phần lớn số chiếc nhận vượt
 
-**Huy · 65 giây · B1, Bảng 5.11 và mục 5.3(e)**
+**Huy · 65 giây · B1, Bảng 5.3 và mục 5.3(e)**
 
 Đặt con số gần với phần mềm lên trước. Trong mô phỏng 224 ngày với k = 5 và không chuyển trong ngày, số chiếc nhận vượt **giảm 64,0%** so với luôn dùng chung.
 
@@ -214,7 +214,7 @@ Sau đó chuyển sang phép thử chọn chế độ trên H&M và M5. Khi có 
 
 Minh họa riêng mẫu H&M bằng ba thanh điểm thiệt hại trên 1.000 chiếc yêu cầu. Luôn chung đạt 0,765, quy tắc dùng trung bình 7 ngày kết hợp NB2 đạt 0,154 và quy tắc dùng LightGBM kết hợp NB2 đạt 0,144.
 
-**Ghi chú cho Huy.** Trên mẫu H&M của Bảng 5.11, hai cấu hình có tự điều chuyển và dùng k riêng (20 với TB7, 40 với LightGBM). Phần lớn mức giảm điểm đã xuất hiện với quy tắc dùng TB7. Mức **64,0%** và **87–93%** đo số chiếc nhận vượt của cả chính sách so với luôn chung. Mức **6,25%** ở slide 13 đo điểm thiệt hại khi chỉ thay dự báo ở cùng k = 5. Giữ các tỷ lệ này trên hai slide riêng.
+**Ghi chú cho Huy.** Trên mẫu H&M của Bảng 5.3, hai cấu hình có tự điều chuyển và dùng k riêng (20 với TB7, 40 với LightGBM). Phần lớn mức giảm điểm đã xuất hiện với quy tắc dùng TB7. Mức **64,0%** và **87–93%** đo số chiếc nhận vượt của cả chính sách so với luôn chung. Mức **6,25%** ở slide 13 đo điểm thiệt hại khi chỉ thay dự báo ở cùng k = 5. Giữ các tỷ lệ này trên hai slide riêng.
 
 **Huy chuyển cho Hoàng**
 
@@ -222,7 +222,7 @@ Minh họa riêng mẫu H&M bằng ba thanh điểm thiệt hại trên 1.000 ch
 
 ### 15. Chia lại mỗi sáng hay giữ hạn mức qua đêm?
 
-**Hoàng · 55 giây · B2, Bảng 5.12**
+**Hoàng · 55 giây · B2, Bảng 5.4**
 
 Trình bày kết quả mẫu H&M với `k = 20`. Đơn vị là điểm thiệt hại trên 1.000 chiếc yêu cầu.
 
@@ -271,17 +271,17 @@ Nêu mỗi giới hạn cùng một việc nhóm sẽ làm để xử lý, theo 
 
 | Slide dự phòng | Câu hỏi | Tài liệu mở sẵn |
 |---|---|---|
-| P1 | Ngăn trừ kho lặp và phục hồi khi mất phản hồi bằng cách nào? | Hình 4.5–4.7, Bảng 4.6 và 5.3–5.9 |
-| P2 | Đã thử được những gì trên từng kênh và môi trường nào? | Bảng 2.3, 5.14, 5.15 và A.1 |
-| P3 | Vì sao dùng 22 đặc trưng và NB2? | Bảng B.1–B.3, [tổng hợp mô hình](../ai/forecast/hm_full/final/README.md) |
-| P4 | Vì sao kết quả với k riêng và k chung khác nhau? Vai trò của k và r là gì? | Bảng 5.13, mục 5.3(b) và (e), Bảng B.4–B.8 và phần đối chiếu dưới đây |
-| P5 | Vì sao chưa thể kết luận đầy đủ về chia lại mỗi sáng? | Bảng 5.12, mục 6.2 và [kết quả phép thử chia lại](../../ml-forecasting/ai02/out/KET_QUA_TEST.md) |
-| P6 | Mỗi thành viên phụ trách phần nào? Yêu cầu nào đã có ca kiểm thử? | Bảng C.1, C.2 và [bộ câu hỏi bảo vệ, câu 19 và 32](CAU_HOI_BAO_VE.md) |
-| P7 | Chức năng nào chạy thật, chức năng nào chỉ minh họa? | Bảng 4.10 và 4.11 |
+| P1 | Ngăn trừ kho lặp và phục hồi khi mất phản hồi bằng cách nào? | Hình 4.5–4.7, mục 4.3.3, 5.1 và 5.2 |
+| P2 | Đã thử được những gì trên từng kênh và môi trường nào? | Bảng 2.3, Bảng 5.6, mục 5.2(d), Bảng I.1 của [phụ lục chi tiết](../ai/PHU_LUC_CHI_TIET.pdf) |
+| P3 | Vì sao dùng 22 đặc trưng và NB2? | Phụ lục A phần a, Bảng II.1–II.3 của [phụ lục chi tiết](../ai/PHU_LUC_CHI_TIET.pdf), [tổng hợp mô hình](../ai/forecast/hm_full/final/README.md) |
+| P4 | Vì sao kết quả với k riêng và k chung khác nhau? Vai trò của k và r là gì? | Bảng 5.5, mục 5.3(b) và (e), Bảng A.1–A.3 và phần đối chiếu dưới đây |
+| P5 | Vì sao chưa thể kết luận đầy đủ về chia lại mỗi sáng? | Bảng 5.4, mục 6.2 và [kết quả phép thử chia lại](../../ml-forecasting/ai02/out/KET_QUA_TEST.md) |
+| P6 | Mỗi thành viên phụ trách phần nào? Yêu cầu nào đã có ca kiểm thử? | Bảng III.1, III.2 của [phụ lục chi tiết](../ai/PHU_LUC_CHI_TIET.pdf) và [bộ câu hỏi bảo vệ, câu 19 và 32](CAU_HOI_BAO_VE.md) |
+| P7 | Chức năng nào chạy thật, chức năng nào chỉ minh họa? | Bảng 4.6 và 4.7 |
 
 ### P4. Hai phép so sánh LightGBM với Mean7 trên 224 ngày
 
-| Nội dung | Cùng k (Bảng 5.13) | k riêng (Bảng B.5) |
+| Nội dung | Cùng k (Bảng 5.5) | k riêng (Bảng A.1) |
 |---|---|---|
 | Câu hỏi | Khi giữ cùng quy tắc, thay dự báo đem lại lợi ích gì? | Hai cấu hình sau khi chọn k riêng khác nhau thế nào? |
 | Đối chứng | Cả hai dùng NB2 và k = 5. | Mean7 + Poisson, k = 30. LightGBM + NB2, k = 5. |
@@ -292,7 +292,7 @@ Nêu mỗi giới hạn cùng một việc nhóm sẽ làm để xử lý, theo 
 
 **Ghi chú trả lời.** Với k riêng, LightGBM giao thêm 287 chiếc và nhận vượt thêm 186 chiếc. Với r = 3, chênh lệch bằng 3 × 186 − 287 = 271 điểm. Hai phép thử có mẫu, đơn vị điểm và đối chứng khác nhau, không gộp kết quả.
 
-**Phép thử 56 ngày.** Riêng 56 ngày cuối với 831.737 yêu cầu của 8.505 SKU, mức giảm là 5,64% (0,31230 xuống 0,29468 điểm trên 1.000 chiếc). Khi cả hai cùng được tự chuyển trong ngày, chênh lệch còn 0,00805 điểm. Báo cáo nhắc kết quả này ở mục 5.3(b), đợt này nằm trong kết quả 224 ngày.
+**Phép thử 56 ngày.** Riêng 56 ngày cuối với 831.737 yêu cầu của 8.505 SKU, mức giảm là 5,64% (0,31230 xuống 0,29468 điểm trên 1.000 chiếc). Khi cả hai cùng được tự chuyển trong ngày, chênh lệch còn 0,00805 điểm. Báo cáo 82 trang không nhắc riêng kết quả này, vì đợt này nằm trong kết quả 224 ngày.
 
 **Nguồn đối chiếu.** [Kết quả cùng k](../ai/stock-mode/rolling224/README.md), [kết quả k riêng](../ai/forecast/hm_full/model22_k_search/PHAN_BIEN_MEAN7_LIGHTGBM.md), [thiết kế và kết quả 56 ngày](../ai/stock-mode/evaluation/results.md), [điểm từng lần chạy](../ai/stock-mode/evaluation/summary.csv) và [kiểm định ghép cặp](../ai/stock-mode/evaluation/paired.csv).
 

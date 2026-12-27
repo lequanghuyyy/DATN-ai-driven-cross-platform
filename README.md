@@ -69,7 +69,7 @@ Kết quả đúng là phương pháp `lgbm_nb`, bản `hm_x22_last_walk_f0`, d�
 
 ## 4. Kết quả chính
 
-So sánh trên 224 ngày cuối của H&M, gồm 20.859.823 lượt SKU–ngày. Hai chỉ số càng thấp càng tốt. Cột điểm lấy từ Bảng B.5 của báo cáo, mỗi phương pháp dùng hệ số quyết định k đã chọn riêng.
+So sánh trên 224 ngày cuối của H&M, gồm 20.859.823 lượt SKU–ngày. Hai chỉ số càng thấp càng tốt. Cột điểm lấy từ Bảng A.1 của báo cáo, mỗi phương pháp dùng hệ số quyết định k đã chọn riêng.
 
 | Phương pháp | Sai số dự báo (WAPE) | Điểm thiệt hại, k riêng |
 |---|---:|---:|
@@ -78,24 +78,24 @@ So sánh trên 224 ngày cuối của H&M, gồm 20.859.823 lượt SKU–ngày.
 | Hồi quy nhị thức âm (NB2) | 65,28% | 3.880 |
 | **LightGBM + NB2**, dùng trong OctoFlow | **60,77%** | 3.410 |
 
-LightGBM dự báo chính xác nhất, giảm 18,80 điểm phần trăm WAPE so với Mean7. Mean7 là bản có làm trơn dùng khi phân bổ tồn. Trung bình bảy ngày không làm trơn có WAPE 65,07%, nên so với bản này LightGBM giảm 4,30 điểm. Khi mỗi phương pháp dùng k riêng, điểm thiệt hại của LightGBM cao hơn Mean7 271 điểm nhưng chênh lệch chưa có ý nghĩa thống kê (khoảng tin cậy 95% từ −321 đến +828). Khi cả bốn cùng dùng phân phối NB2 và k = 5, LightGBM có điểm thấp nhất, giảm 6,25% so với Mean7 (khoảng tin cậy 95% từ 5,02% đến 7,57%, Bảng 5.13 của báo cáo).
+LightGBM dự báo chính xác nhất, giảm 18,80 điểm phần trăm WAPE so với Mean7. Mean7 là bản có làm trơn dùng khi phân bổ tồn. Trung bình bảy ngày không làm trơn có WAPE 65,07%, nên so với bản này LightGBM giảm 4,30 điểm. Khi mỗi phương pháp dùng k riêng, điểm thiệt hại của LightGBM cao hơn Mean7 271 điểm nhưng chênh lệch chưa có ý nghĩa thống kê (khoảng tin cậy 95% từ −321 đến +828). Khi cả bốn cùng dùng phân phối NB2 và k = 5, LightGBM có điểm thấp nhất, giảm 6,25% so với Mean7 (khoảng tin cậy 95% từ 5,02% đến 7,57%, Bảng 5.5 của báo cáo).
 
-Phần lớn lợi ích đến từ quy tắc phân bổ. So với luôn dùng chung tồn, quy tắc dùng Mean7 đã giảm 58,1% điểm thiệt hại, còn dùng LightGBM giảm 60,7%. Lợi ích rõ khi kênh đồng bộ chậm và gần như không có khi độ trễ chỉ vài chục giây.Tính quầy là một nơi bán giảm 20,5% điểm thiệt hại so với chỉ tính kênh trực tuyến, chủ yếu khi đồng bộ chậm. Với hai kênh trực tuyến và độ trễ 300 giây, cách này kém hơn 2,8% (Bảng 5.16–5.17). Phần tồn kho là mô phỏng trên lịch sử bán, chưa phải kết quả kinh doanh của một cửa hàng.
+Phần lớn lợi ích đến từ quy tắc phân bổ. So với luôn dùng chung tồn, quy tắc dùng Mean7 đã giảm 58,1% điểm thiệt hại, còn dùng LightGBM giảm 60,7%. Lợi ích rõ khi kênh đồng bộ chậm và gần như không có khi độ trễ chỉ vài chục giây. Tính quầy là một nơi bán giảm 20,5% điểm thiệt hại so với chỉ tính kênh trực tuyến, chủ yếu khi đồng bộ chậm. Với hai kênh trực tuyến và độ trễ 300 giây, cách này kém hơn 2,8% (Bảng 5.7–5.8). Phần tồn kho là mô phỏng trên lịch sử bán, chưa phải kết quả kinh doanh của một cửa hàng.
 
 ## 5. Đối chiếu báo cáo với mã nguồn
 
 | Nội dung trong báo cáo | Nguồn trong repo |
 |---|---|
-| Thử nghiệm đồng bộ, Bảng 5.1–5.8 | [evidence/experiments](evidence/experiments/README.md) |
-| Phép thử dự báo và chọn chế độ tồn trên mẫu H&M, M5, Bảng 5.10–5.11 | [Kết quả, thư mục ai01](ml-forecasting/ai01/out/KET_QUA_TEST.md) |
-| Phép thử chia lại hạn mức, Bảng 5.12 | [Kết quả, thư mục ai02](ml-forecasting/ai02/out/KET_QUA_TEST.md) |
-| Mô phỏng 224 ngày với cùng k = 5, Bảng 5.13 | [Quy trình, số đếm và kết quả](docs/ai/stock-mode/rolling224/README.md) |
-| Tính quầy là một nơi bán, Bảng 5.16–5.17 | [Kết quả tính quầy](docs/ai/stock-mode/counter/README.md) |
-| WAPE của bốn phương pháp ở Bảng 5.13 và điểm thiệt hại với k riêng ở Bảng B.5 | [Tổng hợp nghiên cứu H&M](docs/ai/forecast/hm_full/final/README.md) |
+| Thử nghiệm đồng bộ, mục 5.1 và 5.2, Bảng 5.1 | [evidence/experiments](evidence/experiments/README.md) |
+| Phép thử dự báo và chọn chế độ tồn trên mẫu H&M, M5, Bảng 5.2–5.3 | [Kết quả, thư mục ai01](ml-forecasting/ai01/out/KET_QUA_TEST.md) |
+| Phép thử chia lại hạn mức, Bảng 5.4 | [Kết quả, thư mục ai02](ml-forecasting/ai02/out/KET_QUA_TEST.md) |
+| Mô phỏng 224 ngày với cùng k = 5, Bảng 5.5 | [Quy trình, số đếm và kết quả](docs/ai/stock-mode/rolling224/README.md) |
+| Tính quầy là một nơi bán, Bảng 5.7–5.8 | [Kết quả tính quầy](docs/ai/stock-mode/counter/README.md) |
+| WAPE của bốn phương pháp ở Bảng 5.5 và điểm thiệt hại với k riêng ở Bảng A.1 | [Tổng hợp nghiên cứu H&M](docs/ai/forecast/hm_full/final/README.md) |
 | Mô hình LightGBM 22 đặc trưng | [Tệp mô hình](apps/ai/models/sku24h_lgbm_hm.json) · [Mã phục vụ dự báo](apps/ai/forecast/sku24h/serve24.py) |
 | Quy tắc chọn tồn chung hoặc chia riêng | [stock_mode.go](apps/api/internal/modules/ai/stock_mode.go) |
 
-Trong phần mềm, **AI-01** là dự báo nhu cầu 24 giờ, **AI-02** là chọn chế độ tồn và chia hạn mức, **AI-03** là ghép SKU giữa các kênh. Hai thư mục `ml-forecasting/ai01` và `ai02` giữ tên cũ của hai phép thử, cả hai đều đánh giá chức năng AI-02.
+Phần mềm có ba chức năng AI: **dự báo nhu cầu 24 giờ**, **chọn chế độ tồn và chia hạn mức**, **ghép SKU giữa các kênh**. Hai thư mục `ml-forecasting/ai01` và `ai02` là hai phép thử của chức năng chọn chế độ tồn: chọn dùng chung hay chia riêng, và chia lại hạn mức mỗi sáng. Các bảng và ảnh màn hình không in trong báo cáo nằm ở [phụ lục chi tiết](docs/ai/PHU_LUC_CHI_TIET.pdf).
 
 ## 6. Cấu trúc mã nguồn
 
@@ -141,6 +141,6 @@ Mỗi ca tích hợp tự tạo cơ sở dữ liệu riêng nên cả bộ chạ
 
 - [Đặc tả yêu cầu phần mềm](docs/SRS.md) và [hồ sơ nghiệp vụ](docs/business-handover/README.md)
 - [Cơ sở dữ liệu và migration](apps/api/db/README.md)
-- [Đối chiếu và ghép sản phẩm giữa các kênh (AI-03)](docs/ai/AI-03-HUONG_DAN.md)
+- [Đối chiếu và ghép sản phẩm giữa các kênh](docs/ai/AI-03-HUONG_DAN.md)
 - Kết nối kênh: [Shopify](docs/integrations/shopify-integration.md), [WooCommerce](docs/integrations/woocommerce-integration.md), [Lazada](docs/integrations/lazada-integration.md), [Tiki](docs/integrations/tiki-integration.md)
 - [Đóng gói ứng dụng Windows, macOS, Android và iOS](docs/da-nen-tang.md)

@@ -37,10 +37,10 @@ Nộp theo nhóm tại Văn phòng Khoa CNTT. Tất cả bỏ vào **1 túi hồ
 - [Mẫu poster (.pptx)](https://docs.google.com/presentation/d/1Ng2_HE4jNTTIwQFGHyGHRUb9WJS3Xd0K/edit)
 - [Quy định trình bày, template báo cáo và poster](https://drive.google.com/drive/folders/1sikiO1sd4kc_7p3zghtoT_JrYTYK-sUY)
 
-### Trước khi in báo cáo hai mặt
+### Trước khi in báo cáo
 
-Bản rút gọn **đã bật lề đối xứng** từ ngày 24/12/2026: lề trong 3,5 cm, lề ngoài 2 cm. Chỉ cần chọn in hai mặt, lật theo cạnh dài.
-- QĐ 2284 viết cho in một mặt (lề trái 3,5 cm, lề phải 2 cm). Khi in hai mặt, lề đối xứng giữ phần lề rộng luôn nằm ở gáy.
+Từ ngày 27/12/2026 mọi trang dùng cùng một lề theo QĐ 2284: trái 3,5 cm, phải 2 cm.
+- Khi in hai mặt, phía gáy của mặt sau chỉ còn 2 cm. Nhờ tiệm đóng gáy vừa đủ để không che chữ.
 - In thử vài tờ trước khi in cả 3 quyển để kiểm tra gáy và số trang.
 
 ## 2. Hồ sơ bản mềm
@@ -81,7 +81,7 @@ Nộp qua 2 hệ thống:
 ## 4. Checklist (5/21, cập nhật 24/12/2026)
 
 **Hồ sơ bản cứng**
-- [ ] Bật lề đối xứng, rồi in 3 quyển báo cáo hai mặt, bìa giấy cứng trắng
+- [ ] In 3 quyển báo cáo hai mặt, bìa giấy cứng trắng
 - [ ] In 2 phiếu theo dõi tiến độ (hai mặt)
 - [ ] In 2 phiếu chấm điểm GVHD
 - [ ] In 1 quyển check đạo văn
@@ -96,7 +96,7 @@ Nộp qua 2 hệ thống:
 
 **Hồ sơ trực tuyến**
 - [x] Check đạo văn trên Turnitin (dưới 20%): kết quả 2% ngày 24/12
-- [x] Chuẩn bị file báo cáo: bản 115 trang ngày 27/12, Word và PDF
+- [x] Chuẩn bị file báo cáo: bản 82 trang ngày 27/12, Word và PDF
 - [x] Chuẩn bị source code (đã bỏ `.env`) và data
 - [x] Chuẩn bị file kết quả đạo văn
 - [ ] Chuẩn bị file phiếu theo dõi tiến độ (bản đã ký)
