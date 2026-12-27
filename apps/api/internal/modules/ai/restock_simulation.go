@@ -70,18 +70,30 @@ func replayManager(ctx context.Context, db dbgen.DBTX, actor string) (bool, erro
 
 // Bind all listings, including test channels, to the exact connection and
 // mapping shown at activation. Never omit a real channel from a mixed SKU.
-func replayLinks(ctx context.Context, db dbgen.DBTX, ids []string) (map[string][]replayLink, error) {
+// Preview and activation require current targets. At receipt time the Core
+// balance has advanced and PlanRestock checks RestockReady instead.
+func replayLinks(ctx context.Context, db dbgen.DBTX, ids []string, requireCurrentStock bool) (map[string][]replayLink, error) {
 	rows, err := db.Query(ctx, `SELECT l.variant_id::text,l.id::text,c.id::text,c.code,c.environment,
         jsonb_build_array(c.shop_id,onboarding_current_generation(c.id),l.external_product_id,
             l.external_variant_id,l.external_sku,l.external_inventory_item_id,l.external_location_id)::text,
         COALESCE(l.listed AND l.allocation_state='participating' AND c.status='connected'
             AND l.external_verified_at IS NOT NULL AND listing_identity_verified(l.id)
-            AND p.status='active' AND p.is_active AND v.is_active,false)
+            AND l.external_product_id<>'' AND l.external_variant_id<>''
+            AND p.status='active' AND p.is_active AND v.is_active
+            AND (NOT $2::boolean OR (
+                l.target_quantity>=0 AND l.target_quantity=l.reported_quantity AND l.reported_at IS NOT NULL
+                AND l.target_quantity=l.pushed_quantity AND l.pushed_version=l.target_version
+                AND l.target_version=b.version AND l.target_version>0
+                AND COALESCE(l.target_allocation_revision,0)=COALESCE(a.current_revision,0)
+                AND (COALESCE(a.core_version,0)=0 OR l.target_version=a.core_version)
+            )),false)
         FROM channel_listings l JOIN channels c ON c.id=l.channel_id
         JOIN product_variants v ON v.id=l.variant_id JOIN products p ON p.id=v.product_id
+        LEFT JOIN inventory_balances b ON b.variant_id=v.id
+        LEFT JOIN variant_allocation_state a ON a.variant_id=v.id
         WHERE l.variant_id=ANY($1::text[]::uuid[]) AND l.allocation_state IN ('participating','joining','leaving')
         ORDER BY l.variant_id,CASE c.code WHEN 'shopify' THEN 1 WHEN 'woocommerce' THEN 2
-            WHEN 'lazada' THEN 3 WHEN 'tiki' THEN 4 ELSE 5 END,c.code,l.id`, ids)
+            WHEN 'lazada' THEN 3 WHEN 'tiki' THEN 4 ELSE 5 END,c.code,l.id`, ids, requireCurrentStock)
 	if err != nil {
 		return nil, err
 	}
@@ -98,15 +110,13 @@ func replayLinks(ctx context.Context, db dbgen.DBTX, ids []string) (map[string][
 	return out, rows.Err()
 }
 
-func (s *Service) replayBlock(r replaySnapshot) string {
-	if len(r.Links) < 2 || len(r.Links) > SKUMaxListings {
+// The picker and AI-02 must agree on the complete set of sellers.
+func (s *Service) replayChannelBlock(sku string, links []replayLink) string {
+	if len(links) < 2 || len(links) > SKUMaxListings {
 		return "Cần từ 2 đến 4 kênh cùng tham gia phân bổ."
 	}
-	if !usableStockForecast(&r.Forecast) {
-		return "Dự báo chưa đủ điều kiện phân bổ."
-	}
 	seen := map[string]bool{}
-	for _, l := range r.Links {
+	for _, l := range links {
 		if !l.Verified || seen[l.Code] || l.Code == counterChannel {
 			return "Cần xác minh liên kết và hoàn tất đồng bộ tất cả kênh."
 		}
@@ -114,14 +124,26 @@ func (s *Service) replayBlock(r replaySnapshot) string {
 		switch l.Environment {
 		case "simulated", "sandbox", "development":
 		case "production":
-			if !slices.Contains(s.replayProductionSKUs, r.SKU) || (l.Code != "tiki" && l.Code != "lazada") {
+			if !slices.Contains(s.replayProductionSKUs, sku) || (l.Code != "tiki" && l.Code != "lazada") {
 				return "SKU có kênh thật và chưa được cấp quyền chạy thử trên kênh đó."
-			}
-			if !isStockModeRelease(&r.Forecast) {
-				return "Kênh thật cần dự báo LightGBM đã xác minh."
 			}
 		default:
 			return "Môi trường kênh chưa được hỗ trợ."
+		}
+	}
+	return ""
+}
+
+func (s *Service) replayBlock(r replaySnapshot) string {
+	if reason := s.replayChannelBlock(r.SKU, r.Links); reason != "" {
+		return reason
+	}
+	if !usableStockForecast(&r.Forecast) {
+		return "Dự báo chưa đủ điều kiện phân bổ."
+	}
+	for _, l := range r.Links {
+		if l.Environment == "production" && !isStockModeRelease(&r.Forecast) {
+			return "Kênh thật cần dự báo LightGBM đã xác minh."
 		}
 	}
 	return ""
@@ -155,21 +177,13 @@ func replayDaily(links []replayLink, points []SKUHistoryPoint) map[string][]floa
 
 // Keep an expiring, server-owned preview. Replaying the entire catalogue
 // neither switches on AI-02 nor changes any previously enabled simulation.
-func (s *Service) previewReplays(ctx context.Context, sim *skuSimulation) error {
+func (s *Service) previewReplays(ctx context.Context, sim *skuSimulation, links map[string][]replayLink) error {
 	actor, ok := auth.PrincipalFromContext(ctx)
 	if !ok || actor.Role != auth.RoleAdmin || !s.replayEnabled || !s.restockEnabled || len(sim.Period.Items) == 0 {
 		return nil
 	}
 	allowed, err := replayManager(ctx, s.repo.db, actor.ID)
 	if err != nil || !allowed {
-		return err
-	}
-	ids := make([]string, 0, len(sim.Period.Items))
-	for _, row := range sim.Period.Items {
-		ids = append(ids, row.VariantID)
-	}
-	links, err := replayLinks(ctx, s.repo.db, ids)
-	if err != nil {
 		return err
 	}
 	generated, err := time.Parse(time.RFC3339, sim.GeneratedAt)
@@ -236,7 +250,7 @@ func (s *Service) activeReplay(ctx context.Context, tx pgx.Tx, variant string, l
 	if err != nil || !allowed || s.replayBlock(r) != "" {
 		return "", nil, err
 	}
-	links, err := replayLinks(ctx, tx, []string{variant})
+	links, err := replayLinks(ctx, tx, []string{variant}, false)
 	if err != nil || !slices.Equal(r.Links, links[variant]) {
 		return "", nil, err
 	}

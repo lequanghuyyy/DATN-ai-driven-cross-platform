@@ -89,7 +89,9 @@ Phiếu nhận hàng đã cộng tồn hoặc điều chỉnh tăng (kể cả h
 
 Bản dữ liệu H&M theo ngày trong ứng dụng chỉ có tổng bán của từng SKU. Hệ thống giữ nguyên tổng từng ngày và giả định tỷ lệ 60/40 cho hai kênh, 50/30/20 cho ba kênh, 40/30/20/10 cho bốn kênh theo thứ tự hiển thị. AI-02 ưu tiên số bán gần đây nên tỷ lệ chia tồn có thể khác. Lịch sử giả lập không tạo đơn, không ghi đè dự báo và gợi ý buổi sáng.
 
-Cần 2–4 kênh đã xác minh, cùng tham gia phân bổ. Kênh mô phỏng, sandbox và development đều được hỗ trợ. Nếu SKU có cả kênh thật, hệ thống chỉ cho phép Tiki và Lazada với SKU trong `AI_SCENARIO_EXECUTION_SKUS`, mô hình LightGBM đã xác minh và xác nhận riêng của quản trị viên. Khi đó nhập kho **sẽ cập nhật tồn bán thật**. Hệ thống kiểm tra lại quyền, danh sách kênh và liên kết sản phẩm trước khi thực hiện kế hoạch.
+Danh sách giả lập chỉ hiện SKU thuộc bộ dữ liệu H&M đang bán trên 2–4 kênh đã xác minh, cùng tham gia phân bổ và đã đồng bộ tồn. Kênh mô phỏng, sandbox và development đều được tính. Số kênh nằm cạnh mã SKU. Sau khi thêm kênh, bấm **Tải lại SKU**. Cả hai nút giả lập đều kiểm tra lại các kênh trước khi gọi AI-01. Nếu một kênh đang tham gia hoặc rời nhóm phân bổ, hãy đợi đồng bộ xong.
+
+Nếu SKU có kênh thật, hệ thống chỉ cho phép Tiki và Lazada với SKU trong `AI_SCENARIO_EXECUTION_SKUS`, mô hình LightGBM đã xác minh và xác nhận riêng của quản trị viên. Khi đó nhập kho **sẽ cập nhật tồn bán thật**. Hệ thống kiểm tra lại quyền, danh sách kênh và liên kết sản phẩm trước khi thực hiện kế hoạch.
 
 ### Khi duyệt gợi ý buổi sáng
 

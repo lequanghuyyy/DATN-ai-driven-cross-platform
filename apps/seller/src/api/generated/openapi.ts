@@ -2325,6 +2325,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/sku-forecasts/simulation-skus": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List dataset SKUs with two to four verified allocation channels, including test stores */
+        get: operations["getAiSimulationSkus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai/sku-forecasts/simulate": {
         parameters: {
             query?: never;
@@ -2336,7 +2353,7 @@ export interface paths {
         put?: never;
         /**
          * Replay daily dataset sales for the next 24-hour AI-01 period
-         * @description Moves each matching active SKU's last sale to the request time in Vietnam. Returns forecasts and the simulated 28-day histories without writing live orders, forecasts, stock or allocation advice.
+         * @description Rechecks each SKU against the current simulation list before calling AI-01. Only active H&M SKUs on two to four verified, connected and synchronized allocation channels are eligible. Test stores count. The last sale is moved to the request time in Vietnam. Returns forecasts and the simulated 28-day histories without writing live orders, forecasts, stock or allocation advice.
          */
         post: operations["simulateAiSkuForecasts"];
         delete?: never;
@@ -17927,10 +17944,37 @@ export interface operations {
             };
         };
     };
+    getAiSimulationSkus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Eligible SKUs and participating channel counts. No forecasts are run. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            sku: string;
+                            channel_count: number;
+                        }[];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
     simulateAiSkuForecasts: {
         parameters: {
             query?: {
-                /** @description Exact SKU, or omit for the entire matching catalogue. */
+                /** @description Exact eligible SKU, or omit for all eligible SKUs. */
                 sku?: string;
             };
             header?: never;
@@ -17939,7 +17983,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description AI-01 simulation. No matching SKUs returns an empty period. */
+            /** @description AI-01 simulation. Missing or ineligible SKUs return an empty period. */
             200: {
                 headers: {
                     [name: string]: unknown;

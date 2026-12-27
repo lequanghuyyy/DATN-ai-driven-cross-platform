@@ -6798,15 +6798,33 @@
         }
       }
     },
+    "/api/v1/ai/sku-forecasts/simulation-skus": {
+      "get": {
+        "operationId": "getAiSimulationSkus",
+        "tags": ["ai"],
+        "summary": "List dataset SKUs with two to four verified allocation channels, including test stores",
+        "responses": {
+          "200": {"description": "Eligible SKUs and participating channel counts. No forecasts are run.", "content": {"application/json": {"schema": {
+            "type": "object", "required": ["items"],
+            "properties": {"items": {"type": "array", "items": {
+              "type": "object", "required": ["sku", "channel_count"],
+              "properties": {"sku": {"type": "string"}, "channel_count": {"type": "integer", "minimum": 2, "maximum": 4}}
+            }}}
+          }}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
     "/api/v1/ai/sku-forecasts/simulate": {
       "post": {
         "operationId": "simulateAiSkuForecasts",
         "tags": ["ai"],
         "summary": "Replay daily dataset sales for the next 24-hour AI-01 period",
-        "description": "Moves each matching active SKU's last sale to the request time in Vietnam. Returns forecasts and the simulated 28-day histories without writing live orders, forecasts, stock or allocation advice.",
-        "parameters": [{"name": "sku", "in": "query", "description": "Exact SKU, or omit for the entire matching catalogue.", "schema": {"type": "string", "minLength": 1, "maxLength": 128}}],
+        "description": "Rechecks each SKU against the current simulation list before calling AI-01. Only active H&M SKUs on two to four verified, connected and synchronized allocation channels are eligible. Test stores count. The last sale is moved to the request time in Vietnam. Returns forecasts and the simulated 28-day histories without writing live orders, forecasts, stock or allocation advice.",
+        "parameters": [{"name": "sku", "in": "query", "description": "Exact eligible SKU, or omit for all eligible SKUs.", "schema": {"type": "string", "minLength": 1, "maxLength": 128}}],
         "responses": {
-          "200": {"description": "AI-01 simulation. No matching SKUs returns an empty period.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AISkuSimulation"}}}},
+          "200": {"description": "AI-01 simulation. Missing or ineligible SKUs return an empty period.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AISkuSimulation"}}}},
           "400": {"description": "Invalid SKU.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "401": {"$ref": "#/components/responses/Unauthenticated"},
           "403": {"$ref": "#/components/responses/Forbidden"},

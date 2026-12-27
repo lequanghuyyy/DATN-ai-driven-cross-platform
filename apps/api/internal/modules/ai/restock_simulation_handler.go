@@ -144,7 +144,7 @@ func (s *Service) setReplay(ctx context.Context, actor string, input replayReque
 		if err = json.Unmarshal(data, &r); err != nil {
 			return err
 		}
-		links, err := replayLinks(ctx, tx, []string{variant})
+		links, err := replayLinks(ctx, tx, []string{variant}, true)
 		if err != nil {
 			return err
 		}

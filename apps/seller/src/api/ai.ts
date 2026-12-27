@@ -478,6 +478,14 @@ export type AiSkuSimulation = {
   histories: Record<string, AiSimulatedHistory>;
 };
 
+const simulationSkusPath = '/api/v1/ai/sku-forecasts/simulation-skus';
+type SimulationSkus = paths[typeof simulationSkusPath]['get']['responses'][200]['content']['application/json'];
+export type AiSimulationSku = SimulationSkus['items'][number];
+
+export function getAiSimulationSkus(signal: AbortSignal) {
+  return aiJson<SimulationSkus>(simulationSkusPath, { method: 'GET', signal }, 'Không tải được danh sách SKU đủ điều kiện giả lập.');
+}
+
 export function simulateAiSkuForecasts(sku: string | undefined, signal: AbortSignal) {
   const query = sku ? '?' + new URLSearchParams({ sku }).toString() : '';
   return aiJson<AiSkuSimulation>('/api/v1/ai/sku-forecasts/simulate' + query,

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -19,6 +20,27 @@ func TestSKUSimulationUsesForecastServiceWithoutPublishing(t *testing.T) {
 	if _, _, err := seed.ApplyHM(ctx, d.Pool, "test"); err != nil {
 		t.Fatal(err)
 	}
+	const eligible = "HM-822789-LIGHT-PINK"
+	// Two verified test storefronts, one single-channel SKU, and one
+	// partially verified SKU. Other active H&M variants are unlisted.
+	if _, err := d.Pool.Exec(ctx, `INSERT INTO shops(name) SELECT 'Simulation' WHERE NOT EXISTS (SELECT FROM shops)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Pool.Exec(ctx, `WITH c AS (
+        INSERT INTO channels(shop_id,code,name,type,environment,status)
+        SELECT s.id,t.code,t.code,'website',t.env,'connected' FROM shops s
+        CROSS JOIN (VALUES ('shopify','sandbox'),('woocommerce','development')) AS t(code,env)
+        RETURNING id,code)
+        INSERT INTO channel_listings(channel_id,variant_id,external_sku,listed,allocation_state,external_verified_at,
+            external_product_id,external_variant_id,target_quantity,target_version,target_at,pushed_quantity,pushed_version,pushed_at,reported_quantity,reported_at)
+        SELECT c.id,v.id,v.sku,true,'participating',
+            CASE WHEN v.sku='HM-634426-WHITE' AND c.code='shopify' THEN NULL ELSE now() END,
+            v.product_id::text,v.id::text,0,b.version,now(),0,b.version,now(),0,now()
+        FROM c CROSS JOIN product_variants v JOIN inventory_balances b ON b.variant_id=v.id
+        WHERE v.sku IN ($1,'HM-634426-WHITE') OR (v.sku='HM-356289-BLACK' AND c.code='shopify')`, eligible); err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Cutoff, Method string
@@ -26,6 +48,10 @@ func TestSKUSimulationUsesForecastServiceWithoutPublishing(t *testing.T) {
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Cutoff != "2026-12-28" || req.Method != "lgbm_nb" || r.URL.Path != "/forecast/skus" {
 			t.Error(req.Cutoff, req.Method, r.URL.Path, err)
+		}
+		calls.Add(1)
+		if len(req.Items) != 1 {
+			t.Errorf("invalid forecast batch size %d", len(req.Items))
 		}
 		results := []SKUForecastResult{}
 		for _, item := range req.Items {
@@ -48,10 +74,22 @@ func TestSKUSimulationUsesForecastServiceWithoutPublishing(t *testing.T) {
 		return n
 	}
 	before := snapshot()
+	list := func(want int) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		Handler{Service: svc}.ListSimulationSKUs(w, httptest.NewRequest("GET", "/api/v1/ai/sku-forecasts/simulation-skus", nil))
+		var resp struct {
+			Items []simulationSKU `json:"items"`
+		}
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &resp) != nil || resp.Items == nil || len(resp.Items) != want || (want == 1 && (resp.Items[0].SKU != eligible || resp.Items[0].ChannelCount != 2)) {
+			t.Fatalf("ineligible picker response %d %s", w.Code, w.Body.String())
+		}
+	}
+	list(1)
 	for _, test := range []struct {
 		query string
 		count int
-	}{{"", 183}, {"?sku=HM-822789-LIGHT-PINK", 1}, {"?sku=HM-822789-LIGHT-PINK", 1}, {"?sku=UNKNOWN", 0}} {
+	}{{"", 1}, {"?sku=" + eligible, 1}, {"?sku=HM-356289-BLACK", 0}, {"?sku=HM-634426-WHITE", 0}, {"?sku=HM-634426-DARK-GREEN", 0}, {"?sku=UNKNOWN", 0}} {
 		w := httptest.NewRecorder()
 		Handler{Service: svc}.SimulateSKUForecasts(w, httptest.NewRequest("POST", "/api/v1/ai/sku-forecasts/simulate"+test.query, nil))
 		var result skuSimulation
@@ -60,10 +98,24 @@ func TestSKUSimulationUsesForecastServiceWithoutPublishing(t *testing.T) {
 		}
 		for _, row := range result.Period.Items {
 			h := result.Histories[row.VariantID]
-			if row.Expected != 2.3 || row.Method != "lgbm_nb" || len(h.Points) != 29 || h.Points[27].Date != "2026-12-27" || !h.Points[28].Target || h.Points[28].Forecast.Expected != 2.3 {
+			if row.SKU != eligible || row.Expected != 2.3 || row.Method != "lgbm_nb" || len(h.Points) != 29 || h.Points[27].Date != "2026-12-27" || !h.Points[28].Target || h.Points[28].Forecast.Expected != 2.3 {
 				t.Fatal(row, h)
 			}
 		}
+	}
+	// A stale UI selection cannot bypass the fresh eligibility check.
+	if _, err := d.Pool.Exec(ctx, `UPDATE channel_listings SET reported_quantity=1 WHERE channel_id IN(SELECT id FROM channels WHERE code='woocommerce')`); err != nil {
+		t.Fatal(err)
+	}
+	list(0)
+	for _, sku := range []string{eligible, ""} {
+		r, err := svc.simulateSKUs(ctx, sku)
+		if err != nil || len(r.Period.Items) > 0 || len(r.Histories) > 0 || len(r.Restock) > 0 {
+			t.Fatalf("stale simulation %+v %v", r, err)
+		}
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("unexpected AI-01 calls %d", calls.Load())
 	}
 	if after := snapshot(); after != before {
 		t.Fatal("simulation wrote to live state", before, after)

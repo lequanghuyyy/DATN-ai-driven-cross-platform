@@ -212,8 +212,8 @@ func TestSimulatedRestockMixedChannelsConfirmation(t *testing.T) {
 		}
 		return p.Restock[variant]
 	}
-	if o := preview(); o.ID != "" || o.Blocked == "" {
-		t.Fatalf("missing allowlist %+v", o)
+	if p, err := s.simulateSKUs(ctx, sku); err != nil || len(p.Period.Items) != 0 || len(p.Restock) != 0 || fc.calls.Load() != 0 {
+		t.Fatalf("SKU outside production allowlist reached simulation: %+v %v", p, err)
 	}
 	s.WithRestockSimulations([]string{sku})
 	o := preview()

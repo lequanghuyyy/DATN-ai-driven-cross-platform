@@ -54,20 +54,23 @@ func (sample dailySample) replay(now time.Time, id, sku string) (*skuInputs, sim
 	return in, h
 }
 
-// Use the catalogue directly, including SKUs without live listings or published
-// forecasts. Only exact active SKU matches receive dataset demand.
-func (s *Service) simulateSKUs(ctx context.Context, selected string) (skuSimulation, error) {
+type simulationSKU struct {
+	SKU          string `json:"sku"`
+	ChannelCount int    `json:"channel_count"`
+	variantID    string
+	sample       dailySample
+	links        []replayLink
+}
+
+// Both the picker and every POST read the current channel membership. Never
+// send a partial scope or a SKU without eligible listings to the predictor.
+func (s *Service) simulationSKUs(ctx context.Context, selected string) ([]simulationSKU, error) {
 	if s == nil || s.repo == nil || dbgen.Missing(s.repo.db) {
-		return skuSimulation{}, ErrInconsistent
+		return nil, ErrInconsistent
 	}
-	now := s.now().In(vnZone)
-	start := skuCutoff(now).AddDate(0, 0, 1)
-	result := skuSimulation{GeneratedAt: now.Format(time.RFC3339), Histories: map[string]simulatedHistory{},
-		Period: SKUForecastPeriod{Date: start.Format(time.DateOnly), PeriodStart: start.Format(time.RFC3339),
-			PeriodEnd: start.AddDate(0, 0, 1).Format(time.RFC3339), PreviousDate: start.AddDate(0, 0, -1).Format(time.DateOnly), Items: []SKUForecastRow{}}}
 	var samples map[string]dailySample
 	if err := json.Unmarshal(hmForecastDataset, &samples); err != nil {
-		return skuSimulation{}, err
+		return nil, err
 	}
 	keys := make([]string, 0, len(samples))
 	for sku := range samples {
@@ -76,33 +79,82 @@ func (s *Service) simulateSKUs(ctx context.Context, selected string) (skuSimulat
 		}
 	}
 	if len(keys) == 0 {
-		return result, nil
+		return []simulationSKU{}, nil
 	}
 	rows, err := s.repo.db.Query(ctx, `SELECT v.id::text,v.sku FROM product_variants v JOIN products p ON p.id=v.product_id
  WHERE v.is_active AND p.is_active AND p.status='active' AND v.sku=ANY($1::text[]) ORDER BY v.sku,v.id`, keys)
 	if err != nil {
-		return skuSimulation{}, err
+		return nil, err
 	}
 	defer rows.Close()
-	inputs := make([]*skuInputs, 0, len(keys))
+	ids := make([]string, 0, len(keys))
+	rowsBySKU := make([]simulationSKU, 0, len(keys))
 	for rows.Next() {
-		var id, sku string
-		if err := rows.Scan(&id, &sku); err != nil {
-			return skuSimulation{}, err
+		var item simulationSKU
+		if err := rows.Scan(&item.variantID, &item.SKU); err != nil {
+			return nil, err
 		}
-		sample := samples[sku]
-		if len(sample.Units) != skuLookback {
-			return skuSimulation{}, ErrInconsistent
-		}
-		in, h := sample.replay(now, id, sku)
-		inputs = append(inputs, in)
-		result.Histories[id] = h
+		ids = append(ids, item.variantID)
+		rowsBySKU = append(rowsBySKU, item)
 	}
 	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(ids) == 0 {
+		return rowsBySKU, nil
+	}
+	links, err := replayLinks(ctx, s.repo.db, ids, true)
+	if err != nil {
+		return nil, err
+	}
+	eligible := make([]simulationSKU, 0, len(rowsBySKU))
+	for _, item := range rowsBySKU {
+		item.links = links[item.variantID]
+		if s.replayChannelBlock(item.SKU, item.links) != "" {
+			continue
+		}
+		item.ChannelCount = len(item.links)
+		item.sample = samples[item.SKU]
+		if len(item.sample.Units) != skuLookback {
+			return nil, ErrInconsistent
+		}
+		eligible = append(eligible, item)
+	}
+	return eligible, nil
+}
+
+func (h Handler) ListSimulationSKUs(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := h.context(r)
+	defer cancel()
+	items, err := h.Service.simulationSKUs(ctx, "")
+	if err != nil {
+		h.skuFail(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	_ = httpjson.Encode(w, map[string]any{"items": items})
+}
+
+func (s *Service) simulateSKUs(ctx context.Context, selected string) (skuSimulation, error) {
+	candidates, err := s.simulationSKUs(ctx, selected)
+	if err != nil {
 		return skuSimulation{}, err
 	}
-	if len(inputs) == 0 {
+	now := s.now().In(vnZone)
+	start := skuCutoff(now).AddDate(0, 0, 1)
+	result := skuSimulation{GeneratedAt: now.Format(time.RFC3339), Histories: map[string]simulatedHistory{},
+		Period: SKUForecastPeriod{Date: start.Format(time.DateOnly), PeriodStart: start.Format(time.RFC3339),
+			PeriodEnd: start.AddDate(0, 0, 1).Format(time.RFC3339), PreviousDate: start.AddDate(0, 0, -1).Format(time.DateOnly), Items: []SKUForecastRow{}}}
+	if len(candidates) == 0 {
 		return result, nil
+	}
+	inputs := make([]*skuInputs, 0, len(candidates))
+	links := make(map[string][]replayLink, len(candidates))
+	for _, item := range candidates {
+		in, h := item.sample.replay(now, item.variantID, item.SKU)
+		inputs = append(inputs, in)
+		result.Histories[item.variantID] = h
+		links[item.variantID] = item.links
 	}
 	predictions, err := s.predictSKUs(ctx, start, inputs)
 	if err != nil {
@@ -115,7 +167,7 @@ func (s *Service) simulateSKUs(ctx context.Context, selected string) (skuSimulat
 		h.Points = append(h.Points, SKUHistoryPoint{Date: h.Date, Partial: true, Target: true, Forecast: &f})
 		result.Histories[in.variantID] = h
 	}
-	if err := s.previewReplays(ctx, &result); err != nil {
+	if err := s.previewReplays(ctx, &result, links); err != nil {
 		return skuSimulation{}, err
 	}
 	return result, nil

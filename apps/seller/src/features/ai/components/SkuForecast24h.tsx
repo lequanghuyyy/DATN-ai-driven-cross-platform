@@ -156,7 +156,8 @@ export function SkuForecast24h({ canChange = false, initial, onContextChange, on
     updateSelection(matches[(next - 1) * skuPageSize]);
   });
   const selected = picked ? linked : visible[0];
-  const replaySku = datasetSku ?? selected?.sku ?? '';
+  const replaySku = replay.choices.find((item) => item.sku === (datasetSku ?? selected?.sku))?.sku ?? '';
+  const replayDisabled = replay.running || replay.loadingChoices || !replay.choices.length;
 
   function changeQuery(value: string) {
     const firstPage = matchingSkus(rows, value).slice(0, skuPageSize);
@@ -213,23 +214,29 @@ export function SkuForecast24h({ canChange = false, initial, onContextChange, on
           <h3 className="font-body text-body-sm font-semibold text-on-surface">Giả lập đơn hàng từ dữ liệu H&M</h3>
           <p className="mt-1 text-caption leading-5 text-graphite">
             {simulation ? <>Đã chạy lúc {new Date(simulation.generated_at).toLocaleString('vi-VN', { timeZone: zone, dateStyle: 'short', timeStyle: 'short' })} cho {rows.length} SKU. </> : null}
-            Dời lần bán cuối của mỗi SKU về hôm nay, giữ nguyên số bán trong 28 ngày. Chạy dự báo không tạo đơn thật hoặc thay đổi tồn kho.
+            Chỉ giả lập SKU đã đăng bán trên ít nhất 2 kênh đủ điều kiện phân bổ, kể cả kênh thử nghiệm.
+            Hệ thống dời lần bán cuối về hôm nay, giữ nguyên số bán trong 28 ngày và không tạo đơn thật hay thay đổi tồn kho.
+          </p>
+          <p className="mt-1 text-caption font-semibold text-on-surface" role={replay.choicesFailed ? 'alert' : 'status'}>
+            {replay.loadingChoices ? 'Đang kiểm tra kênh bán…' : replay.choicesFailed ? 'Không tải được danh sách SKU giả lập.'
+              : replay.choices.length ? `Có ${replay.choices.length} SKU đủ điều kiện.`
+              : 'Chưa có SKU phù hợp. Hãy kiểm tra liên kết và đồng bộ tồn trên các kênh.'}
           </p>
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <form className="flex min-w-0 flex-wrap items-center gap-2" onSubmit={(event) => {
-            event.preventDefault();
-            if (replaySku.trim()) void runDataset(replaySku.trim().toUpperCase());
-          }}>
-            <input aria-label="Mã SKU giả lập" placeholder="Nhập mã SKU H&M" value={replaySku} maxLength={128}
-              onChange={(event) => setDatasetSku(event.target.value)} onFocus={(event) => event.target.select()}
-              disabled={replay.running} autoComplete="off" spellCheck={false}
-              className="min-h-10 w-56 max-w-full rounded-control border border-outline-variant bg-pure-white px-3 font-mono text-sm text-on-surface" />
-            <Button type="submit" size="sm" variant="secondary" disabled={replay.running || !replaySku.trim()}>Giả lập SKU</Button>
-          </form>
-          <Button size="sm" disabled={replay.running} onClick={() => void runDataset()}>
+          <select aria-label="Mã SKU giả lập" value={replaySku} disabled={replayDisabled}
+            onChange={(event) => setDatasetSku(event.target.value)}
+            className="min-h-10 w-72 max-w-full rounded-control border border-outline-variant bg-pure-white px-3 font-mono text-sm text-on-surface">
+            <option value="">Chọn SKU giả lập</option>
+            {replay.choices.map((item) => (
+              <option key={item.sku} value={item.sku}>{item.sku} · {item.channel_count} kênh</option>
+            ))}
+          </select>
+          <Button size="sm" variant="secondary" disabled={replayDisabled || !replaySku} onClick={() => void runDataset(replaySku)}>Giả lập SKU</Button>
+          <Button size="sm" disabled={replayDisabled} onClick={() => void runDataset()}>
             {replay.running ? 'Đang chạy AI-01…' : 'Giả lập tất cả SKU'}
           </Button>
+          <Button size="sm" variant="ghost" disabled={replay.running || replay.loadingChoices} onClick={replay.reloadChoices}>Tải lại SKU</Button>
         </div>
         {replay.error && <p role="alert" className="basis-full text-body-sm text-badge-blocked-text">{replay.error}</p>}
       </div>
