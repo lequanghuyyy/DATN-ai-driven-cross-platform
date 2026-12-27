@@ -1,6 +1,6 @@
 # Cơ sở dữ liệu
 
-OctoFlow dùng PostgreSQL 17. Toàn bộ schema được tạo bằng các file migration trong [migrations](migrations), chạy bằng goose. Bản hiện tại đi từ `00001` đến `00159`.
+OctoFlow dùng PostgreSQL 17. Toàn bộ schema được tạo bằng các file migration trong [migrations](migrations), chạy bằng goose. Bản hiện tại đi từ `00001` đến `00161`, gồm 160 file, không có số `00053`.
 
 | Nhóm dữ liệu | Bảng tiêu biểu |
 |---|---|

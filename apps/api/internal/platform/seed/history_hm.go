@@ -214,6 +214,10 @@ func ApplyHMHistory(ctx context.Context, pool *pgxpool.Pool, environment string,
 		if _, err = tx.Exec(ctx, `DELETE FROM order_items WHERE order_id IN (SELECT id FROM orders WHERE channel_code = $1 OR reference LIKE 'hmhist:%')`, HistoryChannel); err != nil {
 			return report, err
 		}
+		// Every order gets a row in the unified order list, and that row must go first.
+		if _, err = tx.Exec(ctx, `DELETE FROM unified_order_ids WHERE core_order_id IN (SELECT id FROM orders WHERE channel_code = $1 OR reference LIKE 'hmhist:%')`, HistoryChannel); err != nil {
+			return report, err
+		}
 		if _, err = tx.Exec(ctx, `DELETE FROM orders WHERE channel_code = $1 OR reference LIKE 'hmhist:%'`, HistoryChannel); err != nil {
 			return report, err
 		}

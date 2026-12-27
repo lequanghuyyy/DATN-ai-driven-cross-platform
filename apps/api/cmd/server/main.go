@@ -444,7 +444,8 @@ func run(logger *slog.Logger) error {
 		if lazadaInbound == nil {
 			// Production keeps generic Core write routes closed; the authenticated
 			// connector worker still needs the shared transactional inbound service.
-			lazadaInbound = orders.NewInboundService(pool).WithOrderIntake(orderIntake)
+			lazadaInbound = orders.NewInboundService(pool).
+				WithEvents(func(q *dbgen.Queries) outbox.Recorder { return outbox.NewSQLRecorder(q) }).WithOrderIntake(orderIntake)
 		}
 		lazadaPoller := &lazada.OrderPoller{Pool: pool, Repo: deps.Lazada.Repo, Client: deps.Lazada.Client, Inbound: lazadaInbound, Interval: cfg.OrderPollInterval}
 		if deps.Scenarios != nil && len(cfg.AIScenarioSKUs) > 0 {

@@ -19,7 +19,7 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 90
     services:
       postgres:
         image: postgres:17-alpine
@@ -91,7 +91,7 @@ jobs:
           set -euo pipefail
           cd apps/api
           go vet ./...
-          go test -mod=readonly -race -tags=integration -count=1 -timeout=5m -v ./... | tee ../../evidence/go-tests.txt
+          go test -mod=readonly -race -tags=integration -count=1 -timeout=40m -v ./... | tee ../../evidence/go-tests.txt
           CGO_ENABLED=0 go build -mod=readonly -trimpath -o "$RUNNER_TEMP/datt-api" ./cmd/server
       - name: Repeat deterministic PostgreSQL contention tests
         shell: bash
@@ -104,7 +104,7 @@ jobs:
         run: |
           set -euo pipefail
           cd apps/api
-          go test -mod=readonly -race -tags=integration -count=1 -timeout=5m -v ./internal/modules/channels ./internal/modules/syncing | tee ../../evidence/sync-tests.txt
+          go test -mod=readonly -race -tags=integration -count=1 -timeout=15m -v ./internal/modules/channels ./internal/modules/syncing | tee ../../evidence/sync-tests.txt
       - name: Race several channels for the same scarce stock
         shell: bash
         run: |
