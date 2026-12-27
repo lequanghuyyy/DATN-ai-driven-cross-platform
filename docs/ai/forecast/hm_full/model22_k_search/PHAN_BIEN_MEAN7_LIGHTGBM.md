@@ -1,5 +1,7 @@
 # Khi nào cần LightGBM nếu Mean7 có điểm thiệt hại thấp hơn?
 
+> **Cập nhật 27/12/2026.** Khuyến nghị bên dưới dựa trên phép thử chọn k riêng cho từng mô hình. Sau đó nhóm chạy [so sánh có kiểm soát 224 ngày](../../../stock-mode/rolling224/README.md), giữ chung NB2, k = 5 và r = 3, chỉ thay dự báo. LightGBM đạt 0,29665 điểm trên 1.000 yêu cầu, Mean7 đạt 0,31642, tức giảm 6,25% (p Holm = 0,0006). Sản phẩm dùng LightGBM với k = 5. Mean7 là phương án dự phòng khi mô hình không khả dụng. Hai phép thử khác tập yêu cầu (8.976.149 và 3.123.316) và khác cách chọn k, không ghép số của chúng.
+
 **Khuyến nghị.** Dùng Mean7 làm mốc vận hành ưu tiên thử nghiệm nếu shop chấm theo tỷ lệ r = 3. Giữ LightGBM 22 đặc trưng để dự báo 24 giờ và chạy đối chiếu trên cùng dữ liệu. Chỉ chuyển sang tự động áp dụng khi có bằng chứng phù hợp với chi phí và mục tiêu của shop.
 
 ## Câu trả lời trước hội đồng

@@ -1,6 +1,6 @@
 # OctoFlow · Phụ lục B. Sơ đồ có thể sửa
 
-Chọn từng khối Mermaid để xem hoặc sửa trong trình hỗ trợ Mermaid. Mã UC và số hình theo đề cương. Hình 2.1 là ví dụ nghiệp vụ. Hình 4.1–4.8 minh họa sản phẩm ở mốc 7c6c3a75 ngày 19/12/2026. Hình 4.9 là khung để điền sau. Không dùng tên shop hay khóa truy cập. Mỗi chú thích dưới hình nêu giới hạn và nguồn.
+Chọn từng khối Mermaid để xem hoặc sửa trong trình hỗ trợ Mermaid. Mã UC và số hình theo đề cương. Hình 2.1 là ví dụ nghiệp vụ. Hình 4.1–4.8 vẽ theo mã ở mốc 7c6c3a75 ngày 19/12/2026, số dòng trong phần nguồn thuộc mốc đó. Ngày 27/12/2026 sửa tên UC03 và bổ sung Hình 4.9, 4.10 theo báo cáo, đối chiếu với mã ở mốc f8cccc65. Không dùng tên shop hay khóa truy cập. Mỗi chú thích dưới hình nêu giới hạn và nguồn.
 
 ## Hình 2.1 · Từ một biến thể tới hai quyền bán
 
@@ -27,7 +27,7 @@ flowchart LR
  subgraph SYS["OctoFlow"]
  U1([UC01 Đăng nhập])
  U2([UC02 Sản phẩm và giá])
- U3([UC03 Nhập và xem tồn])
+ U3([UC03 Quản lý tồn kho])
  U4([UC04 Giữ và xác nhận])
  U5([UC05 Bán POS])
  U6([UC06 Xử lý đơn])
@@ -225,7 +225,7 @@ flowchart TB
  H -->|Rồi| J["Tăng hạn mức đích nếu cần"]
  J --> K["Đọc lại và kiểm tra cuối"]
 ```
-Luồng UC08. Xem trước và thực thi là hai thao tác khác nhau. Nguồn apps/api/internal/transport/router.go L493–497, apps/api/internal/modules/syncing/allocation_plan.go và allocation_orchestrator.go L512–580.
+Luồng UC08 khi người dùng lập kế hoạch. Xem trước và thực thi là hai thao tác khác nhau. Kế hoạch AI tự áp dụng xem Hình 4.9. Nguồn apps/api/internal/transport/router.go L493–497, apps/api/internal/modules/syncing/allocation_plan.go và allocation_orchestrator.go L512–580.
 
 ## Hình 4.8 · Đối chiếu danh mục và duyệt liên kết
 
@@ -245,14 +245,36 @@ flowchart TB
 ```
 Luồng UC09 tập trung vào quyết định của người dùng. Các bước sau ghi danh mục tùy phạm vi và điều kiện. Nguồn apps/api/internal/modules/onboarding/ gồm review_decisions.go, review_approval.go, catalog_service.go, related_orders.go và handoff_service.go.
 
-## Hình 4.9 · Khung chức năng AI để điền sau
+## Hình 4.9 · Từ dự báo 24 giờ đến quyết định phân bổ tồn theo SKU
 
 ```mermaid
 flowchart TB
- A["[Điền người dùng và mục tiêu]"] -.-> B["[Điền đầu vào và nguồn]"]
- B -.-> C["[Điền quy trình xử lý]"]
- C -.-> D["[Điền đầu ra]"]
- D -.-> E["[Điền điểm tích hợp và cách sử dụng]"]
- C -.-> F["[Điền ngoại lệ và cách xử lý]"]
+ A["Lịch sử bán 7–28 ngày của SKU"] --> B["AI-01 • 22 đặc trưng, LightGBM và NB2 dự báo 24 giờ"]
+ A -.->|Mô hình không khả dụng| M["Mean7 dự phòng, ghi lý do"]
+ B --> C["AI-02 • Go xét tồn, tỷ trọng bán và độ trễ đồng bộ"]
+ M --> C
+ C -.->|Thiếu dữ liệu| X["Giữ nguyên chế độ tồn"]
+ C --> D{"k × số nhận vượt − số hụt giao"}
+ D -->|Dương| E["Chia riêng, tính hạn mức theo dự báo"]
+ D -->|Không dương| F["Tồn chung"]
+ E --> G{"Admin duyệt hoặc được phép tự áp dụng?"}
+ F --> G
+ G -->|Không| X
+ G -->|Có| H["Kiểm tra lại số dư, phiên bản và quyền ghi"]
+ H --> I["Xác minh các bước giảm trước khi tăng"]
+ I --> K["Đọc lại tồn trên từng kênh và đối chiếu"]
 ```
-[Điền tên hình, điều chỉnh các bước và quan hệ sau khi xác định chức năng. Điền nguồn và phiên bản tài liệu liên quan.]
+Hình trong báo cáo gộp thành bốn bước Dự báo, So sánh, Xét duyệt và Đồng bộ. Mã dùng ngưỡng ±0,001 thay cho 0 để SKU không đổi chế độ qua lại: đang tồn chung thì cần trên 0,001 mới chia riêng, đang chia riêng thì từ −0,001 trở xuống mới về tồn chung. Từ 27/12/2026, hệ thống mặc định tự áp dụng khi nhập hàng nếu đủ điều kiện, gợi ý buổi sáng vẫn cần duyệt. Xem docs/ai/stock-mode/README.md. Nguồn apps/ai/forecast/sku24h/serve24.py và stock_mode.go, stock_mode_service.go, stock_mode_restock.go trong apps/api/internal/modules/ai/.
+
+## Hình 4.10 · Phân chia 12 đợt cuốn chiếu trên dữ liệu H&M
+
+```mermaid
+flowchart TB
+ W["62 ngày khởi động"] --> V["Đợt 1–8 • 448 ngày chọn k riêng<br/>18.802.846 yêu cầu đủ lịch sử"]
+ V --> T["Đợt 9–12 • 224 ngày đánh giá<br/>k riêng 8.976.149 yêu cầu • k chung 3.123.316 yêu cầu"]
+ T -.->|Chi tiết đợt 12, năm 2020| L1
+ subgraph D12["Đợt 12"]
+ L1["Học đến 30/06"] --> L2["Chỉnh 01/07–28/07"] --> L3["Thử 29/07–22/09"]
+ end
+```
+Mỗi đợt thử dài 56 ngày, có 28 ngày hiệu chỉnh ngay trước. Nguồn docs/ai/forecast/hm_full/model22_significance/models.json, docs/ai/forecast/hm_full/model22_k_search/comparison.csv và docs/ai/stock-mode/rolling224/README.md.

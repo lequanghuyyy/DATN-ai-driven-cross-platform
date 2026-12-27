@@ -1,6 +1,8 @@
 # Bàn giao AI-01 cho nhánh sản phẩm
 
 > **Đã tích hợp ngày 21/12/2026.** Dịch vụ Python chọn LightGBM cho `auto`, dịch vụ Go dùng k = 5 cho bản này. Tài liệu dưới ghi lại cấu hình bàn giao và việc cần làm tiếp. Cách dùng hiện tại nằm ở [tồn chung hoặc chia riêng](../../../stock-mode/README.md).
+>
+> **Cập nhật 27/12/2026.** Dòng “Giao diện đề xuất” bên dưới là đề xuất lúc bàn giao. Hiện nay hệ thống mặc định tự áp dụng khi nhập hàng (`restock`) nếu đồng bộ tồn tự động đang chạy, đã cấu hình dịch vụ dự báo cục bộ và shop chưa lưu lựa chọn. Các trường hợp khác mặc định `suggest`.
 
 [Quyết định nghiên cứu](README.md) · [Tệp cây](model/sku24h_lgbm_hm.txt) · [Cột, độ phân tán và mã băm](model/sku24h_lgbm_hm.json) · [Đối chiếu toàn bộ đợt cuối](parity.json)
 

@@ -48,7 +48,7 @@ flowchart LR
 5. Bán tại quầy trên dữ liệu hiện hành; nhận đơn từ kênh đã kết nối; theo dõi đơn từ đặt đến giao, hủy đúng giai đoạn, xử lý trả hàng và xác định lượng hàng được nhập lại.
 6. Phân biệt trạng thái thanh toán đã ghi nhận với tiền thực tế đã được đơn vị thanh toán/kênh xác nhận; không tự động coi giao hàng hoặc hoàn trả là đã thu/hoàn tiền.
 7. Xem báo cáo từ dữ liệu nghiệp vụ thực, phân biệt giá trị đơn, tiền được ghi nhận, số hàng đã bán và số hàng có thể bán.
-8. Xem dự báo lượng bán theo SKU, gợi ý tồn chung hoặc chia riêng và cảnh báo đồng bộ, kèm lý do, nguồn và giới hạn. Mặc định người bán duyệt từng gợi ý.
+8. Xem dự báo lượng bán theo SKU, gợi ý tồn chung hoặc chia riêng và cảnh báo đồng bộ, kèm lý do, nguồn và giới hạn. Gợi ý buổi sáng mặc định cần Admin duyệt. Khi nhập hàng, hệ thống mặc định tự áp dụng nếu đủ điều kiện ở [BR-31](03-quy-tac-nghiep-vu.md).
 
 Để tuyên bố **hoàn thành**, từng luồng trên cần có dữ liệu thật của phạm vi thử nghiệm đã chọn, kết quả ngoại lệ được thể hiện rõ và các trường hợp trong [bộ nghiệm thu](05-nghiem-thu-va-viec-con-lai.md) được kiểm chứng. Một luồng chỉ có dữ liệu mẫu hoặc chỉ có đường thao tác nhưng chưa đủ quyền kênh phải mang đúng nhãn trạng thái.
 
@@ -59,7 +59,7 @@ flowchart LR
 - Bán tại quầy khi mất mạng rồi đồng bộ sau.
 - Thu tiền qua cổng thanh toán của chính sản phẩm, đối soát ngân hàng và hoàn tiền tự động.
 - Cam kết hoạt động trên tài khoản marketplace production hoặc cam kết không bao giờ bán vượt trên các kênh ngoài khi thông tin truyền đi có độ trễ.
-- AI tự sửa số tồn vật lý, giá, sản phẩm hay trạng thái đơn. Chế độ tự áp dụng tồn chung/chia riêng chỉ chạy khi Admin chủ động bật và vẫn qua kế hoạch phân bổ có kiểm tra.
+- AI tự sửa số tồn vật lý, giá, sản phẩm hay trạng thái đơn. Việc tự áp dụng tồn chung/chia riêng chỉ đổi số lượng hiển thị trên kênh, luôn qua kế hoạch phân bổ có kiểm tra. Nó chạy khi nhập hàng nếu đủ điều kiện, và chạy mỗi sáng chỉ khi Admin bật.
 - Cam kết vận hành công khai với mức độ dịch vụ và quy trình khôi phục đã nghiệm thu.
 
 ## 6. Dấu hiệu thành công cần quan sát

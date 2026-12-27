@@ -7,7 +7,7 @@ Sinh viên: Đào Nguyễn Hoàng, Lê Quang Huy. Giảng viên hướng dẫn: 
 
 [Dataset](#1-dataset) · [Chạy phần mềm](#2-chạy-phần-mềm) · [Thử mô hình dự báo](#3-thử-mô-hình-dự-báo) · [Kết quả](#4-kết-quả-chính) · [Đối chiếu báo cáo với mã nguồn](#5-đối-chiếu-báo-cáo-với-mã-nguồn) · [Báo cáo đồ án](docs/bao-cao/Bao-cao-tot-nghiep-rut-gon.docx)
 
-Một cửa hàng bán cùng một mặt hàng trên nhiều kênh như Shopify, WooCommerce, Lazada và Tiki. OctoFlow giữ một số tồn chung cho mỗi SKU, nhận đơn từ các kênh và cập nhật lại số tồn. Mô hình học máy dự báo lượng bán trong 24 giờ tới. Từ dự báo đó, hệ thống gợi ý cho các kênh và quầy **dùng chung tồn** hay **chia riêng hạn mức**, và người quản lý duyệt trước khi áp dụng.
+Một cửa hàng bán cùng một mặt hàng trên nhiều kênh như Shopify, WooCommerce, Lazada và Tiki. OctoFlow giữ một số tồn chung cho mỗi SKU, nhận đơn từ các kênh và cập nhật lại số tồn. Mô hình học máy dự báo lượng bán trong 24 giờ tới. Từ dự báo đó, hệ thống gợi ý cho các kênh và quầy **dùng chung tồn** hay **chia riêng hạn mức**. Người quản lý duyệt gợi ý mỗi sáng. Khi máy chủ đã bật đồng bộ tồn tự động và có dịch vụ dự báo, hệ thống mặc định tự áp dụng gợi ý lúc nhập thêm hàng. Có thể đổi chế độ này trong **Trợ lý AI → Cài đặt AI**.
 
 ## 1. Dataset
 
@@ -78,19 +78,24 @@ So sánh trên 224 ngày cuối của H&M, gồm 20.859.823 lượt SKU–ngày.
 | Hồi quy nhị thức âm (NB2) | 65,28% | 3.880 |
 | **LightGBM + NB2**, dùng trong OctoFlow | **60,77%** | 3.410 |
 
-LightGBM dự báo chính xác nhất, giảm 18,80 điểm phần trăm WAPE so với Mean7. Khi mỗi phương pháp dùng k riêng, điểm thiệt hại của LightGBM cao hơn Mean7 271 điểm nhưng chênh lệch chưa có ý nghĩa thống kê (khoảng tin cậy 95% từ −321 đến +828). Khi cả bốn cùng dùng phân phối NB2 và k = 5, LightGBM có điểm thấp nhất, giảm 6,25% so với Mean7 (khoảng tin cậy 95% từ 5,02% đến 7,57%, Bảng 5.13 của báo cáo). Tính quầy là một nơi bán giảm 20,5% điểm thiệt hại so với chỉ tính kênh trực tuyến, chủ yếu khi đồng bộ chậm. Với hai kênh trực tuyến và độ trễ 300 giây, cách này kém hơn 2,8% (Bảng 5.16–5.17). Phần tồn kho là mô phỏng trên lịch sử bán, chưa phải kết quả kinh doanh của một cửa hàng.
+LightGBM dự báo chính xác nhất, giảm 18,80 điểm phần trăm WAPE so với Mean7. Mean7 là bản có làm trơn dùng khi phân bổ tồn. Trung bình bảy ngày không làm trơn có WAPE 65,07%, nên so với bản này LightGBM giảm 4,30 điểm. Khi mỗi phương pháp dùng k riêng, điểm thiệt hại của LightGBM cao hơn Mean7 271 điểm nhưng chênh lệch chưa có ý nghĩa thống kê (khoảng tin cậy 95% từ −321 đến +828). Khi cả bốn cùng dùng phân phối NB2 và k = 5, LightGBM có điểm thấp nhất, giảm 6,25% so với Mean7 (khoảng tin cậy 95% từ 5,02% đến 7,57%, Bảng 5.13 của báo cáo).
+
+Phần lớn lợi ích đến từ quy tắc phân bổ. So với luôn dùng chung tồn, quy tắc dùng Mean7 đã giảm 58,1% điểm thiệt hại, còn dùng LightGBM giảm 60,7%. Lợi ích rõ khi kênh đồng bộ chậm và gần như không có khi độ trễ chỉ vài chục giây.Tính quầy là một nơi bán giảm 20,5% điểm thiệt hại so với chỉ tính kênh trực tuyến, chủ yếu khi đồng bộ chậm. Với hai kênh trực tuyến và độ trễ 300 giây, cách này kém hơn 2,8% (Bảng 5.16–5.17). Phần tồn kho là mô phỏng trên lịch sử bán, chưa phải kết quả kinh doanh của một cửa hàng.
 
 ## 5. Đối chiếu báo cáo với mã nguồn
 
 | Nội dung trong báo cáo | Nguồn trong repo |
 |---|---|
 | Thử nghiệm đồng bộ, Bảng 5.1–5.8 | [evidence/experiments](evidence/experiments/README.md) |
-| Dự báo và chọn chế độ tồn trên mẫu H&M, M5, Bảng 5.10–5.11 | [Kết quả AI-01](ml-forecasting/ai01/out/KET_QUA_TEST.md) |
-| Chia lại hạn mức, Bảng 5.12 | [Kết quả AI-02](ml-forecasting/ai02/out/KET_QUA_TEST.md) |
+| Phép thử dự báo và chọn chế độ tồn trên mẫu H&M, M5, Bảng 5.10–5.11 | [Kết quả, thư mục ai01](ml-forecasting/ai01/out/KET_QUA_TEST.md) |
+| Phép thử chia lại hạn mức, Bảng 5.12 | [Kết quả, thư mục ai02](ml-forecasting/ai02/out/KET_QUA_TEST.md) |
+| Mô phỏng 224 ngày với cùng k = 5, Bảng 5.13 | [Quy trình, số đếm và kết quả](docs/ai/stock-mode/rolling224/README.md) |
 | Tính quầy là một nơi bán, Bảng 5.16–5.17 | [Kết quả tính quầy](docs/ai/stock-mode/counter/README.md) |
 | WAPE của bốn phương pháp ở Bảng 5.13 và điểm thiệt hại với k riêng ở Bảng B.5 | [Tổng hợp nghiên cứu H&M](docs/ai/forecast/hm_full/final/README.md) |
 | Mô hình LightGBM 22 đặc trưng | [Tệp mô hình](apps/ai/models/sku24h_lgbm_hm.json) · [Mã phục vụ dự báo](apps/ai/forecast/sku24h/serve24.py) |
 | Quy tắc chọn tồn chung hoặc chia riêng | [stock_mode.go](apps/api/internal/modules/ai/stock_mode.go) |
+
+Trong phần mềm, **AI-01** là dự báo nhu cầu 24 giờ, **AI-02** là chọn chế độ tồn và chia hạn mức, **AI-03** là ghép SKU giữa các kênh. Hai thư mục `ml-forecasting/ai01` và `ai02` giữ tên cũ của hai phép thử, cả hai đều đánh giá chức năng AI-02.
 
 ## 6. Cấu trúc mã nguồn
 
@@ -101,7 +106,7 @@ apps/
   ai/           Dịch vụ dự báo và giám sát đồng bộ (Python, FastAPI)
   desktop/      Ứng dụng Windows và macOS (Electron)
 datasets/       Link và script tải dataset
-ml-forecasting/ Thí nghiệm AI-01 và AI-02
+ml-forecasting/ Phép thử chọn chế độ tồn (ai01) và chia lại hạn mức (ai02)
 research/       Các nghiên cứu bổ sung
 evidence/       Nhật ký thử nghiệm đồng bộ
 docs/           Báo cáo, đặc tả và hướng dẫn
@@ -117,7 +122,20 @@ cd apps/seller; npm ci; npm run test
 cd apps/api; go test ./...
 ```
 
-Kiểm thử API cần Go 1.26.8.
+```powershell
+cd apps/ai; py -3.12 -m pip install -r requirements.txt; py -3.12 -m pytest
+```
+
+Kiểm thử API cần Go 1.26.8. Lệnh `go test ./...` chỉ chạy các ca không cần cơ sở dữ liệu. Để chạy thêm các ca tích hợp, tạo một PostgreSQL trống dành riêng cho kiểm thử:
+
+```powershell
+docker run -d --name octoflow-test -e POSTGRES_USER=datt -e POSTGRES_PASSWORD=datt-test -e POSTGRES_DB=datt -p 55432:5432 postgres:17-alpine
+$env:APP_ENV="test"; $env:DB_HOST="127.0.0.1"; $env:DB_PORT="55432"; $env:DB_NAME="datt"; $env:DB_USER="datt"; $env:DB_PASSWORD="datt-test"
+$env:DATABASE_URL="postgres://datt:datt-test@127.0.0.1:55432/datt?sslmode=disable"
+cd apps/api; go test -tags integration -timeout 90m ./...
+```
+
+Mỗi ca tích hợp tự tạo cơ sở dữ liệu riêng nên cả bộ chạy khá lâu. Không trỏ các biến trên vào cơ sở dữ liệu đang dùng. Kết quả ngày 27/12/2026 nằm ở Phụ lục C của báo cáo.
 
 ## 8. Tài liệu khác
 

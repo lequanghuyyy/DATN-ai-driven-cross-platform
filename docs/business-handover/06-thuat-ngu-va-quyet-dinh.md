@@ -53,7 +53,7 @@
 |---|---|---|
 | D-01 | Số kênh cần có | Bốn kênh Shopify, WooCommerce, Lazada, Tiki, cùng bán tại quầy. eBay Sandbox ngoài phạm vi đánh giá. |
 | D-02 | Tổng quan và Cài đặt | Tổng quan dùng dữ liệu thật. Cài đặt còn phần dữ liệu mẫu và được ghi rõ là minh họa. |
-| D-03 | Mức AI | Dự báo 24 giờ theo SKU và gợi ý tồn chung/chia riêng, Admin duyệt. Admin chọn được phương án cho từng tính năng. Chất lượng đo trên H&M và M5. |
+| D-03 | Mức AI | Dự báo 24 giờ theo SKU và gợi ý tồn chung/chia riêng. Admin chọn một trong bốn chế độ: tắt, chỉ gợi ý, tự áp dụng khi nhập hàng, tự áp dụng cả khi nhập hàng và mỗi sáng. Khi chưa chọn, hệ thống tự áp dụng lúc nhập hàng nếu đã bật đồng bộ tự động và có dịch vụ dự báo. Admin chọn được phương án cho từng tính năng. Chất lượng đo trên H&M và M5. |
 | D-04 | Android và iOS | Có đường đóng gói. Triển khai trên thiết bị nằm ngoài phạm vi đánh giá. |
 
 ### Còn mở

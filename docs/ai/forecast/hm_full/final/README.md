@@ -1,6 +1,6 @@
 # AI-01 · Kết luận nghiên cứu và bàn giao mô hình H&M
 
-**Chọn LightGBM 22 đặc trưng, dự báo 24 giờ với phân phối NB2, hệ số quyết định k = 5.** Đây là cấu hình OctoFlow đang dùng, tích hợp từ ngày 21/12/2026 và mặc định chỉ gợi ý. Chủ shop không phải nhập r hoặc k. Xem [cách tính năng hoạt động](../../../stock-mode/README.md).
+**Chọn LightGBM 22 đặc trưng, dự báo 24 giờ với phân phối NB2, hệ số quyết định k = 5.** Đây là cấu hình OctoFlow đang dùng, tích hợp từ ngày 21/12/2026. Gợi ý buổi sáng mặc định cần quản trị viên duyệt. Từ ngày 27/12/2026, hệ thống mặc định tự áp dụng khi nhập hàng nếu đồng bộ tồn tự động đang chạy, đã cấu hình dịch vụ dự báo cục bộ và shop chưa lưu lựa chọn. Chủ shop không phải nhập r hoặc k. Xem [cách tính năng hoạt động](../../../stock-mode/README.md).
 
 [Hướng dẫn tích hợp và kiểm tra](HANDOFF.md) · [Mô hình](model/sku24h_lgbm_hm.txt) · [Thông số mô hình](model/sku24h_lgbm_hm.json) · [So sánh trực tiếp k = 5 và 50](k_decision.json)
 
@@ -72,4 +72,4 @@ Tại r = 3, giao thêm 1.660 chiếc bù được 490 × 3 = 1.470 điểm do n
 
 ## 5. Câu trả lời khi phản biện
 
-> Nhóm em chọn k = 5 cho LightGBM vì ở giả định chi phí cơ sở r = 3, nó đạt điểm thấp nhất trong chín mức trên tám giai đoạn chọn tham số. Bốn giai đoạn cuối cho thấy k = 5 giao thêm 1.660 chiếc và nhận vượt thêm 490 chiếc so với k = 50. Chênh lệch tổng điểm chưa đủ ý nghĩa thống kê. Nhóm em chỉ đề xuất k = 50 khi có căn cứ cho thấy chi phí bán vượt cao. LightGBM dự báo tốt hơn Mean7, còn lợi ích kinh doanh phụ thuộc vào chi phí của shop. Vì vậy giai đoạn đầu hệ thống đưa ra gợi ý và giữ Mean7 để đối chiếu.
+> Nhóm em chọn k = 5 cho LightGBM vì ở giả định chi phí cơ sở r = 3, nó đạt điểm thấp nhất trong chín mức trên tám giai đoạn chọn tham số. Bốn giai đoạn cuối cho thấy k = 5 giao thêm 1.660 chiếc và nhận vượt thêm 490 chiếc so với k = 50. Chênh lệch tổng điểm chưa đủ ý nghĩa thống kê. Nhóm em chỉ đề xuất k = 50 khi có căn cứ cho thấy chi phí bán vượt cao. LightGBM dự báo tốt hơn Mean7, còn lợi ích kinh doanh phụ thuộc vào chi phí của shop. Vì vậy gợi ý buổi sáng cần quản trị viên duyệt, shop có thể tắt phần tự áp dụng khi nhập hàng, và nhóm giữ Mean7 để đối chiếu.

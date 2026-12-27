@@ -1,5 +1,7 @@
 # Dịch vụ dự báo nhu cầu (Python) – tài liệu mô hình
 
+> **Cập nhật 27/12/2026.** Trang này mô tả dịch vụ dự báo theo tuần `POST /forecast`, dùng cho kỳ 7, 14 và 30 ngày. Dự báo 24 giờ theo SKU (AI-01) dùng `POST /forecast/skus` với LightGBM 22 đặc trưng và NB2, xem [mô hình 24 giờ](hm_full/final/README.md) và [cách AI-02 dùng dự báo này](../stock-mode/README.md).
+
 Mã: `apps/ai/forecast/`. Dịch vụ HTTP: `uvicorn forecast.serve:app` (đặt `SHOP_MODEL_DIR` trỏ tới artifact; mặc định `apps/ai/artifacts/forecast/default`, chỉ dùng SES).
 **Dự báo chỉ là gợi ý; không bao giờ ghi vào tồn kho.** Go gọi dịch vụ, kiểm đầu ra rồi mới áp chính sách.
 
@@ -9,7 +11,7 @@ Trả về `forecasts[]`: `sku`, `method`, `expected_units`, `lower_units`, `upp
 Quy tắc SKU: ≥ 56 ngày lịch sử và có bán trong 91 ngày → mô hình đã chọn; 14–55 ngày hoặc không bán 91 ngày → `ses_fallback` (khoảng rộng); dưới 14 ngày → bỏ qua. Đầu vào sai (qty âm, ngày sai, horizon ngoài 1–90) → 422.
 
 ## Cổng chọn mô hình
-Ứng viên: SES, TSB, MA91, GLM nhân tính, LightGBM nhỏ, `prior` tiền huấn luyện, Chronos+SES (tuỳ chọn), ensemble. Mô hình thay SES **chỉ khi điểm trên validation của chính shop ≤ 0,98** (điểm = trung bình WAPE/WAPE_SES và RMSE/RMSE_SES). Cần ≥ 148 ngày lịch sử để chọn; ít hơn thì artifact chỉ gồm SES (`fallback_only`).
+Ứng viên: SES, TSB, MA91, GLM nhân tính, LightGBM nhỏ, `prior` tiền huấn luyện, LSTM nhỏ (tuỳ chọn, `--lstm`), Chronos+SES (tuỳ chọn), ensemble. Mô hình thay SES **chỉ khi điểm trên validation của chính shop ≤ 0,98** (điểm = trung bình WAPE/WAPE_SES và RMSE/RMSE_SES). Cần ≥ 148 ngày lịch sử để chọn; ít hơn thì artifact chỉ gồm SES (`fallback_only`).
 Huấn luyện: `python -m forecast.train --sales sales_daily.csv --variants variants.csv --out <thư mục>` (CSV xuất từ `sql/extract_sales.sql`); artifact mặc định: `python -m forecast.train --default --out artifacts/forecast/default`.
 
 ## Kết quả đã đo (pre-registered, thu nhỏ shop 40 SKU / 330 ngày, panel D, 30 lần rút, mở một lần)
@@ -24,7 +26,7 @@ Giao thức: `PROTOCOL_v5.md`, `PROTOCOL_v6.md`; số liệu thô: `results/`.
 **Kết luận trung thực:** mô hình học thắng SES nhẹ (~3%) trên tạp hoá, **không thắng trên dữ liệu thời trang**; ở thời trang mọi phương pháp dự báo cao hơn thực tế ~30% (độ lệch trung vị +30%, chưa tách được nguyên nhân: vòng đời sản phẩm ngắn hoặc giai đoạn COVID). Vì vậy mặc định của hệ thống là SES + khoảng dự báo/`q95`, và cổng chỉ đổi khi mô hình thắng trên dữ liệu thật của shop.
 
 ## EX02 (naive / ARIMA / LSTM)
-Giao thức: `PROTOCOL_EX02.md`. Mã: `forecast/ex02.py`, notebook Colab: `apps/ai/notebooks/octoflow_ex02_forecast_compare.ipynb` (LSTM cần GPU hoặc CPU chậm). **Chưa chạy chính thức**; smoke chạy được trên seed ngoài giao thức. Kết quả sẽ ghi vào `results/ex02_*.json` sau khi chạy notebook.
+Giao thức: `PROTOCOL_EX02.md`. Mã: `forecast/ex02.py`, notebook Colab: `apps/ai/notebooks/octoflow_ex02_forecast_compare.ipynb` (LSTM cần GPU hoặc CPU chậm). **Đã chạy ngày 25/10/2026**, thêm 6 seed ngày 26/10. LSTM nhỏ giảm WAPE so với SES khoảng 7% trên M5 và 26–29% trên H&M. Xem [kết quả](RESULTS_EX02.md) và [kết quả theo seed](RESULTS_EX02_seeds.md), số liệu thô ở `results/ex02_*.json`. Trên shop H&M thử nghiệm, cổng vẫn giữ SES làm mặc định và LSTM là lựa chọn của người bán, xem [phép thử dịch vụ](RESULTS_SERVING_BACKTEST.md).
 
 ## Giới hạn
-Dự báo tổng 7 ngày theo SKU, không dự báo trong ngày; nhu cầu bị che khi hết hàng không được tách; đơn huỷ bị loại khỏi nhu cầu. Chưa có dữ liệu doanh số thật của shop; phép đo dùng M5 và H&M thu nhỏ. Dữ liệu huấn luyện mô phỏng được đánh dấu `simulated_training_data` trong `/health` và mọi phản hồi.
+Dịch vụ này dự báo tổng 7 ngày theo SKU, không dự báo trong ngày; nhu cầu bị che khi hết hàng không được tách; đơn huỷ bị loại khỏi nhu cầu. Chưa có dữ liệu doanh số thật của shop; phép đo dùng M5 và H&M thu nhỏ. Dữ liệu huấn luyện mô phỏng được đánh dấu `simulated_training_data` trong `/health` và mọi phản hồi.

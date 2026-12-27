@@ -2,7 +2,7 @@
 
 **Sản phẩm:** OctoFlow, nền tảng đồng bộ tồn kho đa kênh thích ứng dựa trên dự báo nhu cầu bằng học máy  
 **Phiên bản tài liệu:** 1.1  
-**Ngày:** 24/12/2026 (bản 1.0 ngày 31/10/2026)  
+**Ngày:** 24/12/2026, cập nhật ngày 27/12/2026 (bản 1.0 ngày 31/10/2026)  
 **Trạng thái:** Mô tả hệ thống và phạm vi triển khai hiện tại trên nhánh `main`
 
 ## 1. Mục đích
@@ -33,7 +33,7 @@ Phạm vi nền hiện tại tập trung vào một cửa hàng và một kho lo
 - POS offline có đồng bộ giao dịch sau khi mạng trở lại.
 - Cổng thanh toán trực tuyến hoặc tự xử lý tiền thật.
 - Cam kết marketplace API đã được cấp quyền production.
-- AI tự thay đổi số tồn vật lý, giá, nội dung bài đăng hoặc trạng thái đơn. Riêng việc chọn tồn chung hay chia riêng, hệ thống mặc định chỉ gợi ý. Quản trị viên có thể bật tự áp dụng, khi đó thay đổi vẫn đi qua kế hoạch phân bổ có kiểm tra.
+- AI tự thay đổi số tồn vật lý, giá, nội dung bài đăng hoặc trạng thái đơn. Riêng việc chọn tồn chung hay chia riêng, gợi ý buổi sáng mặc định cần quản trị viên duyệt. Khi nhập hàng hoặc điều chỉnh tăng tồn, hệ thống mặc định tự áp dụng nếu đồng bộ tồn tự động đang chạy, đã cấu hình dịch vụ dự báo cục bộ và shop chưa lưu lựa chọn khác. Thiếu một điều kiện thì mặc định chỉ gợi ý. Mọi thay đổi vẫn đi qua kế hoạch phân bổ có kiểm tra.
 - Triển khai production công khai, SLA và quy trình khôi phục thảm họa đã nghiệm thu.
 
 ## 3. Thuật ngữ
@@ -147,7 +147,7 @@ Trạng thái trong bảng: **Đã triển khai** — có luồng API/UI trong r
 | FR-CH-05 | Hệ thống chỉ được gọi API marketplace khi connector, thông tin xác thực, quyền và môi trường đã được cấu hình hợp lệ. | Cao | Có điều kiện |
 | FR-CH-06 | Simulator phải được nhận diện là dữ liệu giả lập và không được coi là kênh thật. | Cao | Đã triển khai |
 | FR-CH-07 | Ghi tồn/sản phẩm/đơn lên nền tảng ngoài phải tắt mặc định hoặc bị chặn cho đến khi các cờ và điều kiện an toàn liên quan được bật. | Cao | Đã triển khai |
-| FR-CH-08 | Admin phải xem trước và xác nhận kế hoạch phân bổ. Khi chuyển hạn mức, hệ thống giảm ở kênh cũ và đọc lại trước khi tăng ở kênh mới. | Cao | Đã triển khai |
+| FR-CH-08 | Admin phải xem trước và xác nhận kế hoạch phân bổ do người dùng lập. Kế hoạch do AI lập theo FR-AI-06. Khi chuyển hạn mức, hệ thống giảm ở kênh cũ và đọc lại trước khi tăng ở kênh mới. | Cao | Đã triển khai |
 
 ### 6.6 Báo cáo và AI
 
@@ -159,7 +159,7 @@ Trạng thái trong bảng: **Đã triển khai** — có luồng API/UI trong r
 | FR-AI-03 | AI không được ghi trực tiếp vào số dư tồn, giá hoặc trạng thái đơn. Thay đổi hạn mức trên kênh phải đi qua kế hoạch phân bổ. | Cao | Đã triển khai |
 | FR-AI-04 | Hệ thống phải dự báo lượng bán 24 giờ tới của từng SKU có ít nhất 7 ngày lịch sử, kèm khoảng P10–P90, phương pháp và phiên bản mô hình. Có thêm dự báo 7, 14 và 30 ngày. | Cao | Có điều kiện (cần dịch vụ AI) |
 | FR-AI-05 | Với SKU có ít nhất hai nơi bán (tối đa 4 kênh online, cộng quầy nếu quầy có bán SKU đó), hệ thống phải gợi ý tồn chung hay chia riêng cho kỳ 08:00 hôm nay đến 08:00 hôm sau, kèm lý do và số lượng trước/sau tại từng nơi bán. Hạn mức quầy do người bán tự đặt phải được giữ nguyên. | Cao | Có điều kiện (cần dịch vụ AI) |
-| FR-AI-06 | Gợi ý mặc định cần Admin duyệt. Admin có thể đổi sang tự áp dụng mỗi sáng hoặc tắt. | Cao | Đã triển khai |
+| FR-AI-06 | Gợi ý buổi sáng mặc định cần Admin duyệt. Khi nhập hàng, hệ thống mặc định tự chọn lại chế độ và chia lại hạn mức nếu đủ điều kiện nêu ở mục 2.1. Admin có thể đổi sang chỉ gợi ý, tự áp dụng cả mỗi sáng hoặc tắt. | Cao | Đã triển khai |
 | FR-AI-07 | Hệ thống có thể đề xuất chia hàng giữa các kênh; Admin xem trước và xác nhận. | Trung bình | Có điều kiện |
 | FR-AI-08 | Hệ thống có thể cảnh báo bất thường khi đồng bộ từ độ trễ và lỗi đo được của từng kênh. | Trung bình | Có điều kiện (cần dịch vụ AI) |
 | FR-AI-09 | Hệ thống có thể gợi ý ghép các bài đăng cùng một mặt hàng giữa các kênh; người bán xác nhận trước khi ghép. | Trung bình | Có điều kiện (cần tệp mô hình riêng) |
@@ -226,7 +226,7 @@ Khi tải lỗi, giao diện phải báo lỗi và cho thử lại phù hợp; k
 | PostgreSQL | Nguồn dữ liệu nghiệp vụ trung tâm | Bắt buộc; migration và seed là tác vụ riêng |
 | Shopify | Đọc/ghi sản phẩm, tồn, đơn và xác minh theo module tích hợp | Tắt mặc định; chỉ dùng với Dev Store, cần app credentials, scopes và cờ ghi phù hợp |
 | WooCommerce | Connector REST API, webhook, mapping, tồn và xử lý đơn | Tắt mặc định; cần REST keys/webhook secret; quyền ghi riêng và cửa hàng phát triển |
-| Lazada | OAuth, sản phẩm, tồn, nhận đơn và tiến trình giao hàng | Tắt mặc định; gọi API Lazada Việt Nam, cần quyền của gian hàng và cờ ghi riêng cho sản phẩm, tồn, đơn |
+| Lazada | OAuth, sản phẩm, giá, tồn, nhận đơn và tiến trình giao hàng | Tắt mặc định; gọi API Lazada Việt Nam, cần quyền của gian hàng và cờ ghi riêng cho sản phẩm, tồn, đơn |
 | Tiki | Sản phẩm, giá, tồn tại một kho của người bán và nhận đơn qua hàng đợi sự kiện | Tắt mặc định; gọi API Tiki, cần app nội bộ của gian hàng. Chưa ghi trạng thái đơn lên Tiki |
 | eBay | Kết nối và một số thao tác trong Sandbox | Tắt mặc định; ngoài phạm vi đánh giá của đồ án |
 | Simulator | Tạo tình huống kênh/sync giả lập để phát triển | Chỉ môi trường được phép; không phải marketplace thật |
@@ -246,7 +246,7 @@ Các credential, scopes, URL webhook, giới hạn rate và bằng chứng quy�
 7. Khi dịch vụ AI không khả dụng, UI/API biểu thị chưa sẵn sàng và không dựng dự báo giả. Khi phải dùng phương pháp dự phòng, kết quả ghi rõ phương pháp và lý do.
 8. Gợi ý tồn chung hoặc chia riêng chỉ được tính là hoàn tất khi mọi kênh đã được đọc lại và khớp số mục tiêu.
 9. Các trang chính có trạng thái loading, empty, error và responsive navigation; keyboard/focus và nhãn điều khiển cơ bản có thể sử dụng.
-10. API runtime OpenAPI khớp với endpoint đang triển khai; endpoint phát triển/simulator không được trình bày như chức năng người bán thông thường.
+10. API runtime OpenAPI khớp với endpoint đang triển khai; endpoint phát triển/simulator không được trình bày như chức năng người bán thông thường. Ngày 27/12/2026, máy chủ đăng ký 316 cặp phương thức và đường dẫn, OpenAPI mô tả 284. Còn thiếu 28 đường dẫn của Lazada và 4 của Tiki.
 
 ## 12. Traceability và tài liệu liên quan
 

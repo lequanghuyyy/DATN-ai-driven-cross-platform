@@ -1,5 +1,7 @@
 # Shopify sandbox inventory sync acceptance
 
+> **Update 2026-12-27.** This page records the review of 2026-10-27 and is kept as written. The live write is no longer blocked: on 2026-12-23 an approved allocation plan changed SKU `HM-634426-WHITE` from 12 to 7 on the Dev Store and both read-backs matched. An order recovery poller has also been added since. For the current state see [Shopify Dev Store integration](shopify-integration.md) and Bảng 5.15 in the [report](../bao-cao/Bao-cao-tot-nghiep-rut-gon.docx).
+
 - Review date: 2026-10-27
 - Branch: `feat/shopify-sandbox-inventory-confirmed-sync`
 - Base: `origin/main` `b45de596eac3b547a286b5dc0c6ec3ca521aa1ec`, plus the prior committed Shopify mapping/UI work at `009fd41c65b89d99345edad131b6421232411ef8`.

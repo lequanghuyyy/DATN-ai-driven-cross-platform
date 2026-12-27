@@ -8,7 +8,7 @@ Mốc này hoàn thiện vòng đời **reservation một SKU** sau reserve/conf
 - `POST /api/v1/inventory/cancel`
 - `POST /api/v1/inventory/expire`
 
-Cả ba là development/test write routes giống reserve/sell; production vẫn tắt write route cho tới mốc auth/RBAC.
+Cả ba yêu cầu đăng nhập với vai trò Admin hoặc Staff và mã CSRF, giống reserve/sell. Khi viết tài liệu này (28/09/2026), các route chỉ mở ở môi trường phát triển vì chưa có đăng nhập và phân quyền.
 
 ## Quy tắc transaction
 

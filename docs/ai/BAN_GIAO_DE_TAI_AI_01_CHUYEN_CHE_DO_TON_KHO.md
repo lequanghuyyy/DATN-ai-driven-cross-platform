@@ -1,5 +1,7 @@
 # Bàn giao hướng đồ án · AI-01 và đồng bộ tồn kho đa kênh
 
+> **Cập nhật 27/12/2026 về tên gọi.** Bàn giao này gọi chung cả dự báo và chọn chế độ tồn là “AI-01”. Hiện nay nhóm, giao diện và báo cáo tách tên: **AI-01** là dự báo nhu cầu 24 giờ theo SKU, **AI-02** dùng dự báo đó để chọn tồn chung hay chia riêng và tính hạn mức, **AI-03** là đối chiếu, ghép SKU giữa các kênh. Nội dung bên dưới giữ nguyên. Cách hoạt động hiện tại xem [tồn chung hoặc chia riêng](stock-mode/README.md).
+
 **Tên đề tài** <br>
 Nghiên cứu và xây dựng nền tảng đồng bộ tồn kho đa kênh thích ứng dựa trên nhu cầu bằng học máy
 

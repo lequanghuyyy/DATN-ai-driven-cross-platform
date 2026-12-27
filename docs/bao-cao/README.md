@@ -4,7 +4,7 @@
 
 Đào Nguyễn Hoàng và Lê Quang Huy thực hiện dưới sự hướng dẫn của TS. Lê Văn Vang.
 
-**[Mở báo cáo nộp, bản 104 trang](Bao-cao-tot-nghiep-rut-gon.docx)** · [Câu hỏi chuẩn bị bảo vệ](CAU_HOI_BAO_VE.md) · [Quy định và mẫu của khoa](quy-dinh/) · [Nội dung đã cắt hoặc rút gọn](NOI_DUNG_DA_CAT.md)
+**[Mở báo cáo nộp, bản 115 trang](Bao-cao-tot-nghiep-rut-gon.docx)** · [Câu hỏi chuẩn bị bảo vệ](CAU_HOI_BAO_VE.md) · [Quy định và mẫu của khoa](quy-dinh/) · [Nội dung đã cắt hoặc rút gọn](NOI_DUNG_DA_CAT.md)
 
 Cả nhóm chỉnh sửa chung bản Word trên nhánh `main`. Bản Chương 1 và đề cương ở cuối trang chỉ dùng để đối chiếu.
 
@@ -15,9 +15,9 @@ Cả nhóm chỉnh sửa chung bản Word trên nhánh `main`. Bản Chương 1 
 
 ## Tình trạng bản báo cáo
 
-**Bản nộp là [`Bao-cao-tot-nghiep-rut-gon.docx`](Bao-cao-tot-nghiep-rut-gon.docx), 104 trang:** hai trang bìa, 12 trang đầu (i–xii), 71 trang từ Chương 1 đến hết Chương 6, 6 trang tài liệu tham khảo và 13 trang phụ lục A, B. Báo cáo có 44 bảng, 23 hình và 49 tài liệu tham khảo. Phụ lục ngắn hơn phần chính, đúng hướng dẫn trình bày của khoa.
+**Bản nộp là [`Bao-cao-tot-nghiep-rut-gon.docx`](Bao-cao-tot-nghiep-rut-gon.docx), 115 trang:** hai trang bìa, 12 trang đầu (i–xii), 78 trang từ Chương 1 đến hết Chương 6, 6 trang tài liệu tham khảo và 17 trang phụ lục A, B, C. Báo cáo có 50 bảng, 25 hình và 49 tài liệu tham khảo. Phụ lục ngắn hơn phần chính, đúng hướng dẫn trình bày của khoa.
 
-Bản này cập nhật ngày 27/12/2026. Nội dung mới là đánh giá khi quầy là một nơi bán (mục 3.4, 4.5, 4.6 phần g và 5.3 phần h, Bảng 5.16–5.17). Trang ii là trang chữ ký của người hướng dẫn, Chủ tịch Hội đồng và Trưởng khoa theo mẫu bìa của khoa, để trống để ký tay. Tên đề tài theo bản đã duyệt trên hệ thống của trường, lề đối xứng để in hai mặt. Kết quả kiểm tra đạo văn ngày 24/12/2026 trên bản trước đó là 2%, xem [file Turnitin](Bao-cao-tot-nghiep_turnitin.pdf).
+Bản này cập nhật ngày 27/12/2026. Nội dung mới gồm đánh giá khi quầy là một nơi bán (mục 3.4, 4.5, 4.6 phần g và 5.3 phần h, Bảng 5.16–5.17), mục 4.7 về phạm vi phần mềm và liên hệ với nghiên cứu, Phụ lục C về kiểm thử và dữ liệu. Các số liệu về API, chế độ áp dụng gợi ý và kiểm thử đã đối chiếu lại với mã nguồn. Trang ii là trang chữ ký của người hướng dẫn, Chủ tịch Hội đồng và Trưởng khoa theo mẫu bìa của khoa, để trống để ký tay. Tên đề tài theo bản đã duyệt trên hệ thống của trường, lề đối xứng để in hai mặt. Kết quả kiểm tra đạo văn ngày 24/12/2026 trên bản trước đó là 2%, xem [file Turnitin](Bao-cao-tot-nghiep_turnitin.pdf).
 
 [`Bao-cao-tot-nghiep.docx`](Bao-cao-tot-nghiep.docx) có cùng nội dung với bản nộp. Bản 181 trang trước khi rút gọn còn trong lịch sử Git của tệp này. [Nội dung đã cắt](NOI_DUNG_DA_CAT.md) ghi lại phần lược bỏ khi rút gọn.
 
@@ -26,15 +26,17 @@ Bản này cập nhật ngày 27/12/2026. Nội dung mới là đánh giá khi q
 | Vị trí trong báo cáo | Nội dung cần đối chiếu | Nguồn |
 |---|---|---|
 | Mục 3.4 và 4.5 | Dự báo lượng bán trong 24 giờ theo SKU và quy tắc đề xuất tồn chung hoặc chia riêng | [Mô hình bàn giao](../ai/forecast/hm_full/final/HANDOFF.md) · [Dịch vụ quyết định](../../apps/api/internal/modules/ai/stock_mode_service.go) |
+| Mục 4.7, Bảng 4.10–4.11 | Chức năng nào đã chạy, chức năng nào cần điều kiện, phần nghiên cứu nào đã vào phần mềm | [Chế độ áp dụng gợi ý](../../apps/api/internal/modules/ai/settings.go) · [Chọn chế độ khi nhập hàng](../../apps/api/internal/modules/ai/stock_mode_service.go) |
 | Bảng 5.10–5.12 | Thí nghiệm trên mẫu 8.505 SKU H&M và các cửa hàng Walmart trong M5, với 24 điều kiện mô phỏng | [Chọn chế độ tồn](../../ml-forecasting/ai01/out/KET_QUA_TEST.md) · [Chia lại hạn mức](../../ml-forecasting/ai02/out/KET_QUA_TEST.md) |
 | Mục 4.6 (g), Bảng 5.16–5.17 | Đánh giá khi quầy là một nơi bán, theo độ trễ và số kênh trực tuyến | [Kết quả tính quầy](../ai/stock-mode/counter/README.md) · [Quy tắc đặt trước](../ai/stock-mode/counter/PROTOCOL.md) |
 | Mục 4.6 (e), Bảng 5.13 và mục 6.2 | Đánh giá cuốn chiếu trên lịch sử H&M và kết luận về giá trị của dự báo | [Tổng hợp kết quả](../ai/forecast/hm_full/final/README.md) · [Kiểm định bốn phương pháp](../ai/forecast/hm_full/model22_significance/README.md) |
+| Phụ lục C, Bảng C.1–C.4 | Ca kiểm thử theo từng yêu cầu, kết quả chạy ngày 27/12/2026, các nhóm bảng dữ liệu và trạng thái | [Mã kiểm thử API](../../apps/api/internal/) · [Migration](../../apps/api/db/migrations/) |
 | Phụ lục B, Bảng B.1–B.3 | Bốn đợt đánh giá cuối, so sánh 7, 12, 22 và 27 đặc trưng, sai số dự báo | [So sánh đặc trưng](../ai/forecast/hm_full/feature_ablation/README.md) · [Kiểm định](../ai/forecast/hm_full/feature_significance/README.md) |
 | Phụ lục B, Bảng B.4–B.8 | Mô phỏng tồn kho, lựa chọn hệ số quyết định và độ nhạy theo tỷ lệ chi phí | [Phương pháp](../ai/forecast/hm_full/model22_k_search/METHOD.md) · [Chọn k](../ai/forecast/hm_full/model22_k_search/README.md) · [Độ nhạy theo r](../ai/forecast/hm_full/model22_r_k_sensitivity/README.md) |
 
 ### Cách đọc Bảng 5.13 và Bảng B.5
 
-Bảng 5.13 so sánh bốn mô hình khi cùng dùng phân phối NB2 và k = 5, trên 24 điều kiện mô phỏng. LightGBM có điểm thiệt hại 0,29665 trên 1.000 yêu cầu, thấp hơn 6,25% so với 0,31642 của Mean7. Bảng B.5 dưới đây là phép thử khác, trong đó mỗi phương pháp dùng hệ số k đã chọn riêng.
+Bảng 5.13 so sánh bốn mô hình khi cùng dùng phân phối NB2 và k = 5, trên 24 điều kiện mô phỏng. LightGBM có điểm thiệt hại 0,29665 trên 1.000 yêu cầu, thấp hơn 6,25% so với 0,31642 của Mean7. Luôn dùng chung tồn có 0,75498 điểm, nên riêng quy tắc phân bổ với Mean7 đã giảm 58,1%. [Quy trình và số đếm](../ai/stock-mode/rolling224/README.md). Bảng B.5 dưới đây là phép thử khác, trong đó mỗi phương pháp dùng hệ số k đã chọn riêng.
 
 Nhóm dùng 31.788.324 dòng giao dịch H&M trong 734 ngày. Sau 62 ngày khởi động, nhóm dùng tám đợt đầu để chọn hệ số quyết định `k` và bốn đợt cuối để đánh giá. Mỗi đợt dài 56 ngày. Tỷ lệ chi phí `r = 3` là giả định dùng để chấm điểm. Mô phỏng có hai kênh, trễ đồng bộ 300 giây và không tự điều chuyển trong ngày.
 
@@ -45,7 +47,7 @@ Nhóm dùng 31.788.324 dòng giao dịch H&M trong 734 ngày. Sau 62 ngày khở
 | Hồi quy nhị thức âm (NB2) | 65,28% | 15 | 900 | 1.180 | 3.880 |
 | LightGBM kết hợp NB2 | **60,77%** | 5 | 1.080 | 170 | 3.410 |
 
-- **Dự báo.** WAPE được tính trên 20.859.823 lượt SKU–ngày đủ lịch sử trong 224 ngày cuối. LightGBM với 22 đặc trưng giảm 18,80 điểm phần trăm so với Mean7. Riêng mô hình của đợt cuối được tích hợp vào OctoFlow có WAPE 62,36%.
+- **Dự báo.** WAPE được tính trên 20.859.823 lượt SKU–ngày đủ lịch sử trong 224 ngày cuối. LightGBM với 22 đặc trưng giảm 18,80 điểm phần trăm so với Mean7 có làm trơn, và 4,30 điểm so với trung bình bảy ngày không làm trơn (65,07%). Riêng mô hình của đợt cuối được tích hợp vào OctoFlow có WAPE 62,36%.
 - **Tồn kho.** Trên 8.976.149 yêu cầu đủ lịch sử, điểm bằng `r × số chiếc nhận vượt + hụt giao ròng so với luôn dùng chung`. Mean7 có điểm thấp nhất trong bốn cấu hình dùng k riêng. [Chênh lệch 271 điểm giữa LightGBM và Mean7](../ai/forecast/hm_full/model22_k_search/PHAN_BIEN_MEAN7_LIGHTGBM.md) chưa có ý nghĩa thống kê ở mức 5%.
 - **Phạm vi.** Kết quả trên là mô phỏng hồi cứu. Các Bảng 5.10–5.12 sử dụng mẫu và điều kiện khác. [Danh mục thử nghiệm 120 sản phẩm, 183 SKU](../data/catalog-hm/README.md) dùng để kiểm tra luồng tích hợp trên phần mềm.
 
@@ -109,5 +111,5 @@ Nếu hai người cùng sửa, hãy **lưu riêng cả hai bản trước khi x
 | [Đề cương chi tiết](De-cuong-bao-cao-tot-nghiep.docx) | Khung cấu trúc và hướng dẫn viết ban đầu. |
 | [Mã sơ đồ Mermaid](So-do-Mermaid.md) | Nguồn để sửa các sơ đồ kiến trúc và nghiệp vụ. |
 | [Trình xem sơ đồ](Xem-so-do.html) | Mở trực tiếp trên trình duyệt để xem và xuất hình. |
-| [Tra cứu API](Tra-cuu-API.html) | Phụ lục đối chiếu thao tác người bán với các đường dẫn trong mã nguồn. |
+| [Tra cứu API](Tra-cuu-API.html) | Đối chiếu thao tác người bán với các đường dẫn trong mã nguồn, chụp ngày 19/12/2026 với 294 cặp. Bản nộp có 316 cặp, xem Bảng 4.4 của báo cáo. |
 | [Gói đề cương và phụ lục](Bo-de-cuong-OctoFlow.zip) | Bản đóng gói của đề cương, trang tra cứu, sơ đồ và hình xuất. |

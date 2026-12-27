@@ -250,7 +250,10 @@ Theo độ trễ, trên H&M (luật + LightGBM so với luôn tồn chung): 30 g
 Những điều phải nói đúng khi báo cáo:
 
 1. **Tồn kho, giờ đặt đơn trong ngày và độ trễ là mô phỏng.** Dữ liệu thật chỉ là số bán theo ngày của H&M và M5. Chưa có kiểm chứng trên đơn thật của shop.
-2. **Phần lớn lợi ích đến từ luật, không phải từ mô hình học máy.** LightGBM chỉ hơn trung bình 7 ngày vài phần trăm trong cùng luật, và trên H&M khoảng tin cậy của chênh lệch chứa số 0.
+2. **Phần lớn lợi ích đến từ luật, không phải từ mô hình học máy.** LightGBM chỉ hơn trung bình 7 ngày vài phần trăm trong cùng luật. Trên H&M, kết luận thống kê tùy phép thử (chênh lệch điểm LightGBM trừ trung bình 7 ngày, cùng NB2, khoảng tin cậy 95%):
+   - Bảng trên, k = 20, không tự chuyển trong ngày: −0,001, từ −0,006 đến +0,006, chứa số 0. Xem [kết quả AI-01](../../../ml-forecasting/ai01/out/KET_QUA_TEST.md).
+   - Chọn chế độ có tự chuyển, k chỉnh riêng (Bảng 5.11 của báo cáo): −0,009, từ −0,014 đến −0,005, không chứa số 0. Cùng tệp kết quả AI-01.
+   - Chia lại hạn mức mỗi sáng và tự chuyển trong ngày, k = 20: −0,001, từ −0,004 đến +0,002, chứa số 0. Xem [kết quả AI-02](../../../ml-forecasting/ai02/out/KET_QUA_TEST.md).
 3. **Độ trễ ngắn thì gần như không cần chia.** Ở 30 giây, luôn tồn chung đã tốt gần bằng. Với mặc định 5 phút, luật chỉ gợi ý chia riêng cho sản phẩm bán chạy còn 1 đến 2 cái; đa số sản phẩm sẽ là tồn chung. Đó là hành vi đúng của luật, không phải lỗi.
 4. Hệ thống tính lại đầu kỳ và khi nhập thêm hàng theo cấu hình ở mục 1. Tồn giảm do bán hàng không tự kích hoạt chia lại trong ngày. Tự chuyển hàng trong ngày (đoạn sửa ngày 20/12 ở trên) chưa có: đây là thiếu sót lớn nhất còn lại. Bấm áp dụng giữa ngày thì phần được chia theo dự báo của cả 24 giờ, nên hơi nghiêng về kênh bán chạy hơn mức cần.
 5. Mô hình huấn luyện trên dữ liệu thời trang H&M. Shop có mặt hàng khác nhiều thì nên coi dự báo là tham khảo.

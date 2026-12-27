@@ -1,5 +1,7 @@
 # 06 — Feasibility conclusion
 
+> **Update 2026-12-27.** This assessment is kept as written on 2026-09-26. The H&M answers in rows 2–4 are out of date: the team later used the public H&M transactions, 31,788,324 rows over 734 days, aggregated to daily units per article. See the [H&M study](../forecast/hm_full/README.md). The default 24-hour forecast in the product is an in-house LightGBM model, see the [model hand-over](../forecast/hm_full/final/README.md).
+
 **Assessment date:** 2026-09-26  
 **TASK RESULT: PASS WITH BLOCKER**
 

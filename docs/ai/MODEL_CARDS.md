@@ -1,5 +1,7 @@
 # Hồ sơ mô hình AI của Octoflow
 
+> **Cập nhật 27/12/2026.** Các bảng dưới đây lập trước khi có AI-01 (dự báo nhu cầu 24 giờ theo SKU) và AI-02 (chọn tồn chung hay chia riêng, tính hạn mức). Xem [mô hình của AI-01](forecast/hm_full/final/README.md) và [AI-02](stock-mode/README.md). AI-02 có thể tự áp dụng khi nhập hàng, đây là mặc định khi đủ điều kiện. Mô hình vẫn không ghi vào tồn kho: Go lập kế hoạch phân bổ, kiểm tra rồi mới đổi số trên kênh.
+
 Tất cả mô hình **chỉ đưa ra gợi ý hoặc cảnh báo; không mô hình nào được ghi vào tồn kho**. Go gọi mô hình, kiểm đầu ra, rồi áp dụng chính sách và ghi audit. Mọi số liệu đánh giá dưới đây có nguồn ở thư mục `docs/ai/*` và đã được đặt giao thức trước khi mở tập kiểm. Chưa mô hình nào được đánh giá trên đơn hàng thật của shop.
 
 | | Dự báo nhu cầu | Sync Health Monitor | Phát hiện sóng đơn (Reservation Lock) | Policy Dynamic Safety Buffer |

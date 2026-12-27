@@ -1,14 +1,16 @@
 # Bộ câu hỏi bảo vệ OctoFlow
 
-Soạn ngày 24/12/2026, cập nhật ngày 27/12/2026 theo bản báo cáo 104 trang. Số liệu lấy từ báo cáo, có ghi bảng để mở ra khi cần.
-Cột "Ai" là người nên trả lời chính: **Hoàng** (Core tồn kho, dự báo 24 giờ, chọn chế độ tồn, AI-02) hoặc **Huy** (Seller App, kết nối kênh, ghép SKU, đánh giá LightGBM). Hai bạn đổi lại nếu phân công thực tế khác.
+Soạn ngày 24/12/2026, cập nhật ngày 27/12/2026 theo bản báo cáo 115 trang. Số liệu lấy từ báo cáo, có ghi bảng để mở ra khi cần.
+Cột "Ai" là người nên trả lời chính: **Hoàng** (Core tồn kho, dự báo 24 giờ, chọn chế độ tồn và chia hạn mức) hoặc **Huy** (Seller App, kết nối kênh, ghép SKU, đánh giá LightGBM). Hai bạn đổi lại nếu phân công thực tế khác.
+
+Tên gọi dùng thống nhất trong phần mềm và báo cáo: **AI-01** là dự báo nhu cầu 24 giờ, **AI-02** là chọn chế độ tồn và chia hạn mức, **AI-03** là ghép SKU. Hai thí nghiệm ở Bảng 5.11 và 5.12 gọi là **phép thử chọn chế độ** và **phép thử chia lại**.
 
 ## Cách trả lời chung
 
 - Trả lời 3 ý: kết luận, số liệu, giới hạn. Mỗi câu khoảng 30 đến 45 giây.
 - Câu nào báo cáo ghi "chưa đủ bằng chứng" thì nói đúng như vậy. Đừng nói mạnh hơn báo cáo.
 - Không biết thì nói "phần này nhóm chưa đo", rồi nêu cách sẽ đo. Đừng đoán số.
-- Một câu nên thuộc lòng: **"Hệ thống giảm bán vượt nhờ quy tắc chọn chế độ tồn. Nhóm đã đo riêng phần học máy đóng góp: có, nhưng nhỏ."**
+- Một câu nên thuộc lòng: **"Hệ thống giảm bán vượt nhờ quy tắc chọn chế độ tồn. Riêng quy tắc với trung bình 7 ngày đã giảm 58,1% điểm thiệt hại. Thay bằng học máy thì giảm thêm 6,25%."**
 
 ---
 
@@ -16,14 +18,16 @@ Cột "Ai" là người nên trả lời chính: **Hoàng** (Core tồn kho, d�
 
 ### 1. Học máy có thật sự cần không? Trung bình 7 ngày có đủ không? (Hoàng)
 - Về **độ chính xác dự báo**, LightGBM rõ ràng tốt hơn: WAPE 60,77% so với 79,57% của Mean7, giảm 18,80 điểm, khoảng tin cậy 95% từ 17,11 đến 20,85 (Bảng 5.13).
-- Về **thiệt hại khi ra quyết định** với r = 3, Mean7 có điểm thấp hơn (3.139 so với 3.410), nhưng khoảng tin cậy của chênh lệch từ −321 đến +828, chứa 0. Tức là **chưa đủ bằng chứng** bên nào tốt hơn.
+- Nói luôn điểm yếu trước khi bị hỏi: 79,57% là Mean7 **có làm trơn** (cộng 0,5 vào tổng 7 ngày). Trung bình 7 ngày không làm trơn có WAPE 65,07%, nên so với bản này LightGBM chỉ giảm 4,30 điểm (mục 5.3e).
+- Về **thiệt hại khi ra quyết định**, cùng NB2, k = 5 và r = 3: LightGBM thấp hơn Mean7 6,25%, khoảng tin cậy 95% từ 5,02% đến 7,57% (Bảng 5.13).
+- Khi mỗi mô hình dùng k tốt nhất của nó, Mean7 có điểm thấp hơn (3.139 so với 3.410), nhưng khoảng tin cậy của chênh lệch từ −321 đến +828, chứa 0. Tức là **chưa đủ bằng chứng** bên nào tốt hơn (Bảng B.5).
 - Trong 24 điều kiện mô phỏng, quy tắc dùng TB7 đạt 0,154 điểm, dùng LightGBM đạt 0,144. Học máy chỉ giảm thêm 0,009 điểm trên 1.000 chiếc (Bảng 5.11).
-- Kết luận nên nói: phần lớn lợi ích đến từ quy tắc. Học máy có lợi rõ hơn khi chi phí nhận vượt cao (ở r = 30 LightGBM giảm 4.006 điểm so với Mean7).
+- Kết luận nên nói: phần lớn lợi ích đến từ quy tắc (giảm 58,1% với Mean7, 60,7% với LightGBM so với luôn dùng chung). Học máy có lợi rõ hơn khi chi phí nhận vượt cao (ở r = 30 LightGBM giảm 4.006 điểm so với Mean7).
 
-### 2. Dự báo chính xác hơn mà sao kết quả không tốt hơn? (Hoàng)
+### 2. Dự báo chính xác hơn mà sao ở Bảng B.5 kết quả không tốt hơn? (Hoàng)
 - Vì sai số dự báo và thiệt hại là hai thước đo khác nhau. Quy tắc chỉ cần biết SKU nào có nguy cơ hết hàng, không cần đoán đúng từng chiếc.
 - LightGBM chọn k = 5 nên cho dùng chung nhiều hơn: giao thêm 287 chiếc nhưng nhận vượt thêm 186 chiếc. Với r = 3: 3 × 186 − 287 = +271 điểm.
-- Hai phương pháp dùng hai hệ số k khác nhau (5 và 30), nên phép so sánh này chưa tách riêng được tác động của mô hình.
+- Hai phương pháp dùng hai hệ số k khác nhau (5 và 30), nên phép so sánh này chưa tách riêng được tác động của mô hình. Khi cho cùng k = 5 (Bảng 5.13), LightGBM tốt hơn 6,25%.
 
 ### 3. Toàn bộ là mô phỏng, vậy kết quả có ý nghĩa gì ngoài thực tế? (Hoàng)
 - **Số bán là thật** (H&M, M5). Phần mô phỏng là tồn kho, giờ đặt hàng và độ trễ đồng bộ.
@@ -36,7 +40,7 @@ Cột "Ai" là người nên trả lời chính: **Hoàng** (Core tồn kho, d�
 - H&M có hai kênh bán (cửa hàng và trực tuyến) nên vẫn phản ánh được việc chia hàng giữa các kênh.
 
 ### 5. Sản phẩm dùng k = 5, thí nghiệm lại dùng k = 20 và 40. Vì sao không thống nhất? (Hoàng)
-- Đây là hai thí nghiệm khác nhau. Thí nghiệm 24 điều kiện chọn k = 40 (H&M) và 20 (M5). Thí nghiệm cuốn chiếu trên toàn bộ H&M chọn k = 5 trên tám đợt đầu, và sản phẩm dùng kết quả này.
+- Đây là hai thí nghiệm khác nhau. Thí nghiệm 24 điều kiện chọn k = 40 (H&M) và 20 (M5). Thí nghiệm cuốn chiếu trên toàn bộ H&M chọn k = 5 trên tám đợt đầu, và sản phẩm dùng kết quả này khi xác minh đúng tệp LightGBM. Khi phải dùng Mean7 dự phòng, sản phẩm dùng k = 20.
 - k phụ thuộc mô hình và điều kiện mô phỏng, báo cáo có ghi ở phần hạn chế.
 - Việc cần làm thêm: chạy lại so sánh B2 với đúng k = 5 (mục 6.3).
 
@@ -70,7 +74,7 @@ Cột "Ai" là người nên trả lời chính: **Hoàng** (Core tồn kho, d�
 - Máy chủ Go (bộ định tuyến chi), cơ sở dữ liệu PostgreSQL. Các mô-đun nghiệp vụ và tiến trình nền chạy trong một tiến trình Go.
 - Seller App: React, TypeScript, Vite, đóng gói di động bằng Capacitor.
 - Dịch vụ dự báo viết bằng Python. Go gửi lịch sử từng SKU tới `POST /forecast/skus` và nhận dự báo 24 giờ.
-- Mô hình **không sửa số dư kho trực tiếp**. Nó chỉ đề xuất, việc thay đổi đi qua bộ phân bổ có kiểm tra.
+- Mô hình **không sửa số dư kho trực tiếp**. Nó chỉ dự báo, việc đổi hạn mức đi qua bộ phân bổ có kiểm tra.
 
 ### 11. Làm sao một đơn không bị trừ kho hai lần? (Hoàng)
 - Mỗi yêu cầu có một khóa yêu cầu. Gửi lại cùng khóa, cùng nội dung thì Core trả kết quả cũ. Cùng khóa mà khác nội dung thì Core từ chối.
@@ -83,7 +87,7 @@ Cột "Ai" là người nên trả lời chính: **Hoàng** (Core tồn kho, d�
 - Giới hạn: mẫu này kiểm tra tính đúng, chưa đo sức chịu tải.
 
 ### 13. Core đúng rồi thì vì sao vẫn có đơn vượt? (Hoàng)
-- Vì kênh hiển thị tồn cũ. Thí nghiệm stale-channel: kênh nhận 10 đơn, Core chỉ xác nhận 3 và từ chối 8 (tính cả một giao dịch tại quầy).
+- Vì kênh hiển thị tồn cũ. Thí nghiệm stale-channel: kho có 20 chiếc, quầy bán 18 nên còn 2, nhưng kênh B vẫn hiển thị 10 và nhận 10 đơn. Core chỉ xác nhận 2 đơn và từ chối 8 (Bảng 5.4).
 - Số dư ở kho chưa từng âm, nhưng khách đã đặt thành công trên kênh. Đây là lý do cần xác minh tồn trên kênh và cần chế độ chia riêng.
 
 ### 14. "Giảm trước, tăng sau" là gì? (Hoàng)
@@ -113,12 +117,12 @@ Cột "Ai" là người nên trả lời chính: **Hoàng** (Core tồn kho, d�
 ### 19. Có 38 ca kiểm thử thất bại, giải thích thế nào? (Huy)
 - 38 ca này thất bại ở cả nhánh đang phát triển lẫn nhánh đối chứng, tức không phải do thay đổi của giai đoạn đó gây ra.
 - Ba phép thử phục hồi chuyên biệt đều đạt.
-- Phân tích nguyên nhân 38 ca là việc còn lại, đã ghi ở hướng phát triển.
-- **Hai bạn nên mở hồ sơ kiểm thử xem lại tên các ca trước khi bảo vệ.**
+- Bộ ca này viết trước khi có kế hoạch phân bổ. Ngày 27/12/2026 nhóm cập nhật dữ liệu mẫu, bỏ các ca kiểm tra cách gửi tồn trực tiếp đã thay thế rồi chạy lại. Mọi ca còn lại đều đạt (mục 5.2 và Bảng C.2).
+- Nói đúng mức: lần chạy này không cho biết nguyên nhân của từng ca trong 38 ca cũ.
 
 ### 20. Ứng dụng chạy trên những nền tảng nào? (Huy)
 - Web và di động qua Capacitor. Repo có cấu hình build Android, iOS, Windows, macOS.
-- Phần đánh giá trong báo cáo **chưa gồm** triển khai trên thiết bị Android.
+- Nhóm **chưa nghiệm thu** trên điện thoại thật (Bảng 4.10).
 
 ---
 
@@ -159,7 +163,8 @@ Cột "Ai" là người nên trả lời chính: **Hoàng** (Core tồn kho, d�
 - Đo chi phí hủy đơn thật là việc ưu tiên trong hướng phát triển.
 
 ### 28. Kết quả chính của phần chọn chế độ tồn (B1)? (Hoàng)
-- Trong 24 điều kiện mô phỏng, quy tắc chi phí giảm 87 đến 93% số nhận vượt so với luôn dùng chung. Số giao chỉ giảm 0,09 đến 0,45 chiếc trên 1.000.
+- Con số gần với phần mềm nhất: mô phỏng 224 ngày, k = 5, không chuyển trong ngày. Số nhận vượt giảm **64,0%** so với luôn dùng chung (mục 5.3e).
+- Trong 24 điều kiện ở Bảng 5.11, quy tắc chi phí giảm 87 đến 93% số nhận vượt. Cấu hình này dùng k = 40 hoặc 20 và **có tự chuyển hạn mức trong ngày**, phần mềm chưa có bước chuyển đó. Số giao chỉ giảm 0,09 đến 0,45 chiếc trên 1.000.
 - Trên H&M: luôn chung 0,765 điểm, luôn riêng có tự chuyển 0,643, quy tắc với LightGBM 0,144 (Bảng 5.11).
 
 ### 29. Kết quả chính của phần chia lại hạn mức (B2)? (Hoàng)
@@ -180,17 +185,40 @@ Cột "Ai" là người nên trả lời chính: **Hoàng** (Core tồn kho, d�
 
 ### 30. TB7 và Mean7 khác gì nhau? (Hoàng)
 - Cùng công thức: tổng bán 7 ngày cộng 0,5 rồi chia 7.
-- Là hai tên trong hai thí nghiệm: Mean7 (cuốn chiếu) dùng phân phối Poisson, TB7 (24 điều kiện) còn được xét với NB2.
+- Là hai tên trong hai nhóm thí nghiệm. Mean7 thuộc phép thử cuốn chiếu: Bảng 5.13 dùng NB2, Bảng B.5 dùng Poisson. TB7 thuộc phép thử 24 điều kiện, xét cả Poisson và NB2.
 
 ### 31. Vì sao WAPE ở Bảng 5.10 là 59,1% mà Bảng 5.13 là 60,77%? (Huy)
 - Hai mẫu và hai kỳ đánh giá khác nhau. Báo cáo có ghi chú điều này ngay dưới Bảng 5.13.
 
 ---
 
+### 31b. Vì sao cả bốn mô hình ở Bảng 5.13 đều dùng k = 5? Có thiên vị LightGBM không? (Hoàng)
+- k = 5 là mức tốt nhất của LightGBM trên tám đợt chọn, còn mức tốt nhất của Mean7 là 30. Vì vậy phải nói rõ: 6,25% là tác động khi **chỉ thay dự báo trong cùng một quy tắc**, chưa phải so hai cấu hình tốt nhất.
+- So hai cấu hình tốt nhất là Bảng B.5, và ở đó chênh lệch chưa có ý nghĩa thống kê.
+
+### 31c. Lợi ích có đều không, hay chỉ đến từ một vài trường hợp? (Hoàng)
+- Không đều. Số nhận vượt giảm 1,0% khi trễ 30 giây, 23,6% khi trễ 300 giây và 73,3% khi trễ một giờ. Cửa hàng đồng bộ nhanh gần như không được lợi từ việc chia riêng.
+- Đợt 03/6 đến 28/7/2020 đóng góp 56% chênh lệch giữa LightGBM và Mean7. Ở đợt đầu, Mean7 nhỉnh hơn nhưng chưa có ý nghĩa thống kê.
+
+### 31d. Hệ thống có tự đổi hạn mức mà không hỏi người bán không? (Hoàng)
+- Có bốn chế độ: tắt, chỉ gợi ý, tự áp dụng khi nhập hàng, tự áp dụng cả khi nhập hàng và mỗi sáng (mục 4.5).
+- Nếu chưa ai chọn, hệ thống tự áp dụng khi nhập hàng, với điều kiện máy chủ đã bật đồng bộ tự động và có dịch vụ dự báo. Gợi ý mỗi sáng vẫn cần Admin duyệt.
+- Lý do xét lại lúc nhập hàng: nguồn hàng vừa đổi, hạn mức cũ không còn đúng. Thiếu dự báo hoặc số trên kênh chưa khớp thì giữ nguyên chế độ.
+
+### 31e. Vì sao không so với Croston, TSB hoặc mạng nơ-ron? (Huy)
+- Chưa làm, và báo cáo ghi là hạn chế ở mục 6.2. Bốn mô hình hiện có gồm một mốc đơn giản, hai hồi quy và một mô hình cây.
+- Với hàng bán thưa, Croston và TSB là đối chứng nên thêm trước tiên.
+
+### 31f. Có chạy lại được mô phỏng 224 ngày không? (Hoàng)
+- Repo có quy trình, số đếm từng ô và kết quả kiểm định. Chương trình phát lại **chưa có** trong mã nguồn nộp, báo cáo ghi rõ ở mục 6.2.
+- Các phép thử ở Bảng 5.10–5.12 và 5.16–5.17 có mã để chạy lại.
+
+---
+
 ## E. Câu hỏi về nhóm và hướng phát triển
 
 ### 32. Mỗi người làm phần nào?
-- **Hoàng:** Core tồn kho (giữ hàng, xác nhận, chống trừ lặp), dự báo 24 giờ, quy tắc chọn chế độ tồn, thí nghiệm AI-02 và chia lại hạn mức, build đa nền tảng.
+- **Hoàng:** Core tồn kho (giữ hàng, xác nhận, chống trừ lặp), dự báo 24 giờ, quy tắc chọn chế độ tồn, phép thử chọn chế độ và chia lại hạn mức, build đa nền tảng.
 - **Huy:** Seller App, kết nối Shopify, WooCommerce, Lazada, Tiki, ghép SKU khi kết nối kênh, đánh giá LightGBM trên H&M, công cụ thực nghiệm.
 - Mỗi người phải trả lời được câu hỏi cơ bản về phần của người kia.
 
@@ -214,5 +242,5 @@ Cột "Ai" là người nên trả lời chính: **Hoàng** (Core tồn kho, d�
 
 - Mỗi người tự nói to phần A (năm câu khó) ít nhất ba lần.
 - Chuẩn bị demo: ghép SKU, bán một đơn, xem tồn đổi trên các kênh, chia hạn mức 7 + 3 + 1 + 1.
-- Mở sẵn các bảng 5.3, 5.11, 5.12, 5.13 và Hình B.2 để chỉ khi được hỏi.
-- Xem lại hồ sơ 38 ca kiểm thử thất bại (câu 19).
+- Mở sẵn các bảng 4.10, 4.11, 5.3, 5.11, 5.12, 5.13, C.1, C.2 và Hình B.2 để chỉ khi được hỏi.
+- Đọc lại câu 1, 19, 28 và 31b–31f, đây là những chỗ dễ bị hỏi xoáy nhất.

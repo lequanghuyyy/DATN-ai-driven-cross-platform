@@ -1,5 +1,9 @@
 # EX03 – Dynamic Safety Buffer (MÔ PHỎNG)
 
+> **Cập nhật 27/12/2026.** Nội dung bên dưới giữ nguyên theo lúc chạy EX03. Có hai điểm đã đổi:
+> - EX02 đã chạy chính thức ngày 25/10/2026, xem [kết quả EX02](../forecast/RESULTS_EX02.md). Mô phỏng buffer dùng dự báo LSTM vẫn chưa có kết quả trong repo.
+> - Câu “hai kênh online không thể cùng bán quá tồn” chỉ đúng khi chia riêng hạn mức. Từ 19/12/2026 hệ thống có thêm chế độ tồn chung, khi đó hai kênh có thể cùng bán chiếc cuối. Xem [tồn chung hoặc chia riêng](../stock-mode/README.md).
+
 Giao thức: `PROTOCOL.md` (có hai sửa đổi ghi lại trước khi mở tập kiểm: cơ chế hạn ngạch đúng với `syncing/allocation.go`, và thêm chế độ `stress`). Bảng đầy đủ: `RESULTS_tables.md`. Số liệu thô: `buffer_select_*.json`, `buffer_test_*.json`. Mã: `apps/ai/buffer/sim.py`, `analyze.py`. Policy: `apps/ai/buffer/policy.py`.
 Tập chọn seed 1–20, tập kiểm seed 101–200 (mở một lần), 466 biến thể, 14 ngày, Δ đồng bộ ∈ {1, 5, 15, 60} phút.
 

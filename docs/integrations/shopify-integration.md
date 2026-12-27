@@ -59,7 +59,7 @@ $env:SHOPIFY_LOCATION_GID = 'gid://shopify/Location/<location-id>'
 $env:SHOPIFY_WEBHOOK_PUBLIC_URL = 'https://<your-public-host>/api/v1/webhooks/shopify'
 ```
 
-Keep inventory writes off until the product mapping, allocation and webhook behavior have been reviewed. Enable product export separately only when an administrator is ready to send a VND-priced Core product to the Dev Store; the exporter leaves a new product as a draft, and publishing it is a separate, confirmed step. For a first read-only connection, the location and public webhook URL may be left empty; the status panel will report them as unconfigured.
+Keep inventory writes off until the product mapping, allocation and webhook behavior have been reviewed. Enable product export separately only when an administrator is ready to send a VND-priced Core product to the Dev Store; the exporter leaves a new product as a draft. Since 2026-12-27 the first publication from the product page takes one confirmation: OctoFlow creates the draft, verifies the SKUs, publishes it and sends the available stock. For a first read-only connection, the location and public webhook URL may be left empty; the status panel will report them as unconfigured.
 
 Run database migrations explicitly; API startup does not migrate the database:
 
@@ -162,7 +162,7 @@ POST /api/v1/integrations/shopify/webhook-receipts/{receiptId}/reprocess
 
 - `SHOP_NOT_PERMITTED`, invalid credentials, missing scopes, rate limits, HTTP failures, GraphQL errors and quantity CAS conflicts are classified without returning raw Shopify bodies.
 - Token requests are cached and serialized across goroutines. Tokens refresh before expiry; redirects are rejected and response bodies are size-limited.
-- The configured Dev Store is the only real remote channel. Other unconfigured channels fail closed and never fall back to the simulator.
+- The configured Dev Store is the only Shopify store. WooCommerce, Lazada and Tiki are separate connectors with their own flags; on 2026-12-23 a stock write was read back on all four channels (see the [channel status table](../business-handover/04-danh-muc-chuc-nang.md#trạng-thái-từng-kênh)). Unconfigured channels fail closed and never fall back to the simulator.
 - Shopify `IN_PROGRESS` maps to Core confirmation and complete `FULFILLED` maps to Core shipped after exact line mapping. Core confirmation is reported to Shopify through the progress route. Shopify `ON_HOLD` remains external evidence because Core has no equivalent hold state; the connector never releases it automatically. Fulfillment writes are available only for a complete shipped Core order after explicit admin tracking input, strict mapping/location/quantity checks, Shopify permission, and independent read-back. Refund APIs and money-moving return workflows are not implemented.
 - Product and inventory update webhooks are read back and recorded as reconciliation evidence. External changes are conflicts for operator review; they do not overwrite Core or trigger a second stock pipeline.
 - One Shopify store, one Core shop, one configured inventory location and VND currency are supported in this phase.

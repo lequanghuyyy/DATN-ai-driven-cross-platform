@@ -1,5 +1,7 @@
 # Đối chiếu sơ đồ OctoFlow với mã nguồn
 
+> **Cập nhật 27/12/2026.** Bản đối chiếu này ghi theo mã tại `99955b10`. Hôm nay chỉ sửa số liệu Hình 5.1 theo [phép so sánh 224 ngày](../ai/stock-mode/rolling224/README.md) và ghi chú về [tệp Mermaid](So-do-Mermaid.md). Các nhận xét khác giữ nguyên, chưa đối chiếu lại với bản Word mới.
+
 Đối tượng là các ảnh nhúng trong [báo cáo rút gọn](Bao-cao-tot-nghiep-rut-gon.docx), đối chiếu với mã nguồn tại `99955b10`. Các số hình theo chú thích trong Word. Phạm vi tích hợp của báo cáo gồm Shopify, WooCommerce, Lazada, Tiki và môi trường giả lập.
 
 **Ưu tiên sửa Hình 4.8 và 4.6** vì người đọc có thể suy ra sai điều kiện chuyển giao hoặc hiểu rằng mọi đơn ngoài đều được kiểm hạn mức như đơn POS. Hình 4.5 và 4.9 cần làm rõ thứ tự và điều kiện của các bước. Các hình khác có thể giữ với những lưu ý dưới đây.
@@ -125,14 +127,16 @@ Cụm “Sai lệch → Tạm dừng” đang gộp nhiều kết quả. [Xử l
 
 **Hình 4.10.** Kiểm tra [12 đợt trong models.json](../ai/forecast/hm_full/model22_significance/models.json) cho thấy mỗi đợt thử có 56 ngày, nối tiếp nhau sau 62 ngày khởi động. Mỗi giai đoạn hiệu chỉnh có 28 ngày, nằm ngay trước đợt thử. Đợt cuối học đến 30/06/2020, hiệu chỉnh từ 01/07 đến 28/07 và thử từ 29/07 đến 22/09. [Số yêu cầu đủ lịch sử](../ai/forecast/hm_full/model22_k_search/comparison.csv) là 18.802.846 ở tám đợt đầu và 8.976.149 ở bốn đợt cuối.
 
-**Hình 5.1.** Đã đối chiếu [WAPE gộp](../ai/forecast/hm_full/model22_significance/forecast_periods.json) và tính lại điểm từ các dòng `last224, selected` theo công thức `3 × oversold + gap_to_shared`.
+**Hình 5.1 (sửa ngày 27/12/2026).** Hình trong báo cáo hiện dùng [WAPE gộp](../ai/forecast/hm_full/model22_significance/forecast_periods.json) và điểm thiệt hại trên 1.000 yêu cầu của [phép so sánh có kiểm soát 224 ngày](../ai/stock-mode/rolling224/README.md). Bốn mô hình dùng chung NB2, k = 5 và r = 3.
 
-| Phương pháp | k | WAPE | Điểm thiệt hại |
-|---|---:|---:|---:|
-| Mean7 | 30 | 79,57% | 3.139 |
-| Poisson | 30 | 63,47% | 3.226 |
-| NB2 | 15 | 65,28% | 3.880 |
-| LightGBM | 5 | 60,77% | 3.410 |
+| Phương pháp | WAPE | Điểm trên 1.000 yêu cầu |
+|---|---:|---:|
+| Mean7 | 79,57% | 0,31642 |
+| Poisson | 63,47% | 0,31036 |
+| NB2 | 65,28% | 0,31771 |
+| LightGBM | 60,77% | 0,29665 |
+
+Bản trước của hình dùng tổng điểm 3.139, 3.226, 3.880 và 3.410 từ [phép thử chọn k riêng](../ai/forecast/hm_full/final/README.md#3-bằng-chứng-chọn-mô-hình). Đó là một phép thử khác, không ghép hai bộ số.
 
 **Hình B.1 và B.2.** Chín điểm trên [tập chọn k](../ai/forecast/hm_full/model22_k_search/validation.csv) khớp, thấp nhất 10.483 tại k = 5 cho LightGBM. Bốn mốc 6,51 và 21,55 trên 224 ngày, 4,09 và 25,28 trên 734 ngày khớp [dải đồng thời với khối 14 ngày](../ai/forecast/hm_full/model22_r_k_bands/bands.csv) sau làm tròn. Đây là ngưỡng kết luận theo dải tin cậy. Ví dụ, chênh lệch điểm quan sát khi chọn lại k trên 224 ngày đổi dấu ở khoảng 7,22, sớm hơn mốc 21,55.
 
@@ -140,7 +144,7 @@ Cụm “Sai lệch → Tạm dừng” đang gộp nhiều kết quả. [Xử l
 
 ## Phạm vi kiểm chứng
 
-Đọc ảnh gốc trong DOCX và phần văn bản liên quan. [Tệp Mermaid cũ](So-do-Mermaid.md) ghi mốc `7c6c3a75`, vẫn để trống Hình 4.9 và chưa có Hình 4.10. Cần đồng bộ tệp này nếu dùng để dựng lại hình.
+Đọc ảnh gốc trong DOCX và phần văn bản liên quan. [Tệp Mermaid](So-do-Mermaid.md) đã có Hình 4.9 và 4.10 từ ngày 27/12/2026. Hình 4.1–4.8 trong tệp vẫn theo mốc `7c6c3a75`, cần đối chiếu lại nếu dùng để dựng hình.
 
 Đã chạy thành công 202 kiểm thử Go (không tính các ca con) ở các gói AI, đồng bộ, tiếp nhận danh mục và HTTP. Các gói đơn hàng và giữ hàng không có kiểm thử mặc định trong lượt này. Phần POS được đối chiếu qua mã giao diện, bộ xử lý HTTP, dịch vụ và giao dịch kho.
 

@@ -3,6 +3,8 @@
 Tài liệu implementation bổ sung cho `inventory-lifecycle.md` (đặc tả mục tiêu ngày 23/09). Các phần được triển khai trong bản này: reserve, confirm, replay hai thao tác và lazy expiry lúc confirm. Release/cancel và worker expiry chưa phát hành.
 
 > **Cập nhật 04/10/2026 — đoạn trên là trạng thái tại mốc 25/09.** Release/cancel/expire đã triển khai (xem `release-cancel-expire.md`) và background expiry sweeper đã có (`internal/modules/reservations/sweeper.go`). Hold quá hạn không còn chờ một request chạm vào mới được giải phóng.
+>
+> **Cập nhật 27/12/2026.** Các route ghi đã yêu cầu đăng nhập, vai trò và CSRF. Mục 2, 4 và 5 đã sửa theo mã hiện tại.
 
 ## 1. Luồng transaction
 
@@ -34,7 +36,7 @@ docker compose up --build -d --wait
 docker compose run --rm dbtools seed
 ```
 
-**Ví dụ này bán thật một đơn vị trong database demo. Không dùng dữ liệu cửa hàng thật.**
+**Ví dụ này bán thật một đơn vị trong database demo. Không dùng dữ liệu cửa hàng thật.** Ví dụ viết khi API chưa yêu cầu đăng nhập. Hiện nay phải đăng nhập trước và thêm header `Authorization: Bearer <token>` vào mọi lệnh, cách lấy token xem `scripts/smoke-auth.mjs`.
 
 ```powershell
 $base = 'http://localhost:8080'
@@ -74,9 +76,9 @@ Nếu mất kết nối khi COMMIT, server có thể không biết DB đã commi
 
 Clock lấy từ database sau khi có khóa balance/reservation, không lấy từ lúc BEGIN hay đồng hồ điện thoại. Tại expires_at, expiry thắng. Confirm quá hạn giải phóng R một lần, chuyển EXPIRED và trả 410 sau COMMIT.
 
-CONFIRMED gọi confirm lần nữa (kể cả khác key) trả trạng thái cũ, không trừ thêm. RELEASED/CANCELLED không thể confirm. Chưa có HTTP cho release/cancel; các trạng thái này được dành cho giai đoạn tiếp theo.
+CONFIRMED gọi confirm lần nữa (kể cả khác key) trả trạng thái cũ, không trừ thêm. RELEASED/CANCELLED không thể confirm. HTTP cho release, cancel và expire đã có, xem [release-cancel-expire.md](release-cancel-expire.md).
 
-Không có sweeper nền ở bản này. Hold hết TTL chưa có request confirm vẫn chiếm R cho đến khi worker ở ngày 28/09 được thêm. Đây là giới hạn đã biết, không gọi bản này là vòng đời hoàn chỉnh.
+Sweeper nền chạy theo `SWEEP_INTERVAL` (mặc định 30 giây, đặt 0 để tắt) và chuyển hold hết TTL sang EXPIRED. Giữa hai lượt quét, hold hết TTL chưa có request confirm vẫn chiếm R. Bản 25/09 chưa có sweeper.
 
 ## 5. Lỗi và an toàn
 
@@ -84,7 +86,7 @@ Không có sweeper nền ở bản này. Hold hết TTL chưa có request confir
 
 Mọi lỗi JSON gồm code/message/request_id, `Cache-Control: no-store`. Không trả SQL, stacktrace hoặc mật khẩu. JSON tối đa 16KiB, từ chối field lạ/trùng/null. CORS cho POST và Idempotency-Key từ allowlist; không thay thế auth.
 
-Write routes disabled khi APP_ENV=production cho đến khi có auth/RBAC. Không public môi trường development để né guard. Compose chỉ bind loopback; hạn chế này không chứng minh hệ thống đã production-ready.
+Các write route yêu cầu đăng nhập, vai trò Admin hoặc Staff và CSRF với phiên web. Khi APP_ENV=production, các route này vẫn chưa được đăng ký. Không public môi trường development để né guard. Compose chỉ bind loopback; hạn chế này không chứng minh hệ thống đã production-ready.
 
 ## 6. Migration và kiểm thử
 

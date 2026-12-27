@@ -14,7 +14,7 @@
 | Quản lý ghép SKU/công bố và thử lại thao tác kênh | Có | Không | Còn phụ thuộc kết nối, quyền kênh và trạng thái đủ điều kiện. |
 | Gửi xác nhận bàn giao lên Shopify | Có điều kiện | Không | Ngoài trạng thái đơn, cần quyền Admin và điều kiện của Shopify. |
 | Xem trước và thực hiện kế hoạch phân bổ liên kênh | Có | Không | Làm ở trang chi tiết sản phẩm hoặc Trợ lý AI. Kế hoạch bị chặn thì hiện lý do. |
-| Duyệt gợi ý tồn chung/chia riêng, chọn phương án AI | Có | Không | Mặc định chỉ gợi ý. Admin có thể bật tự áp dụng mỗi sáng hoặc tắt. |
+| Duyệt gợi ý tồn chung/chia riêng, chọn phương án AI | Có | Không | Gợi ý buổi sáng mặc định cần duyệt. Khi nhập hàng, hệ thống mặc định tự áp dụng nếu đủ điều kiện ở [BR-31](03-quy-tac-nghiep-vu.md). Admin có thể đổi sang chỉ gợi ý, tự áp dụng cả mỗi sáng hoặc tắt. |
 | Dùng công cụ giả lập đơn | Có | Không | Chỉ dành cho thử nghiệm, không phải vận hành kênh thật. |
 
 **Vai trò khác:** kênh bán chuyển đơn và xác nhận trạng thái sản phẩm/tồn; công việc nền xử lý giữ hàng hết hạn, chuyển thay đổi sang kênh và đối soát. Chúng không phải người dùng đăng nhập. Màn Cài đặt đang hiển thị thành viên mẫu; chưa có quy trình mời nhân viên hoặc đổi vai trò trực tiếp từ màn đó.
