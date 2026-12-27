@@ -225,6 +225,7 @@ func runScenario(ctx context.Context, p scenarioInput, v scenarioVariant, snap s
 		// Assume the first recommendation was followed, without touching the real snapshot.
 		res.BeforeReceipt = &scenarioAdvice{Recommendation: res.Recommendation, Reason: res.Reason}
 		in.budget += int64(p.SimulatedReceipt)
+		snap.env.restock = true
 		advise(res.Recommendation == StockModeSplit)
 	}
 	return res, nil

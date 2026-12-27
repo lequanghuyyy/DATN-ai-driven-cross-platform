@@ -189,7 +189,7 @@ func run(logger *slog.Logger) error {
 		cfg.Shopify.Enabled && cfg.Shopify.ProductWriteEnabled,
 		cfg.WooCommerce.Enabled && cfg.WooCommerce.ProductWriteEnabled,
 		cfg.Ebay.Enabled && cfg.Ebay.ProductPublishEnabled && cfg.Env != "production",
-	).WithTikiPriceWrite(cfg.Tiki.Enabled && cfg.Tiki.WriteEnabled && cfg.Tiki.PriceWriteEnabled, tiki.CredentialFingerprint(cfg.Tiki))
+	).WithLazadaPriceWrite(cfg.Lazada.Enabled && cfg.Lazada.WriteEnabled && cfg.Lazada.ProductWriteEnabled).WithTikiPriceWrite(cfg.Tiki.Enabled && cfg.Tiki.WriteEnabled && cfg.Tiki.PriceWriteEnabled, tiki.CredentialFingerprint(cfg.Tiki))
 	// Wired OUTSIDE the production gate below, and deliberately so. The reservation audit
 	// surface is a read: it exposes no more than GET /api/v1/inventory already does, and it is
 	// the only way to answer "which hold is stuck" once the write routes are withheld. Gating
@@ -666,6 +666,12 @@ func run(logger *slog.Logger) error {
 	if delivery != nil && stockReader != nil {
 		allocationOrchestrator = syncing.NewAllocationOrchestrator(pool, delivery, stockReader, allocation, logger).
 			WithCoreSync(cfg.InventorySyncMode != "disabled")
+		if deps.AI != nil && cfg.InventorySyncMode != "disabled" {
+			if cfg.Env == "development" && !hmDemo {
+				deps.AI.WithRestockSimulations(cfg.AIScenarioSKUs)
+			}
+			allocationOrchestrator.WithRestockPlanner(deps.AI.WithRestockAllocation())
+		}
 		deps.SyncAllocation = allocationOrchestrator
 		allocationCtx, cancelAllocation := context.WithCancel(context.Background())
 		allocationDone := make(chan struct{})
@@ -678,7 +684,7 @@ func run(logger *slog.Logger) error {
 		defer func() { cancelAllocation(); <-allocationDone }()
 	}
 	if previewer, ok := deps.SyncInventoryResync.(syncing.AllocationPreviewer); ok && deps.AI != nil && allocationOrchestrator != nil {
-		// AI-01 stock mode advice becomes an ordinary allocation plan: previewed with the same checks as a manual
+		// AI-02 stock mode advice becomes an ordinary allocation plan: previewed with the same checks as a manual
 		// one, then started on the same orchestrator, which pushes and reads back every channel.
 		if deps.Scenarios != nil {
 			deps.Scenarios.EnableApproval(cfg.AIScenarioSKUs, previewer, allocationOrchestrator)

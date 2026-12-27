@@ -33,6 +33,7 @@ type AllocationPreviewRequest struct {
 	ScenarioReview  json.RawMessage       `json:"-"`
 	StockModeAdvice bool                  `json:"-"`
 	automaticCore   bool
+	restockPlanner  RestockPlanner
 	checkOnly       bool
 
 	// If set, the live preview must match the quantities in the reviewed stock mode advice.
@@ -102,6 +103,7 @@ type AllocationPlanItem struct {
 }
 
 type AllocationPlanPreview struct {
+	restock                bool
 	ID                     string                   `json:"id"`
 	VariantID              string                   `json:"variant_id"`
 	SKU                    string                   `json:"sku"`
@@ -227,6 +229,10 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 	if err != nil {
 		return AllocationPlanPreview{}, err
 	}
+	restock, err := request.planRestock(ctx, tx, approvedCoreVersion)
+	if err != nil {
+		return AllocationPlanPreview{}, err
+	}
 	quota, err := posquota.NewRepository(tx).Get(ctx, request.VariantID)
 	if err != nil {
 		return AllocationPlanPreview{}, err
@@ -242,7 +248,9 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 			return AllocationPlanPreview{}, err
 		}
 	}
-	if request.Weights == nil {
+	if restock != nil && restock.Policy != nil {
+		policy = restock.Policy
+	} else if request.Weights == nil {
 		policy, err = allocationPolicyForVariantQuery(ctx, tx, request.VariantID, policy)
 		if err != nil {
 			return AllocationPlanPreview{}, err
@@ -420,7 +428,7 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 	if err != nil {
 		return AllocationPlanPreview{}, err
 	}
-	if request.automaticCore && plan.CanExecute && len(participants) > 0 {
+	if request.automaticCore && restock == nil && plan.CanExecute && len(participants) > 0 {
 		current := make([]coreAllocationTarget, 0, len(participants))
 		membershipChanged := false
 		for _, listing := range listings {
@@ -702,16 +710,23 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 	if err != nil {
 		return AllocationPlanPreview{}, err
 	}
+	kind := "reallocation"
+	if restock != nil {
+		// The preview already has the complete distribution. Make it
+		// discoverable atomically with the decision, including across restarts.
+		kind = "core_reallocation"
+		plan.restock = true
+	}
 	var createdAt time.Time
 	err = tx.QueryRow(ctx, `INSERT INTO allocation_plans
 		(variant_id,core_version,membership_revision,base_allocation_revision,allocation_revision,available_to_sell,pos_revision,pos_expected_revision,
 		 pos_remaining,online_budget,pos_target_mode,pos_target_quota,pos_target_explicit,pos_actor_user_id,
-		 policy_type,policy_weights,status,can_execute,issues,publication_workflow_id,publication_workflow_generation,held_online,preview_source,scenario_review)
-		VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$7,$8,$9,$10,$11,$12,NULLIF($13,'')::uuid,$14,$15::jsonb,'projected',$16,$17::jsonb,NULLIF($18,'')::uuid,$19,$20,$21,$22::jsonb)
+		 policy_type,policy_weights,status,can_execute,issues,publication_workflow_id,publication_workflow_generation,held_online,preview_source,scenario_review,plan_kind)
+		VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$7,$8,$9,$10,$11,$12,NULLIF($13,'')::uuid,$14,$15::jsonb,'projected',$16,$17::jsonb,NULLIF($18,'')::uuid,$19,$20,$21,$22::jsonb,$23)
 		RETURNING id::text,created_at`, request.VariantID, plan.CoreVersion, plan.MembershipRevision, baseRevision, allocationRevision,
 		plan.AvailableToSell, plan.POSRevision, plan.PlannedPOSRemaining, plan.OnlineBudget,
 		string(plan.DesiredPOSMode), plan.DesiredPOSQuota, request.DesiredPOSMode != nil, request.ActorUserID,
-		policyType, weightsJSON, plan.CanExecute, issuesJSON, request.WorkflowID, request.WorkflowGeneration, plan.HeldOnline, request.previewSource(), request.ScenarioReview).Scan(&plan.ID, &createdAt)
+		policyType, weightsJSON, plan.CanExecute, issuesJSON, request.WorkflowID, request.WorkflowGeneration, plan.HeldOnline, request.previewSource(), request.ScenarioReview, kind).Scan(&plan.ID, &createdAt)
 	if err != nil {
 		return AllocationPlanPreview{}, err
 	}
@@ -734,6 +749,11 @@ func (s *InventoryResyncService) PreviewAllocation(ctx context.Context, request 
 			item.TargetAllocationRevision, item.ReportedQuantity, item.reportedAt,
 			item.ProposedQuantity, item.Delta, item.DeltaBasis, item.CanExecute, itemIssues)
 		if err != nil {
+			return AllocationPlanPreview{}, err
+		}
+	}
+	if restock != nil {
+		if err := restock.Record(ctx, tx, plan.ID); err != nil {
 			return AllocationPlanPreview{}, err
 		}
 	}

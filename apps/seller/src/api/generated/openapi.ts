@@ -2185,7 +2185,7 @@ export interface paths {
         get?: never;
         /**
          * Choose the method one AI feature uses (administrators only)
-         * @description Saves the choice and appends a history row in one statement. The option must exist in the feature's catalogue and be available in this deployment (otherwise 409). Parameters accepted: penalty_ratio (1-1000) for buffer/dynamic; delay_seconds (0-86400) for stock_mode/suggest and stock_mode/auto. A choice decides which advisory method is asked and writes no stock, with one exception an administrator must pick on purpose: stock_mode/auto lets the morning pass start the allocation plans its advice calls for.
+         * @description Saves the choice and appends a history row in one statement. The option must exist in the feature's catalogue and be available in this deployment (otherwise 409). Parameters accepted: penalty_ratio (1-1000) for buffer/dynamic; delay_seconds (0-86400) for stock_mode/suggest, restock and auto. Restock is the default when automatic stock sync and local forecasting are available. Restock and auto recalculate the entire sellable allocation on receipts and positive stock adjustments. Auto also applies eligible morning advice. Suggest and off disable automatic AI allocation.
          */
         put: operations["setAiSetting"];
         post?: never;
@@ -2301,6 +2301,61 @@ export interface paths {
         get: operations["listAiSkuForecasts"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/sku-forecasts/simulated-restock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List enabled demo forecasts for automatic restock allocation */
+        get: operations["getAiSimulatedRestock"];
+        /** Enable or disable one server-owned forecast snapshot as an administrator */
+        put: operations["setAiSimulatedRestock"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/sku-forecasts/simulation-skus": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List dataset SKUs with two to four verified allocation channels, including test stores */
+        get: operations["getAiSimulationSkus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/sku-forecasts/simulate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Replay daily dataset sales for the next 24-hour AI-01 period
+         * @description Rechecks each SKU against the current simulation list before calling AI-01. Only active H&M SKUs on two to four verified, connected and synchronized allocation channels are eligible. Test stores count. The last sale is moved to the request time in Vietnam. Returns forecasts and the simulated 28-day histories without writing live orders, forecasts, stock or allocation advice.
+         */
+        post: operations["simulateAiSkuForecasts"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2434,7 +2489,7 @@ export interface paths {
         };
         /**
          * List the shared-or-split stock advice of one period, per SKU
-         * @description Read-only (AI-01). Once per 08:00 Asia/Ho_Chi_Minh period, for every SKU listed on two to four channels, the morning pass compares the expected cost of shared stock (units sold twice while a sale travels to the other channels) with the expected cost of split stock (units stranded on a slower channel) and stores the cheaper mode with the figures it used: online stock, the published 24-hour forecast and its spread, each channel's share of recent sales and the sync delay. current_mode and status are read live. Nothing is computed on request, and reading changes nothing.
+         * @description Read-only (AI-02). A receipt can replace the period decision with the latest automatic allocation, identified by restock. Once per 08:00 Asia/Ho_Chi_Minh period, for every SKU listed on two to four channels, the morning pass compares the expected cost of shared stock (units sold twice while a sale travels to the other channels) with the expected cost of split stock (units stranded on a slower channel) and stores the cheaper mode with the figures it used: online stock, the published 24-hour forecast and its spread, each channel's share of recent sales and the sync delay. current_mode and status are read live. Nothing is computed on request, and reading changes nothing.
          */
         get: operations["listAiStockModes"];
         put?: never;
@@ -6266,6 +6321,8 @@ export interface components {
         PublicationActionRequest: {
             /** @description Save Tiki configuration locally without scheduling a remote request. */
             configuration_only?: boolean;
+            /** @description For a Tiki create, also authorize activation and inventory allocation after approval and verified SKU mapping. */
+            auto_publish?: boolean;
             /**
              * Format: uuid
              * @description Previous failed or untracked Tiki create to retry after a fresh check. Create requires confirm=true; the previous send and outcome stay in audit history.
@@ -8701,10 +8758,16 @@ export interface components {
             expected_lost: number | null;
             /** @description Probability that demand reaches the stock in the period. */
             sell_out_chance: number | null;
-            /** @description The rule's previous answer for this SKU was split; ties then stay split. */
+            /** @description The previous mode or recommendation was split. A restock reassesses both modes without retaining a split on a near tie. */
             previous_split: boolean;
             /** @description Computed after the first hour of the period. */
             catch_up: boolean;
+            /** @description This plan was computed when stock increased. */
+            restock?: boolean;
+            /** @description Read-only restock decision using an explicitly enabled H&M replay. */
+            simulated?: boolean;
+            /** Format: date */
+            simulation_target?: string;
             /** @description The SKU was split, stays split, and the parts its sellers hold differ from today's parts (quota_if_split, divided by the forecast). Applying divides the stock again. */
             resplit: boolean;
             channels: components["schemas"]["AIStockModeChannel"][];
@@ -8724,7 +8787,7 @@ export interface components {
             next_date?: string;
             setting: {
                 /** @enum {string} */
-                selected: "suggest" | "auto" | "off";
+                selected: "suggest" | "restock" | "auto" | "off";
                 coefficient: number;
                 delay_seconds: number;
                 /** @description False when this deployment has no allocation engine wired to the advice. */
@@ -8941,10 +9004,12 @@ export interface components {
                 expected_lost: number | null;
                 /** @description Probability that demand reaches the stock in the period. */
                 sell_out_chance: number | null;
-                /** @description The rule's previous answer for this SKU was split; ties then stay split. */
+                /** @description The previous mode or recommendation was split. A restock reassesses both modes without retaining a split on a near tie. */
                 previous_split: boolean;
                 /** @description Computed after the first hour of the period. */
                 catch_up: boolean;
+                /** @description Compared both modes after a simulated receipt. The result cannot be applied. */
+                restock?: boolean;
                 /** @description The SKU was split, stays split, and the parts its listings hold differ from today's parts (quota_if_split, divided by the forecast). Applying divides the stock again. */
                 resplit: boolean;
                 channels: {
@@ -9152,6 +9217,42 @@ export interface components {
             source: "SIMULATED";
             method: string;
             pending: boolean;
+        };
+        AIRestockOption: {
+            /** Format: uuid */
+            id?: string;
+            /** Format: uuid */
+            variant_id: string;
+            sku: string;
+            /** Format: date */
+            target: string;
+            expected: number;
+            /** Format: date-time */
+            expires_at: string;
+            production: boolean;
+            blocked?: string;
+            channels: {
+                code: string;
+                environment: string;
+                units: number;
+            }[];
+        };
+        AIRestockList: {
+            items: components["schemas"]["AIRestockOption"][];
+        };
+        AISkuSimulation: {
+            /** Format: date-time */
+            generated_at: string;
+            period: components["schemas"]["AISkuForecastPeriod"];
+            restock?: {
+                [key: string]: components["schemas"]["AIRestockOption"];
+            };
+            histories: {
+                [key: string]: components["schemas"]["AISkuForecastHistory"] & {
+                    /** Format: date */
+                    source_last_sale: string;
+                };
+            };
         };
         AISkuForecastHistory: {
             /** Format: uuid */
@@ -17767,6 +17868,152 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             /** @description Storage is unavailable. */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getAiSimulatedRestock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Enabled SKU snapshots */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIRestockList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    setAiSimulatedRestock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    id: string;
+                    enabled: boolean;
+                    confirm_production?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Enabled SKU snapshots */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIRestockList"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Stale snapshot or missing production confirmation */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getAiSimulationSkus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Eligible SKUs and participating channel counts. No forecasts are run. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            sku: string;
+                            channel_count: number;
+                        }[];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    simulateAiSkuForecasts: {
+        parameters: {
+            query?: {
+                /** @description Exact eligible SKU, or omit for all eligible SKUs. */
+                sku?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description AI-01 simulation. Missing or ineligible SKUs return an empty period. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AISkuSimulation"];
+                };
+            };
+            /** @description Invalid SKU. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Forecast service or storage unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forecast timeout. */
+            504: {
                 headers: {
                     [name: string]: unknown;
                 };

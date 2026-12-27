@@ -6184,7 +6184,7 @@
     "/api/v1/ai/settings/{feature}": {
       "put": {
         "summary": "Choose the method one AI feature uses (administrators only)",
-        "description": "Saves the choice and appends a history row in one statement. The option must exist in the feature's catalogue and be available in this deployment (otherwise 409). Parameters accepted: penalty_ratio (1-1000) for buffer/dynamic; delay_seconds (0-86400) for stock_mode/suggest and stock_mode/auto. A choice decides which advisory method is asked and writes no stock, with one exception an administrator must pick on purpose: stock_mode/auto lets the morning pass start the allocation plans its advice calls for.",
+        "description": "Saves the choice and appends a history row in one statement. The option must exist in the feature's catalogue and be available in this deployment (otherwise 409). Parameters accepted: penalty_ratio (1-1000) for buffer/dynamic; delay_seconds (0-86400) for stock_mode/suggest, restock and auto. Restock is the default when automatic stock sync and local forecasting are available. Restock and auto recalculate the entire sellable allocation on receipts and positive stock adjustments. Auto also applies eligible morning advice. Suggest and off disable automatic AI allocation.",
         "operationId": "setAiSetting",
         "tags": [
           "ai"
@@ -6770,6 +6770,69 @@
         }
       }
     },
+    "/api/v1/ai/sku-forecasts/simulated-restock": {
+      "get": {
+        "operationId": "getAiSimulatedRestock",
+        "tags": ["ai"],
+        "summary": "List enabled demo forecasts for automatic restock allocation",
+        "responses": {
+          "200": {"description": "Enabled SKU snapshots", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AIRestockList"}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      },
+      "put": {
+        "operationId": "setAiSimulatedRestock",
+        "tags": ["ai"],
+        "summary": "Enable or disable one server-owned forecast snapshot as an administrator",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "additionalProperties": false, "required": ["id", "enabled"],
+          "properties": {"id": {"type": "string", "format": "uuid"}, "enabled": {"type": "boolean"}, "confirm_production": {"type": "boolean"}}
+        }}}},
+        "responses": {
+          "200": {"description": "Enabled SKU snapshots", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AIRestockList"}}}},
+          "400": {"description": "Invalid request"},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "409": {"description": "Stale snapshot or missing production confirmation"}
+        }
+      }
+    },
+    "/api/v1/ai/sku-forecasts/simulation-skus": {
+      "get": {
+        "operationId": "getAiSimulationSkus",
+        "tags": ["ai"],
+        "summary": "List dataset SKUs with two to four verified allocation channels, including test stores",
+        "responses": {
+          "200": {"description": "Eligible SKUs and participating channel counts. No forecasts are run.", "content": {"application/json": {"schema": {
+            "type": "object", "required": ["items"],
+            "properties": {"items": {"type": "array", "items": {
+              "type": "object", "required": ["sku", "channel_count"],
+              "properties": {"sku": {"type": "string"}, "channel_count": {"type": "integer", "minimum": 2, "maximum": 4}}
+            }}}
+          }}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
+    "/api/v1/ai/sku-forecasts/simulate": {
+      "post": {
+        "operationId": "simulateAiSkuForecasts",
+        "tags": ["ai"],
+        "summary": "Replay daily dataset sales for the next 24-hour AI-01 period",
+        "description": "Rechecks each SKU against the current simulation list before calling AI-01. Only active H&M SKUs on two to four verified, connected and synchronized allocation channels are eligible. Test stores count. The last sale is moved to the request time in Vietnam. Returns forecasts and the simulated 28-day histories without writing live orders, forecasts, stock or allocation advice.",
+        "parameters": [{"name": "sku", "in": "query", "description": "Exact eligible SKU, or omit for all eligible SKUs.", "schema": {"type": "string", "minLength": 1, "maxLength": 128}}],
+        "responses": {
+          "200": {"description": "AI-01 simulation. Missing or ineligible SKUs return an empty period.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AISkuSimulation"}}}},
+          "400": {"description": "Invalid SKU.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "503": {"description": "Forecast service or storage unavailable.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "504": {"description": "Forecast timeout.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
     "/api/v1/ai/sku-forecasts/history": {
       "get": {
         "summary": "Read the sales history behind one SKU's 24-hour forecast",
@@ -7034,7 +7097,7 @@
     "/api/v1/ai/stock-mode": {
       "get": {
         "summary": "List the shared-or-split stock advice of one period, per SKU",
-        "description": "Read-only (AI-01). Once per 08:00 Asia/Ho_Chi_Minh period, for every SKU listed on two to four channels, the morning pass compares the expected cost of shared stock (units sold twice while a sale travels to the other channels) with the expected cost of split stock (units stranded on a slower channel) and stores the cheaper mode with the figures it used: online stock, the published 24-hour forecast and its spread, each channel's share of recent sales and the sync delay. current_mode and status are read live. Nothing is computed on request, and reading changes nothing.",
+        "description": "Read-only (AI-02). A receipt can replace the period decision with the latest automatic allocation, identified by restock. Once per 08:00 Asia/Ho_Chi_Minh period, for every SKU listed on two to four channels, the morning pass compares the expected cost of shared stock (units sold twice while a sale travels to the other channels) with the expected cost of split stock (units stranded on a slower channel) and stores the cheaper mode with the figures it used: online stock, the published 24-hour forecast and its spread, each channel's share of recent sales and the sync delay. current_mode and status are read live. Nothing is computed on request, and reading changes nothing.",
         "operationId": "listAiStockModes",
         "tags": [
           "ai"
@@ -18518,6 +18581,7 @@
         "required": ["channel_id", "operation", "expected_product_version"],
         "properties": {
         "configuration_only": {"type":"boolean","description":"Save Tiki configuration locally without scheduling a remote request."},
+          "auto_publish": {"type":"boolean","description":"For a Tiki create, also authorize activation and inventory allocation after approval and verified SKU mapping."},
           "retry_request_id": {"type":"string","format":"uuid","description":"Previous failed or untracked Tiki create to retry after a fresh check. Create requires confirm=true; the previous send and outcome stay in audit history."},
           "channel_id": { "type": "string", "format": "uuid" },
           "operation": { "type": "string", "enum": ["draft", "publish", "unpublish", "catalog_sync", "price_sync", "inventory_sync", "inventory_activate"] },
@@ -24342,12 +24406,18 @@
           },
           "previous_split": {
             "type": "boolean",
-            "description": "The rule's previous answer for this SKU was split; ties then stay split."
+            "description": "The previous mode or recommendation was split. A restock reassesses both modes without retaining a split on a near tie."
           },
           "catch_up": {
             "type": "boolean",
             "description": "Computed after the first hour of the period."
           },
+          "restock": {
+            "type": "boolean",
+            "description": "This plan was computed when stock increased."
+          },
+          "simulated": {"type": "boolean", "description": "Read-only restock decision using an explicitly enabled H&M replay."},
+          "simulation_target": {"type": "string", "format": "date"},
           "resplit": {
             "type": "boolean",
             "description": "The SKU was split, stays split, and the parts its sellers hold differ from today's parts (quota_if_split, divided by the forecast). Applying divides the stock again."
@@ -24413,6 +24483,7 @@
                 "type": "string",
                 "enum": [
                   "suggest",
+                  "restock",
                   "auto",
                   "off"
                 ]
@@ -25073,11 +25144,15 @@
               },
               "previous_split": {
                 "type": "boolean",
-                "description": "The rule's previous answer for this SKU was split; ties then stay split."
+                "description": "The previous mode or recommendation was split. A restock reassesses both modes without retaining a split on a near tie."
               },
               "catch_up": {
                 "type": "boolean",
                 "description": "Computed after the first hour of the period."
+              },
+              "restock": {
+                "type": "boolean",
+                "description": "Compared both modes after a simulated receipt. The result cannot be applied."
               },
               "resplit": {
                 "type": "boolean",
@@ -25644,6 +25719,44 @@
           }
         },
         "additionalProperties": false
+      },
+      "AIRestockOption": {
+        "type": "object",
+        "required": ["variant_id", "sku", "target", "expected", "expires_at", "production", "channels"],
+        "properties": {
+          "id": {"type": "string", "format": "uuid"},
+          "variant_id": {"type": "string", "format": "uuid"},
+          "sku": {"type": "string"},
+          "target": {"type": "string", "format": "date"},
+          "expected": {"type": "number"},
+          "expires_at": {"type": "string", "format": "date-time"},
+          "production": {"type": "boolean"},
+          "blocked": {"type": "string"},
+          "channels": {"type": "array", "items": {
+            "type": "object", "required": ["code", "environment", "units"],
+            "properties": {"code": {"type": "string"}, "environment": {"type": "string"}, "units": {"type": "integer"}}
+          }}
+        }
+      },
+      "AIRestockList": {
+        "type": "object", "required": ["items"],
+        "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/AIRestockOption"}}}
+      },
+      "AISkuSimulation": {
+        "type": "object",
+        "required": ["generated_at", "period", "histories"],
+        "properties": {
+          "generated_at": {"type": "string", "format": "date-time"},
+          "period": {"$ref": "#/components/schemas/AISkuForecastPeriod"},
+          "restock": {"type": "object", "additionalProperties": {"$ref": "#/components/schemas/AIRestockOption"}},
+          "histories": {
+            "type": "object",
+            "additionalProperties": {"allOf": [
+              {"$ref": "#/components/schemas/AISkuForecastHistory"},
+              {"type": "object", "required": ["source_last_sale"], "properties": {"source_last_sale": {"type": "string", "format": "date"}}}
+            ]}
+          }
+        }
       },
       "AISkuForecastHistory": {
         "type": "object",

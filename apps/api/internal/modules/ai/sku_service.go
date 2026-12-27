@@ -155,10 +155,29 @@ func (s *Service) gatherSKUInputs(ctx context.Context, variantID string, cutoff 
 	if err != nil {
 		return nil, err
 	}
-	in := &skuInputs{variantID: variantID, cutoff: cutoff, listingIDs: []string{}, channelCodes: []string{}, perChannel: map[string][]float64{}}
+	in, err := s.readSKUStock(ctx, variantID, cutoff)
+	if err != nil {
+		return nil, err
+	}
 	if linked != nil {
 		in.onlineSince = linked.since
 	}
+	if len(in.listings) > 0 && !slices.Contains(in.channelCodes, counterChannel) {
+		if in.counter.sells, err = s.repo.queries.VariantSoldAtCounter(ctx, dbgen.VariantSoldAtCounterParams{VariantID: in.variant,
+			Since: pgtype.Timestamptz{Time: cutoff.AddDate(0, 0, -skuLookback), Valid: true}, Until: pgtype.Timestamptz{Time: cutoff, Valid: true}}); err != nil {
+			return nil, err
+		}
+	}
+	if err := s.loadSKUHistory(ctx, in); err != nil {
+		return nil, err
+	}
+	return in, nil
+}
+
+// readSKUStock reads live budgets and listing state without mixing sales
+// histories. Each caller independently verifies its allowed channel scope.
+func (s *Service) readSKUStock(ctx context.Context, variantID string, cutoff time.Time) (*skuInputs, error) {
+	in := &skuInputs{variantID: variantID, cutoff: cutoff, listingIDs: []string{}, channelCodes: []string{}, perChannel: map[string][]float64{}}
 	if err := in.variant.Scan(variantID); err != nil {
 		return nil, ErrValidation
 	}
@@ -215,15 +234,6 @@ func (s *Service) gatherSKUInputs(ctx context.Context, variantID string, cutoff 
 		if !in.counter.manual {
 			in.counter.returned = max(0, in.ats-in.held) - in.budget
 		}
-	}
-	if len(in.listings) > 0 && !slices.Contains(in.channelCodes, counterChannel) {
-		if in.counter.sells, err = s.repo.queries.VariantSoldAtCounter(ctx, dbgen.VariantSoldAtCounterParams{VariantID: in.variant,
-			Since: pgtype.Timestamptz{Time: cutoff.AddDate(0, 0, -skuLookback), Valid: true}, Until: pgtype.Timestamptz{Time: cutoff, Valid: true}}); err != nil {
-			return nil, err
-		}
-	}
-	if err := s.loadSKUHistory(ctx, in); err != nil {
-		return nil, err
 	}
 	return in, nil
 }
@@ -317,29 +327,11 @@ func (s *Service) ensureSKUForecast(ctx context.Context, in *skuInputs, catchUp 
 	params := dbgen.InsertSKUForecastParams{VariantID: in.variant, PeriodStart: period, Strategy: SKUTransferStrategy, Status: "insufficient_history",
 		PeriodsUsable: int32(in.n), ListingIds: in.listingIDs, ChannelCodes: in.scope(), Shadow: []byte("{}"), CatchUp: catchUp}
 	if in.n >= skuMinCommon {
-		local := s.skuLocal()
-		if local == nil {
-			return dbgen.GetSKUForecastByPeriodRow{}, errSKUForecastUnavailable
-		}
-		wd := (int(in.cutoff.Weekday()) + 6) % 7
-		method, _ := s.selection(ctx, FeatureDailySKUForecast)
-		out, err := local.ForecastSKUs(ctx, in.cutoff.Format("2006-01-02"), method, []SKUForecastItem{{Key: in.variantID, History: in.total, Weekday: wd}})
-		if ctx.Err() != nil {
-			return dbgen.GetSKUForecastByPeriodRow{}, ctx.Err()
-		}
-		f := out[in.variantID]
+		predictions, err := s.predictSKUs(ctx, in.cutoff, []*skuInputs{in})
 		if err != nil {
-			f = mean7Fallback(in, "forecast_service_unavailable")
-		} else if !validSKUAnswer(f, method, in.n) {
-			f = mean7Fallback(in, "invalid_forecast_response")
+			return dbgen.GetSKUForecastByPeriodRow{}, err
 		}
-		f.RequestedMethod = method
-		if f.Method == SKUForecastMean7 && method != f.Method && f.FallbackReason == "" {
-			f.FallbackReason = method + "_unavailable"
-			if method == SKUForecastLGBM {
-				f.FallbackReason = "lgbm_unavailable"
-			}
-		}
+		f := predictions[in.variantID]
 		shadow, err := json.Marshal(skuForecastSnapshot{SKUForecastShadow: f.Shadow, Trace: f.SKUForecastTrace,
 			Distribution: f.Distribution, Dispersion: f.Dispersion})
 		if err != nil {
@@ -354,6 +346,44 @@ func (s *Service) ensureSKUForecast(ctx context.Context, in *skuInputs, catchUp 
 		return dbgen.GetSKUForecastByPeriodRow{}, err
 	}
 	return get()
+}
+
+// predictSKUs is the AI-01 inference path for a single published SKU or a replay batch.
+// The caller owns persistence. A simulation never publishes a forecast or stock advice.
+func (s *Service) predictSKUs(ctx context.Context, cutoff time.Time, inputs []*skuInputs) (map[string]SKUForecastResult, error) {
+	local := s.skuLocal()
+	if local == nil {
+		return nil, errSKUForecastUnavailable
+	}
+	method, _ := s.selection(ctx, FeatureDailySKUForecast)
+	items := make([]SKUForecastItem, 0, len(inputs))
+	wd := (int(cutoff.Weekday()) + 6) % 7
+	for _, in := range inputs {
+		items = append(items, SKUForecastItem{Key: in.variantID, History: in.total, Weekday: wd})
+	}
+	out, callErr := local.ForecastSKUs(ctx, cutoff.Format(time.DateOnly), method, items)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	predictions := make(map[string]SKUForecastResult, len(inputs))
+	for _, in := range inputs {
+		f := out[in.variantID]
+		if callErr != nil {
+			f = mean7Fallback(in, "forecast_service_unavailable")
+		} else if !validSKUAnswer(f, method, in.n) {
+			f = mean7Fallback(in, "invalid_forecast_response")
+		}
+		f.RequestedMethod = method
+		if f.Method == SKUForecastMean7 && method != f.Method && f.FallbackReason == "" {
+			f.FallbackReason = method + "_unavailable"
+			if method == SKUForecastLGBM {
+				f.FallbackReason = "lgbm_unavailable"
+			}
+		}
+
+		predictions[in.variantID] = f
+	}
+	return predictions, nil
 }
 
 func validSKUAnswer(f SKUForecastResult, requested string, n int) bool {

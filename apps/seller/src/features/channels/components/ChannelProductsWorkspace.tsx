@@ -191,6 +191,7 @@ function mappingLabel(state: string) { return ({ mapped: 'Đã xác minh', verif
 function syncLabel(state: string) { return ({ verified: 'Đã xác minh', not_synced: 'Chưa gửi', sync_pending: 'Đang chờ', syncing: 'Đang cập nhật', sync_failed: 'Cần xử lý', conflict: 'Xung đột', blocked: 'Bị chặn', drifted: 'Lệch dữ liệu', verification_pending: 'Chờ đọc lại' } as Record<string, string>)[state] ?? 'Đang cập nhật'; }
 function productIssueMessage(code: string) {
   const messages: Record<string, string> = {
+    TIKI_ALLOCATION_PAUSED: 'Tiki đã bật bán nhưng phân bổ tồn đang tạm dừng. Đối soát đơn và số lượng trên các kênh trước khi tiếp tục.',
     CHANNEL_NOT_CONNECTED: 'Kênh chưa kết nối hoặc chưa được xác minh.',
     CHANNEL_CONNECTION_ERROR: 'Kết nối kênh đang gặp sự cố. Hãy kiểm tra kết nối.',
     MAPPING_CONFLICT: 'Liên kết SKU đang có xung đột. Cần kiểm tra trước khi đồng bộ tiếp.',

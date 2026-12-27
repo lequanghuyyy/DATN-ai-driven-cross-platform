@@ -82,7 +82,7 @@ func (r *Repository) OrderIntake(ctx context.Context, channel string, page int) 
 		FROM tiki_order_receipts WHERE channel_id=$1::uuid`, channel).Scan(&state.Pending, &state.Quarantined); err != nil {
 		return state, err
 	}
-	if err = tx.QueryRow(ctx, `SELECT count(*) FROM tiki_order_batches WHERE channel_id=$1::uuid AND ack_state='unknown'`, channel).Scan(&state.AckUnknown); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT count(*) FROM tiki_order_batches WHERE channel_id=$1::uuid AND event_count>0 AND ack_state='unknown'`, channel).Scan(&state.AckUnknown); err != nil {
 		return state, err
 	}
 	rows, err := tx.Query(ctx, `SELECT id::text,external_order_id,event_identity,state,COALESCE(safe_error_code,''),attempts,

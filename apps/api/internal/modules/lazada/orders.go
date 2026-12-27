@@ -261,6 +261,7 @@ func (p *OrderPoller) PollChannel(ctx context.Context, channelID string) (proces
 	if minimum := end.Add(-30 * 24 * time.Hour); start.Before(minimum) {
 		start = minimum
 	}
+	checkpoint := end
 	sortDirection := "DESC"
 	// Cover an overnight quota ban before catching up bounded historical windows.
 	if recent := end.Add(-48 * time.Hour); start.Before(recent) {
@@ -269,7 +270,11 @@ func (p *OrderPoller) PollChannel(ctx context.Context, channelID string) (proces
 			return processed, err
 		}
 		end = start.Add(6 * time.Hour)
-		if end.After(recent) {
+		if end.Before(recent) {
+			checkpoint = end
+		} else {
+			// Both windows now touch. Keeping the checkpoint at recent would
+			// re-fetch the same 48 hours forever due to the five-minute overlap.
 			end = recent
 		}
 		sortDirection = "ASC"
@@ -279,12 +284,32 @@ func (p *OrderPoller) PollChannel(ctx context.Context, channelID string) (proces
 	if err != nil {
 		return processed, err
 	}
+	// Some unpaid holds expire without a new order-list timestamp. Re-read a
+	// bounded batch through the same idempotent cancellation path. Never infer
+	// cancellation or restore inventory based on elapsed time alone.
+	rows, err := p.Pool.Query(ctx, `SELECT external_order_id FROM lazada_order_receipts
+ WHERE channel_id=$1::uuid AND native_status='unpaid' AND ingestion_status='processed'
+ AND core_order_id IS NOT NULL AND last_remote_updated_at<clock_timestamp()-interval '30 minutes'
+ AND last_seen_at<clock_timestamp()-interval '10 minutes' ORDER BY last_seen_at LIMIT 5`, channelID)
+	if err != nil {
+		return processed, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return processed, err
+	}
+	for _, id := range ids {
+		if err = p.processOrder(ctx, channelID, shopID, token, orderHeader{ID: remoteID(id)}); err != nil {
+			return processed, err
+		}
+		processed++
+	}
 	tx, err := p.Pool.Begin(ctx)
 	if err != nil {
 		return processed, err
 	}
 	defer tx.Rollback(context.Background())
-	if _, err = tx.Exec(ctx, `UPDATE lazada_order_poll_checkpoints SET cursor_at=$2,last_success_at=clock_timestamp(),last_error_code=NULL WHERE channel_id=$1::uuid`, channelID, end); err != nil {
+	if _, err = tx.Exec(ctx, `UPDATE lazada_order_poll_checkpoints SET cursor_at=$2,last_success_at=clock_timestamp(),last_error_code=NULL WHERE channel_id=$1::uuid`, channelID, checkpoint); err != nil {
 		return processed, err
 	}
 	if _, err = tx.Exec(ctx, `UPDATE lazada_connections SET capabilities=jsonb_set(capabilities,'{orders_read}','true'::jsonb),updated_at=clock_timestamp() WHERE channel_id=$1::uuid AND status='connected'`, channelID); err != nil {

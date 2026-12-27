@@ -78,7 +78,7 @@ export function ScenarioResult({ report }: { report: Preview }) {
       <p className="mt-2">AI-01 dự báo tổng số chiếc có thể bán trong 24 giờ tới từ lịch sử của SKU. Giá trị trung bình dự báo có thể là số thập phân.</p>
       {variant.channels.length > 1 && <>
         <p>Tỷ trọng ưu tiên các ngày gần đây. Mỗi 7 ngày lùi về trước, trọng số giảm một nửa. Mỗi kênh được cộng 0,5 trước khi tính tỷ lệ.</p>
-        <p>AI-02 dùng dự báo của AI-01 và tỷ trọng từng kênh để tính cột “Nếu chia”. {before ? 'Sau nhập, hệ thống giả định đã làm theo đề xuất trước nhập và giữ nguyên dự báo.' : 'Kịch bản giả định kỳ trước dùng tồn chung.'}</p>
+        <p>AI-02 dùng dự báo của AI-01 và tỷ trọng từng kênh để tính cột “Nếu chia”. {before ? 'Sau nhập, AI giữ nguyên dự báo và xét lại toàn bộ tồn khả dụng. Nếu hai mức rủi ro gần bằng nhau, AI chọn tồn chung.' : 'Kịch bản giả định kỳ trước dùng tồn chung.'}</p>
       </>}
       <p>Độ trễ đơn cấu hình {num(d.order_delay_seconds)} giây. Đẩy tồn P95 {d.push_delay_measured ? `${num(d.push_delay_seconds)} giây` : 'chưa có số đo'}.</p>
       {report.missing_delay.length > 0 && <p>Chưa đủ mẫu đo cho {report.missing_delay.map(c => names[c]).join(', ')}.</p>}

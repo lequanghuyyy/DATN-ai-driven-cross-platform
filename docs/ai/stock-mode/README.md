@@ -1,8 +1,8 @@
-# AI-01: tồn chung hay chia riêng cho từng sản phẩm
+# AI-02 chọn tồn chung hoặc chia riêng cho từng sản phẩm
 
 **Kết quả dùng trong báo cáo và poster.** [So sánh có kiểm soát 224 ngày](rolling224/README.md) giữ cùng quy tắc phân bổ cho Mean7, hồi quy Poisson, hồi quy NB2 và LightGBM. Với k = 5 và r = 3, LightGBM đạt 0,29665 điểm trên 1.000 yêu cầu, giảm 6,25% so với Mean7. Phép thử 56 ngày dưới đây đi sâu vào độ trễ và chuyển hạn mức ở đợt cuối của cùng giai đoạn.
 
-**Kiểm chứng bổ sung ngày 24/12/2026.** Xem [bốn câu trả lời và giới hạn](evaluation/results.md) cùng [kiểm thử và hướng dẫn tái lập](evaluation/replay.md). Bản thử dùng cùng hạn mức khi tính chi phí và lập kế hoạch được bật riêng bằng `AI_STOCK_MODE_FORECAST_QUOTA=1`. Mặc định vẫn giữ cách tính cũ.
+**Kiểm chứng bổ sung ngày 24/12/2026.** Xem [bốn câu trả lời và giới hạn](evaluation/results.md) cùng [kiểm thử và hướng dẫn tái lập](evaluation/replay.md). Bản thử dùng cùng hạn mức khi tính chi phí và lập kế hoạch được bật riêng bằng `AI_STOCK_MODE_FORECAST_QUOTA=1`. Cờ này điều khiển gợi ý buổi sáng. Khi nhập thêm hàng, AI luôn tính chi phí theo đúng hạn mức dự kiến đẩy lên kênh.
 
 **Tính cả quầy từ ngày 27/12/2026.** Quầy (POS) là một nơi bán như các kênh online: số bán tại quầy nằm trong dự báo và quầy được chia phần từ cùng một tổng tồn. Xem [kết quả đánh giá riêng cho quầy](counter/README.md), gồm cả điều kiện mà cách mới kém hơn cách cũ.
 
@@ -17,11 +17,12 @@ Một sản phẩm bán trên nhiều kênh có hai cách hiện số tồn:
 | **Tồn chung** (`shared`) | Shopify hiện 10, Lazada hiện 10 | Không kênh nào hết hàng sớm | Hai kênh có thể cùng bán cái cuối (bán trùng) |
 | **Chia riêng** (`split`) | Shopify giữ 7, Lazada giữ 3 | Không bán trùng | Kênh hết phần phải ngừng bán dù kênh kia còn hàng |
 
-Mỗi sáng lúc 8:00 (giờ Việt Nam), với từng sản phẩm có **ít nhất hai nơi bán** (tối đa 4 kênh online, cộng quầy nếu quầy có bán sản phẩm đó trong 28 ngày), hệ thống dùng dự báo 24 giờ của sản phẩm đó để chọn chế độ ít thiệt hơn cho ngày hôm đó, rồi:
+AI-02 dùng dự báo 24 giờ của AI-01 cho từng SKU có **ít nhất hai nơi bán**. Hệ thống hỗ trợ tối đa bốn kênh online và tính thêm quầy nếu quầy có bán SKU đó. Kỳ bán bắt đầu lúc 08:00 giờ Việt Nam.
 
-- **Chỉ gợi ý** (mặc định): hiện gợi ý kèm lý do ở tab **Tồn chung / chia riêng**; quản trị viên bấm áp dụng.
-- **Tự áp dụng mỗi sáng** chỉ xét gợi ý đủ điều kiện từ 8 giờ đến trước 9 giờ, khi kỳ chưa phát sinh giao dịch. Hệ thống bỏ qua gợi ý tính muộn.
-- **Tắt**: không tính.
+- **Tự áp dụng khi nhập hàng** (`restock`) là mặc định khi đồng bộ tồn tự động hoạt động, có dịch vụ dự báo cục bộ và shop chưa lưu lựa chọn. Gợi ý buổi sáng vẫn cần duyệt.
+- **Tự áp dụng khi nhập hàng và mỗi sáng** (`auto`) còn xét gợi ý buổi sáng từ 08:00 đến trước 09:00 nếu chưa phát sinh giao dịch và gợi ý được tính đúng giờ.
+- **Chỉ gợi ý** (`suggest`) để quản trị viên duyệt từng thay đổi. Đây là mặc định khi không có bộ phân bổ tự động lúc nhập hàng.
+- **Tắt** (`off`) ngừng cả gợi ý và phân bổ bằng AI. Đồng bộ kho thông thường vẫn chạy theo cấu hình của shop.
 
 Mục tiêu là giảm bán vượt tồn đồng thời hạn chế mất đơn do hàng nằm sai kênh. Dự báo cho biết nhu cầu 24 giờ. Luật quyết định tính rủi ro bán vượt tồn trong khoảng trễ đồng bộ. Không dùng số liệu ngày để khẳng định khả năng dự báo chính xác giờ cao điểm hoặc flash sale.
 
@@ -43,9 +44,9 @@ chênh > 0  → chia riêng        chênh ≤ 0 → tồn chung
 | Hệ số `k` | Backend dùng 5 cho bản LightGBM đã xác minh. Nguồn khác dùng hệ số trước đây của shop hoặc 20 khi chưa có cấu hình |
 
 - "Bán trùng dự kiến" tính trên lượng bán trong khoảng độ trễ quanh thời điểm hết hàng (hệ số giờ cao điểm 2,0); "mất bán dự kiến" tính trên phần chia cho từng kênh so với nhu cầu của kênh đó. Phân phối nhu cầu là nhị thức âm (NB2), hoặc Poisson khi `α = 0`.
-- Luật ước lượng "mất bán" với phần chia theo tỉ lệ: mỗi kênh ít nhất 1 cái khi đủ hàng, phần còn lại theo tỉ lệ bán. Ví dụ 10 cái, tỉ lệ 0,8/0,2 → 7 và 3. Đây đúng là cách nghiên cứu đã làm.
+- Ở lượt buổi sáng với cấu hình mặc định, luật ước lượng "mất bán" với phần chia theo tỉ lệ: mỗi kênh ít nhất 1 cái khi đủ hàng, phần còn lại theo tỉ lệ bán. Ví dụ 10 cái, tỉ lệ 0,8/0,2 → 7 và 3. Đây đúng là cách nghiên cứu đã làm.
 - Phần **thật sự đẩy lên kênh** thì chia theo dự báo (nghiên cứu AI-02, cấu hình `toiuu`): nếu đủ hàng, mỗi kênh nhận trước 1 cái, rồi từng cái còn lại về kênh có xác suất bán được nó cao nhất, tức kênh có P(nhu cầu ≥ phần + 1) lớn nhất. Ví dụ 10 cái, dự báo 6 cái/ngày, tỉ lệ 0,8/0,2 → **8 và 2**: kênh bán chậm (khoảng 1,2 cái/ngày) hiếm khi bán tới cái thứ 3, còn kênh nhanh dễ bán cái thứ 8 hơn. Dự báo thấp thì kết quả trùng với chia theo tỉ lệ.
-- **Chia lại phần** áp dụng khi SKU đang chia riêng, luật vẫn chọn chia riêng và số lượng từng kênh khác với dự báo. API đánh dấu `resplit` trên gợi ý và đếm riêng số SKU đang chờ chia lại ở `summary.resplit`. Hệ thống bỏ qua SKU có hàng giữ lại hoặc nhiều gian hàng cùng mã kênh. Khi kế hoạch đã hoàn tất, SKU hiển thị **Đã đúng**.
+- **Chia lại phần** áp dụng khi SKU đang chia riêng, luật vẫn chọn chia riêng và số lượng từng kênh khác với dự báo. API đánh dấu `resplit` trên gợi ý và đếm riêng số SKU đang chờ chia lại ở `summary.resplit`. Hệ thống bỏ qua SKU có nhiều gian hàng cùng mã kênh. Gợi ý buổi sáng cũng bỏ qua việc chia lại nếu có hàng rút khỏi kênh. Lúc nhập thêm, AI chia phần còn lại sau khi trừ hàng đã rút. Khi kế hoạch đã hoàn tất, SKU hiển thị **Đã đúng**.
 - **Quầy là một nơi bán.** Dự báo LightGBM được huấn luyện trên tổng số bán của cả hai mã kênh H&M, nên tổng số bán của SKU gồm cả quầy là đúng đại lượng mô hình đã học. Quầy có tỉ lệ bán riêng và nhận phần từ cùng tổng tồn. Ví dụ còn 12 cái: Shopify 7, WooCommerce 1, quầy 4, tổng vẫn là 12.
 - Khi chia riêng, phần của quầy trở thành hạn mức dành riêng của POS trong cùng kế hoạch phân bổ. Khi tồn chung, quầy bán từ tồn chung như trước.
 - Khi có quầy, độ trễ dùng trong luật ngắn hơn (`CounterDelay`). Quầy bán trên chính số tồn của hệ thống, nên một đơn tại quầy không mất thời gian đơn về và một đơn online không cần đẩy tồn sang quầy. Hệ thống lấy trung bình theo tỉ lệ bán của từng cặp nơi bán.
@@ -70,14 +71,36 @@ gợi ý ─► xem trước phân bổ (stock_mode = shared, hoặc split + tr�
          chia lại:  Nên chia lại → Đang chia lại phần → Đã đúng (hoặc: Chưa chia lại được + lý do)
 ```
 
-Chia lại dùng đúng đường trên, không thêm gì vào bộ đồng bộ: một kế hoạch `split` có trọng số luôn đặt lại mục tiêu từng kênh bằng `Allocate(ngân sách, trọng số)`, kể cả khi sản phẩm đã chia riêng sẵn. Kế hoạch lưu trọng số đó, nên hàng nhập thêm trong ngày cũng được chia theo phần hôm nay.
+### Khi nhập thêm hàng
+
+Phiếu nhận hàng đã cộng tồn hoặc điều chỉnh tăng (kể cả hàng loạt) kích hoạt tính lại trong lần đồng bộ kế tiếp của SKU. Hủy đơn, nhả giữ chỗ, bán hàng và điều chỉnh giảm không kích hoạt việc này. Nếu nhiều thay đổi đang chờ, hệ thống lấy số dư mới nhất và tính cả đơn đã ghi nhận.
+
+1. Kiểm tra dự báo đang có hiệu lực cho đúng các nơi bán. Nếu chưa có dự báo, hệ thống thử chạy AI-01 khi đủ lịch sử. Trong môi trường phát triển, quản trị viên có thể chọn một dự báo giả lập cho riêng SKU như hướng dẫn bên dưới.
+2. So sánh hai mức rủi ro trên toàn bộ tồn khả dụng. Nếu chênh lệch không vượt 0,001 thì chọn tồn chung, kể cả khi kỳ trước chia riêng. Nếu vẫn cần tồn riêng, dùng `ForecastSplit` để chia lại toàn bộ. Trong ca thử Shopify và WooCommerce giữ 3 chiếc mỗi kênh, nhập thêm 1 chiếc cho kết quả 6 và 1. Nhập tiếp 100 chiếc cho kết quả tồn chung 107.
+3. Hệ thống lập một kế hoạch đồng bộ, kiểm tra lại kỳ bán, cài đặt, phiên bản kho, danh sách kênh và hạn mức quầy trước khi chạy. Xem kết quả mới nhất trong **Tồn chung / chia riêng** với nhãn **Tính lại sau nhập hàng**. Các kế hoạch trước vẫn nằm trong lịch sử phân bổ.
+4. Khi thiếu lịch sử, kênh chưa đủ điều kiện hoặc không có dự báo phù hợp, đồng bộ kho giữ chính sách hiện hành. Với `AI_OPERATIONAL_SCOPE_ENABLED=true`, các kênh thử và doanh số chưa xác minh không được dùng để dự báo từ đơn thật.
+
+### Dùng dự báo giả lập H&M khi nhập hàng
+
+1. Trong môi trường phát triển có đồng bộ tồn tự động, chọn **Tự áp dụng khi nhập hàng** hoặc chế độ tự động cả buổi sáng. Tính năng này dùng dịch vụ dự báo cục bộ và yêu cầu migration `00161`.
+2. Quản trị viên có quyền quản lý cửa hàng mở **Trợ lý AI → Dự báo → 24 giờ**, chạy **Giả lập SKU** hoặc **Giả lập tất cả SKU**. Chọn một SKU rồi bấm **Dùng cho AI-02 khi nhập hàng**. Chỉ chạy dự báo sẽ không bật hay thay thế lựa chọn đã có.
+3. AI-02 dùng đúng kết quả AI-01 đã chọn cho các lần nhập mới trong 24 giờ tính từ lúc giả lập. Tồn dành cho quầy và hàng đã giữ được loại khỏi phần chia. Mở **Xem phân bổ** để kiểm tra kết quả có nhãn **Dự báo giả lập H&M** trong kỳ nhập kho.
+4. **Tắt giả lập** dừng áp dụng cho những lần nhập sau. Nút **Về dữ liệu thật** chỉ đổi chế độ xem. Tắt hay hết hạn không hoàn tác kế hoạch đã thực hiện.
+
+Bản dữ liệu H&M theo ngày trong ứng dụng chỉ có tổng bán của từng SKU. Hệ thống giữ nguyên tổng từng ngày và giả định tỷ lệ 60/40 cho hai kênh, 50/30/20 cho ba kênh, 40/30/20/10 cho bốn kênh theo thứ tự hiển thị. AI-02 ưu tiên số bán gần đây nên tỷ lệ chia tồn có thể khác. Lịch sử giả lập không tạo đơn, không ghi đè dự báo và gợi ý buổi sáng.
+
+Danh sách giả lập chỉ hiện SKU thuộc bộ dữ liệu H&M đang bán trên 2–4 kênh đã xác minh, cùng tham gia phân bổ và đã đồng bộ tồn. Kênh mô phỏng, sandbox và development đều được tính. Số kênh nằm cạnh mã SKU. Sau khi thêm kênh, bấm **Tải lại SKU**. Cả hai nút giả lập đều kiểm tra lại các kênh trước khi gọi AI-01. Nếu một kênh đang tham gia hoặc rời nhóm phân bổ, hãy đợi đồng bộ xong.
+
+Nếu SKU có kênh thật, hệ thống chỉ cho phép Tiki và Lazada với SKU trong `AI_SCENARIO_EXECUTION_SKUS`, mô hình LightGBM đã xác minh và xác nhận riêng của quản trị viên. Khi đó nhập kho **sẽ cập nhật tồn bán thật**. Hệ thống kiểm tra lại quyền, danh sách kênh và liên kết sản phẩm trước khi thực hiện kế hoạch.
+
+### Khi duyệt gợi ý buổi sáng
 
 - Chỉ **quản trị viên** được áp dụng (cùng quyền với thực thi phân bổ). Nhân viên xem được gợi ý và lý do.
 - Khi áp dụng, backend kiểm tra lại chế độ bật/tắt, tồn khả dụng, dự báo, tỷ trọng, trạng thái và phạm vi kênh. Nếu số lượng trước hoặc sau khi chia thay đổi, hoặc gợi ý cũ không còn hợp lệ, người bán cần bấm **Tính lại**. Dự báo đã công bố vẫn được giữ nguyên trong kỳ.
 - Migration `00154` lưu `preview_source` cho kế hoạch. Hai nguồn `ai_auto` và `ai_seller` đều phải qua kiểm tra lần lấy đơn Lazada gần nhất trước khi tăng tồn. Chỉ thao tác xác nhận trong màn hình phân bổ thủ công mới được xem là `manual`.
-- Chế độ tự động thử tối đa 3 lần cho mỗi SKU trong một kỳ, kể cả khi chỉ chia lại phần. Ở chế độ gợi ý, quản trị viên duyệt từng SKU hoặc một nhóm đã chọn.
+- Lượt tự động buổi sáng thử tối đa 3 lần cho mỗi SKU trong một kỳ, kể cả khi chỉ chia lại phần. Ở chế độ gợi ý, quản trị viên duyệt từng SKU hoặc một nhóm đã chọn.
 - Sản phẩm đang tồn chung thì gợi ý **chuyển hàng giữa kênh trong 24 giờ** (AI-02) báo "không có phần riêng để chuyển" thay vì đưa số.
-- Mỗi gợi ý lưu một dòng trong `ai_sku_mode_decisions` (migration `00153`) kèm mọi con số đã dùng, nên sau này đọc lại được vì sao hôm đó gợi ý như vậy.
+- Bảng `ai_sku_mode_decisions` lưu quyết định gần nhất cho mỗi SKU và kỳ bán. Trường `restock` trong phần chi tiết cho biết quyết định đến từ lần nhập thêm hàng.
 
 ### Thay đổi ở bộ đồng bộ (module `syncing`), cần người phụ trách module xem lại
 
@@ -104,7 +127,7 @@ Cài đặt ở tab **Cài đặt AI**, mục "Chế độ tồn kho từng sả
 
 | Tham số | Ý nghĩa | Khoảng | Mặc định |
 |---|---|---|---|
-| lựa chọn | `suggest` / `auto` / `off` | | `suggest` |
+| lựa chọn | `restock` / `auto` / `suggest` / `off` | | `restock` khi khả dụng, còn lại `suggest` |
 | `delay_seconds` | Đơn trên kênh mất bao lâu mới về hệ thống (giao diện nhập theo phút) | 0 đến 86400 | 300 |
 
 Mục **Dự báo 24 giờ** mặc định chọn LightGBM. Một shop đã chọn rõ Poisson hoặc Mean7 giữ lựa chọn đã lưu. Muốn chuyển shop này sang LightGBM, chọn lại tại đây trước kỳ kế tiếp. Lịch sử đã công bố giữ nguyên nguồn, kể cả khi nâng cấp giữa kỳ.
@@ -123,7 +146,7 @@ Mục **Dự báo 24 giờ** mặc định chọn LightGBM. Một shop đã ch�
 3. Bấm **Duyệt SKU** hoặc chọn các SKU đang hiện và bấm **Duyệt**. Kiểm tra đúng kỳ, mã hàng, chế độ và số lượng trước → sau trên mỗi kênh. Bấm **Hủy** hoặc Esc sẽ đóng cửa sổ mà không gửi yêu cầu. Chỉ **Xác nhận** mới gửi danh sách đã xem. Đổi bộ lọc hoặc đổi kỳ sẽ bỏ lựa chọn.
 4. Theo dõi từng SKU. **Đã gửi** nghĩa là hệ thống đã nhận yêu cầu. Chờ **Đã đúng** sau khi các kênh cập nhật và được kiểm tra lại. Nếu một phần bị lỗi, kiểm tra hướng dẫn của từng SKU. Khi mất kết nối, web tự thử đọc lại trạng thái, không tự gửi lại lệnh duyệt.
 
-Kỳ bán bắt đầu lúc 08:00 giờ Việt Nam. Kỳ cũ chỉ dùng để tra cứu. Nhân viên xem được lý do. Chỉ quản trị viên được tính lại và duyệt vì tính lại sẽ làm hết hiệu lực các gợi ý đang chờ xác nhận. **Tính lại** cập nhật gợi ý của kỳ hiện tại theo số tồn mới, không thay đổi dự báo đã công bố hoặc số lượng trên kênh. Chế độ mặc định vẫn là **Chỉ gợi ý**. Tự động áp dụng dùng luồng riêng với các điều kiện ở mục 3.
+Kỳ bán bắt đầu lúc 08:00 giờ Việt Nam. Kỳ cũ chỉ dùng để tra cứu. Nhân viên xem được lý do. Chỉ quản trị viên được tính lại và duyệt vì tính lại sẽ làm hết hiệu lực các gợi ý đang chờ xác nhận. **Tính lại** cập nhật gợi ý của kỳ hiện tại theo số tồn mới, không thay đổi dự báo đã công bố hoặc số lượng trên kênh. Khi nhập thêm hàng, AI kiểm tra điều kiện theo mục 3.
 
 ### Dữ liệu xác nhận và triển khai
 
@@ -229,7 +252,7 @@ Những điều phải nói đúng khi báo cáo:
 1. **Tồn kho, giờ đặt đơn trong ngày và độ trễ là mô phỏng.** Dữ liệu thật chỉ là số bán theo ngày của H&M và M5. Chưa có kiểm chứng trên đơn thật của shop.
 2. **Phần lớn lợi ích đến từ luật, không phải từ mô hình học máy.** LightGBM chỉ hơn trung bình 7 ngày vài phần trăm trong cùng luật, và trên H&M khoảng tin cậy của chênh lệch chứa số 0.
 3. **Độ trễ ngắn thì gần như không cần chia.** Ở 30 giây, luôn tồn chung đã tốt gần bằng. Với mặc định 5 phút, luật chỉ gợi ý chia riêng cho sản phẩm bán chạy còn 1 đến 2 cái; đa số sản phẩm sẽ là tồn chung. Đó là hành vi đúng của luật, không phải lỗi.
-4. Quyết định và chia phần một lần đầu mỗi kỳ. Trong ngày tồn giảm mạnh thì gợi ý không tự đổi, trừ khi bấm "Tính lại"; kênh nào bán hết phần trong ngày thì phải chờ lần chia lại sáng hôm sau. Tự chuyển hàng trong ngày (đoạn sửa ngày 20/12 ở trên) chưa có: đây là thiếu sót lớn nhất còn lại. Bấm áp dụng giữa ngày thì phần được chia theo dự báo của cả 24 giờ, nên hơi nghiêng về kênh bán chạy hơn mức cần.
+4. Hệ thống tính lại đầu kỳ và khi nhập thêm hàng theo cấu hình ở mục 1. Tồn giảm do bán hàng không tự kích hoạt chia lại trong ngày. Tự chuyển hàng trong ngày (đoạn sửa ngày 20/12 ở trên) chưa có: đây là thiếu sót lớn nhất còn lại. Bấm áp dụng giữa ngày thì phần được chia theo dự báo của cả 24 giờ, nên hơi nghiêng về kênh bán chạy hơn mức cần.
 5. Mô hình huấn luyện trên dữ liệu thời trang H&M. Shop có mặt hàng khác nhiều thì nên coi dự báo là tham khảo.
 6. **Sau một lần bán trùng, sản phẩm đó ngừng đồng bộ cho tới khi người bán xử lý đơn bị giữ lại** (xem mục 3). Mô phỏng nghiên cứu coi như kênh được sửa lại sau đúng độ trễ; sản phẩm thật có thể chậm hơn thế, nên thiệt hại thật của một lần bán trùng có thể lớn hơn con số mô phỏng.
 7. Với kênh mô phỏng (`shop-a/b/c`), bước xem trước phân bổ báo kênh chưa sẵn sàng (chưa có liên kết sản phẩm với sàn thật), nên bấm áp dụng sẽ ra "Chưa đổi được" kèm lý do. Trên dữ liệu demo cục bộ vì vậy chỉ xem được **gợi ý**; việc đổi chế độ thật được kiểm bằng test tích hợp với kênh giả (mục 8) và cần kênh đã kết nối để chạy tay.

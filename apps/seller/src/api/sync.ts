@@ -32,7 +32,7 @@ export type SyncJob = {
   retry_requested_by?: string;
   event_id?: string;
   kind: string;
-  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'dead';
+  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'dead' | 'superseded';
   attempts: number;
   last_error?: string;
   latency_ms?: number | null;

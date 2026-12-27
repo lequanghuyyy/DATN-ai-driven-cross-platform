@@ -172,12 +172,12 @@ func TestStockModeSettingsSayWhatThisDeploymentCanRun(t *testing.T) {
 	ctx := context.Background()
 
 	mode := featureByKey(t, mustSettings(t, s), FeatureStockMode)
-	if mode.Selected != StockModeSuggest || !mode.Ready || len(mode.Options) != 3 {
+	if mode.Selected != StockModeSuggest || !mode.Ready || len(mode.Options) != 4 {
 		t.Fatalf("stock mode setting = %+v", mode)
 	}
 	for _, option := range mode.Options {
-		wantAvailable := option.Key != StockModeAuto // no allocation engine is wired in this test
-		if option.Available != wantAvailable || (option.Key == StockModeAuto && option.Reason != "no_allocation_engine") {
+		wantAvailable := option.Key != StockModeAuto && option.Key != StockModeRestock // no allocation engine is wired in this test
+		if option.Available != wantAvailable || (!wantAvailable && option.Reason != "no_allocation_engine") {
 			t.Fatalf("option %+v", option)
 		}
 	}

@@ -86,6 +86,16 @@ func TestHMPreflightAndColourImport(t *testing.T) {
 	if got, err := hmcatalog.CheckChannel(ctx, d.Pool, multi, channel, []string{selected}); err != nil || got.Code != "" {
 		t.Fatalf("persisted colour: %+v err=%v", got, err)
 	}
+	if got, err := hmcatalog.CheckChannel(ctx, d.Pool, multi, channel, nil); err != nil || got.Code != "HM_PACKAGE" {
+		t.Fatalf("new SKU without package: %+v err=%v", got, err)
+	}
+	if _, err = d.Pool.Exec(ctx, `INSERT INTO channel_listings(channel_id,variant_id,external_sku,external_product_id,external_variant_id,external_verified_at)
+ SELECT $1,id,sku,'gid://shopify/Product/123','gid://shopify/ProductVariant/456',now() FROM product_variants WHERE id=$2`, channel, selected); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := hmcatalog.CheckChannel(ctx, d.Pool, multi, channel, nil); err != nil || got.Code != "" {
+		t.Fatalf("verified update blocked: %+v err=%v", got, err)
+	}
 	if _, err = d.Pool.Exec(ctx, `INSERT INTO hm_demo_scope DEFAULT VALUES`); err != nil {
 		t.Fatal(err)
 	}

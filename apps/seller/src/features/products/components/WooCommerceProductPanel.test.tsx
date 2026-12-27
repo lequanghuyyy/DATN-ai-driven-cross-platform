@@ -65,7 +65,7 @@ it.each([false, true])('checks a new draft without submitting it (blocked=%s)', 
   await waitFor(() => expect(button).toBeEnabled());
   fireEvent.click(button);
   expect(await screen.findByText(blocked ? /AI-03 đang chặn/ : /kiểm tra từng SKU trên WooCommerce/)).toBeInTheDocument();
-  expect(Boolean(screen.queryByRole('button', { name: /Xác nhận tạo bản nháp/i }))).toBe(!blocked);
+  expect(Boolean(screen.queryByRole('button', { name: /Xác nhận đăng bán/i }))).toBe(!blocked);
   expect(api.queue).not.toHaveBeenCalled();
 });
 

@@ -17,22 +17,27 @@ import (
 )
 
 var (
-	ErrInvalid        = errors.New("invalid channel price")
-	ErrNotFound       = errors.New("product, variant, or channel not found")
-	ErrForbidden      = errors.New("administrator required")
-	ErrConflict       = errors.New("price revision or idempotency conflict")
-	ErrUnavailable    = errors.New("channel price storage unavailable")
-	ErrDisabled       = errors.New("channel price writes are disabled")
-	amountPattern     = regexp.MustCompile(`^(0|[1-9][0-9]{0,13})(\.[0-9]{1,4})?$`)
-	tikiAmountPattern = regexp.MustCompile(`^[1-9][0-9]{0,13}$`)
-	uuidPattern       = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-	keyPattern        = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
+	ErrInvalid       = errors.New("invalid channel price")
+	ErrNotFound      = errors.New("product, variant, or channel not found")
+	ErrForbidden     = errors.New("administrator required")
+	ErrConflict      = errors.New("price revision or idempotency conflict")
+	ErrUnavailable   = errors.New("channel price storage unavailable")
+	ErrDisabled      = errors.New("channel price writes are disabled")
+	amountPattern    = regexp.MustCompile(`^(0|[1-9][0-9]{0,13})(\.[0-9]{1,4})?$`)
+	vndAmountPattern = regexp.MustCompile(`^[1-9][0-9]{0,13}$`)
+	uuidPattern      = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	keyPattern       = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
 )
 
 type Service struct {
 	pool            *pgxpool.Pool
 	writeEnabled    map[string]bool
 	tikiFingerprint string
+}
+
+func (s *Service) WithLazadaPriceWrite(enabled bool) *Service {
+	s.writeEnabled["lazada"] = enabled
+	return s
 }
 
 func (s *Service) WithTikiPriceWrite(enabled bool, credentialFingerprint string) *Service {
@@ -86,7 +91,7 @@ func (s *Service) List(ctx context.Context, productID string) (PriceList, error)
 	result := PriceList{ProductID: strings.ToLower(productID), Prices: []ChannelVariantPrice{}}
 	rows, err := s.pool.Query(ctx, `SELECT c.id::text,c.code,c.name,v.id::text,v.sku,v.price_minor,p.currency,
 		COALESCE(cp.currency,p.currency),cp.override_amount::text,COALESCE(cp.desired_amount::text,''),
-		cp.last_pushed_amount::text,cp.last_verified_amount::text,COALESCE(cp.revision,0),CASE WHEN c.code='tiki' AND EXISTS (
+		cp.last_pushed_amount::text,cp.last_verified_amount::text,COALESCE(cp.revision,0),CASE WHEN c.code IN ('tiki','lazada') AND EXISTS (
 			SELECT 1 FROM channel_price_sync_jobs j WHERE j.channel_id=c.id AND j.variant_id=v.id AND j.state='sending') THEN 'syncing' ELSE COALESCE(cp.sync_state,'unconfigured') END,
 		COALESCE(cp.last_error_code,''),cp.last_pushed_at,cp.last_verified_at
 		FROM product_variants v JOIN products p ON p.id=v.product_id
@@ -192,8 +197,8 @@ func (s *Service) Set(ctx context.Context, productID, channelID, variantID, requ
 	if old.ChannelCode != "shopify" && old.ChannelCode != "woocommerce" && old.ChannelCode != "ebay" && old.ChannelCode != "lazada" && old.ChannelCode != "tiki" {
 		return ChannelVariantPrice{}, ErrInvalid
 	}
-	if old.ChannelCode == "tiki" {
-		if in.Currency != "VND" || !tikiAmountPattern.MatchString(in.Amount) {
+	if old.ChannelCode == "tiki" || old.ChannelCode == "lazada" {
+		if in.Currency != "VND" || !vndAmountPattern.MatchString(in.Amount) {
 			return ChannelVariantPrice{}, ErrInvalid
 		}
 		if _, err := tx.Exec(ctx, `LOCK TABLE shops IN SHARE MODE`); err != nil {
@@ -214,6 +219,15 @@ func (s *Service) Set(ctx context.Context, productID, channelID, variantID, requ
 	}
 	if in.ExpectedRevision != old.Revision {
 		return ChannelVariantPrice{}, ErrConflict
+	}
+	if old.ChannelCode == "lazada" && s.writeEnabled["lazada"] {
+		var inFlight bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM channel_price_sync_jobs WHERE channel_id=$1::uuid AND variant_id=$2::uuid AND state IN ('sending','unknown'))`, channelID, variantID).Scan(&inFlight); err != nil {
+			return ChannelVariantPrice{}, err
+		}
+		if inFlight {
+			return ChannelVariantPrice{}, ErrConflict
+		}
 	}
 	var prior *string
 	if oldAmount != nil {
@@ -318,8 +332,7 @@ func (s *Service) queuePriceSync(ctx context.Context, tx pgx.Tx, channelCode, ch
 			return err
 		}
 	case "lazada", "tiki":
-		// Intentionally do not enqueue a remote price write. Persist the local
-		// desired price and leave durable evidence that the platform action is blocked.
+		// Only verified mappings can enqueue a price intent below.
 	default:
 		return ErrInvalid
 	}
@@ -328,10 +341,28 @@ func (s *Service) queuePriceSync(ctx context.Context, tx pgx.Tx, channelCode, ch
 		WHEN $4='shopify' AND NOT EXISTS(SELECT 1 FROM channel_product_publications pub
 			WHERE pub.channel_id=$1::uuid AND pub.product_id=$5::uuid AND pub.remote_product_id IS NOT NULL)
 			THEN 'pending' ELSE 'syncing' END,
-		last_error_code=CASE WHEN $4='lazada' THEN 'BLOCKED_BY_PLATFORM_PERMISSION'
+		last_error_code=CASE WHEN $4='lazada' THEN 'LAZADA_PRICE_WRITE_DISABLED'
 			WHEN $4='tiki' THEN 'TIKI_PRICE_WRITE_UNVERIFIED' ELSE NULL END,
 		updated_at=clock_timestamp()
 		WHERE channel_id=$1::uuid AND variant_id=$2::uuid AND revision=$3`, channelID, variantID, revision, channelCode, productID)
+	if err == nil && channelCode == "lazada" && s.writeEnabled[channelCode] {
+		// Persist the exact seller and listing approved by the user. An unmapped
+		// product keeps its override for the first publication.
+		tag, insertErr := tx.Exec(ctx, `INSERT INTO channel_price_sync_jobs(audit_id,channel_id,variant_id,revision,connection_generation,remote_product_id,remote_sku,seller_sku,seller_id)
+   SELECT a.id,a.channel_id,a.variant_id,a.revision,lc.generation,l.external_product_id,l.external_variant_id,l.external_sku,lc.seller_id
+   FROM channel_variant_price_audit a JOIN lazada_connections lc ON lc.channel_id=a.channel_id
+   JOIN channel_listings l ON l.channel_id=a.channel_id AND l.variant_id=a.variant_id
+   WHERE a.request_key=$1 AND lc.status='connected' AND lc.seller_model='standard'
+    AND l.external_verified_at IS NOT NULL AND listing_identity_verified(l.id)
+    AND l.external_product_id<>'' AND l.external_variant_id<>'' AND l.external_sku<>''`, requestKey)
+		if insertErr != nil {
+			return insertErr
+		}
+		_, err = tx.Exec(ctx, `UPDATE channel_variant_prices SET sync_state=CASE WHEN $4 THEN 'pending' ELSE 'blocked' END,
+    last_error_code=CASE WHEN $4 THEN NULL WHEN EXISTS(SELECT FROM lazada_connections WHERE channel_id=$1 AND seller_model<>'standard')
+    THEN 'LAZADA_PRICE_MODEL_UNSUPPORTED' ELSE 'LAZADA_PRICE_MAPPING_REQUIRED' END
+    WHERE channel_id=$1::uuid AND variant_id=$2::uuid AND revision=$3`, channelID, variantID, revision, tag.RowsAffected() == 1)
+	}
 	if err == nil && channelCode == "tiki" && s.writeEnabled["tiki"] {
 		_, err = tx.Exec(ctx, `INSERT INTO channel_price_sync_jobs(audit_id,channel_id,variant_id,revision,connection_generation,remote_product_id,remote_sku,seller_sku,seller_id)
 			SELECT a.id,a.channel_id,a.variant_id,a.revision,t.generation,l.external_product_id,m.tiki_sku,l.external_sku,t.seller_id

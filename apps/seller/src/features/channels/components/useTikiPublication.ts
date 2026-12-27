@@ -41,6 +41,7 @@ export function useTikiPublication(productId: string, productVersion: number, ch
     return () => { controller.abort(); revision.current++; };
   }, [productId, productVersion, channelId, reload]);
 
+  const waitingForStock = channel?.publication_state === 'published' && channel.inventory_sync_state === 'syncing';
   const deliveryState = channel?.tiki_delivery?.state;
   const delivery = channel?.tiki_delivery;
   const retryRequestId = preview?.retry_request_id ?? (delivery && ['draft', 'retry'].includes(delivery.operation)
@@ -48,7 +49,7 @@ export function useTikiPublication(productId: string, productVersion: number, ch
     && !channel?.remote_product_id ? delivery.request_id : undefined);
   useEffect(() => { setPreview(null); }, [delivery?.request_id, delivery?.state, delivery?.track_id]);
   useEffect(() => {
-    if (!deliveryState || !['queued', 'sending', 'tracking'].includes(deliveryState)) return;
+    if (!waitingForStock && (!deliveryState || !['queued', 'sending', 'tracking'].includes(deliveryState))) return;
     const controller = new AbortController();
     const timer = window.setInterval(() => {
       void listProductPublications(productId, controller.signal).then((result) => {
@@ -59,7 +60,7 @@ export function useTikiPublication(productId: string, productVersion: number, ch
       }).catch((cause: unknown) => { if (!controller.signal.aborted) setError(cause); });
     }, 6000);
     return () => { controller.abort(); window.clearInterval(timer); };
-  }, [productId, channelId, deliveryState]);
+  }, [productId, channelId, deliveryState, waitingForStock]);
 
   const change = (next: TikiPublicationSpec) => {
     revision.current++; requestKey.current = '';
@@ -75,7 +76,7 @@ export function useTikiPublication(productId: string, productVersion: number, ch
     setBusy(true); setError(undefined); setNotice('');
     const input = { channel_id: channelId, expected_product_version: productVersion, operation: 'draft' as const, tiki_spec: spec };
     try {
-      const result = await previewProductPublication(productId, input);
+      const result = await previewProductPublication(productId, save ? input : { ...input, auto_publish: true });
       if (current !== revision.current) return;
       setPreview(result);
       if (save) {
@@ -92,7 +93,7 @@ export function useTikiPublication(productId: string, productVersion: number, ch
     const current = revision.current;
     setBusy(true); setError(undefined); setNotice('');
     const input: PublicationActionInput = { channel_id: channelId, expected_product_version: productVersion, operation,
-      ...(operation === 'draft' ? { tiki_spec: spec, ...(retryRequestId ? { retry_request_id: retryRequestId, confirm: true } : {}) } : { confirm: true }) };
+      ...(operation === 'draft' ? { tiki_spec: spec, auto_publish: true, confirm: true, ...(retryRequestId ? { retry_request_id: retryRequestId } : {}) } : { confirm: true }) };
     try {
       const checked = await previewProductPublication(productId, input);
       if (current !== revision.current) return;
@@ -125,7 +126,7 @@ export function useTikiPublication(productId: string, productVersion: number, ch
     } catch (cause) { setError(cause); }
     finally { setBusy(false); }
   };
-  const settled = typeof notice !== 'string' && delivery && (!delivery.request_id || delivery.request_id === notice.queuedId)
+  const settled = typeof notice !== 'string' && delivery && (!delivery.request_id || delivery.request_id === notice.queuedId || delivery.operation === 'publish')
     && ['failed', 'verified', 'superseded', 'unknown'].includes(delivery.state);
   return { spec, change, channel, preview, retryRequestId, loading, loaded, busy, error,
     notice: typeof notice === 'string' ? notice : settled ? '' : 'Đã xếp hàng. Theo dõi kết quả xử lý từ Tiki.', inspect, submit, reconnect, reload: () => setReload((value) => value + 1) };

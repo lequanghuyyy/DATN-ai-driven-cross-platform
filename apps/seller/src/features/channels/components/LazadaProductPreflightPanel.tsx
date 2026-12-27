@@ -453,8 +453,10 @@ export function LazadaProductPreflightPanel({
   };
 
   const coreByVariant = new Map(product.variants.map((variant) => [variant.id, corePackage(product, variant)]));
+  const retainedPackages = new Set(result?.sku_details?.filter((sku) => sku.package_source === 'remote').map((sku) => sku.variant_id));
   const needsPackage = (sku: LazadaProductSpec['skus'][number]) => {
     const core = coreByVariant.get(sku.variant_id);
+    if (!sku.package_source && retainedPackages.has(sku.variant_id)) return false;
     return core && packageFields.some((field) => !sku[field]?.trim() && (!core[field] || sku.package_source === 'manual'));
   };
   const missingPackages = spec.skus.filter(needsPackage).length;
@@ -592,7 +594,7 @@ export function LazadaProductPreflightPanel({
           <tbody className="divide-y divide-outline-variant/40">{product.variants.map((variant) => {
             const sku = spec.skus.find((item) => item.variant_id === variant.id);
             const core = corePackage(product, variant);
-            const packaging = sku?.package_source === 'manual' || sku?.package_source === 'core_confirmed' ? 'Đã override kiện hàng' : core.package_length && core.package_width && core.package_height && core.package_weight ? 'Kiện hàng tự lấy từ Core' : 'Thiếu số đo kiện hàng';
+            const packaging = sku?.package_source === 'manual' || sku?.package_source === 'core_confirmed' ? 'Đã override kiện hàng' : core.package_length && core.package_width && core.package_height && core.package_weight ? 'Kiện hàng tự lấy từ Core' : retainedPackages.has(variant.id) ? 'Giữ kiện hàng trên Lazada' : 'Thiếu số đo kiện hàng';
             const price = result?.prices?.find((item) => item.variant_id === variant.id);
             const issue = rowIssues(variant.id);
             return <tr key={variant.id}>
@@ -631,8 +633,8 @@ export function LazadaProductPreflightPanel({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 flex-1 basis-64">
           <h3 className="font-display text-base font-bold text-on-surface">Kiện hàng Lazada</h3>
-          <p className="mt-1 text-sm text-graphite">Giữ số đã nhập, ưu tiên số đo từ Core. Ô còn thiếu dùng mẫu 30 × 20 × 5 cm, 0,3 kg.</p>
-          <p className="mt-1 text-xs font-semibold text-graphite">Chỉ dùng để thử nghiệm. Kiểm tra số đo thực tế trước khi đăng bán.</p>
+          <p className="mt-1 text-sm text-graphite">{selectedOperation === 'update' ? 'SKU đã xác minh có thể giữ số đo trên Lazada khi chưa có đủ số đo trong OctoFlow.' : 'Ưu tiên số đo từ Core. Có thể điền mẫu cho ô còn thiếu.'}</p>
+          <p className="mt-1 text-xs font-semibold text-graphite">Số đo mẫu chỉ dùng để thử nghiệm. Kiểm tra số đo thực tế trước khi đăng bán.</p>
         </div>
         {canWrite && !missingPackages && spec.skus.some((sku) => sku.package_source === 'manual' && packageFields.some((field) => sku[field] !== samplePackage[field])) &&
           <Button size="sm" variant="secondary" disabled={!loaded || busy || publishing} onClick={() => {
@@ -652,7 +654,7 @@ export function LazadaProductPreflightPanel({
           return <div key={variant.id} className="grid gap-3 rounded-lg border border-outline-variant/60 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <strong className="font-mono text-xs text-on-surface">{variant.sku || 'Chưa có SKU'}</strong>
-              <StatusBadge tone={overridden ? 'warning' : core.package_length && core.package_width && core.package_height && core.package_weight ? 'success' : 'neutral'}>{overridden ? 'Đã override' : core.package_length && core.package_width && core.package_height && core.package_weight ? 'Tự động từ Core' : 'Thiếu số đo'}</StatusBadge>
+              <StatusBadge tone={overridden ? 'warning' : core.package_length && core.package_width && core.package_height && core.package_weight ? 'success' : 'neutral'}>{overridden ? 'Đã override' : core.package_length && core.package_width && core.package_height && core.package_weight ? 'Tự động từ Core' : retainedPackages.has(variant.id) ? 'Giữ số đo trên Lazada' : 'Thiếu số đo'}</StatusBadge>
             </div>
             <p className="text-xs text-graphite">Gợi ý từ Core: {core.package_length || '—'} × {core.package_width || '—'} × {core.package_height || '—'} cm · {core.package_weight || '—'} kg.</p>
             <div className="grid gap-3 sm:grid-cols-2">

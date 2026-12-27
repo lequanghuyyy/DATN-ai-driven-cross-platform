@@ -161,6 +161,8 @@ type stockSKU struct {
 	ID          remoteID         `json:"SkuId"`
 	SellerSKU   string           `json:"SellerSku"`
 	Status      string           `json:"Status"`
+	Withheld    *stockValue      `json:"withholdQuantity"`
+	Occupied    *stockValue      `json:"occupyQuantity"`
 	Sellable    *stockValue      `json:"sellableQuantity"`
 	SellableAlt *stockValue      `json:"SellableQuantity"`
 	Quantity    *stockValue      `json:"quantity"` // Physical quantity is deliberately never used as ATS.
@@ -170,6 +172,8 @@ type stockSKU struct {
 }
 
 type warehouseStock struct {
+	Withheld *stockValue `json:"withholdQuantity"`
+	Occupied *stockValue `json:"occupyQuantity"`
 	Type     string      `json:"warehouseType"`
 	Code     string      `json:"warehouseCode"`
 	Sellable *stockValue `json:"sellableQuantity"`
@@ -284,9 +288,20 @@ func stockSnapshot(state inventoryListing, response stockResponse) (syncing.Chan
 	if !ok {
 		return syncing.ChannelStockSnapshot{}, &syncing.RefusedError{Channel: "lazada", Reason: "STOCK_MODEL_OR_QUANTITY_UNVERIFIED"}
 	}
+	states := map[string]int64{"sellable_quantity": quantity}
+	withheld, occupied := match.Withheld, match.Occupied
+	for _, wh := range match.Warehouses {
+		if wh.Code == dropshippingCode {
+			withheld, occupied = wh.Withheld, wh.Occupied
+		}
+	}
+	if withheld != nil && occupied != nil {
+		states["withhold_quantity"] = int64(*withheld)
+		states["occupy_quantity"] = int64(*occupied)
+	}
 	revision := remoteStockRevision(state.ItemID, state.SKUID, match.Status, match.SellerSKU, quantity)
 	return syncing.ChannelStockSnapshot{ListingID: state.ListingID, Quantity: quantity, RemoteVersion: revision,
-		RemoteRevision: revision, ObservedAt: time.Now().UTC(), QuantityStates: map[string]int64{"sellable_quantity": quantity}}, nil
+		RemoteRevision: revision, ObservedAt: time.Now().UTC(), QuantityStates: states}, nil
 }
 
 func remoteStockRevision(itemID, skuID, status, sellerSKU string, quantity int64) int64 {

@@ -174,6 +174,7 @@ func TestTikiCreateTrackPublishAndSharedAllocation(t *testing.T) {
 		t.Fatalf("invalid create sent or cannot be corrected: %s %v", invalidState, err)
 	}
 	payload.Spec.Attributes = map[string]string{"bulky": "0"}
+	payload.AutoPublish = true
 	createID := enqueue("create-fixture", payload)
 	step()
 	step()
@@ -222,10 +223,7 @@ func TestTikiCreateTrackPublishAndSharedAllocation(t *testing.T) {
 	if err = db.Pool.QueryRow(ctx, `SELECT d.payload->>'documents_status'='permission_denied' AND r.response->>'documents_status'='permission_denied' FROM tiki_publication_deliveries d JOIN channel_publication_requests r ON r.id=d.request_id WHERE d.request_id=$1::uuid`, createID).Scan(&documentsUnknown); err != nil || !documentsUnknown {
 		t.Fatal("document lookup denial was lost or falsely marked verified", err)
 	}
-	payload.Operation = "publish"
-	payload.RemoteProductID = "123"
-	payload.RemoteSKU = "TK-123"
-	enqueue("publish-fixture", payload)
+	// Approval must enqueue activation without another user request.
 	step()
 	if active != 1 || activeWrites != 1 || stockWrites != 0 || quantity != 0 {
 		t.Fatal("publish changed stock")
@@ -237,6 +235,11 @@ func TestTikiCreateTrackPublishAndSharedAllocation(t *testing.T) {
 	adapter := NewInventoryAdapter(repo, client)
 	router := syncing.NewAdapterRouter(db.Pool, nil, nil, map[string]syncing.AdapterPair{"tiki": {Environment: "production", Deliverer: adapter, Reader: adapter, InventoryWriteEnabled: true}})
 	if _, err = db.Pool.Exec(ctx, `INSERT INTO tiki_order_queues(channel_id,queue_code,generation,credential_fingerprint,seller_sid,enabled,consume_events,approved_by,last_pull_at,orders_read_verified_at) SELECT channel_id,gen_random_uuid(),generation,credential_fingerprint,sid,true,true,$2::uuid,clock_timestamp(),clock_timestamp() FROM tiki_connections WHERE channel_id=$1::uuid`, channel, actor); err != nil {
+		t.Fatal(err)
+	}
+	// A lost ACK for an empty pull is not an unprocessed order.
+	if _, err = db.Pool.Exec(ctx, `INSERT INTO tiki_order_batches(channel_id,generation,queue_code,payload_hash,ack_hash,response_ciphertext,event_count,ack_state)
+ SELECT channel_id,generation,queue_code,repeat('a',64),repeat('b',64),'x',0,'unknown' FROM tiki_order_queues`); err != nil {
 		t.Fatal(err)
 	}
 	// The publish event alone must schedule allocation after the inventory gates pass.

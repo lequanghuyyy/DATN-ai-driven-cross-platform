@@ -170,17 +170,20 @@ type Recommendation struct {
 }
 
 type Service struct {
-	operationalScope bool
-	hmDemo           bool
-	repo             *Repository
-	provider         Provider
-	fallback         Provider
-	timeout          time.Duration
-	buffer           BufferConfig
-	monitor          *SyncMonitor
-	now              func() time.Time
-	transferPreview  TransferPreviewer
-	modeApplier      StockModeApplier
+	operationalScope     bool
+	restockEnabled       bool
+	replayEnabled        bool
+	replayProductionSKUs []string
+	hmDemo               bool
+	repo                 *Repository
+	provider             Provider
+	fallback             Provider
+	timeout              time.Duration
+	buffer               BufferConfig
+	monitor              *SyncMonitor
+	now                  func() time.Time
+	transferPreview      TransferPreviewer
+	modeApplier          StockModeApplier
 }
 
 func NewService(db dbgen.DBTX, provider Provider, timeout time.Duration) *Service {

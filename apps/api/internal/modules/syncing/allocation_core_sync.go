@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sort"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/lequanghuyyy/DATT-ai-driven-cross-platform/apps/api/internal/modules/posquota"
@@ -219,6 +220,9 @@ func (o *AllocationOrchestrator) scheduleCoreSyncEvent(ctx context.Context) (int
 //     Replacing it is still guarded: the same read-back of every channel's real quantity
 //     (coreRecoveryBaselinesReady) must succeed before it is superseded.
 //
+//   - A change during the reclaim check also needs a fresh baseline on every
+//     channel. Unexplained differences still block replanning.
+//
 //   - The source can restock while final verification is running, before
 //     cancellation reaches Core. Only revisit a higher final observation when a
 //     subsequent cancellation on that listing accounts for the exact difference.
@@ -231,7 +235,7 @@ const recoverableCorePlan = `p.plan_kind IN ('core_sync','core_reallocation') AN
 		   OR (p.status='paused' AND (p.last_error LIKE 'REMOTE_READ_UNVERIFIED:%'
 		     OR p.last_error LIKE 'REMOTE_CHANGED_AFTER_PREVIEW:%' OR p.last_error LIKE 'PLAN_STALE:%'
 		     OR p.last_error LIKE 'POS_ALLOCATION_STALE:%'))))
-		OR (p.status='paused' AND p.last_error LIKE 'PLAN_STALE:%')
+		OR (p.status='paused' AND (p.last_error LIKE 'PLAN_STALE:%' OR p.last_error LIKE 'RECLAIMED_STOCK_CHANGED:%'))
 		OR (p.status='paused' AND p.last_error LIKE 'FINAL_QUANTITY_MISMATCH:%'
 		  AND EXISTS (
 			SELECT 1 FROM allocation_execution_steps step
@@ -393,7 +397,7 @@ func (o *AllocationOrchestrator) coreRecoveryBaselinesReady(ctx context.Context,
 			continue
 		}
 		if snapshot.Quantity > *item.ReportedQuantity {
-			matched, err := o.coreCancellationIncreaseMatches(ctx, plan, runItem, snapshot.Quantity-*item.ReportedQuantity)
+			matched, err := o.coreIncreaseMatches(ctx, plan, runItem, snapshot, *item.ReportedQuantity)
 			if err != nil || !matched {
 				return false, err
 			}
@@ -501,11 +505,27 @@ const coreSyncCandidateFrom = `FROM inventory_balances b
 // It acquires the variant lease, rechecks the event predicate and runs the shared planner
 // against live Core, POS and listing state.
 func (o *AllocationOrchestrator) planCoreSyncEventVariant(ctx context.Context, variantID string) (bool, error) {
-	return o.planCoreSyncVariantWithEligibility(ctx, variantID, o.coreEventCandidateStillEligible)
+	planned, err := o.planCoreSyncVariantWithEligibility(ctx, variantID, o.coreEventCandidateStillEligible, o.restockPlanner)
+	if !errors.Is(err, ErrRestockForecastMissing) || o.restockPlanner == nil {
+		return planned, err
+	}
+	// Cold start or a receipt before the morning pass. Keep a slow or
+	// unavailable forecast service from preventing ordinary inventory sync.
+	forecastCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	ready, err := o.restockPlanner.PrepareRestockForecast(forecastCtx, variantID)
+	if err != nil {
+		o.logger.Warn("restock forecast unavailable", "variant_id", variantID, "error", err)
+	}
+	var planner RestockPlanner
+	if ready && err == nil {
+		planner = o.restockPlanner
+	}
+	return o.planCoreSyncVariantWithEligibility(ctx, variantID, o.coreEventCandidateStillEligible, planner)
 }
 
 func (o *AllocationOrchestrator) planCoreSyncVariantWithEligibility(ctx context.Context, variantID string,
-	stillEligible func(context.Context, string) (bool, error)) (bool, error) {
+	stillEligible func(context.Context, string) (bool, error), planner RestockPlanner) (bool, error) {
 	planned := false
 	err := withAllocationVariantLease(ctx, o.pool, variantID, func(verify func(context.Context) error) error {
 		if err := verify(ctx); err != nil {
@@ -541,11 +561,14 @@ func (o *AllocationOrchestrator) planCoreSyncVariantWithEligibility(ctx context.
 		}
 		service := NewInventoryResyncService(o.pool, o.capability).
 			WithAllocation(o.policy).WithAllocationCapability(o.capability)
-		preview, err := service.PreviewAllocation(ctx, AllocationPreviewRequest{VariantID: variantID, ListingIDs: listingIDs, automaticCore: true})
+		preview, err := service.PreviewAllocation(ctx, AllocationPreviewRequest{VariantID: variantID, ListingIDs: listingIDs, automaticCore: true, restockPlanner: planner})
 		if err != nil {
 			return err
 		}
 		planned = true
+		if preview.restock {
+			return verify(ctx)
+		}
 		return o.prepareCoreSyncPreviewUnderLease(ctx, verify, preview)
 	})
 	return planned, err

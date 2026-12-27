@@ -98,7 +98,7 @@ export function AiSettingsPanel({ mode, canChange, onChanged }: { mode: DemoMode
       <header className="flex flex-col gap-1">
         <h2 className="font-display text-xl font-bold text-on-surface">Chọn cách AI làm việc</h2>
         <p className="max-w-3xl font-body text-body-sm text-graphite">
-          Mỗi tính năng có vài cách tính. Cách bạn chọn được lưu trên máy chủ và dùng cho những lần tính sau. AI chỉ đưa gợi ý; riêng mục "Chế độ tồn kho" có lựa chọn "Tự áp dụng mỗi sáng", và chỉ khi bạn chọn nó thì AI mới tự đổi.
+          Cài đặt được lưu cho những lần tính sau. Trong mục “Chế độ tồn kho”, bạn có thể cho AI tự phân bổ khi nhập hàng hoặc chọn “Chỉ gợi ý” để tự duyệt.
           {canChange ? '' : ' Chỉ quản trị viên được đổi lựa chọn.'}
         </p>
       </header>
@@ -231,9 +231,10 @@ function FeatureCard({ feature, canChange, onSaved }: { feature: AiFeatureSettin
         ) : null}
         {stockRule ? (
           <div className="grid gap-3 rounded-card bg-surface-container-low px-3 py-2.5">
-            {draft.option === 'auto' ? (
+            {draft.option === 'auto' || draft.option === 'restock' ? (
               <p role="note" className="rounded-card bg-badge-blocked-bg px-3 py-2 font-body text-caption text-badge-blocked-text">
-                Khi bật, AI có thể đổi tồn hiển thị trên các kênh từ 08:00 đến trước 09:00 nếu đủ dữ liệu, chưa phát sinh đơn và các kênh sẵn sàng. SKU thiếu dữ liệu giữ nguyên chế độ. Gợi ý tính muộn cần duyệt thủ công. Xem kết quả trong “Tồn chung / chia riêng”.
+                Khi nhập thêm hàng, AI dùng dự báo 24 giờ hiện tại để chọn tồn chung hoặc chia lại toàn bộ tồn khả dụng. SKU thiếu dữ liệu giữ nguyên chế độ.
+                {draft.option === 'auto' ? ' AI còn tự áp dụng gợi ý buổi sáng từ 08:00 đến trước 09:00 nếu chưa phát sinh đơn và các kênh sẵn sàng. Gợi ý tính muộn cần duyệt thủ công.' : ''}
               </p>
             ) : null}
             <div className="grid gap-1">

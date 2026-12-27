@@ -197,6 +197,7 @@ describe('AiSettingsPanel', () => {
       key: 'stock_mode', label: 'Chế độ tồn kho từng sản phẩm', default: 'suggest', selected: 'suggest',
       options: [
         { key: 'suggest', label: 'Chỉ gợi ý, tôi tự bấm áp dụng', description: 'So hai cách.', available: true },
+        { key: 'restock', label: 'Tự áp dụng khi nhập hàng', description: 'Tính lại.', available: true },
         { key: 'auto', label: 'Tự áp dụng mỗi sáng', description: 'Tự đổi.', available: true },
         { key: 'off', label: 'Tắt', description: 'Không tính.', available: true },
       ],
@@ -217,6 +218,9 @@ describe('AiSettingsPanel', () => {
 
     // Letting the AI act by itself is said plainly before it is saved.
     expect(screen.queryByRole('note')).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: /Tự áp dụng khi nhập hàng/ }));
+    expect(screen.getByRole('note')).toHaveTextContent('chia lại toàn bộ tồn khả dụng');
+    expect(screen.getByRole('note')).not.toHaveTextContent('08:00');
     fireEvent.click(screen.getByRole('radio', { name: /Tự áp dụng mỗi sáng/ }));
     expect(screen.getByRole('note')).toHaveTextContent('từ 08:00 đến trước 09:00');
     expect(screen.getByRole('note')).toHaveTextContent('Gợi ý tính muộn cần duyệt thủ công');

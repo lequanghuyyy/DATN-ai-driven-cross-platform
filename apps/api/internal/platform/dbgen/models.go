@@ -98,6 +98,16 @@ type AiLlmSetting struct {
 	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
 }
 
+type AiRestockSimulation struct {
+	ID                  pgtype.UUID        `json:"id"`
+	VariantID           pgtype.UUID        `json:"variant_id"`
+	ActorID             pgtype.UUID        `json:"actor_id"`
+	Snapshot            []byte             `json:"snapshot"`
+	GeneratedAt         pgtype.Timestamptz `json:"generated_at"`
+	ExpiresAt           pgtype.Timestamptz `json:"expires_at"`
+	EnabledAfterVersion pgtype.Int8        `json:"enabled_after_version"`
+}
+
 type AiSKUForecast struct {
 	ID                pgtype.UUID        `json:"id"`
 	VariantID         pgtype.UUID        `json:"variant_id"`
@@ -224,6 +234,7 @@ type AllocationPlan struct {
 	HeldOnline         int64       `json:"held_online"`
 	PreviewSource      string      `json:"preview_source"`
 	ScenarioReview     []byte      `json:"scenario_review"`
+	RestockReplay      []byte      `json:"restock_replay"`
 }
 
 type AllocationPlanItem struct {

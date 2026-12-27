@@ -103,12 +103,12 @@ const channelProductCTE = `WITH product_rows AS (
              ELSE 'not_synced' END AS connector_catalog_state,
            COALESCE(catalog_request.state,'') AS catalog_request_state,
            COALESCE(price_request.state,'') AS price_request_state,
-           COALESCE(inventory_request.state,'') AS inventory_request_state,
+           CASE WHEN tiki.stock_blocked THEN 'blocked' WHEN tiki.stock_pending THEN 'verification_pending' ELSE COALESCE(inventory_request.state,'') END AS inventory_request_state,
            COALESCE(inventory_evidence.verification_status,'') AS inventory_evidence_state,
            COALESCE(latest_request.last_error_code,
                     CASE c.code WHEN 'shopify' THEN shopify.last_error_code WHEN 'lazada' THEN lz.last_error_code
                        WHEN 'ebay' THEN ebay.last_error_code WHEN 'woocommerce' THEN woo.last_error_code
-                       WHEN 'tiki' THEN tiki_issue.reason END,'') AS last_error_code,
+                       WHEN 'tiki' THEN COALESCE(tiki_issue.reason,CASE WHEN tiki.stock_blocked THEN 'TIKI_ALLOCATION_PAUSED' END) END,'') AS last_error_code,
            GREATEST(COALESCE(latest_request.updated_at,'epoch'::timestamptz),
                     COALESCE(shopify.updated_at,'epoch'::timestamptz),COALESCE(lz.updated_at,'epoch'::timestamptz),
                     COALESCE(ebay.updated_at,'epoch'::timestamptz),
@@ -118,8 +118,11 @@ const channelProductCTE = `WITH product_rows AS (
            c.code AS channel_code,c.status AS channel_status,
             CASE
                WHEN c.code='tiki' THEN CASE
+                 WHEN latest_request.state IN ('queued','publishing','sync_pending','verification_pending') THEN 'syncing'
                  WHEN latest_request.state IN ('preflight_failed','blocked','conflict','sync_failed') THEN 'needs_attention'
                 WHEN tiki_issue.reason IS NOT NULL OR listings.listing_count>tiki.verified_count THEN 'needs_attention'
+                WHEN tiki.stock_blocked THEN 'needs_attention'
+                WHEN tiki.stock_pending THEN 'syncing'
                 WHEN tiki.active_count>0 THEN 'active' WHEN tiki.inactive_count>0 THEN 'stopped'
                 WHEN listings.listing_count>0 THEN 'needs_attention' ELSE 'not_published' END
              WHEN COALESCE(latest_request.state,'') IN ('queued','publishing','sync_pending','verification_pending') THEN 'syncing'
@@ -165,6 +168,10 @@ const channelProductCTE = `WITH product_rows AS (
         SELECT count(*) FILTER (WHERE tl.external_verified_at IS NOT NULL) AS verified_count,
             count(*) FILTER (WHERE tm.active=1 AND tl.external_verified_at IS NOT NULL) AS active_count,
             count(*) FILTER (WHERE tm.active=0 AND tl.external_verified_at IS NOT NULL) AS inactive_count,
+            bool_or(tm.active=1 AND tl.listed AND (tl.allocation_state='joining' OR tl.target_quantity IS DISTINCT FROM tl.reported_quantity
+              OR tl.pushed_quantity IS DISTINCT FROM tl.target_quantity)) AS stock_pending,
+            bool_or(tm.active=1 AND tl.listed AND EXISTS(SELECT FROM allocation_plans ap WHERE ap.variant_id=tl.variant_id
+              AND ap.status IN ('blocked','paused'))) AS stock_blocked,
             max(tm.observed_at) AS observed_at
         FROM channel_listings tl JOIN product_variants tv ON tv.id=tl.variant_id
         LEFT JOIN tiki_listing_metadata tm ON tm.listing_id=tl.id

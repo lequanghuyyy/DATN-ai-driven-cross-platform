@@ -73,6 +73,7 @@ type AllocationOrchestrator struct {
 	Lease           time.Duration
 	MaxAttempts     int32
 	coreSyncEnabled bool
+	restockPlanner  RestockPlanner
 }
 
 func NewAllocationOrchestrator(pool *pgxpool.Pool, deliverer Deliverer, reader StockReader, policy *QuotaPolicy, logger *slog.Logger) *AllocationOrchestrator {
@@ -144,7 +145,7 @@ func (o *AllocationOrchestrator) startAllocation(ctx context.Context, planID str
 			return err
 		}
 		defer func() { _ = tx.Rollback(context.Background()) }()
-		var status, planKind, planPolicyType string
+		var status, planKind, planPolicyType, previewSource string
 		var review json.RawMessage
 		var fresh bool
 		var baseRevision, allocationRevision, currentRevision, planCoreVersion, liveCoreVersion int64
@@ -164,11 +165,11 @@ func (o *AllocationOrchestrator) startAllocation(ctx context.Context, planID str
 		}
 		if err := tx.QueryRow(ctx, `SELECT status,base_allocation_revision,allocation_revision,can_execute,plan_kind,core_version,
 			pos_revision,pos_expected_revision,pos_remaining,online_budget,pos_target_mode,pos_target_quota,pos_target_explicit,pos_actor_user_id::text,
-			policy_type,scenario_review,created_at>clock_timestamp()-interval '5 minutes'
+			policy_type,preview_source,scenario_review,created_at>clock_timestamp()-interval '5 minutes'
 			FROM allocation_plans WHERE id=$1::uuid AND variant_id=$2::uuid FOR UPDATE`, planID, variantID).
 			Scan(&status, &baseRevision, &allocationRevision, &canExecute, &planKind, &planCoreVersion,
 				&planPOSRevision, &planPOSExpectedRevision, &planPOSRemaining, &planOnlineBudget,
-				&planPOSTargetMode, &planPOSTargetQuota, &planPOSTargetExplicit, &planPOSActor, &planPolicyType, &review, &fresh); err != nil {
+				&planPOSTargetMode, &planPOSTargetQuota, &planPOSTargetExplicit, &planPOSActor, &planPolicyType, &previewSource, &review, &fresh); err != nil {
 			return err
 		}
 		if (review != nil) != (check != nil) {
@@ -205,6 +206,18 @@ func (o *AllocationOrchestrator) startAllocation(ctx context.Context, planID str
 		if liveCoreVersion != planCoreVersion {
 			startErr = ErrAllocationPlanConflict
 			return nil
+		}
+		if planKind == "core_reallocation" && previewSource == "ai_auto" {
+			if o.restockPlanner == nil || !o.coreSyncEnabled || !fresh {
+				return ErrAllocationPlanConflict
+			}
+			valid, err := o.restockPlanner.RestockStillValid(ctx, tx, variantID, planID)
+			if err != nil {
+				return err
+			}
+			if !valid {
+				return ErrAllocationPlanConflict
+			}
 		}
 		quota, err := posquota.NewRepository(tx).Lock(ctx, variantID)
 		if err != nil {
@@ -702,7 +715,7 @@ func (o *AllocationOrchestrator) preparePlan(ctx context.Context, verifyLease fu
 					}
 				}
 				if snapshot.Quantity > item.reported.Int64 {
-					accounted, accountErr := o.coreCancellationIncreaseMatches(ctx, plan, item, snapshot.Quantity-item.reported.Int64)
+					accounted, accountErr := o.coreIncreaseMatches(ctx, plan, item, snapshot, item.reported.Int64)
 					if accountErr != nil {
 						return accountErr
 					}
@@ -817,6 +830,39 @@ func (o *AllocationOrchestrator) coreSaleDecreaseMatches(ctx context.Context, pl
 		WHERE e.variant_id=$1::uuid AND e.channel_id=$2::uuid AND e.operation='sold' AND e.source='orders'
 		  AND e.version>$3 AND e.version<=$4`, plan.variantID, item.channelID, previousCoreVersion, plan.coreVersion).Scan(&accounted)
 	return err == nil && accounted == decrease, err
+}
+
+// A Lazada unpaid order can release its hold before the order is cancelled.
+// Keep Core's sale until cancellation. Only reclaim an exact, independently
+// observed release, never credit stock to Core or infer an order transition.
+func (o *AllocationOrchestrator) coreIncreaseMatches(ctx context.Context, plan allocationPlanRun, item allocationRunItem, snapshot ChannelStockSnapshot, reported int64) (bool, error) {
+	increase := snapshot.Quantity - reported
+	matched, err := o.coreCancellationIncreaseMatches(ctx, plan, item, increase)
+	if err != nil || matched || !item.reportedAt.Valid || increase <= 0 || item.proposed > reported ||
+		(plan.kind != "core_sync" && plan.kind != "core_reallocation") {
+		return matched, err
+	}
+	withheld, hasWithheld := snapshot.QuantityStates["withhold_quantity"]
+	occupied, hasOccupied := snapshot.QuantityStates["occupy_quantity"]
+	if !hasWithheld || !hasOccupied || withheld != 0 || occupied != 0 {
+		return false, nil
+	}
+	// The last verified baseline must be inside the hold window. A later
+	// baseline cannot reuse the same receipt to justify another adjustment.
+	err = o.pool.QueryRow(ctx, `SELECT COALESCE(sum(oi.quantity),0)=$5
+ FROM lazada_order_receipts r JOIN orders ord ON ord.id=r.core_order_id AND ord.channel_id=r.channel_id
+ JOIN order_items oi ON oi.order_id=ord.id AND oi.variant_id=$1::uuid
+ JOIN channel_listings l ON l.channel_id=r.channel_id AND l.variant_id=oi.variant_id
+ WHERE r.channel_id=$2::uuid AND l.id=$3::uuid AND r.native_status='unpaid' AND r.ingestion_status='processed'
+ AND ord.status='placed' AND ord.payment_status='pending'
+ AND r.last_remote_updated_at<=$4::timestamptz AND r.last_remote_updated_at+interval '30 minutes'>$4
+ AND r.last_seen_at>=r.last_remote_updated_at+interval '30 minutes'
+ AND r.last_seen_at>clock_timestamp()-interval '20 minutes'
+ AND EXISTS(SELECT FROM sync_events e WHERE e.variant_id=oi.variant_id AND e.channel_id=l.channel_id
+  AND e.correlation_id=oi.reservation_id AND e.operation='sold' AND e.source='orders' AND e.occurred_at<=$4 AND e.version<=$6)
+ AND NOT EXISTS(SELECT FROM sync_events e WHERE e.variant_id=oi.variant_id AND e.channel_id=l.channel_id
+  AND e.operation IN ('sold','restored') AND e.occurred_at>$4)`, plan.variantID, item.channelID, item.listingID, item.reportedAt.Time, increase, plan.coreVersion).Scan(&matched)
+	return matched, err
 }
 
 func (o *AllocationOrchestrator) coreCancellationIncreaseMatches(ctx context.Context, plan allocationPlanRun, item allocationRunItem, increase int64) (bool, error) {

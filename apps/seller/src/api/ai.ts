@@ -456,6 +456,42 @@ export type AiSkuForecastHistory = {
   points: AiSkuHistoryPoint[];
 };
 
+export type AiSimulatedHistory = AiSkuForecastHistory & { source_last_sale: string };
+export type AiRestockOption = components['schemas']['AIRestockOption'];
+const restockPath = '/api/v1/ai/sku-forecasts/simulated-restock';
+
+export function getAiSimulatedRestock(signal: AbortSignal) {
+  return aiJson<components['schemas']['AIRestockList']>(restockPath, { method: 'GET', signal }, 'Không tải được các SKU đang giả lập.');
+}
+
+export function setAiSimulatedRestock(id: string, enabled: boolean, confirmProduction: boolean) {
+  return aiJson<components['schemas']['AIRestockList']>(restockPath, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id, enabled, confirm_production: confirmProduction }),
+  }, 'Không lưu được lựa chọn phân bổ giả lập.');
+}
+
+export type AiSkuSimulation = {
+  restock?: Record<string, AiRestockOption>;
+  generated_at: string;
+  period: AiSkuForecastPeriod;
+  histories: Record<string, AiSimulatedHistory>;
+};
+
+const simulationSkusPath = '/api/v1/ai/sku-forecasts/simulation-skus';
+type SimulationSkus = paths[typeof simulationSkusPath]['get']['responses'][200]['content']['application/json'];
+export type AiSimulationSku = SimulationSkus['items'][number];
+
+export function getAiSimulationSkus(signal: AbortSignal) {
+  return aiJson<SimulationSkus>(simulationSkusPath, { method: 'GET', signal }, 'Không tải được danh sách SKU đủ điều kiện giả lập.');
+}
+
+export function simulateAiSkuForecasts(sku: string | undefined, signal: AbortSignal) {
+  const query = sku ? '?' + new URLSearchParams({ sku }).toString() : '';
+  return aiJson<AiSkuSimulation>('/api/v1/ai/sku-forecasts/simulate' + query,
+    { method: 'POST', signal }, 'Không chạy được dự báo giả lập. Hãy thử lại.');
+}
+
 export async function getAiSkuForecastHistory(variantId: string, date?: string, signal?: AbortSignal): Promise<AiSkuForecastHistory> {
   const query = new URLSearchParams({ variant_id: variantId });
   if (date) query.set('date', date);

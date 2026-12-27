@@ -125,6 +125,10 @@ func resolvePublishPackage(core corePublicationProduct, variant corePublicationV
 	if packageValuesComplete(length, width, height, weight) {
 		return resolvedPackage{Length: length, Width: width, Height: height, Weight: weight, Source: "core_confirmed"}, true
 	}
+	// Omit the package on verified updates only. Explicit overrides above still require all four measures.
+	if variant.VerifiedListing {
+		return resolvedPackage{Source: "remote"}, true
+	}
 	return resolvedPackage{}, false
 }
 
@@ -415,7 +419,7 @@ func buildProductPayload(input publishBuildInput) (createProductPayload, error) 
 			return payload, fmt.Errorf("%w: CHANNEL_PRICE_REQUIRED", ErrPublishPayload)
 		}
 		pkg, ok := resolvePublishPackage(core, variant, sku)
-		if !ok {
+		if !ok || (pkg.Source == "remote" && (input.Operation != publishOperationUpdate || !validRemoteItemID(input.RemoteSKUIDs[variant.SKU]))) {
 			return payload, fmt.Errorf("%w: PACKAGE_MEASURE_REQUIRED", ErrPublishPayload)
 		}
 		variantValues, err := buildVariantAttributes(variant, sku, variantAttributes)
@@ -423,12 +427,14 @@ func buildProductPayload(input publishBuildInput) (createProductPayload, error) 
 			return payload, err
 		}
 		remote := map[string]any{
-			"SellerSku":      variant.SKU,
-			"quantity":       "0", // CreateProduct must never imply allocated Core stock.
-			"package_length": pkg.Length,
-			"package_width":  pkg.Width,
-			"package_height": pkg.Height,
-			"package_weight": pkg.Weight,
+			"SellerSku": variant.SKU,
+			"quantity":  "0", // CreateProduct must never imply allocated Core stock.
+		}
+		if pkg.Source != "remote" {
+			remote["package_length"] = pkg.Length
+			remote["package_width"] = pkg.Width
+			remote["package_height"] = pkg.Height
+			remote["package_weight"] = pkg.Weight
 		}
 		if pkg.Content != "" {
 			remote["package_content"] = pkg.Content

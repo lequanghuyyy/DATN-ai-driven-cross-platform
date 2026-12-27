@@ -23,8 +23,8 @@ func CheckSelection(ctx context.Context, q queryer, productID string, selected [
 	return check(ctx, q, productID, "", selected, nil)
 }
 
-// CheckChannel validates the SKUs that the adapter will send. A package
-// override is accepted only for IDs validated against the current catalogue.
+// CheckChannel allows verified existing listings to retain their remote package.
+// New SKUs still need catalogue measures or an adapter-validated override.
 func CheckChannel(ctx context.Context, q queryer, productID, channelID string, packages []string) (Issue, error) {
 	return check(ctx, q, productID, channelID, nil, packages)
 }
@@ -40,7 +40,12 @@ func check(ctx context.Context, q queryer, productID, channelID string, selected
         WHEN p.currency<>'VND' OR COALESCE(v.price_minor,0)<=0 THEN 'HM_PRICE'
         WHEN NOT EXISTS(SELECT FROM product_media m WHERE m.product_id=p.id AND
           (m.variant_id=v.id OR (m.variant_id IS NULL AND m.color_code=v.color))) THEN 'HM_COLOR_IMAGE'
-        WHEN NOT (v.id::text=ANY(COALESCE($2::text[],ARRAY[]::text[]))) AND NOT (COALESCE(p.catalog_metadata->>'weight_grams','') ~ '^[1-9][0-9]*$'
+        WHEN NOT (v.id::text=ANY(COALESCE($2::text[],ARRAY[]::text[])))
+          AND NOT EXISTS (SELECT FROM channel_listings l
+            WHERE l.channel_id=NULLIF($4::text,'')::uuid AND l.variant_id=v.id
+              AND l.external_product_id<>'' AND l.external_variant_id<>''
+              AND l.external_verified_at IS NOT NULL AND listing_identity_verified(l.id))
+          AND NOT (COALESCE(p.catalog_metadata->>'weight_grams','') ~ '^[1-9][0-9]*$'
           AND COALESCE(p.catalog_metadata->>'length_mm','') ~ '^[1-9][0-9]*$'
           AND COALESCE(p.catalog_metadata->>'width_mm','') ~ '^[1-9][0-9]*$'
           AND COALESCE(p.catalog_metadata->>'height_mm','') ~ '^[1-9][0-9]*$') THEN 'HM_PACKAGE'

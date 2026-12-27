@@ -301,7 +301,24 @@ const channelNames: Record<string, string> = {
   web: 'Website',
 };
 
-/** Vietnamese name for a stored channel code; an unknown code is shown as stored. */
+export type OrderPageSnapshot = { key: string; ids: Set<string>; oldest: number; hasMore: boolean };
+
+// An imported order can be older than the newest visible order. Ignore rows
+// brought in from the next page when a previous row leaves the current filter.
+export function observeOrders(key: string, items: Pick<ApiOrder, 'id' | 'placed_at' | 'reference' | 'channel_code'>[],
+  hasMore: boolean, previous: OrderPageSnapshot | null) {
+  const snapshot = {
+    key, ids: new Set(items.map((item) => item.id)), hasMore,
+    oldest: Math.min(...items.map((item) => Date.parse(item.placed_at))),
+  };
+  const added = previous?.key === key ? items.filter((item) => !previous.ids.has(item.id)
+    && (!previous.hasMore || Date.parse(item.placed_at) > previous.oldest)) : [];
+  const message = added.length === 1 ? 'Đơn mới ' + added[0]!.reference + ' · ' + channelName(added[0]!.channel_code)
+    : added.length > 1 ? 'Đã ghi nhận ' + added.length + ' đơn hàng mới' : '';
+  return { snapshot, message };
+}
+
+/** Display the stored code when the channel name is unknown. */
 export function channelName(code: string): string {
   return channelNames[code] ?? code;
 }

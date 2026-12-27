@@ -7,7 +7,7 @@ export const isResplit = (item: AiStockModeItem) =>
   item.resplit && item.current_mode === 'split' && item.recommended_mode === 'split';
 
 export const needsChange = (item: AiStockModeItem) =>
-  item.reason === 'cost_rule' && (item.current_mode !== item.recommended_mode || isResplit(item)) &&
+  !item.simulated && item.reason === 'cost_rule' && (item.current_mode !== item.recommended_mode || isResplit(item)) &&
   (item.status === 'suggested' || item.status === 'failed');
 
 const isCount = (value: number | null | undefined): value is number => value != null && Number.isSafeInteger(value) && value >= 0;
@@ -27,7 +27,8 @@ export function hasPreview(item: AiStockModeItem) {
 
 export const modeSetting = {
   suggest: 'Chỉ gợi ý · Quản trị viên duyệt',
-  auto: 'AI tự áp dụng mỗi sáng',
+  restock: 'AI tự áp dụng khi nhập hàng',
+  auto: 'AI tự áp dụng mỗi sáng và khi nhập hàng',
   off: 'Đang tắt',
 };
 
