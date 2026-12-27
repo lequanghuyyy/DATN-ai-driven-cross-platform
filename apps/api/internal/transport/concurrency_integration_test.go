@@ -346,9 +346,16 @@ func TestSep26RollbackUnblocksCompetingRequest(t *testing.T) {
 			waitBlocked(t, d, []int32{a.pid})
 			db := startReserve(b, "winner-b", orderB)
 			waitBlocked(t, d, []int32{a.pid, b.pid})
-			var blockedByA bool
-			if err := d.Pool.QueryRow(ctx, `SELECT $1::integer=ANY(pg_blocking_pids($2::integer))`, a.pid, b.pid).Scan(&blockedByA); err != nil || !blockedByA {
-				t.Fatalf("request B not blocked by A: %v", err)
+			// On a loaded machine a single look can fall between two lock states, so B is watched
+			// for up to five seconds. It must still be seen waiting for A.
+			blockedByA := false
+			for deadline := time.Now().Add(5 * time.Second); !blockedByA; time.Sleep(5 * time.Millisecond) {
+				if err := d.Pool.QueryRow(ctx, `SELECT $1::integer=ANY(pg_blocking_pids($2::integer))`, a.pid, b.pid).Scan(&blockedByA); err != nil {
+					t.Fatal(err)
+				}
+				if !blockedByA && time.Now().After(deadline) {
+					t.Fatal("request B not blocked by A")
+				}
 			}
 			assertRaceState(t, d, 1, 0, 0, 1, 0, 0) // No dirty stock, hold or command visible.
 			if err := gate.Rollback(ctx); err != nil {

@@ -150,3 +150,9 @@ func assertWooOrderStock(t *testing.T, ctx context.Context, db *testdb.Database,
 		t.Fatalf("Woo order status/count/stock = %s/%d/%d, want %s/%d/%d", status, ordersCount, onHand, wantStatus, wantOrders, wantOnHand)
 	}
 }
+
+func mapHeader(key, value string) http.Header {
+	header := make(http.Header)
+	header.Set(key, value)
+	return header
+}
