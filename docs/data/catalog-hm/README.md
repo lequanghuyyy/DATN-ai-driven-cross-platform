@@ -14,7 +14,7 @@ Cùng một `variant_id` đi từ mã màu H&M đến sản phẩm, số dư kho
 Dùng Python có Pillow, Docker Compose v2 và Node 22+ để chạy kiểm thử. Mở PowerShell tại gốc worktree. Cổng web là `127.0.0.1:15179`, cổng PostgreSQL phục vụ test là `127.0.0.1:15439`. Tên dự án Docker là `hm-unified` và volume mặc định là `hm-unified_hm_pg`.
 
 ```powershell
-python scripts/catalog-hm/prepare_demo.py --src D:/DATNCNTT/DATT-ai-driven-cross-platform/octoflow_hm_products
+python scripts/catalog-hm/prepare_demo.py --src D:/duong-dan/octoflow_hm_products
 $demo = @('compose', '--env-file', '.hm-demo/runtime.env', '-p', 'hm-unified', '-f', 'compose.hm.yaml')
 docker @demo up -d --build
 docker @demo ps

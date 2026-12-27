@@ -11,7 +11,7 @@ Một giao diện React (`apps/seller`) dùng chung cho web, Android, iOS, Windo
 
 ## 1. Chạy server
 
-Chạy API theo mục [Chạy phần mềm](../README.md#2-chạy-phần-mềm) trong README. Mặc định API ở `http://127.0.0.1:8080`.
+Chạy API theo mục [Cách chạy](../README.md#4-cách-chạy) trong README. Mặc định API ở `http://127.0.0.1:8080`.
 
 ## 2. Windows và macOS
 

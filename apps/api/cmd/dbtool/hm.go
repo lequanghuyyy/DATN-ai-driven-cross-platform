@@ -12,6 +12,14 @@ import (
 	"os"
 )
 
+// envOr returns the environment value, or fallback when it is empty. The fallbacks are the container mount points.
+func envOr(key, fallback string) string {
+	if value := os.Getenv(key); value != "" {
+		return value
+	}
+	return fallback
+}
+
 func initHMDemo(ctx context.Context, pool *pgxpool.Pool, cfg config.Config) error {
 	conn, err := pool.Acquire(ctx)
 	if err != nil {
@@ -42,7 +50,7 @@ func initHMDemo(ctx context.Context, pool *pgxpool.Pool, cfg config.Config) erro
 	if err != nil {
 		return err
 	}
-	added, missing, err := seed.ImportHMMedia(ctx, pool, "/hm/images", admin)
+	added, missing, err := seed.ImportHMMedia(ctx, pool, envOr("HM_IMAGE_DIR", "/hm/images"), admin)
 	if err != nil {
 		return err
 	}
@@ -55,7 +63,7 @@ func initHMDemo(ctx context.Context, pool *pgxpool.Pool, cfg config.Config) erro
 		return err
 	}
 	if !imported {
-		report, err := seed.ApplyHMHistoryFile(ctx, pool, cfg.Env, "/hm/sales.csv", seed.HistoryOptions{RecentDays: 60})
+		report, err := seed.ApplyHMHistoryFile(ctx, pool, cfg.Env, envOr("HM_SALES_FILE", "/hm/sales.csv"), seed.HistoryOptions{RecentDays: 60})
 		if err != nil {
 			return err
 		}

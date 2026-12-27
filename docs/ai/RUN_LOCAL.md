@@ -4,19 +4,19 @@ Phần AI cần lịch sử bán để dự báo, nên dùng một cửa hàng d
 
 ## 1. Chuẩn bị dữ liệu
 
-Số bán và ảnh sản phẩm thuộc bộ dữ liệu H&M nên không nằm trong Git. Có hai cách lấy:
+Chạy từ thư mục gốc:
 
-- **Nhận từ nhóm** thư mục `octoflow_hm_products`, gồm `catalog.json`, `du_lieu_ban_hang/sales_daily.csv` và `anh_san_pham/`. Dùng cho cách A.
-- **Tự tạo số bán từ Kaggle** bằng [notebook chọn danh mục](../../scripts/catalog-hm/octoflow_hm_catalog.ipynb). Lấy file `sales_daily.csv` trong kết quả. Dùng cho cách B.
+```powershell
+node scripts/catalog-hm/demo-data.mjs
+```
 
-Chỉ cần file số bán là phần AI chạy được. Thiếu ảnh thì sản phẩm hiện không có hình.
+Script tạo thư mục `.hm-demo/` gồm số bán theo ngày của 183 SKU và mật khẩu ngẫu nhiên cho demo. Số bán lấy từ `research/hm-demo/daily_units.csv`, giá lấy từ danh mục demo.
+
+Ảnh sản phẩm thuộc bộ dữ liệu H&M nên không kèm theo, sản phẩm hiện không có hình. Nếu có thư mục `octoflow_hm_products` đầy đủ ảnh, dùng `python scripts/catalog-hm/prepare_demo.py --src <thư mục>` thay cho script trên (cần Pillow).
 
 ## 2. Cách A: chạy bằng Docker
 
-Cần Docker Desktop và Python có Pillow. Từ thư mục gốc:
-
 ```powershell
-python scripts/catalog-hm/prepare_demo.py --src D:/duong-dan/octoflow_hm_products
 docker compose --env-file .hm-demo/runtime.env -p hm-unified -f compose.hm.yaml up -d --build
 ```
 
@@ -30,12 +30,13 @@ Cần PostgreSQL 17, Go 1.26.8, Node.js 24, Python 3.12 và [goose v3.27.3](../.
 
 **Bước 1.** Tạo database trống tên đúng là `hm_demo`. Lệnh khởi tạo từ chối mọi tên khác để không ghi đè cửa hàng đang có.
 
-**Bước 2.** Đặt file số bán vào `\hm\sales.csv` ở gốc ổ đĩa chứa repo. Ví dụ repo ở ổ D thì đặt tại `D:\hm\sales.csv`. Ảnh nếu có thì đặt trong `D:\hm\images`, mỗi ảnh tên `<article_id>.jpg`.
+**Bước 2.** Tạo dữ liệu bằng script ở mục 1. Biến `HM_SALES_FILE` bên dưới trỏ tới file số bán. Nếu có ảnh, đặt thêm `HM_IMAGE_DIR` trỏ tới thư mục chứa các file `<article_id>.jpg`.
 
 **Bước 3.** Mở PowerShell tại `apps/api`, tạo dữ liệu rồi chạy API:
 
 ```powershell
 $env:APP_ENV = "development"; $env:HM_DEMO = "true"
+$env:HM_SALES_FILE = (Resolve-Path ../../.hm-demo/sales_daily.csv).Path
 $env:DB_HOST = "127.0.0.1"; $env:DB_PORT = "5432"; $env:DB_NAME = "hm_demo"
 $env:DB_USER = "<tài khoản>"; $env:DB_PASSWORD = "<mật khẩu>"; $env:DB_SSLMODE = "disable"
 $env:AUTH_PASSWORD = "<mật khẩu đăng nhập, từ 12 ký tự>"
