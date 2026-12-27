@@ -4,7 +4,7 @@
 
 ## Cách trả lời hội đồng
 
-> Nhóm em huấn luyện mô hình trên tổng lượng bán theo SKU của H&M. Khi tích hợp, nhóm chỉ dự báo cho các kênh online tham gia phân bổ tồn kho. Vì phạm vi dữ liệu đã thay đổi, nhóm giữ nguyên mô hình và kiểm tra lại bằng lịch sử lẫn số bán thực tế của riêng kênh 2, được dùng làm đại diện cho online. Trên các SKU có bán trong 28 ngày gần nhất, WAPE của LightGBM là 67,49%, của Mean7 là 74,92%. Kết quả này ủng hộ việc dùng mô hình để dự báo trên phạm vi hẹp hơn. Hiệu quả khi POS cùng bán từ kho chung vẫn cần được nghiên cứu riêng.
+> Nhóm em huấn luyện mô hình trên tổng lượng bán theo SKU của H&M. Trong phần mềm, số bán của một SKU gồm các kênh online đang tham gia và quầy, cùng phạm vi với tổng hai kênh này. Với SKU không bán tại quầy, đầu vào chỉ còn kênh online. Vì phạm vi khi đó hẹp hơn lúc huấn luyện, nhóm giữ nguyên mô hình và kiểm tra lại bằng lịch sử lẫn số bán thực tế của riêng kênh 2, được dùng làm đại diện cho online. Trên các SKU có bán trong 28 ngày gần nhất, WAPE của LightGBM là 67,49%, của Mean7 là 74,92%. Kết quả này ủng hộ việc dùng mô hình để dự báo trên phạm vi hẹp hơn. Hiệu quả của việc chia tồn khi quầy cùng bán được đánh giá riêng bằng mô phỏng, xem [kết quả tính quầy](../../../stock-mode/counter/README.md).
 
 ## Kết quả từ 29/07 đến 22/09/2020
 
@@ -33,7 +33,7 @@ Mỗi hàng dùng cùng tập SKU–ngày cho cả hai phương pháp. WAPE bằ
 2. Với từng phạm vi, tính lịch sử từ ngày đầu tiên mã có bán trong chính phạm vi đó. Chỉ lấy 7–28 ngày trước ngày đích và thứ của ngày đích. Cập nhật lịch sử từng ngày từ số bán đã quan sát. Không dùng giao dịch kênh còn lại để xác định ngày bắt đầu hay tính đặc trưng. Mean7 bằng (tổng 7 ngày trước + 0,5) / 7.
 3. Chấm dự báo trung bình của LightGBM và Mean7 với cùng lượng bán quan sát. Kiểm tra bổ sung trên nhóm có ít nhất một chiếc bán trong tối đa 28 ngày trước, chọn riêng cho từng ngày. H&M dùng `article_id` làm đại diện SKU và chỉ có ngày giao dịch. Chưa kiểm chứng được ranh giới kỳ 08:00 của sản phẩm hay nhu cầu bị che khi hết hàng.
 4. Ước lượng khoảng tin cậy bằng bootstrap ghép cặp theo khối tròn 7 ngày, lấy 10.000 mẫu với seed 20261224. Mỗi mẫu dùng cùng ngày cho cả hai phương pháp, tính lại tỷ lệ từ tổng sai số và tổng số bán. Với khối 14 ngày, khoảng của nhóm có bán gần đây là 6,24–8,83 điểm phần trăm. Khoảng này chỉ mô tả biến động theo thời gian trong giai đoạn ngắn đã khảo sát.
-5. Tập H&M này đã được xem trong nghiên cứu trước. Phép thử chỉ đánh giá dự báo điểm trên từng kênh của cùng bộ dữ liệu. Chưa đánh giá độ hiệu chỉnh NB2, hiệu quả của k = 5, chi phí vận hành, khả năng áp dụng cho một shop mới hoặc tương tác giữa POS và nhiều sàn.
+5. Tập H&M này đã được xem trong nghiên cứu trước. Phép thử chỉ đánh giá dự báo điểm trên từng kênh của cùng bộ dữ liệu. Chưa đánh giá độ hiệu chỉnh NB2, hiệu quả của k = 5, chi phí vận hành, khả năng áp dụng cho một shop mới hoặc tương tác giữa quầy và nhiều sàn. Phần cuối có [đánh giá riêng](../../../stock-mode/counter/README.md) bằng mô phỏng.
 
 ## Tái lập
 
