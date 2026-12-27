@@ -10,7 +10,7 @@ const items = Array.from({ length: 500 }, (_, i) => ({ variant_id: `v-${i}` }));
 const fullPage = { ...period, setting: { selected: 'suggest' }, items, summary: { total: 500, applying: 0 } };
 beforeEach(() => apiFetch.mockReset());
 
-describe('AI-01 client', () => {
+describe('24-hour forecast and stock mode client', () => {
   it('pins the period after the first full page and includes plans from the last page', async () => {
     apiFetch.mockResolvedValueOnce(Response.json(fullPage))
       .mockResolvedValueOnce(Response.json({ ...fullPage, items: [{ variant_id: 'last' }], summary: { total: 1, applying: 1 } }));

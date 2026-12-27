@@ -32,7 +32,7 @@ export function ScenarioResult({ report }: { report: Preview }) {
     <p className="mt-2 text-graphite [overflow-wrap:anywhere]">{variant.product_name} · {variant.sku} · {variant.channels.length} kênh {variant.virtual ? 'giả lập' : 'đang liên kết'}</p>
     <div className={before ? 'mt-4 grid gap-3 md:grid-cols-3' : 'mt-4 grid gap-4 sm:grid-cols-2'}>
       <div className="rounded-card bg-surface-container-low p-4">
-        <p className="text-caption font-bold text-graphite">AI-01 · Dự báo nhu cầu 24 giờ</p>
+        <p className="text-caption font-bold text-graphite">Dự báo nhu cầu 24 giờ</p>
         <p className="my-1 text-2xl font-semibold">{f ? `${num(f.expected)} chiếc` : 'Chưa đủ dữ liệu'}</p>
         {f?.fallback_reason && <p>Đang dùng dự báo dự phòng. Lý do · {f.fallback_reason}</p>}
       </div>
@@ -54,7 +54,7 @@ export function ScenarioResult({ report }: { report: Preview }) {
     </p>}
     {(report.sparse || input.days.length < 28 || f?.low_confidence) && <p className="mt-3 rounded-card bg-badge-blocked-bg p-3 text-badge-blocked-text">{report.sparse ? 'Ít ngày có bán. ' : ''}{input.days.length < 28 && 'Chưa đủ 28 ngày. '}Tỷ trọng có thể thay đổi nhiều theo mẫu.</p>}
     {variant.channels.length > 1 && <>
-    <h3 className="mt-5 font-display text-lg font-semibold">{decided ? 'AI-02 · Hạn mức nếu chia riêng' : 'Số liệu theo kênh'}{before && ' sau nhập giả lập'}</h3>
+    <h3 className="mt-5 font-display text-lg font-semibold">{decided ? 'Hạn mức nếu chia riêng' : 'Số liệu theo kênh'}{before && ' sau nhập giả lập'}</h3>
     <div className="mt-2 overflow-x-auto">
       <table className="w-full whitespace-nowrap text-right tabular-nums">
         <thead className="text-caption text-graphite"><tr>{['Kênh', `Đã bán thử (${input.days.length} ngày)`, 'Tỷ trọng ước tính', 'Hiện tại', 'Nếu chung', 'Nếu chia'].map(t => <th className="px-2 py-2 first:sticky first:left-0 first:bg-pure-white first:text-left" key={t}>{t}</th>)}</tr></thead>
@@ -75,10 +75,10 @@ export function ScenarioResult({ report }: { report: Preview }) {
     </>}
     <details className="mt-4 border-t border-outline-variant pt-3">
       <summary className="cursor-pointer font-semibold">Cách tính và giả định</summary>
-      <p className="mt-2">AI-01 dự báo tổng số chiếc có thể bán trong 24 giờ tới từ lịch sử của SKU. Giá trị trung bình dự báo có thể là số thập phân.</p>
+      <p className="mt-2">AI dự báo tổng số chiếc có thể bán trong 24 giờ tới từ lịch sử của SKU. Giá trị trung bình dự báo có thể là số thập phân.</p>
       {variant.channels.length > 1 && <>
         <p>Tỷ trọng ưu tiên các ngày gần đây. Mỗi 7 ngày lùi về trước, trọng số giảm một nửa. Mỗi kênh được cộng 0,5 trước khi tính tỷ lệ.</p>
-        <p>AI-02 dùng dự báo của AI-01 và tỷ trọng từng kênh để tính cột “Nếu chia”. {before ? 'Sau nhập, AI giữ nguyên dự báo và xét lại toàn bộ tồn khả dụng. Nếu hai mức rủi ro gần bằng nhau, AI chọn tồn chung.' : 'Kịch bản giả định kỳ trước dùng tồn chung.'}</p>
+        <p>Quy tắc chọn chế độ tồn dùng dự báo và tỷ trọng từng kênh để tính cột “Nếu chia”. {before ? 'Sau nhập, AI giữ nguyên dự báo và xét lại toàn bộ tồn khả dụng. Nếu hai mức rủi ro gần bằng nhau, AI chọn tồn chung.' : 'Kịch bản giả định kỳ trước dùng tồn chung.'}</p>
       </>}
       <p>Độ trễ đơn cấu hình {num(d.order_delay_seconds)} giây. Đẩy tồn P95 {d.push_delay_measured ? `${num(d.push_delay_seconds)} giây` : 'chưa có số đo'}.</p>
       {report.missing_delay.length > 0 && <p>Chưa đủ mẫu đo cho {report.missing_delay.map(c => names[c]).join(', ')}.</p>}

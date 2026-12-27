@@ -571,7 +571,7 @@ export async function rejectAiSkuTransfer(proposalId: string, reason: string): P
   }, 'Không từ chối được gợi ý này. Hãy làm mới rồi thử lại.');
 }
 
-/* ── AI-01: shared or split stock, per SKU ───────────────────────────────────────────────────────────────────── */
+/* ── Stock mode: shared or split stock, per SKU ───────────────────────────────────────────────────────────────────── */
 
 // Derived from the generated contract, so a change to these answers in openapi.json fails typecheck here.
 export type AiStockMode = 'shared' | 'split';

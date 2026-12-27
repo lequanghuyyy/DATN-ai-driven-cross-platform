@@ -7,7 +7,7 @@ export function tikiPublicationFailureMessage(code: string) {
     TIKI_VARIANT_OPTION_VALUE_REQUIRED: 'Mỗi SKU cần đủ giá trị màu/kích cỡ dùng để phân loại.',
     TIKI_VARIANT_OPTIONS_DUPLICATE: 'Các SKU cần có tổ hợp màu và kích cỡ khác nhau.',
     TIKI_CATEGORY_OPTIONS_UNSUPPORTED: 'Danh mục Tiki chưa có phân loại màu/kích cỡ phù hợp. Hãy chọn danh mục khác.',
-    TIKI_SELLER_SKU_ALREADY_EXISTS: 'Ít nhất một SKU đã tồn tại trên Tiki. Kiểm tra liên kết trong AI-03 trước khi tạo sản phẩm.',
+    TIKI_SELLER_SKU_ALREADY_EXISTS: 'Ít nhất một SKU đã tồn tại trên Tiki. Kiểm tra liên kết trong thẻ Đối chiếu sản phẩm trước khi tạo sản phẩm.',
     TIKI_MEDIA_IMAGE_INVALID: 'Không thể chuẩn bị hoặc tự resize ảnh cho Tiki. Hãy thêm ảnh JPG/PNG hợp lệ khác.',
     TIKI_VARIANT_MEDIA_REQUIRED: 'Một màu chưa có ảnh để gửi Tiki. Thêm ảnh cho màu đó trước khi gửi lại.',
     TIKI_REQUEST_REJECTED: 'Tiki đã từ chối yêu cầu sau khi tiếp nhận. Xem lý do từ Tiki để xử lý trước khi gửi lại.',

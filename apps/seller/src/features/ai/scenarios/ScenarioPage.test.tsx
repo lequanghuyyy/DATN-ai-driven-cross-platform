@@ -43,7 +43,7 @@ describe('SKU scenarios', () => {
     render(<ScenarioResult report={report} />);
     expect(screen.getByText('1,091 chiếc')).toBeInTheDocument();
     expect(screen.getByText(recommendation === 'shared' ? 'Tồn chung' : 'Chia riêng')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /AI-02 · Hạn mức nếu chia riêng/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Hạn mức nếu chia riêng/ })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Đã bán thử (28 ngày)' })).toBeInTheDocument();
     expect(screen.getAllByRole('cell', { name: '3' })).toHaveLength(4);
     expect(screen.queryByText(/P10|LightGBM|hm_x22|α =|Chi phí bán vượt|Xác suất bán hết|k =/)).toBeNull();

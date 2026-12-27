@@ -226,7 +226,7 @@ function ScenarioEditor({ variant, refresh }: { variant: Variant; refresh: () =>
                 </label>)}
             </div>)}
           </div>
-          {canSample && <p className={invalid ? 'text-error' : 'text-graphite'}>Tổng {percent}%{second && ` / ${after}%`}. {invalid ? 'Mỗi giai đoạn phải đủ 100%.' : 'Các tỷ lệ này dùng để tạo lịch sử bán thử. AI-02 ước tính lại tỷ trọng từ lịch sử đó.'}</p>}
+          {canSample && <p className={invalid ? 'text-error' : 'text-graphite'}>Tổng {percent}%{second && ` / ${after}%`}. {invalid ? 'Mỗi giai đoạn phải đủ 100%.' : 'Các tỷ lệ này dùng để tạo lịch sử bán thử. AI ước tính lại tỷ trọng từ lịch sử đó.'}</p>}
         </div>
         {n > 1 && <div className={`${box} lg:col-span-2`}>
           <h2 className="font-display text-lg font-semibold">3. Nhập hàng giả lập</h2>

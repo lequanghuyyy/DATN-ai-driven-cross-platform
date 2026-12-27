@@ -322,7 +322,7 @@ func (s *Service) loadPreviewChannels(ctx context.Context, productID string, pro
 				return nil, nil, err
 			}
 			if !allowed {
-				add("ONBOARDING_WRITE_BLOCKED", "Kênh chưa cho phép ghi tất cả SKU của sản phẩm. Kiểm tra phê duyệt liên kết trong AI03.")
+				add("ONBOARDING_WRITE_BLOCKED", "Kênh chưa cho phép ghi tất cả SKU của sản phẩm. Kiểm tra phê duyệt liên kết trong thẻ Đối chiếu sản phẩm.")
 			}
 		}
 		switch channel.code {

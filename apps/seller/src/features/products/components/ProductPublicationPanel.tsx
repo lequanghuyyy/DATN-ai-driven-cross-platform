@@ -117,7 +117,7 @@ const publicationIssueMessages: Record<string, string> = {
   SHOPIFY_CONNECTION_NOT_VERIFIED: 'Chưa xác minh được cửa hàng Shopify. Hãy kiểm tra kết nối và thông tin shop rồi thử lại.',
   SHOPIFY_PRODUCT_WRITE_SCOPE_MISSING: 'Cửa hàng chưa cấp đủ quyền để gửi thông tin sản phẩm. Hãy cập nhật quyền kết nối Shopify.',
   SHOPIFY_PUBLICATION_SCOPE_MISSING: 'OctoFlow chưa có bằng chứng mới nhất về quyền write_publications của cửa hàng này. Sau khi cấp quyền trong Shopify Admin, vào Cài đặt kênh Shopify, chạy “Xác minh quyền (chỉ đọc)” rồi thử lại.',
-  ONBOARDING_WRITE_BLOCKED: 'AI-03 đang chặn ít nhất một SKU. Kiểm tra liên kết và quyền ghi của từng SKU trên kênh này.',
+  ONBOARDING_WRITE_BLOCKED: 'Ít nhất một SKU chưa được phép ghi lên kênh. Kiểm tra liên kết và quyền ghi của từng SKU trên kênh này.',
   SHOPIFY_OTHER_DESTINATION: 'Sản phẩm đang bán tại một nơi khác. Hãy ẩn tại đó trước khi chuyển nơi bán.',
   SHOPIFY_PUBLICATION_REQUIRED: 'Hãy chọn nơi khách mua hàng đang có trong cửa hàng Shopify.',
   SHOPIFY_INVENTORY_SCOPE_MISSING: 'Cửa hàng chưa cấp đủ quyền đọc và cập nhật tồn kho. Hãy kiểm tra quyền kết nối và địa điểm quản lý hàng.',

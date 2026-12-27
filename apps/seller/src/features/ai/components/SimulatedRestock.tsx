@@ -37,7 +37,7 @@ export function SimulatedRestock({ option, running, onOpenStock }: Props) {
     getAiSimulatedRestock(signal).then(({ items }) => {
       if (!signal.aborted) setActive(items);
     }).catch(() => {
-      if (!signal.aborted) setError('Không tải được danh sách giả lập AI-02.');
+      if (!signal.aborted) setError('Không tải được danh sách giả lập nhập hàng.');
     }).finally(() => { if (!signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [attempt]);
@@ -66,7 +66,7 @@ export function SimulatedRestock({ option, running, onOpenStock }: Props) {
       setConsumed((ids) => [...ids, o.id!]);
     } catch (cause) {
       setError(cause instanceof ApiRequestError && cause.status === 409
-        ? cause.message : 'Chưa xác nhận được thay đổi. Hãy tải lại danh sách giả lập AI-02.');
+        ? cause.message : 'Chưa xác nhận được thay đổi. Hãy tải lại danh sách giả lập nhập hàng.');
     } finally {
       setSaving(false);
     }
@@ -78,15 +78,15 @@ export function SimulatedRestock({ option, running, onOpenStock }: Props) {
   const showPreview = option && (!option.id || option.id !== current?.id);
   return (
     <section aria-label="Phân bổ theo dự báo giả lập" className="grid gap-3 rounded-card border border-outline-variant bg-pure-white px-4 py-3 text-body-sm text-graphite">
-      <h3 className="font-semibold text-on-surface">AI-02 · Tự phân bổ khi nhập hàng</h3>
+      <h3 className="font-semibold text-on-surface">Tự phân bổ khi nhập hàng</h3>
       {showPreview && (
         <div className="grid justify-items-start gap-2">
-          <p><strong>{option.sku}</strong> · AI-01 dự báo {fmtForecast(option.expected)} cái trong 24 giờ.</p>
+          <p><strong>{option.sku}</strong> · AI dự báo {fmtForecast(option.expected)} cái trong 24 giờ.</p>
           {option.blocked ? <p>{option.blocked}</p> : used || Date.parse(option.expires_at) <= Date.now() ? (
             <p>Hãy giả lập lại SKU để bật một dự báo mới.</p>
           ) : option.id && <>
             <p className="text-caption">Dữ liệu H&amp;M chỉ có tổng số bán. Số bán giả định theo kênh trong 28 ngày là {channels(option)}.</p>
-            <p>Đến {expiry(option)}, mỗi lần nhập thêm sẽ tính lại toàn bộ tồn online có thể bán. AI-02 giữ nguyên phần dành cho quầy.</p>
+            <p>Đến {expiry(option)}, mỗi lần nhập thêm sẽ tính lại toàn bộ tồn online có thể bán. Phần dành cho quầy được giữ nguyên.</p>
             {option.production && (
               <label className="flex items-start gap-2 font-semibold text-badge-blocked-text">
                 <input type="checkbox" checked={confirmed === option.id} disabled={saving}
@@ -96,7 +96,7 @@ export function SimulatedRestock({ option, running, onOpenStock }: Props) {
             )}
             <Button size="sm" disabled={loading || running || saving || !!error || (option.production && confirmed !== option.id)}
               onClick={() => void change(option, true)}>
-              {current ? 'Thay dự báo đang dùng cho AI-02' : 'Dùng cho AI-02 khi nhập hàng'}
+              {current ? 'Thay dự báo đang dùng khi nhập hàng' : 'Dùng dự báo này khi nhập hàng'}
             </Button>
           </>}
         </div>

@@ -53,7 +53,7 @@ export function useDatasetForecast() {
     } catch (cause) {
       if (!control.signal.aborted) {
         setError(cause instanceof ApiRequestError && cause.status === 503
-          ? 'Dịch vụ dự báo AI-01 chưa sẵn sàng. Kiểm tra kết nối rồi thử lại.'
+          ? 'Dịch vụ dự báo nhu cầu chưa sẵn sàng. Kiểm tra kết nối rồi thử lại.'
           : 'Không chạy được dự báo giả lập. Hãy thử lại.');
       }
     } finally {

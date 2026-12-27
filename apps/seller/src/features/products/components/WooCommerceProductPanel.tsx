@@ -170,7 +170,7 @@ export function WooCommerceProductPanel({ product, canWrite, onHistory, wizardMo
     if (loading || !state) issues.push('Đang kiểm tra kết nối WooCommerce.');
     else if (!state.channel_connected) issues.push('WooCommerce chưa được kết nối hoặc xác minh.');
     else if (!state.product_write_enabled) issues.push('Máy chủ đang tắt quyền ghi sản phẩm WooCommerce.');
-    if (state?.write_blocked) issues.push('AI-03 đang chặn ít nhất một SKU. Kiểm tra liên kết WooCommerce và quyền ghi của từng SKU trước khi thử lại.');
+    if (state?.write_blocked) issues.push('Ít nhất một SKU chưa được phép ghi lên kênh. Kiểm tra liên kết WooCommerce và quyền ghi của từng SKU trước khi thử lại.');
     if (inProgress) issues.push('Một yêu cầu đang xử lý. Chờ WooCommerce xác minh kết quả trước khi gửi tiếp.');
     if (operation === 'create_draft' && ((hasExistingListing && !canRestoreStatusConflict) || state?.publication_state === 'published')) issues.push('Sản phẩm đã có trên WooCommerce. Hãy đối soát liên kết trước để tránh tạo trùng hoặc ngừng bán ngoài ý muốn.');
     if (operation === 'sync' && !mapped && !canRepairPublished) issues.push('Hãy tạo và xác minh bản nháp trước khi cập nhật thông tin và giá.');
@@ -333,13 +333,13 @@ export function wooJobError(code: string, priceReady = false): string {
   if (code === 'CORE_PRICE_MISSING') return priceReady
     ? 'Lần thử trước chưa dùng được giá riêng đã lưu. Hãy tạo lại bản nháp để máy chủ kiểm tra và đồng bộ giá.'
     : 'SKU chưa có giá Core hoặc giá riêng WooCommerce. Sau khi lưu giá, hãy tạo lại bản nháp.';
-  if (code === 'ONBOARDING_WRITE_BLOCKED') return 'Quyền ghi hoặc liên kết đã thay đổi. Kiểm tra lại từng SKU trong AI-03.';
+  if (code === 'ONBOARDING_WRITE_BLOCKED') return 'Quyền ghi hoặc liên kết đã thay đổi. Kiểm tra lại từng SKU trong thẻ Đối chiếu sản phẩm.';
   if (code === 'CORE_PRICE_INVALID') return 'Giá hiệu lực của SKU phải là số nguyên dương. Kiểm tra giá Core hoặc giá riêng WooCommerce.';
   if (code === 'CURRENCY_MISMATCH') return 'Giá riêng WooCommerce cần dùng cùng tiền VND với sản phẩm và cửa hàng.';
   if (code === 'PRODUCT_READBACK_MISMATCH') return 'Thông tin đọc lại từ WooCommerce chưa khớp. Hãy kiểm tra lại bản nháp để xác minh liên kết.';
   if (code === 'PUBLISHED_PRODUCT_REQUIRES_REVIEW') return 'WooCommerce đã có sản phẩm đang bán nhưng thiếu liên kết SKU. Chọn “Cập nhật thông tin và giá”, kiểm tra rồi xác nhận để khôi phục SKU trên đúng sản phẩm hiện có. SKU mới có tồn ban đầu bằng 0.';
   if (code === 'INVALID_RESPONSE') return 'WooCommerce trả về dữ liệu chưa đủ để xác minh. Kiểm tra sản phẩm trên kênh trước khi thử lại.';
-  if (code === 'PRODUCT_OWNERSHIP_CONFLICT') return 'Có mã sản phẩm hoặc SKU đã tồn tại trên WooCommerce. Hãy kiểm tra liên kết trong AI-03 trước khi gửi lại.';
+  if (code === 'PRODUCT_OWNERSHIP_CONFLICT') return 'Có mã sản phẩm hoặc SKU đã tồn tại trên WooCommerce. Hãy kiểm tra liên kết trong thẻ Đối chiếu sản phẩm trước khi gửi lại.';
   if (code === 'PRODUCT_MAPPING_TARGET_MISSING') return 'Sản phẩm WooCommerce đã liên kết trước đó không còn ở ID đã lưu. Kiểm tra sản phẩm trên cửa hàng trước khi gửi lại để tránh tạo trùng.';
   if (code === 'PUBLISHED_LISTING_MAPPING_INCOMPLETE') return 'Sản phẩm đang bán nhưng một số SKU chưa có listing đã xác minh. Đối soát từng SKU trước khi ngừng bán hoặc đồng bộ.';
   if (code === 'MAPPING_CONFLICT') return 'Mã SKU hoặc ID mẫu mã đọc lại từ WooCommerce không khớp với liên kết OctoFlow. Đối soát từng SKU trong lịch sử và trang ghép mã.';

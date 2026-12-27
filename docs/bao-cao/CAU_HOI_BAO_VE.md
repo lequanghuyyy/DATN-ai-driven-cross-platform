@@ -3,7 +3,7 @@
 Soạn ngày 24/12/2026, cập nhật ngày 27/12/2026 theo bản báo cáo 82 trang. Số liệu lấy từ báo cáo, có ghi bảng để mở ra khi cần.
 Cột "Ai" là người nên trả lời chính: **Hoàng** (Core tồn kho, dự báo 24 giờ, chọn chế độ tồn và chia hạn mức) hoặc **Huy** (Seller App, kết nối kênh, ghép SKU, đánh giá LightGBM). Hai bạn đổi lại nếu phân công thực tế khác.
 
-Báo cáo gọi ba chức năng AI bằng tên: **dự báo nhu cầu 24 giờ**, **chọn chế độ tồn và chia hạn mức**, **ghép SKU giữa các kênh**. Khi trả lời cũng dùng các tên này. Hai thí nghiệm ở Bảng 5.3 và 5.4 gọi là **phép thử chọn chế độ** và **phép thử chia lại**.
+Đề tài nghiên cứu hai chức năng AI: **dự báo nhu cầu 24 giờ** và **chọn chế độ tồn, chia hạn mức**. Phần mềm còn có **ghép SKU giữa các kênh** và các chức năng AI phụ ở Bảng 4.6 (dự báo 7–30 ngày, chia theo số bán gần đây, cảnh báo đồng bộ bất thường, soạn nội dung sản phẩm). Nếu hội đồng hỏi các thẻ khác trên màn hình Trợ lý AI, nói rõ là chức năng phụ, chưa đánh giá trong báo cáo. Khi trả lời cũng dùng các tên này. Hai thí nghiệm ở Bảng 5.3 và 5.4 gọi là **phép thử chọn chế độ** và **phép thử chia lại**.
 
 ## Cách trả lời chung
 
@@ -21,7 +21,7 @@ Báo cáo gọi ba chức năng AI bằng tên: **dự báo nhu cầu 24 giờ**
 - Nói luôn điểm yếu trước khi bị hỏi: 79,57% là Mean7 **có làm trơn** (cộng 0,5 vào tổng 7 ngày). Trung bình 7 ngày không làm trơn có WAPE 65,07%, nên so với bản này LightGBM chỉ giảm 4,30 điểm (mục 5.3e).
 - Về **thiệt hại khi ra quyết định**, cùng NB2, k = 5 và r = 3: LightGBM thấp hơn Mean7 6,25%, khoảng tin cậy 95% từ 5,02% đến 7,57% (Bảng 5.5).
 - Khi mỗi mô hình dùng k tốt nhất của nó, Mean7 có điểm thấp hơn (3.139 so với 3.410), nhưng khoảng tin cậy của chênh lệch từ −321 đến +828, chứa 0. Tức là **chưa đủ bằng chứng** bên nào tốt hơn (Bảng A.1).
-- Trong 24 điều kiện mô phỏng, quy tắc dùng TB7 đạt 0,154 điểm, dùng LightGBM đạt 0,144. Học máy chỉ giảm thêm 0,009 điểm trên 1.000 chiếc (Bảng 5.3).
+- Trong 24 điều kiện mô phỏng, quy tắc dùng Mean7 đạt 0,154 điểm, dùng LightGBM đạt 0,144. Học máy chỉ giảm thêm 0,009 điểm trên 1.000 chiếc (Bảng 5.3).
 - Kết luận nên nói: phần lớn lợi ích đến từ quy tắc (giảm 58,1% với Mean7, 60,7% với LightGBM so với luôn dùng chung). Học máy có lợi rõ hơn khi chi phí nhận vượt cao (ở r = 30 LightGBM giảm 4.006 điểm so với Mean7).
 
 ### 2. Dự báo chính xác hơn mà sao ở Bảng A.1 kết quả không tốt hơn? (Hoàng)
@@ -183,9 +183,9 @@ Báo cáo gọi ba chức năng AI bằng tên: **dự báo nhu cầu 24 giờ**
 - Quầy bán thẳng trên số dư ở Core. Đơn trực tuyến tới quầy chỉ mất thời gian đơn về, đơn tại quầy tới kênh trực tuyến chỉ mất thời gian đẩy tồn.
 - Hệ thống lấy trung bình các độ trễ này theo tỷ trọng từng cặp nơi bán (mục 3.4).
 
-### 30. TB7 và Mean7 khác gì nhau? (Hoàng)
-- Cùng công thức: tổng bán 7 ngày cộng 0,5 rồi chia 7.
-- Là hai tên trong hai nhóm thí nghiệm. Mean7 thuộc phép thử cuốn chiếu: Bảng 5.5 dùng NB2, Bảng A.1 dùng Poisson. TB7 thuộc phép thử 24 điều kiện, xét cả Poisson và NB2.
+### 30. Mean7 là gì? (Hoàng)
+- Là trung bình lượng bán bảy ngày có làm trơn: tổng bán 7 ngày cộng 0,5 rồi chia 7. Mã thí nghiệm ghi là `tb7`.
+- Phân phối đi kèm khác nhau theo phép thử. Bảng 5.5 dùng NB2, Bảng A.1 dùng Poisson, phép thử 24 điều kiện xét cả hai.
 
 ### 31. Vì sao WAPE ở Bảng 5.2 là 59,1% mà Bảng 5.5 là 60,77%? (Huy)
 - Hai mẫu và hai kỳ đánh giá khác nhau. Báo cáo có ghi chú điều này ngay dưới Bảng 5.5.

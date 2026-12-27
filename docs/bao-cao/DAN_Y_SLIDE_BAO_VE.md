@@ -214,7 +214,7 @@ Sau đó chuyển sang phép thử chọn chế độ trên H&M và M5. Khi có 
 
 Minh họa riêng mẫu H&M bằng ba thanh điểm thiệt hại trên 1.000 chiếc yêu cầu. Luôn chung đạt 0,765, quy tắc dùng trung bình 7 ngày kết hợp NB2 đạt 0,154 và quy tắc dùng LightGBM kết hợp NB2 đạt 0,144.
 
-**Ghi chú cho Huy.** Trên mẫu H&M của Bảng 5.3, hai cấu hình có tự điều chuyển và dùng k riêng (20 với TB7, 40 với LightGBM). Phần lớn mức giảm điểm đã xuất hiện với quy tắc dùng TB7. Mức **64,0%** và **87–93%** đo số chiếc nhận vượt của cả chính sách so với luôn chung. Mức **6,25%** ở slide 13 đo điểm thiệt hại khi chỉ thay dự báo ở cùng k = 5. Giữ các tỷ lệ này trên hai slide riêng.
+**Ghi chú cho Huy.** Trên mẫu H&M của Bảng 5.3, hai cấu hình có tự điều chuyển và dùng k riêng (20 với Mean7, 40 với LightGBM). Phần lớn mức giảm điểm đã xuất hiện với quy tắc dùng Mean7. Mức **64,0%** và **87–93%** đo số chiếc nhận vượt của cả chính sách so với luôn chung. Mức **6,25%** ở slide 13 đo điểm thiệt hại khi chỉ thay dự báo ở cùng k = 5. Giữ các tỷ lệ này trên hai slide riêng.
 
 **Huy chuyển cho Hoàng**
 

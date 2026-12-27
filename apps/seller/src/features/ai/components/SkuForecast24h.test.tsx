@@ -72,7 +72,7 @@ describe('SkuForecast24h', () => {
     expect(panel).toHaveTextContent('thử nghiệm');
     expect(setAiSimulatedRestock).not.toHaveBeenCalled();
     setAiSimulatedRestock.mockResolvedValueOnce({ items: [option] }).mockResolvedValueOnce({ items: [] });
-    fireEvent.click(screen.getByRole('button', { name: 'Dùng cho AI-02 khi nhập hàng' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Dùng dự báo này khi nhập hàng' }));
     await screen.findByText(/Đang dùng dự báo giả lập cho 1 SKU/);
     expect(setAiSimulatedRestock).toHaveBeenCalledWith(option.id, true, false);
     fireEvent.click(screen.getByRole('button', { name: 'Về dữ liệu thật' }));
@@ -93,7 +93,7 @@ describe('SkuForecast24h', () => {
   it('requires explicit consent when production and test channels share stock', async () => {
     const mixed = { ...option, production: true, channels: [...option.channels, { code: 'tiki', environment: 'production', units: 4 }] };
     await start(mixed);
-    const button = screen.getByRole('button', { name: 'Dùng cho AI-02 khi nhập hàng' });
+    const button = screen.getByRole('button', { name: 'Dùng dự báo này khi nhập hàng' });
     expect(button).toBeDisabled();
     fireEvent.click(screen.getByRole('checkbox', { name: /đồng ý cập nhật tồn bán thật/ }));
     setAiSimulatedRestock.mockResolvedValue({ items: [mixed] });

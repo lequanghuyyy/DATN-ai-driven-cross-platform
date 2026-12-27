@@ -184,7 +184,7 @@ func (h Handler) SimulateSKUForecasts(w http.ResponseWriter, r *http.Request) {
 	}
 	simulation, err := h.Service.simulateSKUs(ctx, sku)
 	if errors.Is(err, errSKUForecastUnavailable) {
-		httpjson.WriteError(w, http.StatusServiceUnavailable, "AI_UNAVAILABLE", "Chưa kết nối dịch vụ dự báo AI-01.")
+		httpjson.WriteError(w, http.StatusServiceUnavailable, "AI_UNAVAILABLE", "Chưa kết nối dịch vụ dự báo nhu cầu.")
 		return
 	}
 	if err != nil {

@@ -18,7 +18,7 @@ const { getAiRecommendations, getAiFeatures, getAiSettings, setAiSetting, getAiS
 }));
 vi.mock('../../api/ai', () => ({ aiJson: vi.fn().mockResolvedValue({ items: [] }), getAiSimulatedRestock: vi.fn().mockResolvedValue({ items: [] }), getAiSimulationSkus: vi.fn().mockResolvedValue({ items: [] }), getAiRecommendations, getAiFeatures, getAiSettings, setAiSetting, getAiSettingHistory, proposeAiAllocation, getAiSkuForecasts, getAiStockModes, refreshAiStockModes, getAiSkuForecastHistory, applySelectedAiStockModes }));
 
-// The Forecast tab opens on the 24-hour period (AI-01). Tests about the 7/14/30-day view switch to it first.
+// The Forecast tab opens on the 24-hour period. Tests about the 7/14/30-day view switch to it first.
 function showLongTerm() {
   fireEvent.click(screen.getByRole('button', { name: '7 ngày' }));
 }

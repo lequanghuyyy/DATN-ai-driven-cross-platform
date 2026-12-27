@@ -2352,8 +2352,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Replay daily dataset sales for the next 24-hour AI-01 period
-         * @description Rechecks each SKU against the current simulation list before calling AI-01. Only active H&M SKUs on two to four verified, connected and synchronized allocation channels are eligible. Test stores count. The last sale is moved to the request time in Vietnam. Returns forecasts and the simulated 28-day histories without writing live orders, forecasts, stock or allocation advice.
+         * Replay daily dataset sales for the next 24-hour demand forecast period
+         * @description Rechecks each SKU against the current simulation list before calling the demand forecast service. Only active H&M SKUs on two to four verified, connected and synchronized allocation channels are eligible. Test stores count. The last sale is moved to the request time in Vietnam. Returns forecasts and the simulated 28-day histories without writing live orders, forecasts, stock or allocation advice.
          */
         post: operations["simulateAiSkuForecasts"];
         delete?: never;
@@ -2489,7 +2489,7 @@ export interface paths {
         };
         /**
          * List the shared-or-split stock advice of one period, per SKU
-         * @description Read-only (AI-02). A receipt can replace the period decision with the latest automatic allocation, identified by restock. Once per 08:00 Asia/Ho_Chi_Minh period, for every SKU listed on two to four channels, the morning pass compares the expected cost of shared stock (units sold twice while a sale travels to the other channels) with the expected cost of split stock (units stranded on a slower channel) and stores the cheaper mode with the figures it used: online stock, the published 24-hour forecast and its spread, each channel's share of recent sales and the sync delay. current_mode and status are read live. Nothing is computed on request, and reading changes nothing.
+         * @description Read-only. A receipt can replace the period decision with the latest automatic allocation, identified by restock. Once per 08:00 Asia/Ho_Chi_Minh period, for every SKU listed on two to four channels, the morning pass compares the expected cost of shared stock (units sold twice while a sale travels to the other channels) with the expected cost of split stock (units stranded on a slower channel) and stores the cheaper mode with the figures it used: online stock, the published 24-hour forecast and its spread, each channel's share of recent sales and the sync delay. current_mode and status are read live. Nothing is computed on request, and reading changes nothing.
          */
         get: operations["listAiStockModes"];
         put?: never;
@@ -8657,7 +8657,7 @@ export interface components {
             quota_now: number;
             /**
              * Format: int64
-             * @description The part this listing would hold if stock were split today: one unit per channel first, then each unit to the channel most likely to sell it (forecast split, AI-02). Null when the rule did not run.
+             * @description The part this listing would hold if stock were split today: one unit per channel first, then each unit to the channel most likely to sell it (forecast split). Null when the rule did not run.
              */
             quota_if_split: number | null;
         };
@@ -9025,7 +9025,7 @@ export interface components {
                     quota_now: number;
                     /**
                      * Format: int64
-                     * @description The part this listing would hold if stock were split today: one unit per channel first, then each unit to the channel most likely to sell it (forecast split, AI-02). Null when the rule did not run.
+                     * @description The part this listing would hold if stock were split today: one unit per channel first, then each unit to the channel most likely to sell it (forecast split). Null when the rule did not run.
                      */
                     quota_if_split: number | null;
                 }[];
@@ -9071,7 +9071,7 @@ export interface components {
                 poisson?: components["schemas"]["AISkuForecastDistribution"] | null;
                 /** @description The 7-day mean with a negative-binomial spread. Read by the stock-mode rule when LightGBM is not installed. */
                 mean7_nb?: components["schemas"]["AISkuForecastDistribution"] | null;
-                /** @description LightGBM mean with a negative-binomial spread (the model of the AI-01 study). Null when the model file is not installed. */
+                /** @description LightGBM mean with a negative-binomial spread (the delivered demand forecast model). Null when the model file is not installed. */
                 lgbm_nb?: components["schemas"]["AISkuForecastDistribution"] | null;
             };
             /**
@@ -9139,7 +9139,7 @@ export interface components {
                 poisson?: components["schemas"]["AISkuForecastDistribution"] | null;
                 /** @description The 7-day mean with a negative-binomial spread. Read by the stock-mode rule when LightGBM is not installed. */
                 mean7_nb?: components["schemas"]["AISkuForecastDistribution"] | null;
-                /** @description LightGBM mean with a negative-binomial spread (the model of the AI-01 study). Null when the model file is not installed. */
+                /** @description LightGBM mean with a negative-binomial spread (the delivered demand forecast model). Null when the model file is not installed. */
                 lgbm_nb?: components["schemas"]["AISkuForecastDistribution"] | null;
             };
             /**
@@ -17983,7 +17983,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description AI-01 simulation. Missing or ineligible SKUs return an empty period. */
+            /** @description Demand forecast simulation. Missing or ineligible SKUs return an empty period. */
             200: {
                 headers: {
                     [name: string]: unknown;

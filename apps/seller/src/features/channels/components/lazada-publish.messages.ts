@@ -88,7 +88,7 @@ export const lazadaIssueText: Record<string, string> = {
   ApiCallLimit: 'Lazada đang giới hạn tần suất kiểm tra trạng thái; OctoFlow sẽ tự kiểm tra lại sau thời gian chờ.',
   LAZADA_PRODUCT_API_UNAVAILABLE: 'Tạm thời không đọc được ngành hàng hoặc thuộc tính từ Lazada.',
   LISTING_OWNERSHIP_CONFLICT: 'SKU đang thuộc một sản phẩm hoặc gian hàng khác trên Lazada.',
-  ONBOARDING_WRITE_BLOCKED: 'Kiểm tra liên kết Lazada và quyền ghi của từng SKU trong AI-03.',
+  ONBOARDING_WRITE_BLOCKED: 'Kiểm tra liên kết Lazada và quyền ghi của từng SKU trong thẻ Đối chiếu sản phẩm.',
   LAZADA_LISTING_EXISTS: 'Sản phẩm đã có listing Lazada. Hãy quản lý hoặc cập nhật listing hiện có, không tạo mới.',
   LAZADA_IMAGE_NOT_PREPARED: 'Có ảnh Core chưa được tải lên Lazada; bấm Chuẩn bị ảnh Lazada.',
   LAZADA_IMAGE_NOT_READY: 'Ảnh sản phẩm chưa sẵn sàng trên Lazada; bấm Chuẩn bị ảnh Lazada.',

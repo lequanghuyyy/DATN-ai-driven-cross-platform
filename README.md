@@ -95,7 +95,7 @@ Phần lớn lợi ích đến từ quy tắc phân bổ. So với luôn dùng c
 | Mô hình LightGBM 22 đặc trưng | [Tệp mô hình](apps/ai/models/sku24h_lgbm_hm.json) · [Mã phục vụ dự báo](apps/ai/forecast/sku24h/serve24.py) |
 | Quy tắc chọn tồn chung hoặc chia riêng | [stock_mode.go](apps/api/internal/modules/ai/stock_mode.go) |
 
-Phần mềm có ba chức năng AI: **dự báo nhu cầu 24 giờ**, **chọn chế độ tồn và chia hạn mức**, **ghép SKU giữa các kênh**. Hai thư mục `ml-forecasting/ai01` và `ai02` là hai phép thử của chức năng chọn chế độ tồn: chọn dùng chung hay chia riêng, và chia lại hạn mức mỗi sáng. Các bảng và ảnh màn hình không in trong báo cáo nằm ở [phụ lục chi tiết](docs/ai/PHU_LUC_CHI_TIET.pdf).
+Đề tài nghiên cứu hai chức năng AI: **dự báo nhu cầu 24 giờ** và **chọn chế độ tồn, chia hạn mức**. Phần mềm còn có **ghép SKU giữa các kênh** và một số chức năng phụ: dự báo 7–30 ngày, chia theo số bán gần đây, cảnh báo đồng bộ bất thường, soạn nội dung sản phẩm. Các chức năng này không quyết định chế độ tồn và chưa được đánh giá trong báo cáo. Báo cáo gọi trung bình bảy ngày có làm trơn là Mean7, mã thí nghiệm trong `ml-forecasting/ai01` ghi là `tb7`. Hai thư mục `ml-forecasting/ai01` và `ai02` là hai phép thử của chức năng chọn chế độ tồn: chọn dùng chung hay chia riêng, và chia lại hạn mức mỗi sáng. Các bảng và ảnh màn hình không in trong báo cáo nằm ở [phụ lục chi tiết](docs/ai/PHU_LUC_CHI_TIET.pdf).
 
 ## 6. Cấu trúc mã nguồn
 

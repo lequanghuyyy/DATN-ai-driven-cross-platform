@@ -295,7 +295,7 @@ export function AIPage({ mode, canChange = false }: { mode: DemoMode; canChange?
   }
   const [filters, setFilters] = useState<RecommendationFilters>(initialRecommendationFilters);
   const [horizon, setHorizon] = useState<number>(7);
-  // AI-01: the tab opens on the 24-hour period. The 7/14/30-day forecast stays one click away and keeps loading
+  // The tab opens on the 24-hour period. The 7/14/30-day forecast stays one click away and keeps loading
   // underneath, because the Allocation tab lists its SKUs from that response.
   const [show24h, setShow24h] = useState(true);
   const [demoBatch, setDemoBatch] = useState('');
