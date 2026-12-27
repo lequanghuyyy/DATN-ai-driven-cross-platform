@@ -54,6 +54,15 @@ func Object(w http.ResponseWriter, r *http.Request, target any, allowed map[stri
 
 // ObjectWithLimit lets bounded batch commands use the same validation as smaller writes.
 func ObjectWithLimit(w http.ResponseWriter, r *http.Request, target any, allowed map[string]bool, fail Failer, limit int64) bool {
+	return decodeObject(w, r, target, allowed, nil, fail, limit)
+}
+
+// ObjectWithNullable keeps strict validation except for explicitly nullable fields.
+func ObjectWithNullable(w http.ResponseWriter, r *http.Request, target any, allowed, nullable map[string]bool, fail Failer) bool {
+	return decodeObject(w, r, target, allowed, nullable, fail, MaxBodyBytes)
+}
+
+func decodeObject(w http.ResponseWriter, r *http.Request, target any, allowed, nullable map[string]bool, fail Failer, limit int64) bool {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/json" || (r.Header.Get("Content-Encoding") != "" && r.Header.Get("Content-Encoding") != "identity") {
 		fail(415, "UNSUPPORTED_MEDIA_TYPE", "Use application/json without content encoding")
@@ -85,7 +94,7 @@ func ObjectWithLimit(w http.ResponseWriter, r *http.Request, target any, allowed
 		}
 		keys[name] = true
 		var value json.RawMessage
-		if d.Decode(&value) != nil || bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+		if d.Decode(&value) != nil || !nullable[name] && bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
 			fail(400, "VALIDATION_ERROR", "Fields cannot be null")
 			return false
 		}

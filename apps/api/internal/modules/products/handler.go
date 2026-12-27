@@ -371,7 +371,8 @@ func (h Handler) UpdateCatalog(w http.ResponseWriter, r *http.Request) {
 		"length_mm": true, "width_mm": true, "height_mm": true, "condition": true,
 		"expected_product_version": true, "reason": true,
 	}
-	if !httpjson.Object(w, r, &input, allowed, func(status int, code, message string) {
+	nullable := map[string]bool{"weight_grams": true, "length_mm": true, "width_mm": true, "height_mm": true}
+	if !httpjson.ObjectWithNullable(w, r, &input, allowed, nullable, func(status int, code, message string) {
 		httpjson.WriteError(w, status, code, message)
 	}) {
 		return

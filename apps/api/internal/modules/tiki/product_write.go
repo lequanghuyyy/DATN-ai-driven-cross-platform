@@ -31,6 +31,7 @@ type DeliveryStatus struct {
 
 // DeliveryPayload freezes the reviewed Core projection, not arbitrary remote JSON.
 type DeliveryPayload struct {
+	AutoPublish      bool                       `json:"auto_publish,omitempty"`
 	RetryOfRequestID string                     `json:"retry_of_request_id,omitempty"`
 	CreateResponse   *createResponseInfo        `json:"create_response,omitempty"`
 	CreateOutcome    string                     `json:"create_outcome,omitempty"`

@@ -67,6 +67,16 @@ func checkedVariant(stock dbgen.ScenarioStocksRow, rows []dbgen.ScenarioLinksRow
 	v.Restorable = stock.Restorable
 	v.verified = stock.Published && len(rows) > 0 && stock.VerifiedLinks == int64(len(rows))
 	v.Virtual = len(rows) == 0 && !stock.Published && stock.VerifiedLinks == 0
+	if stock.StalledPlan != "" {
+		v.Blocked = "Phân bổ tồn đang tạm dừng. Mở Đồng bộ tồn kho để đối soát số lượng trên các kênh trước khi chạy thử."
+		for _, r := range rows {
+			if !r.Ready && r.Code == "tiki" {
+				v.Blocked = "Phân bổ tồn đang tạm dừng và Tiki chưa xác minh xong tồn. Kiểm tra đơn hàng và đối soát tồn Tiki trước khi chạy thử."
+				break
+			}
+		}
+		return v
+	}
 	if stock.Transitioning {
 		v.Blocked = "Đang thay đổi phân bổ hoặc tồn quầy. Hãy chờ hoàn tất trước khi chạy thử."
 		return v

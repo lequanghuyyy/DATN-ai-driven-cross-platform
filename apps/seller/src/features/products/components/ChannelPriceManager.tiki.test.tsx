@@ -29,14 +29,14 @@ it('saves exact Tiki override as local configuration even when remote writes are
   expect(screen.queryByRole('button', { name: 'Lưu và đồng bộ' })).not.toBeInTheDocument();
 });
 
-it('queues a guarded remote price intent and retains the request key after an uncertain save response', async () => {
+it.each(['tiki', 'lazada'])('queues a guarded %s price intent and retains the key after an uncertain save response', async (channel) => {
   api.list.mockResolvedValue({ product_id: 'product', prices: [{
-    channel_id: 'channel', channel_code: 'tiki', channel_name: 'Tiki', variant_id: 'variant', sku: 'CORE-A',
+    channel_id: 'channel', channel_code: channel, channel_name: channel, variant_id: 'variant', sku: 'CORE-A',
     core_currency: 'VND', currency: 'VND', core_price_minor: 100, desired_amount: '', revision: 0,
     sync_state: 'unconfigured', write_enabled: true,
   }] });
   api.set.mockRejectedValueOnce(new Error('Connection interrupted')).mockResolvedValue({ sync_state: 'pending' });
-  render(<ChannelPriceManager productId="product" canWrite channelCodes={['tiki']} />);
+  render(<ChannelPriceManager productId="product" canWrite channelCodes={[channel]} />);
   await screen.findByLabelText('Giá kênh');
   fireEvent.change(screen.getByLabelText('Giá kênh'), { target: { value: '250' } });
   fireEvent.change(screen.getByLabelText('Lý do thay đổi'), { target: { value: 'Giá Tiki' } });

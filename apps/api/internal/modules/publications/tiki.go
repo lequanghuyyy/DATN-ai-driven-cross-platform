@@ -13,6 +13,7 @@ import (
 
 func (s *Service) WithTikiConfig(cfg config.TikiConfig) *Service {
 	s.tikiEnabled, s.tikiSeller, s.tikiCredentials = cfg.Enabled, cfg.ExpectedSellerID, tiki.CredentialFingerprint(cfg)
+	s.tikiInventoryWrite = cfg.InventoryWriteEnabled
 	s.tikiMediaPublicURL = cfg.MediaPublicURL
 	s.tikiProductWrite = cfg.Enabled && cfg.WriteEnabled && cfg.ProductWriteEnabled
 	return s
@@ -118,6 +119,9 @@ func (s *Service) tikiPreflight(ctx context.Context, q queryer, productID string
 		return Preview{}, mediaErr
 	}
 	result.TikiProduct = &core
+	if input.AutoPublish && !s.tikiInventoryWrite {
+		result.addIssue("TIKI_INVENTORY_WRITE_DISABLED", "Bật đồng bộ tồn Tiki để tự mở bán sau khi duyệt.", "operation")
+	}
 	issues := tiki.PublicationIssues(spec, core, string(input.Operation))
 	if input.Operation == OperationDraft && spec != nil && len(spec.ImageURLs) == 0 && len(core.Media) > 0 {
 		if err := tiki.CheckCoreMediaGateway(ctx, s.tikiMediaPublicURL); err != nil {
@@ -182,7 +186,7 @@ func (s *Service) enqueueTiki(ctx context.Context, tx pgx.Tx, id, product string
 			return ErrInvalid
 		}
 	}
-	payload := tiki.DeliveryPayload{Operation: string(input.Operation), Spec: tiki.WithOctoflowDefaults(spec), Core: *preview.TikiProduct, ProductVersion: input.ExpectedProductVersion, RetryOfRequestID: input.RetryRequestID}
+	payload := tiki.DeliveryPayload{AutoPublish: input.AutoPublish, Operation: string(input.Operation), Spec: tiki.WithOctoflowDefaults(spec), Core: *preview.TikiProduct, ProductVersion: input.ExpectedProductVersion, RetryOfRequestID: input.RetryRequestID}
 	if input.Operation == OperationPublish || input.Operation == OperationUnpublish {
 		rows, err := tx.Query(ctx, `SELECT v.sku,l.external_product_id,m.tiki_sku,m.warehouse_id FROM channel_listings l JOIN product_variants v ON v.id=l.variant_id JOIN tiki_listing_metadata m ON m.listing_id=l.id WHERE l.channel_id=$1::uuid AND v.product_id=$2::uuid AND v.is_active AND publication_selected($1,v.product_id,v.id) ORDER BY v.sku,v.id`, input.ChannelID, product)
 		if err != nil {

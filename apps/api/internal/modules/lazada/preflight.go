@@ -205,6 +205,7 @@ type corePublicationProduct struct {
 	Variants                            []corePublicationVariant
 }
 type corePublicationVariant struct {
+	VerifiedListing                                           bool
 	ID, SKU, Color, Size                                      string
 	Active                                                    bool
 	Price                                                     *int64
@@ -244,14 +245,17 @@ func (r *Repository) corePublicationProduct(ctx context.Context, productID, chan
 	if product.Attributes == nil {
 		product.Attributes = map[string]string{}
 	}
-	rows, err := r.pool.Query(ctx, `SELECT id::text,sku,color,size,is_active,price_minor,COALESCE(package_metadata->>'length_cm',''),COALESCE(package_metadata->>'width_cm',''),COALESCE(package_metadata->>'height_cm',''),COALESCE(package_metadata->>'weight_kg','') FROM product_variants WHERE product_id=$1::uuid AND publication_selected($2,product_id,id) ORDER BY sku,id`, productID, channelID)
+	rows, err := r.pool.Query(ctx, `SELECT id::text,sku,color,size,is_active,price_minor,COALESCE(package_metadata->>'length_cm',''),COALESCE(package_metadata->>'width_cm',''),COALESCE(package_metadata->>'height_cm',''),COALESCE(package_metadata->>'weight_kg',''),
+ EXISTS(SELECT FROM channel_listings l WHERE l.channel_id=$2::uuid AND l.variant_id=v.id
+ AND l.external_sku=v.sku AND l.external_verified_at IS NOT NULL AND listing_identity_verified(l.id)
+ AND l.external_product_id<>'' AND l.external_variant_id<>'') FROM product_variants v WHERE product_id=$1::uuid AND publication_selected($2,product_id,id) ORDER BY sku,id`, productID, channelID)
 	if err != nil {
 		return product, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var variant corePublicationVariant
-		if err := rows.Scan(&variant.ID, &variant.SKU, &variant.Color, &variant.Size, &variant.Active, &variant.Price, &variant.PackageLength, &variant.PackageWidth, &variant.PackageHeight, &variant.PackageWeight); err != nil {
+		if err := rows.Scan(&variant.ID, &variant.SKU, &variant.Color, &variant.Size, &variant.Active, &variant.Price, &variant.PackageLength, &variant.PackageWidth, &variant.PackageHeight, &variant.PackageWeight, &variant.VerifiedListing); err != nil {
 			return product, err
 		}
 		product.Variants = append(product.Variants, variant)
@@ -714,10 +718,7 @@ func evaluatePreflight(input preflightInput) ProductPreflight {
 			add("SKU_SPEC_REQUIRED", "skus", variant.ID)
 			continue
 		}
-		pkg, packageOK := resolvePublishPackage(core, variant, sku)
-		if !packageOK {
-			add("PACKAGE_MEASURE_REQUIRED", "package", variant.ID)
-		} else if !packageValuesComplete(pkg.Length, pkg.Width, pkg.Height, pkg.Weight) {
+		if _, ok := resolvePublishPackage(core, variant, sku); !ok {
 			add("PACKAGE_MEASURE_REQUIRED", "package", variant.ID)
 		}
 	}

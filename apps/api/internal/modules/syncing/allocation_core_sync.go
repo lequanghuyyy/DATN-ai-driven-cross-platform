@@ -219,6 +219,9 @@ func (o *AllocationOrchestrator) scheduleCoreSyncEvent(ctx context.Context) (int
 //     Replacing it is still guarded: the same read-back of every channel's real quantity
 //     (coreRecoveryBaselinesReady) must succeed before it is superseded.
 //
+//   - A change during the reclaim check also needs a fresh baseline on every
+//     channel. Unexplained differences still block replanning.
+//
 //   - The source can restock while final verification is running, before
 //     cancellation reaches Core. Only revisit a higher final observation when a
 //     subsequent cancellation on that listing accounts for the exact difference.
@@ -231,7 +234,7 @@ const recoverableCorePlan = `p.plan_kind IN ('core_sync','core_reallocation') AN
 		   OR (p.status='paused' AND (p.last_error LIKE 'REMOTE_READ_UNVERIFIED:%'
 		     OR p.last_error LIKE 'REMOTE_CHANGED_AFTER_PREVIEW:%' OR p.last_error LIKE 'PLAN_STALE:%'
 		     OR p.last_error LIKE 'POS_ALLOCATION_STALE:%'))))
-		OR (p.status='paused' AND p.last_error LIKE 'PLAN_STALE:%')
+		OR (p.status='paused' AND (p.last_error LIKE 'PLAN_STALE:%' OR p.last_error LIKE 'RECLAIMED_STOCK_CHANGED:%'))
 		OR (p.status='paused' AND p.last_error LIKE 'FINAL_QUANTITY_MISMATCH:%'
 		  AND EXISTS (
 			SELECT 1 FROM allocation_execution_steps step
@@ -393,7 +396,7 @@ func (o *AllocationOrchestrator) coreRecoveryBaselinesReady(ctx context.Context,
 			continue
 		}
 		if snapshot.Quantity > *item.ReportedQuantity {
-			matched, err := o.coreCancellationIncreaseMatches(ctx, plan, runItem, snapshot.Quantity-*item.ReportedQuantity)
+			matched, err := o.coreIncreaseMatches(ctx, plan, runItem, snapshot, *item.ReportedQuantity)
 			if err != nil || !matched {
 				return false, err
 			}

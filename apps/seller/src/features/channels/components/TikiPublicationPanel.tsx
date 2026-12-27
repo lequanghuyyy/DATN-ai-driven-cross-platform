@@ -53,12 +53,15 @@ export function TikiPublicationPanel({ productId, productVersion, channelId, can
       </div>
     </div>
     <div className="grid gap-3 rounded-control border border-outline-variant p-3">
-      {showStockPreview && state.channel?.can_publish && <PublicationStockPreview productId={productId} channelId={channelId} />}
+      {state.channel?.publication_state === 'published' && state.channel.inventory_sync_state !== 'verified' && (
+        <p role="status" className="text-sm text-badge-blocked-text">Tiki đã bật bán. Tồn kho chưa được xác minh. Kiểm tra phân bổ và đơn hàng nếu số lượng chưa cập nhật.</p>
+      )}
+      {showStockPreview && (!hasDraft || state.channel?.can_publish) && <PublicationStockPreview productId={productId} channelId={channelId} />}
       {blockedReason ? <p role="status" className="text-sm text-graphite">{blockedReason}</p> : null}
-      <label className="flex items-start gap-2 text-sm text-on-surface"><input type="checkbox" checked={confirmed} disabled={disabled} onChange={(event) => setConfirmed(event.target.checked)} className="mt-1" /><span>{state.retryRequestId ? 'Tôi xác nhận nội dung, quyền sử dụng ảnh/chứng từ và gửi lại bản nháp đến Tiki.' : 'Tôi xác nhận nội dung, quyền sử dụng ảnh/chứng từ và thao tác gửi đến Tiki.'}</span></label>
+      <label className="flex items-start gap-2 text-sm text-on-surface"><input type="checkbox" checked={confirmed} disabled={disabled} onChange={(event) => setConfirmed(event.target.checked)} className="mt-1" /><span>{state.retryRequestId ? 'Tôi xác nhận gửi lại, tự mở bán và đồng bộ tồn sau khi Tiki duyệt.' : hasDraft ? 'Tôi xác nhận thay đổi trạng thái bán trên Tiki.' : 'Tôi xác nhận nội dung và quyền sử dụng ảnh, chứng từ. Sau khi Tiki duyệt, OctoFlow sẽ tự mở bán và gửi toàn bộ tồn khả dụng theo phân bổ.'}</span></label>
       <div className="flex flex-wrap gap-2">
-        {showInformation && <Button disabled={disabled || !connected || !requirementsReady || !confirmed || !state.preview?.ready} loading={state.busy} onClick={() => void state.submit()}>Tạo bản nháp Tiki</Button>}
-        <Button disabled={disabled || !connected || !state.channel?.can_publish || !confirmed} loading={state.busy} onClick={() => void state.submit('publish')}>Đăng bán Tiki</Button>
+        {!hasDraft && <Button disabled={disabled || !connected || !requirementsReady || !confirmed || !state.preview?.ready} loading={state.busy} onClick={() => void state.submit()}>Gửi duyệt và tự đăng bán Tiki</Button>}
+        {state.channel?.can_publish && <Button disabled={disabled || !connected || !confirmed} loading={state.busy} onClick={() => void state.submit('publish')}>Đăng bán Tiki</Button>}
         {state.channel?.can_unpublish ? <Button variant="secondary" disabled={disabled || !confirmed} loading={state.busy} onClick={() => void state.submit('unpublish')}>Ẩn khỏi Tiki sau khi rút phân bổ</Button> : null}
       </div>
     </div>

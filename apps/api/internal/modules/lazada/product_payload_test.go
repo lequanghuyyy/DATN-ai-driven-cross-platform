@@ -2,6 +2,44 @@ package lazada
 
 import "testing"
 
+func TestUpdateRetainsVerifiedLazadaPackage(t *testing.T) {
+	price := int64(171000)
+	input := publishBuildInput{
+		Operation: publishOperationUpdate, ItemID: "123456789", RemoteSKUIDs: map[string]string{"HM-1": "123456780"},
+		Core: corePublicationProduct{Name: "Jeans", Status: "active", Active: true, Currency: "VND",
+			Variants: []corePublicationVariant{{ID: "v", SKU: "HM-1", Active: true, Price: &price, VerifiedListing: true}}},
+		Spec:   ProductSpec{CategoryID: "7968", BrandID: "123", BrandName: "Test", SKUs: []SKUSpec{{VariantID: "v"}}},
+		Images: ProductImageState{Items: []ImageAsset{{Status: "ready", LazadaURL: "https://example.com/image.jpg"}}},
+	}
+	payload, err := buildProductPayload(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sku := payload.Request.Product.Skus.Sku[0]
+	for _, key := range []string{"quantity", "package_weight", "package_width", "package_height", "package_length"} {
+		if _, ok := sku[key]; ok {
+			t.Fatalf("unexpected %s in %v", key, sku)
+		}
+	}
+	if sku["SkuId"] != "123456780" {
+		t.Fatal(sku)
+	}
+	input.Spec.SKUs[0].PackageSource = "manual"
+	input.Spec.SKUs[0].PackageWidth = "4"
+	if _, err = buildProductPayload(input); err == nil {
+		t.Fatal("accepted partial manual package")
+	}
+	input.Spec.SKUs[0] = SKUSpec{VariantID: "v"}
+	input.RemoteSKUIDs = nil
+	if _, err = buildProductPayload(input); err == nil {
+		t.Fatal("accepted unmapped SKU")
+	}
+	input.Operation = publishOperationCreate
+	if _, err = buildProductPayload(input); err == nil {
+		t.Fatal("created without package")
+	}
+}
+
 func TestSingleSKUSaleProperties(t *testing.T) {
 	price := int64(1266000)
 	input := publishBuildInput{

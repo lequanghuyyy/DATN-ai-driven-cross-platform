@@ -35,6 +35,7 @@ type Service struct {
 	shopifyInventoryActivationEnabled bool
 	tikiEnabled                       bool
 	tikiProductWrite                  bool
+	tikiInventoryWrite                bool
 	tikiSeller, tikiCredentials       string
 	tikiMediaPublicURL                string
 }
@@ -238,7 +239,7 @@ func (s *Service) List(ctx context.Context, productID string) (PublicationCollec
 			delivery := item.TikiDelivery
 			createAvailable := delivery == nil || delivery.State == "failed" || delivery.State == "superseded" || delivery.State == "unknown" && delivery.TrackID == ""
 			item.CanCreateDraft = s.tikiProductWrite && item.ConnectionState == "connected" && item.RemoteProductID == "" && createAvailable
-			item.CanPublish = s.tikiProductWrite && item.ConnectionState == "connected" && item.InventoryTrackingReady && item.PublicationState == "draft"
+			item.CanPublish = s.tikiProductWrite && item.ConnectionState == "connected" && item.InventoryTrackingReady && item.PublicationState == "draft" && (delivery == nil || delivery.State != "queued" && delivery.State != "sending" && delivery.State != "tracking" && delivery.State != "unknown")
 			item.CanUnpublish = s.tikiProductWrite && item.ConnectionState == "connected" && item.InventoryTrackingReady && item.PublicationState == "published"
 		}
 		collection.Channels = append(collection.Channels, item)
@@ -619,7 +620,7 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 	if input.RetryRequestID != "" && (!validUUID(input.RetryRequestID) || input.Operation != OperationDraft || input.ConfigurationOnly) {
 		return RequestResult{}, ErrInvalid
 	}
-	requiresConfirm := input.Operation == OperationCatalogSync || input.Operation == OperationPublish || input.Operation == OperationUnpublish || input.Operation == OperationInventoryActivate || input.RetryRequestID != ""
+	requiresConfirm := input.AutoPublish || input.Operation == OperationCatalogSync || input.Operation == OperationPublish || input.Operation == OperationUnpublish || input.Operation == OperationInventoryActivate || input.RetryRequestID != ""
 	if (requiresConfirm && !input.Confirm) || (!requiresConfirm && input.Confirm) ||
 		(input.PublicationID != "" && !shopifyPublicationGIDPattern.MatchString(input.PublicationID)) ||
 		(input.Operation != OperationPublish && input.Operation != OperationUnpublish && input.PublicationID != "") {
@@ -629,7 +630,7 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 	if !ok || !validUUID(principal.User.ID) {
 		return RequestResult{}, ErrActorRequired
 	}
-	if input.TikiSpec != nil && principal.Role != auth.RoleAdmin {
+	if (input.TikiSpec != nil || input.AutoPublish) && principal.Role != auth.RoleAdmin {
 		return RequestResult{}, ErrActorRequired
 	}
 	fingerprint := actionFingerprint(productID, input)
@@ -666,6 +667,9 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 	var connector string
 	if err := tx.QueryRow(ctx, `SELECT code FROM channels WHERE id=$1::uuid`, input.ChannelID).Scan(&connector); err != nil {
 		return RequestResult{}, err
+	}
+	if input.AutoPublish && (connector != "tiki" || input.Operation != OperationDraft || input.ConfigurationOnly) {
+		return RequestResult{}, ErrInvalid
 	}
 	if (input.ConfigurationOnly && (connector != "tiki" || input.Operation != OperationDraft)) || (connector == "tiki" && input.PublicationID != "") ||
 		(connector == "shopify" && (input.Operation == OperationPublish || input.Operation == OperationUnpublish) && !shopifyPublicationGIDPattern.MatchString(input.PublicationID)) {
@@ -811,7 +815,7 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 			CASE WHEN $14::boolean THEN clock_timestamp() ELSE NULL END)
 		RETURNING id::text,correlation_id::text`, input.ChannelID, productID, currentVersion,
 		string(storedOperation), requestState, attemptCount, lastError, jobID, principal.User.ID,
-		requestKey, fingerprint, issuesJSON, input.PublicationID, input.Confirm).Scan(&createdID, &correlationID)
+		requestKey, fingerprint, issuesJSON, input.PublicationID, input.Confirm && storedOperation != OperationDraft).Scan(&createdID, &correlationID)
 	if err != nil {
 		return RequestResult{}, err
 	}
@@ -897,6 +901,10 @@ func (s *Service) Create(ctx context.Context, productID, requestKey string, inpu
 	}
 	evidence := map[string]any{"supported": preview.Supported, "ready": preview.Ready, "issues": preview.Issues,
 		"channel_code": "", "operation": input.Operation, "product_version": currentVersion}
+	// Draft rows have no confirmed_at. Keep the consent here and on the subsequent publish request.
+	if input.AutoPublish {
+		evidence["auto_publish"], evidence["confirmed"] = true, input.Confirm
+	}
 	if input.RetryRequestID != "" {
 		evidence["retry_request_id"], evidence["confirmed"] = input.RetryRequestID, input.Confirm
 	}
@@ -1303,6 +1311,9 @@ func (s *Service) History(ctx context.Context, productID, channelID string, limi
 
 func actionFingerprint(productID string, input ActionInput) string {
 	text := fmt.Sprintf("%s:%s:%s:%d:%s:%t", productID, input.ChannelID, input.Operation, input.ExpectedProductVersion, input.PublicationID, input.Confirm)
+	if input.AutoPublish {
+		text += ":auto_publish"
+	}
 	if input.ConfigurationOnly {
 		text += ":configuration_only"
 	}

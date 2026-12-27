@@ -1,3 +1,4 @@
+import { useFirstPublication } from '../useFirstPublication';
 import { PublicationStockPreview } from './PublicationStockNotice';
 import { useCallback, useEffect, useState } from 'react';
 import {
@@ -105,8 +106,9 @@ export function WooCommerceProductPanel({ product, canWrite, onHistory, wizardMo
     return () => controller.abort();
   }, [refresh, product.productVersion, priceRefreshKey]);
 
+  const first = useFirstPublication(product.id, refresh);
   const latest = jobs.find(job => ['pending', 'processing', 'retrying'].includes(job.state)) ?? jobs[0];
-  const inProgress = Boolean(latest && ['pending', 'processing', 'retrying'].includes(latest.state));
+  const inProgress = first.pending || Boolean(latest && ['pending', 'processing', 'retrying'].includes(latest.state));
   useEffect(() => {
     const controller = new AbortController();
     const timer = window.setInterval(() => { void refresh(controller.signal, true); }, inProgress ? 3000 : 15000);
@@ -136,7 +138,7 @@ export function WooCommerceProductPanel({ product, canWrite, onHistory, wizardMo
   const canRepairPublished = state?.publication_state === 'published' && state.last_error_code === 'PUBLISHED_PRODUCT_REQUIRES_REVIEW';
   const live = state?.publication_state === 'published';
   const restoring = state?.publication_state === 'unpublished';
-  const labels = { ...actionLabels, publish: restoring ? 'Đăng bán lại' : 'Đăng bán' };
+  const labels = { ...actionLabels, create_draft: canRestoreStatusConflict ? 'Khôi phục bản nháp' : 'Đăng bán', publish: restoring ? 'Đăng bán lại' : 'Đăng bán' };
   const groups = actionGroups.map(group => ({
     ...group,
     actions: group.actions.filter(({ value }) => {
@@ -210,6 +212,9 @@ export function WooCommerceProductPanel({ product, canWrite, onHistory, wizardMo
         if (!latest) return;
         const queued = await retryWooCommerceProductJob(latest.id, newIdempotencyKey('woo-product-retry'));
         setNotice(`Đã xếp lại tác vụ ${queued.id} (${queued.operation}).`);
+      } else if (action === 'create_draft' && !wizardMode && !hasExistingListing) {
+        if (!channelId) { setError('Không tìm thấy gian hàng WooCommerce đang kết nối.'); setPending(null); return; }
+        await first.start(product.productVersion, channelId);
       } else {
         const operation: Operation = action === 'create_draft' ? 'draft' : action;
         const queued = await queueWooCommerceProductAction(product.id, {
@@ -260,6 +265,8 @@ export function WooCommerceProductPanel({ product, canWrite, onHistory, wizardMo
 
 
     {error ? <ProductChannelNotice kind="error">{error}</ProductChannelNotice> : null}
+    {first.error && <ProductChannelNotice kind="error">{first.error}</ProductChannelNotice>}
+    {first.message && <p role="status" className="text-body-sm text-graphite">{first.message}</p>}
     {notice ? <ProductChannelNotice kind="success">{notice}</ProductChannelNotice> : null}
     {!inProgress && state?.last_error_code ? <ProductChannelNotice kind="error"><div className="flex flex-wrap items-center justify-between gap-3 text-caption"><div className="grid gap-1"><strong>Lần gửi gần nhất chưa hoàn tất.</strong><span>{wooJobError(state.last_error_code, priceReady)}</span>{state.mapping_state === 'conflict' ? <span>Các SKU của sản phẩm: {variants.map((variant) => variant.sku).join(', ')}</span> : null}<code className="break-all font-mono">Mã lỗi: {state.last_error_code}</code></div>{!wizardMode ? <Button size="sm" variant="secondary" onClick={onHistory ?? (() => setHistoryOpen(true))}>Xem lần xử lý</Button> : null}</div></ProductChannelNotice> : null}
 
@@ -271,7 +278,7 @@ export function WooCommerceProductPanel({ product, canWrite, onHistory, wizardMo
       ]} />
 
       <section className="grid gap-3 rounded-lg bg-channel-paper p-4" aria-label="Thao tác WooCommerce">
-        {wizardMode ? <p className="text-sm font-semibold text-on-surface">{reuseVerified ? 'Dùng sản phẩm đã liên kết' : 'Tạo bản nháp'}</p> : <div className="grid gap-3 lg:grid-cols-2" aria-label="Nhóm thao tác cho WooCommerce">
+        {wizardMode ? <p className="text-sm font-semibold text-on-surface">{reuseVerified ? 'Dùng sản phẩm đã liên kết' : 'Đăng bán sau khi xác minh SKU'}</p> : <div className="grid gap-3 lg:grid-cols-2" aria-label="Nhóm thao tác cho WooCommerce">
           {groups.map((group) => <ProductChannelActionCard key={group.title} title={group.title} description={group.description}>
             <div className="grid gap-2" role="group" aria-label={group.title}>
               {group.actions.map((action) => <button key={action.value} type="button" aria-pressed={currentOperation === action.value} disabled={busy || inProgress} onClick={() => { setSelectedOperation(action.value); setChecked(null); setError(null); }} className={`min-h-10 rounded-control border px-3 py-2 text-left text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-octo-ember disabled:cursor-not-allowed disabled:opacity-50 ${currentOperation === action.value ? 'border-carbon bg-carbon text-pure-white' : 'border-outline-variant bg-warm-alabaster text-on-surface hover:border-carbon'}`}>{labels[action.value]}</button>)}
@@ -279,15 +286,15 @@ export function WooCommerceProductPanel({ product, canWrite, onHistory, wizardMo
           </ProductChannelActionCard>)}
         </div>}
         <div className="grid gap-3 md:grid-cols-[minmax(12rem,1fr)_auto] md:items-end">
-          <p className="self-center text-xs leading-5 text-graphite">{wizardMode ? reuseVerified ? 'Giữ liên kết SKU và xác minh lại trước khi mở bán.' : 'Kiểm tra bản nháp trước khi gửi.' : currentOperation === 'publish' ? 'OctoFlow tự chuẩn bị theo dõi tồn kho khi đăng bán.' : currentOperation === 'sync' ? 'Cập nhật mô tả, mẫu mã và giá từ Core.' : 'Kiểm tra điều kiện trước khi gửi.'}</p>
+          <p className="self-center text-xs leading-5 text-graphite">{wizardMode ? reuseVerified ? 'Giữ liên kết SKU và xác minh lại trước khi mở bán.' : 'Kiểm tra SKU và giá trước khi đăng bán.' : currentOperation === 'publish' ? 'OctoFlow tự chuẩn bị theo dõi tồn kho khi đăng bán.' : currentOperation === 'sync' ? 'Cập nhật mô tả, mẫu mã và giá từ Core.' : 'Kiểm tra điều kiện trước khi gửi.'}</p>
           <Button size="sm" variant="secondary" disabled={loading || busy || inProgress} onClick={runCheck}>Kiểm tra điều kiện</Button>
         </div>
         {checked?.operation === (wizardMode ? wizardAction : currentOperation) ? <div role="region" className="grid gap-3 rounded-lg border border-sandstone bg-pure-white p-4" aria-label="Kết quả kiểm tra WooCommerce">
-          <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-body text-caption text-graphite">{labels[checked.operation]}</p><h4 className="mt-1 font-body text-base font-semibold text-on-surface">{checkedReady ? checked.operation === 'create_draft' ? 'Đủ điều kiện tạo bản nháp' : 'Có thể tiếp tục' : 'Cần xử lý trước khi tiếp tục'}</h4></div><StatusBadge tone={checkedReady ? 'success' : 'danger'}>{checkedReady ? 'Có thể gửi' : 'Cần kiểm tra'}</StatusBadge></div>
+          <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-body text-caption text-graphite">{labels[checked.operation]}</p><h4 className="mt-1 font-body text-base font-semibold text-on-surface">{checkedReady ? checked.operation === 'create_draft' ? canRestoreStatusConflict ? 'Có thể khôi phục bản nháp' : 'Đủ điều kiện đăng bán' : 'Có thể tiếp tục' : 'Cần xử lý trước khi tiếp tục'}</h4></div><StatusBadge tone={checkedReady ? 'success' : 'danger'}>{checkedReady ? 'Có thể gửi' : 'Cần kiểm tra'}</StatusBadge></div>
           {checkedIssues.map((issue) => <p key={issue} className="text-body-sm leading-5 text-error">{issue}</p>)}
           {checkedReady && checked.operation === 'create_draft' ? <p className="text-caption leading-5 text-graphite">{canRestoreStatusConflict
             ? 'Sản phẩm đã liên kết đang có trạng thái không hỗ trợ. OctoFlow sẽ xác minh quyền sở hữu rồi khôi phục chính sản phẩm đó về bản nháp, không tạo sản phẩm mới.'
-            : 'Sau khi bạn xác nhận, OctoFlow sẽ kiểm tra từng SKU trên WooCommerce. Nếu phát hiện mã trùng hoặc không xác minh được, hệ thống sẽ dừng. Liên kết chỉ được lưu sau khi kiểm tra lại bản nháp.'}</p> : null}
+            : 'Sau khi bạn xác nhận, OctoFlow sẽ kiểm tra từng SKU trên WooCommerce. Nếu phát hiện mã trùng hoặc không xác minh được, hệ thống sẽ dừng. Sau khi xác minh, OctoFlow sẽ tự mở bán và đồng bộ tồn.'}</p> : null}
           {checkedReady && !wizardMode ? <div className="flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant/50 pt-3"><p className="text-caption text-graphite">Xác nhận để gửi thao tác lên kênh.</p><Button size="sm" disabled={!canWrite || busy || inProgress} onClick={() => setPending(currentOperation)}>Xác nhận {labels[currentOperation].toLocaleLowerCase('vi')}</Button></div> : null}
         </div> : null}
       </section>
@@ -305,11 +312,11 @@ export function WooCommerceProductPanel({ product, canWrite, onHistory, wizardMo
       <WooHistoryRows jobs={jobs} priceReady={priceReady} busy={busy} onRetry={canWrite ? () => setPending('retry') : undefined} />
     </section> : null}
 
-    <Modal open={pending !== null} onClose={() => { if (!busy) setPending(null); }} title={pending === 'retry' ? 'Thử lại yêu cầu?' : pending === 'create_draft' ? 'Tạo bản nháp?' : pending === 'publish' ? 'Đăng bán sản phẩm?' : pending === 'unpublish' ? 'Ẩn sản phẩm khỏi kênh?' : 'Cập nhật thông tin và giá?'} description="OctoFlow sẽ kiểm tra kết quả trực tiếp trên WooCommerce và cập nhật trạng thái tại đây." footer={<><Button variant="ghost" disabled={busy} onClick={() => setPending(null)}>Hủy</Button><Button loading={busy} variant={pending === 'unpublish' ? 'danger' : 'primary'} onClick={() => void submit()}>Xác nhận</Button></>}>
+    <Modal open={pending !== null} onClose={() => { if (!busy) setPending(null); }} title={pending === 'retry' ? 'Thử lại yêu cầu?' : pending === 'create_draft' ? canRestoreStatusConflict ? 'Khôi phục bản nháp?' : 'Đăng bán sản phẩm?' : pending === 'publish' ? 'Đăng bán sản phẩm?' : pending === 'unpublish' ? 'Ẩn sản phẩm khỏi kênh?' : 'Cập nhật thông tin và giá?'} description="OctoFlow sẽ kiểm tra kết quả trực tiếp trên WooCommerce và cập nhật trạng thái tại đây." footer={<><Button variant="ghost" disabled={busy} onClick={() => setPending(null)}>Hủy</Button><Button loading={busy} variant={pending === 'unpublish' ? 'danger' : 'primary'} onClick={() => void submit()}>Xác nhận</Button></>}>
       <p className="text-sm leading-6 text-graphite">{pending === 'create_draft' ? canRestoreStatusConflict
         ? 'OctoFlow sẽ xác minh mã liên kết rồi chuyển chính sản phẩm WooCommerce hiện có về bản nháp. Nếu không xác minh được quyền sở hữu, tác vụ sẽ dừng để tránh sửa nhầm sản phẩm.'
-        : 'Sản phẩm sẽ được tạo trên WooCommerce ở trạng thái bản nháp. Khách hàng chưa thể mua sản phẩm này.' : pending === 'publish' ? 'OctoFlow sẽ tự chuẩn bị theo dõi tồn kho, xác minh WooCommerce rồi mở bán. Sau đó hệ thống đồng bộ hạn mức tồn từ Core.' : pending === 'unpublish' ? 'OctoFlow sẽ thu hồi hạn mức tồn của từng SKU, xác minh tồn trên WooCommerce về 0 rồi chuyển sản phẩm về bản nháp. Đơn hiện có và tồn kho thực tế được giữ nguyên.' : pending === 'sync' ? 'OctoFlow sẽ gửi lại thông tin và giá từ Core. Trạng thái bán hiện tại được giữ nguyên.' : 'Tác vụ lỗi sẽ được gửi lại và xác minh kết quả.'}</p>
-      {pending === 'publish' && <PublicationStockPreview productId={product.id} channelId={channelId} />}
+        : 'OctoFlow sẽ xác minh SKU trên WooCommerce, tự mở bán và đồng bộ tồn khả dụng.' : pending === 'publish' ? 'OctoFlow sẽ tự chuẩn bị theo dõi tồn kho, xác minh WooCommerce rồi mở bán. Sau đó hệ thống đồng bộ hạn mức tồn từ Core.' : pending === 'unpublish' ? 'OctoFlow sẽ thu hồi hạn mức tồn của từng SKU, xác minh tồn trên WooCommerce về 0 rồi chuyển sản phẩm về bản nháp. Đơn hiện có và tồn kho thực tế được giữ nguyên.' : pending === 'sync' ? 'OctoFlow sẽ gửi lại thông tin và giá từ Core. Trạng thái bán hiện tại được giữ nguyên.' : 'Tác vụ lỗi sẽ được gửi lại và xác minh kết quả.'}</p>
+      {(pending === 'publish' || pending === 'create_draft' && !hasExistingListing) && <PublicationStockPreview productId={product.id} channelId={channelId} />}
     </Modal>
   </Card>;
 }

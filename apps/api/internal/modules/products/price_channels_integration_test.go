@@ -69,4 +69,17 @@ func TestPriceEditReachesWooCommerceOnlyForAListedProduct(t *testing.T) {
 	if n := jobs(); n != 1 {
 		t.Fatalf("%d jobs for a listed product, want 1", n)
 	}
+	current, err := NewRepository(d.Pool).Get(ctx, product)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = service.UpdateCatalog(ctx, product, "catalog-without-measures", UpdateProductCatalogRequest{
+		Name: "Changed title", Category: "Apparel", ExpectedProductVersion: current.ProductVersion,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := jobs(); n != 2 {
+		t.Fatalf("jobs after editing without package = %d, want 2", n)
+	}
 }

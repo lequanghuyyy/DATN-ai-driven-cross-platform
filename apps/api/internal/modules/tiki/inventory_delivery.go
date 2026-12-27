@@ -306,7 +306,7 @@ func (a *InventoryAdapter) safeIncrease(ctx context.Context, tx pgx.Tx, m invent
  WHERE q.channel_id=$1::uuid AND q.generation=$2 AND q.generation=t.generation AND q.credential_fingerprint=t.credential_fingerprint AND q.seller_sid=t.sid
  AND q.enabled AND q.consume_events AND q.safe_error_code IS NULL AND q.last_pull_at>clock_timestamp()-interval '2 minutes' AND q.orders_read_verified_at IS NOT NULL)
  AND NOT EXISTS(SELECT 1 FROM tiki_order_receipts WHERE channel_id=$1::uuid AND state<>'processed')
- AND NOT EXISTS(SELECT 1 FROM tiki_order_batches WHERE channel_id=$1::uuid AND ack_state<>'acknowledged')
+ AND NOT EXISTS(SELECT 1 FROM tiki_order_batches WHERE channel_id=$1::uuid AND event_count>0 AND ack_state<>'acknowledged')
  AND NOT EXISTS(SELECT 1 FROM tiki_order_backfills WHERE channel_id=$1::uuid AND state<>'completed')
  AND EXISTS(SELECT 1 FROM tiki_listing_metadata m WHERE m.listing_id=$3::uuid AND m.stock_baseline IS NOT NULL
  AND (m.stock_baseline<=$4 OR (SELECT COALESCE(sum((line->>'quantity')::bigint),0) FROM inbound_order_events e

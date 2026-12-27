@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSuccessToast } from '../../components/ui/SuccessToast';
 import { href, navigate } from '../../app/routes';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/ScreenState';
 import { Button } from '../../components/ui/Button';
@@ -16,7 +17,7 @@ import { OrderMetricsGrid } from './components/OrderMetricsGrid';
 import { OrdersHeader } from './components/OrdersHeader';
 import { OrdersLedger } from './components/OrdersLedger';
 import { OrderStatusTabs, type OrderStatusTab, type OrderStatusTabApi } from './components/OrderStatusTabs';
-import { channelName, filterOrderApiRows, toOrderApiRow, type OrderApiRow } from './order.api';
+import { channelName, observeOrders, type OrderPageSnapshot, filterOrderApiRows, toOrderApiRow, type OrderApiRow } from './order.api';
 import type { Order, OrderFilters } from './order.types';
 import { filterOrders, initialOrderFilters } from './order.utils';
 import { UnifiedOrdersEntry } from './unified/UnifiedOrdersEntry';
@@ -33,6 +34,8 @@ export function OrdersPage({ mode }: { mode: DemoMode }) {
     ? <UnifiedOrdersEntry /> : <CurrentOrdersPage mode={mode} />;
 }
 function CurrentOrdersPage({ mode }: { mode: DemoMode }) {
+  const { showSuccess, successToast } = useSuccessToast();
+  const firstPage = useRef<OrderPageSnapshot | null>(null);
   const [filters, setFilters] = useState<OrderFilters>(initialOrderFilters);
   const [status, setStatus] = useState<OrderStatusTab>('all');
   const [apiStatus, setApiStatus] = useState<OrderStatusTabApi>('all');
@@ -77,7 +80,14 @@ function CurrentOrdersPage({ mode }: { mode: DemoMode }) {
         ...(apiFilters.placedFrom ? { placed_from: apiFilters.placedFrom } : {}),
         ...(apiFilters.placedTo ? { placed_to: addUtcDay(apiFilters.placedTo) } : {}),
       }, signal);
-      if (!signal.aborted) setApiMetrics(response.metrics);
+      if (!signal.aborted) {
+        setApiMetrics(response.metrics);
+        if (cursor === null) {
+          const { snapshot, message } = observeOrders(requestKey, response.items, Boolean(response.nextCursor), firstPage.current);
+          firstPage.current = snapshot;
+          if (message) showSuccess(message);
+        }
+      }
       return { items: response.items.map(toOrderApiRow), nextCursor: response.nextCursor, totalCount: response.totalCount, statusCounts: response.statusCounts };
     },
     loadFixture,
@@ -211,6 +221,7 @@ function CurrentOrdersPage({ mode }: { mode: DemoMode }) {
   };
 
   return <section className="mx-auto flex w-full max-w-[1280px] flex-col gap-7 py-8">
+    {successToast}
     <a className="font-body text-body-sm font-semibold underline" href="/orders?view=unified">Xem lịch sử và hiện hành theo một đơn logic</a>
     <OrdersHeader onExport={() => void runExport()} onBulk={() => { setBulkNotice(null); setBulkOpen(true); }} bulkEnabled={isApi && selectedIds.size>0} exporting={exporting} exportEnabled={isApi && !loading && !exporting && (page.totalCount ?? 0) > 0} />
     {page.source === 'pending' ? null : isApi ? <OrderApiMetricsGrid metrics={apiMetrics} /> : <OrderMetricsGrid />}

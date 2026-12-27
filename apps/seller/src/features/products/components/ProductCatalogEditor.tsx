@@ -161,6 +161,7 @@ export function ProductCatalogEditor({ product, canWrite, disabledReason, onUpda
         <Input label="Danh mục" maxLength={200} value={draft.category} disabled={busy || !canWrite} onChange={(event) => setDraft((current) => ({ ...current, category: event.target.value }))} />
         <Input label="Thương hiệu" maxLength={200} value={draft.brand} disabled={busy || !canWrite} onChange={(event) => setDraft((current) => ({ ...current, brand: event.target.value }))} />
         <Input label="Mô tả ngắn" maxLength={500} value={draft.shortDescription} disabled={busy || !canWrite} onChange={(event) => setDraft((current) => ({ ...current, shortDescription: event.target.value }))} />
+        <p className="text-caption text-graphite sm:col-span-2">Có thể để trống trọng lượng và kích thước khi chỉnh sửa sản phẩm.</p>
         <Input label="Trọng lượng (g)" type="number" min={1} max={100000000} step={1} value={draft.weightGrams} disabled={busy || !canWrite} onChange={(event) => setDraft((current) => ({ ...current, weightGrams: event.target.value }))} />
         <Input label="Chiều dài (mm)" type="number" min={1} max={10000000} step={1} value={draft.lengthMM} disabled={busy || !canWrite} onChange={(event) => setDraft((current) => ({ ...current, lengthMM: event.target.value }))} />
         <Input label="Chiều rộng (mm)" type="number" min={1} max={10000000} step={1} value={draft.widthMM} disabled={busy || !canWrite} onChange={(event) => setDraft((current) => ({ ...current, widthMM: event.target.value }))} />

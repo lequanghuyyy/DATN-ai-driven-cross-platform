@@ -7,7 +7,7 @@ func TestTikiLocalPriceRequiresExactPositiveWholeVND(t *testing.T) {
 		"1": true, "90071992547409": true, "0": false, "-1": false, "1.25": false,
 		"1e3": false, "01": false, "9007199254740993": false, "NaN": false,
 	} {
-		if tikiAmountPattern.MatchString(value) != valid {
+		if vndAmountPattern.MatchString(value) != valid {
 			t.Fatalf("incorrect Tiki amount validity: %s", value)
 		}
 	}

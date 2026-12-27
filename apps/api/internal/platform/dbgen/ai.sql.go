@@ -1739,6 +1739,9 @@ SELECT v.id::text AS variant_id, p.id::text AS product_id, v.sku, p.name AS prod
           WHERE last_plan.variant_id=v.id AND last_plan.allocation_revision=a.current_revision
             AND last_plan.status='completed' AND last_plan.scenario_review->>'mode'='split'
             AND st.stock_mode='split')::boolean AS restorable,
+       COALESCE((SELECT plan.status::text FROM allocation_plans plan
+          WHERE plan.variant_id=v.id AND plan.status IN ('paused','blocked')
+          ORDER BY plan.updated_at DESC LIMIT 1),'')::text AS stalled_plan,
        (pa.transition_state='pending' OR EXISTS (
           SELECT FROM allocation_plans plan WHERE plan.variant_id=v.id
                AND plan.status IN ('applying','paused','blocked')))::boolean AS transitioning,
@@ -1773,6 +1776,7 @@ type ScenarioStocksRow struct {
 	PosRemaining  int64  `json:"pos_remaining"`
 	Published     bool   `json:"published"`
 	Restorable    bool   `json:"restorable"`
+	StalledPlan   string `json:"stalled_plan"`
 	Transitioning bool   `json:"transitioning"`
 	VerifiedLinks int64  `json:"verified_links"`
 	Binding       string `json:"binding"`
@@ -1802,6 +1806,7 @@ func (q *Queries) ScenarioStocks(ctx context.Context, variantID pgtype.UUID) ([]
 			&i.PosRemaining,
 			&i.Published,
 			&i.Restorable,
+			&i.StalledPlan,
 			&i.Transitioning,
 			&i.VerifiedLinks,
 			&i.Binding,

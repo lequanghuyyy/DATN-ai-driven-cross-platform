@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -179,6 +180,14 @@ func TestScenarioRejectInvalidAndStale(t *testing.T) {
 	post(body, 503)
 	m.fail = false
 	post(body, 200)
+}
+
+func TestScenarioStalledTiki(t *testing.T) {
+	stock := dbgen.ScenarioStocksRow{VariantID: "test", StalledPlan: "paused", Transitioning: true}
+	v := checkedVariant(stock, []dbgen.ScenarioLinksRow{{Code: "tiki", Ready: false}})
+	if !strings.Contains(v.Blocked, "Tiki") || v.Version != "" || v.ExecutionEnabled {
+		t.Fatal(v)
+	}
 }
 
 func TestScenarioCatalogScopes(t *testing.T) {

@@ -6266,6 +6266,8 @@ export interface components {
         PublicationActionRequest: {
             /** @description Save Tiki configuration locally without scheduling a remote request. */
             configuration_only?: boolean;
+            /** @description For a Tiki create, also authorize activation and inventory allocation after approval and verified SKU mapping. */
+            auto_publish?: boolean;
             /**
              * Format: uuid
              * @description Previous failed or untracked Tiki create to retry after a fresh check. Create requires confirm=true; the previous send and outcome stay in audit history.

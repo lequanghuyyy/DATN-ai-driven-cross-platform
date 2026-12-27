@@ -18518,6 +18518,7 @@
         "required": ["channel_id", "operation", "expected_product_version"],
         "properties": {
         "configuration_only": {"type":"boolean","description":"Save Tiki configuration locally without scheduling a remote request."},
+          "auto_publish": {"type":"boolean","description":"For a Tiki create, also authorize activation and inventory allocation after approval and verified SKU mapping."},
           "retry_request_id": {"type":"string","format":"uuid","description":"Previous failed or untracked Tiki create to retry after a fresh check. Create requires confirm=true; the previous send and outcome stay in audit history."},
           "channel_id": { "type": "string", "format": "uuid" },
           "operation": { "type": "string", "enum": ["draft", "publish", "unpublish", "catalog_sync", "price_sync", "inventory_sync", "inventory_activate"] },

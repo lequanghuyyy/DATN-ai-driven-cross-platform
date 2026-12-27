@@ -136,6 +136,10 @@ func (w *PublicationWorker) Step(ctx context.Context) (bool, error) {
 			return ErrInvalid
 		}
 		if payload.Operation != "draft" {
+			if payload.AutoPublish && !w.Repo.cfg.InventoryWriteEnabled {
+				code = "TIKI_INVENTORY_WRITE_DISABLED"
+				return nil
+			}
 			if payload.Operation != "publish" && payload.Operation != "unpublish" {
 				return ErrInvalid
 			}
@@ -444,6 +448,27 @@ func (w *PublicationWorker) finishPublication(ctx context.Context, id, final, co
 	}
 	if _, err = tx.Exec(finish, `INSERT INTO channel_publication_evidence(attempt_id,evidence_type,evidence) VALUES($1::uuid,'remote_readback',$2::jsonb)`, attempt, evidence); err != nil {
 		return err
+	}
+	// The seller opted in at create time. Queue a separate, confirmed activation
+	// in the same transaction as approval. A restart cannot lose the next step,
+	// and the activation worker rechecks identity, version, warehouse and zero stock.
+	if final == "verified" && operation == "draft" {
+		_, err = tx.Exec(finish, `WITH approved AS (
+   SELECT r.*,d.generation,d.credential_fingerprint,d.payload
+   FROM channel_publication_requests r JOIN tiki_publication_deliveries d ON d.request_id=r.id
+   WHERE r.id=$1::uuid AND d.payload->>'auto_publish'='true'
+  ), activation AS (
+   INSERT INTO channel_publication_requests(channel_id,product_id,product_version,operation,state,actor_user_id,request_key,fingerprint,confirmed_at,started_at)
+   SELECT channel_id,product_id,product_version,'publish','queued',actor_user_id,'tiki-auto-'||id::text,fingerprint,created_at,clock_timestamp()
+   FROM approved RETURNING id,channel_id,product_id
+  )
+  INSERT INTO tiki_publication_deliveries(request_id,channel_id,product_id,generation,credential_fingerprint,payload)
+  SELECT a.id,a.channel_id,a.product_id,d.generation,d.credential_fingerprint,
+    d.payload || jsonb_build_object('operation','publish','remote_product_id',d.remote_product_id)
+  FROM activation a CROSS JOIN approved d`, id)
+		if err != nil {
+			return err
+		}
 	}
 	return tx.Commit(finish)
 }

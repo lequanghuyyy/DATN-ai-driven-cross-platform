@@ -57,7 +57,14 @@ func (p *ProductPublisher) Run(ctx context.Context) error {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
+		priceWorked, priceErr := p.stepPrice(ctx)
+		if priceErr != nil && ctx.Err() == nil && p.Logger != nil {
+			p.Logger.Warn("Lazada price job failed", "error_code", "LAZADA_PRICE_STORAGE_FAILED")
+		}
 		worked, err := p.Step(ctx)
+		if priceWorked && priceErr == nil {
+			worked++
+		}
 		if err != nil && !errors.Is(err, context.Canceled) && p.Logger != nil {
 			p.Logger.Warn("Lazada product publish worker step failed", "error_code", publishAPIErrorCode(err))
 		}

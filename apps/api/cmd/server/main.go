@@ -189,7 +189,7 @@ func run(logger *slog.Logger) error {
 		cfg.Shopify.Enabled && cfg.Shopify.ProductWriteEnabled,
 		cfg.WooCommerce.Enabled && cfg.WooCommerce.ProductWriteEnabled,
 		cfg.Ebay.Enabled && cfg.Ebay.ProductPublishEnabled && cfg.Env != "production",
-	).WithTikiPriceWrite(cfg.Tiki.Enabled && cfg.Tiki.WriteEnabled && cfg.Tiki.PriceWriteEnabled, tiki.CredentialFingerprint(cfg.Tiki))
+	).WithLazadaPriceWrite(cfg.Lazada.Enabled && cfg.Lazada.WriteEnabled && cfg.Lazada.ProductWriteEnabled).WithTikiPriceWrite(cfg.Tiki.Enabled && cfg.Tiki.WriteEnabled && cfg.Tiki.PriceWriteEnabled, tiki.CredentialFingerprint(cfg.Tiki))
 	// Wired OUTSIDE the production gate below, and deliberately so. The reservation audit
 	// surface is a read: it exposes no more than GET /api/v1/inventory already does, and it is
 	// the only way to answer "which hold is stuck" once the write routes are withheld. Gating

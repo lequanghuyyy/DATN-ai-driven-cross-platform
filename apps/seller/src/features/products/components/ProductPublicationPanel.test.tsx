@@ -132,10 +132,13 @@ it('returns to the managed destination after Shopify rejects the final withdrawa
 });
 
 it('explains how to keep the existing Shopify draft after a mapping conflict', async () => {
+  api.destinations.mockResolvedValue([]);
   api.list.mockResolvedValue({ channels: [{ channel_id: 'channel', channel_code: 'shopify', channel_name: 'Shopify',
     publication_state: 'sync_failed', mapping_state: 'unmapped', catalog_sync_state: 'sync_failed',
     last_error_code: 'MAPPING_CONFLICT', can_create_draft: true }] });
   render(<ProductPublicationPanel productId="product" productVersion={9} canWrite channelCodeFilter="shopify" />);
   await screen.findByText(/Nếu Shopify đã có bản nháp/);
+  expect(screen.getByRole('button', { name: 'Xác minh lại liên kết trước khi đăng bán' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Kiểm tra điều kiện' })).toBeDisabled();
   expect(screen.queryByRole('button', { name: 'Đăng bán' })).not.toBeInTheDocument();
 });

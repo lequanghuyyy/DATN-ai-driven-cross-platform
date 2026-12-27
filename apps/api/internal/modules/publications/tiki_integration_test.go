@@ -145,11 +145,18 @@ func TestTikiSharedPublicationPreflightAuditPricingAndWorkflowGate(t *testing.T)
 	if err != nil || !ready.Ready {
 		t.Fatalf("guarded create not ready: %+v %v", ready, err)
 	}
+	input.AutoPublish = true
+	if _, err = svc.Create(ctx, product, "tiki-auto-without-confirm", input); !errors.Is(err, publications.ErrInvalid) {
+		t.Fatal("auto publication did not require confirmation", err)
+	}
+	cfg.InventoryWriteEnabled = true
+	svc.WithTikiConfig(cfg)
+	input.Confirm = true
 	queued, err := svc.Create(ctx, product, "tiki-create-enabled", input)
 	if err != nil || queued.State != "queued" || queued.ShopifyJobID != "" {
 		t.Fatalf("wrong connector queued: %+v %v", queued, err)
 	}
-	if err = db.Pool.QueryRow(ctx, `SELECT count(*) FROM tiki_publication_deliveries WHERE request_id=$1::uuid AND payload->'core'->'variants'->0->>'price'='90071992547409'`, queued.ID).Scan(&deliveries); err != nil || deliveries != 1 {
+	if err = db.Pool.QueryRow(ctx, `SELECT count(*) FROM tiki_publication_deliveries WHERE request_id=$1::uuid AND payload->>'auto_publish'='true' AND payload->'core'->'variants'->0->>'price'='90071992547409'`, queued.ID).Scan(&deliveries); err != nil || deliveries != 1 {
 		t.Fatal("missing immutable Tiki intent", err)
 	}
 	var fixedSellerSettings bool
@@ -160,6 +167,7 @@ func TestTikiSharedPublicationPreflightAuditPricingAndWorkflowGate(t *testing.T)
 	if err != nil || replay.ID != queued.ID || !replay.IdempotentReplay {
 		t.Fatal("create replay duplicated", err)
 	}
+	input.AutoPublish, input.Confirm = false, false
 	input.ConfigurationOnly = true
 	if _, err = svc.Create(ctx, product, "tiki-local-after-queued", input); err != nil {
 		t.Fatal("local config cannot be saved after queue", err)
@@ -203,7 +211,9 @@ func TestTikiSharedPublicationPreflightAuditPricingAndWorkflowGate(t *testing.T)
 	if err != nil || !list.Channels[0].CanCreateDraft {
 		t.Fatal("stale queued publication status locked a failed delivery", err)
 	}
-	unchanged, err := svc.Create(ctx, product, "tiki-unconfirmed-create-replay", input)
+	replayInput := input
+	replayInput.AutoPublish, replayInput.Confirm = true, true
+	unchanged, err := svc.Create(ctx, product, "tiki-create-replay-without-retry-id", replayInput)
 	if err != nil || unchanged.ID != queued.ID || !unchanged.IdempotentReplay {
 		t.Fatal("checking enqueued an unconfirmed retry", err)
 	}

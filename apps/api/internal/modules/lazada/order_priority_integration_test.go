@@ -70,7 +70,7 @@ func TestRecentOrdersImportBeforeBlockedHistoryWithoutSkippingCheckpoint(t *test
 				if err != nil || end.Sub(start) != 6*time.Hour || req.URL.Query().Get("sort_direction") != "ASC" {
 					t.Error("historical recovery must advance a bounded, oldest-first window")
 				}
-			} else if req.URL.Query().Get("sort_direction") != "DESC" {
+			} else if start.After(time.Now().Add(-48*time.Hour-3*time.Minute)) && req.URL.Query().Get("sort_direction") != "DESC" {
 				t.Error("recent recovery must process newest orders first")
 			}
 			var headers []orderHeader
@@ -132,5 +132,30 @@ func TestRecentOrdersImportBeforeBlockedHistoryWithoutSkippingCheckpoint(t *test
 	var historyAdvanced bool
 	if err := db.Pool.QueryRow(ctx, `SELECT cursor_at=$2 AND last_success_at IS NOT NULL AND last_error_code IS NULL FROM lazada_order_poll_checkpoints WHERE channel_id=$1::uuid`, channelID, cursor.Add(-5*time.Minute).Add(6*time.Hour)).Scan(&historyAdvanced); err != nil || !historyAdvanced {
 		t.Fatalf("completed historical window did not advance: %v", err)
+	}
+	// A stale, unpaid receipt may disappear from the list while the stock hold expires.
+	// Once the two windows touch, the next poll must cover only the overlap.
+	if _, err = db.Pool.Exec(ctx, `WITH recent AS (
+ UPDATE lazada_order_poll_checkpoints SET cursor_at=now()-interval '49 hours' WHERE channel_id=$1::uuid
+ ), placed AS (
+ INSERT INTO orders(channel_id,shop_id,external_id,reference,channel_code,status,payment_status,fulfillment_status,item_count,total_minor,placed_at,updated_at)
+ VALUES($1::uuid,$2::uuid,'1003','hold-refresh','lazada','placed','pending','pending',1,1000,now()-interval '40 minutes',now()) RETURNING id
+ )
+ INSERT INTO lazada_order_receipts(channel_id,external_order_id,core_order_id,native_status,ingestion_status,last_remote_updated_at,last_seen_at)
+ SELECT $1,'1003',id,'unpaid','processed',now()-interval '40 minutes',now()-interval '35 minutes' FROM placed`, channelID, shopID); err != nil {
+		t.Fatal(err)
+	}
+	calls := recentDetailCalls.Load()
+	if _, err = poller.PollChannel(ctx, channelID); err != nil {
+		t.Fatal(err)
+	}
+	if recentDetailCalls.Load() != calls+2 {
+		t.Fatalf("expected one detail and item refresh for unpaid receipt: calls=%d", recentDetailCalls.Load()-calls)
+	}
+	if err = db.Pool.QueryRow(ctx, `SELECT cursor_at>now()-interval '3 minutes' FROM lazada_order_poll_checkpoints WHERE channel_id=$1::uuid`, channelID).Scan(&historyAdvanced); err != nil || !historyAdvanced {
+		t.Fatalf("stuck at the 48h overlap: %v", err)
+	}
+	if _, err = poller.PollChannel(ctx, channelID); err != nil || recentDetailCalls.Load() != calls+2 {
+		t.Fatalf("refreshed an unchanged order twice: %v", err)
 	}
 }

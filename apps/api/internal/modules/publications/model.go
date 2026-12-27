@@ -78,6 +78,7 @@ type PublicationCollection struct {
 }
 
 type ActionInput struct {
+	AutoPublish            bool                  `json:"auto_publish,omitempty"`
 	RetryRequestID         string                `json:"retry_request_id,omitempty"`
 	ConfigurationOnly      bool                  `json:"configuration_only,omitempty"`
 	TikiSpec               *tiki.PublicationSpec `json:"tiki_spec,omitempty"`

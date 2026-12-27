@@ -10,6 +10,7 @@ const api = vi.hoisted(() => ({ list: vi.fn(), preview: vi.fn(), create: vi.fn()
 vi.mock('../../../api/products', () => ({
   listProductPublications: api.list, previewProductPublication: api.preview, createProductPublication: api.create, listProductMedia: api.media,
 }));
+vi.mock('../../products/components/PublicationStockNotice', () => ({ PublicationStockPreview: () => <div>Tồn dự kiến</div> }));
 vi.mock('../../products/components/ChannelPriceManager', () => ({
   ChannelPriceManager: () => <div>Giá riêng theo kênh chung</div>,
 }));
@@ -103,8 +104,8 @@ it('shows locked publishing actions and reuses the existing Core image selection
   api.list.mockResolvedValue({ channels: [{ channel_id: 'channel', connection_state: 'connected', tiki_spec: spec, tiki_write_enabled: false }] });
   render(<TikiPublicationPanel productId="product" productVersion={1} channelId="channel" canWrite />);
   await screen.findByText(/Máy chủ chưa bật chức năng gửi sản phẩm Tiki/);
-  expect(screen.getByRole('button', { name: 'Tạo bản nháp Tiki' })).toBeDisabled();
-  expect(screen.getByRole('button', { name: 'Đăng bán Tiki' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Gửi duyệt và tự đăng bán Tiki' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Đăng bán Tiki' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Thêm URL ảnh' })).not.toBeInTheDocument();
   expect(api.media).not.toHaveBeenCalled();
 });
@@ -116,7 +117,7 @@ it('queues create only after a ready preflight and explicit confirmation, then s
  api.list.mockResolvedValue({ channels: [{ channel_id: 'channel', tiki_spec: spec, can_create_draft: false, tiki_delivery: { state: 'tracking', track_id: 'a'.repeat(32), tracking_state: 'awaiting_approve', correlation_id: 'correlation', updated_at: '2026-11-30T12:00:00Z' } }] });
  render(<TikiPublicationPanel productId="product" productVersion={1} channelId="channel" canWrite onConfigurationChange={vi.fn()} />);
  await screen.findByDisplayValue('9007199254740993');
- const send = screen.getByRole('button', { name: 'Tạo bản nháp Tiki' });
+ const send = screen.getByRole('button', { name: 'Gửi duyệt và tự đăng bán Tiki' });
  expect(send).toBeDisabled();
  fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra điều kiện' }));
  await screen.findByText(/Thông tin đã sẵn sàng/);
@@ -125,6 +126,7 @@ it('queues create only after a ready preflight and explicit confirmation, then s
  expect(send).toBeEnabled();
  fireEvent.click(send);
  await screen.findByText(/Đã xếp hàng/);
+  expect(api.create.mock.calls[0]![1]).toMatchObject({ auto_publish: true, confirm: true });
  expect(api.create.mock.calls[0]![1]).not.toHaveProperty('configuration_only');
  expect(api.create.mock.calls[0]![1]).not.toHaveProperty('quantity');
  expect(await screen.findByText('Đang theo dõi duyệt')).toBeInTheDocument();
@@ -144,7 +146,7 @@ it('collapses verified draft information, retaining the form and publication act
   fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra điều kiện' }));
   await screen.findByText(/Thông tin đã sẵn sàng/);
   fireEvent.click(screen.getByRole('checkbox', { name: /Tôi xác nhận/ }));
-  fireEvent.click(screen.getByRole('button', { name: 'Tạo bản nháp Tiki' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi duyệt và tự đăng bán Tiki' }));
   expect(await screen.findByText('Đã xác minh trên Tiki')).toBeVisible();
   const toggle = screen.getByRole('button', { name: 'Thông tin sản phẩm Tiki', expanded: false });
   expect(field).not.toBeVisible();
@@ -166,13 +168,13 @@ it('requires a fresh check and confirmation to retry an unknown send, and shows 
   const view = render(<TikiPublicationPanel productId="product" productVersion={1} channelId="channel" canWrite />);
   await screen.findByText(/Bấm Kiểm tra điều kiện, xác nhận rồi tạo lại/);
   fireEvent.click(screen.getByRole('checkbox', { name: /Tôi xác nhận/ }));
-  expect(screen.getByRole('button', { name: 'Tạo bản nháp Tiki' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Gửi duyệt và tự đăng bán Tiki' })).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra điều kiện' }));
   await screen.findByText(/Thông tin đã sẵn sàng/);
-  expect(screen.getByRole('button', { name: 'Tạo bản nháp Tiki' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Gửi duyệt và tự đăng bán Tiki' })).toBeDisabled();
   fireEvent.click(screen.getByRole('checkbox', { name: /Tôi xác nhận/ }));
-  expect(screen.getByRole('button', { name: 'Tạo bản nháp Tiki' })).toBeEnabled();
-  fireEvent.click(screen.getByRole('button', { name: 'Tạo bản nháp Tiki' }));
+  expect(screen.getByRole('button', { name: 'Gửi duyệt và tự đăng bán Tiki' })).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi duyệt và tự đăng bán Tiki' }));
   await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
   expect(api.preview.mock.calls[0]![1]).not.toHaveProperty('retry_request_id');
   expect(api.create.mock.calls[0]![1]).toMatchObject({ operation: 'draft', retry_request_id: '11111111-1111-4111-8111-111111111111', confirm: true });
@@ -204,13 +206,13 @@ it('requires another check after another failed attempt and uses a new key for t
     fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra điều kiện' }));
     await screen.findByText(/Thông tin đã sẵn sàng/);
     fireEvent.click(screen.getByRole('checkbox', { name: /Tôi xác nhận/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Tạo bản nháp Tiki' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi duyệt và tự đăng bán Tiki' }));
   };
   await checkAndSend();
   await screen.findByText(next);
   await waitFor(() => expect(screen.queryByText(/Thông tin đã sẵn sàng/)).not.toBeInTheDocument());
   expect(screen.getByRole('checkbox', { name: /Tôi xác nhận/ })).not.toBeChecked();
-  expect(screen.getByRole('button', { name: 'Tạo bản nháp Tiki' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Gửi duyệt và tự đăng bán Tiki' })).toBeDisabled();
   await checkAndSend();
   await waitFor(() => expect(api.create).toHaveBeenCalledTimes(2));
   expect(api.create.mock.calls[0]![1].retry_request_id).toBe(previous);
@@ -228,7 +230,7 @@ it('uses a fresh check to unlock a stale channel summary and discover the retry 
   await screen.findByDisplayValue(spec.category_id);
   fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra điều kiện' }));
   await screen.findByText(/Thông tin đã sẵn sàng/);
-  const send = screen.getByRole('button', { name: 'Tạo bản nháp Tiki' });
+  const send = screen.getByRole('button', { name: 'Gửi duyệt và tự đăng bán Tiki' });
   expect(send).toBeDisabled();
   fireEvent.click(screen.getByRole('checkbox', { name: /Tôi xác nhận/ }));
   expect(send).toBeEnabled();
@@ -245,7 +247,7 @@ it('keeps a pending create blocked when the fresh check finds an existing reques
   fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra điều kiện' }));
   await screen.findByText('TIKI_CREATE_ALREADY_REQUESTED');
   fireEvent.click(screen.getByRole('checkbox', { name: /Tôi xác nhận/ }));
-  expect(screen.getByRole('button', { name: 'Tạo bản nháp Tiki' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Gửi duyệt và tự đăng bán Tiki' })).toBeDisabled();
   expect(api.create).not.toHaveBeenCalled();
 });
 
@@ -259,8 +261,8 @@ it('uses a new key after a definite local preflight refusal', async () => {
     await screen.findByText(/Thông tin đã sẵn sàng/);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Kiểm tra điều kiện' })).toBeEnabled());
     fireEvent.click(screen.getByRole('checkbox', { name: /Tôi xác nhận/ }));
-    expect(screen.getByRole('button', { name: 'Tạo bản nháp Tiki' })).toBeEnabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Tạo bản nháp Tiki' }));
+    expect(screen.getByRole('button', { name: 'Gửi duyệt và tự đăng bán Tiki' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi duyệt và tự đăng bán Tiki' }));
     await waitFor(() => expect(api.create).toHaveBeenCalledTimes(attempt));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Kiểm tra điều kiện' })).toBeEnabled());
   }
@@ -277,7 +279,7 @@ it('keeps the same key when the local create response is lost', async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra điều kiện' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Kiểm tra điều kiện' })).toBeEnabled());
     fireEvent.click(screen.getByRole('checkbox', { name: /Tôi xác nhận/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Tạo bản nháp Tiki' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi duyệt và tự đăng bán Tiki' }));
     await waitFor(() => expect(api.create).toHaveBeenCalledTimes(attempt));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Kiểm tra điều kiện' })).toBeEnabled());
   }
@@ -296,7 +298,7 @@ it('drops the queued notice when the same request has already been rejected', as
   fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra điều kiện' }));
   await screen.findByText(/Thông tin đã sẵn sàng/);
   fireEvent.click(screen.getByRole('checkbox', { name: /Tôi xác nhận/ }));
-  fireEvent.click(screen.getByRole('button', { name: 'Tạo bản nháp Tiki' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi duyệt và tự đăng bán Tiki' }));
   await screen.findByText('Cần chỉnh sửa trước khi gửi lại');
   expect(screen.queryByText(/Đã xếp hàng/)).toBeNull();
 });

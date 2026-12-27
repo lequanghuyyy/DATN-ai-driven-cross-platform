@@ -127,6 +127,9 @@ func (s *Service) UpdateCatalog(ctx context.Context, productID, key string, inpu
 		}); err != nil {
 			return Detail{}, err
 		}
+		if err := queueWooProductSync(ctx, tx, productID, productVersionAfter, "core-catalog-"+fingerprintValue, fingerprintValue, principal.User.ID, ""); err != nil {
+			return Detail{}, err
+		}
 	}
 	detail, err := s.hydrate(ctx, q, productID)
 	if err != nil {
@@ -157,4 +160,19 @@ func decodeCatalogFields(raw []byte) (ProductCatalogFields, error) {
 		return ProductCatalogFields{}, ErrInconsistent
 	}
 	return fields.normalized()
+}
+
+// Only enqueue updates for verified links. Price-only changes respect channel overrides,
+// while catalog changes also apply to variants with a custom channel price.
+func queueWooProductSync(ctx context.Context, tx pgx.Tx, productID string, version int64, jobKey, hash, actorID, priceVariantID string) error {
+	_, err := tx.Exec(ctx, `INSERT INTO woocommerce_product_sync_jobs(channel_id,product_id,product_version,operation,idempotency_key,request_sha256,actor_user_id)
+			SELECT c.id,$1::uuid,$2,'sync',$3,$4,$5::uuid FROM products p
+			JOIN channels c ON c.code='woocommerce' AND c.type='website' AND c.environment='development' AND c.status='connected'
+			JOIN woocommerce_connections w ON w.channel_id=c.id AND w.shop_id=c.shop_id AND w.connection_status='connected' AND w.currency=p.currency
+			JOIN woocommerce_product_publications wp ON wp.channel_id=c.id AND wp.product_id=p.id
+				AND wp.remote_product_id IS NOT NULL AND wp.mapping_state='mapped' AND wp.publication_state IN ('published','draft')
+			WHERE p.id=$1::uuid AND onboarding_product_write_allowed(c.id,p.id)
+				AND NOT EXISTS(SELECT 1 FROM channel_variant_prices cp WHERE cp.channel_id=c.id AND cp.variant_id=NULLIF($6,'')::uuid)
+			ON CONFLICT(channel_id,idempotency_key) DO NOTHING`, productID, version, jobKey, hash, actorID, priceVariantID)
+	return err
 }

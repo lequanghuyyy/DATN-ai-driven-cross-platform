@@ -56,7 +56,7 @@ export function ChannelProductPublishingWizard({
   onCompleted: () => void;
 }) {
   const [step, setStep] = useState<Step>(initialProduct ? 2 : 1);
-  const [workflowMode, setWorkflowMode] = useState(!['lazada', 'tiki'].includes(channel.code));
+  const [useWorkflow, setWorkflowMode] = useState(!['lazada', 'tiki'].includes(channel.code));
   const [availableChannels, setAvailableChannels] = useState<Channel[]>([]);
   const [selectedChannelIDs, setSelectedChannelIDs] = useState<string[]>([channel.id]);
   const [settingsDirty, setSettingsDirty] = useState(false);
@@ -101,6 +101,8 @@ export function ChannelProductPublishingWizard({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const submitRef = useRef<ConnectorSubmit | null>(null);
+  const firstSale = ['shopify', 'woocommerce'].includes(channel.code) && selected?.state === 'not_published' && !selected.listing_count;
+  const workflowMode = useWorkflow || firstSale;
   const cachedKey = `octoflow:channel-product-wizard:${channel.id}`;
 
   useEffect(() => {
@@ -474,7 +476,7 @@ export function ChannelProductPublishingWizard({
       {selected && !receipt && !workflow && step >= 2 ? <>
         {step === 2 ? <section className="grid gap-4" aria-label="Kiểm tra thông tin sản phẩm">
           <div><p className="font-body text-caption font-semibold uppercase tracking-[0.13em] text-octo-ember">BƯỚC 2</p><h3 className="mt-1 font-display text-xl font-bold text-on-surface">{workflowMode ? 'Chọn SKU và kênh đăng bán' : 'Kiểm tra sản phẩm trước khi đăng'}</h3><p className="mt-1 text-sm leading-5 text-graphite">{workflowMode ? 'Chọn tối đa ba kênh. OctoFlow sẽ kiểm tra riêng quyền, kết nối và điều kiện của từng kênh.' : `${channel.name} sẽ nhận thông tin từ sản phẩm gốc trong OctoFlow. Kiểm tra giá, mẫu mã và ảnh trước khi tiếp tục.`}</p></div>
-          {!['lazada', 'tiki'].includes(channel.code) ? <label className="flex items-start gap-3 rounded-lg border border-outline-variant bg-pure-white p-3 text-sm leading-5"><input type="checkbox" checked={workflowMode} onChange={(event) => { setWorkflowMode(event.target.checked); setWorkflowPreview(null); setWorkflowConfigs({}); setSelectedChannelIDs(event.target.checked ? [channel.id] : [channel.id]); }} className="mt-1 size-4 accent-octo-ember" /><span><strong className="block text-on-surface">Điều phối đăng và phân bổ tồn theo một quy trình</strong><span className="text-graphite">Tắt lựa chọn này để tiếp tục luồng đăng một kênh hiện có.</span></span></label> : null}
+          {!firstSale && !['lazada', 'tiki'].includes(channel.code) ? <label className="flex items-start gap-3 rounded-lg border border-outline-variant bg-pure-white p-3 text-sm leading-5"><input type="checkbox" checked={workflowMode} onChange={(event) => { setWorkflowMode(event.target.checked); setWorkflowPreview(null); setWorkflowConfigs({}); setSelectedChannelIDs(event.target.checked ? [channel.id] : [channel.id]); }} className="mt-1 size-4 accent-octo-ember" /><span><strong className="block text-on-surface">Điều phối đăng và phân bổ tồn theo một quy trình</strong><span className="text-graphite">Tắt lựa chọn này để tiếp tục luồng đăng một kênh hiện có.</span></span></label> : null}
           {loadingDetail ? <LoadingState label="Đang đọc sản phẩm và ảnh từ OctoFlow…" /> : null}
           {detailError ? <ErrorState error={detailError} retry={() => setSelected({ ...selected })} /> : null}
           {detail ? <>
@@ -736,7 +738,7 @@ function progressStateLabel(state: string) {
 }
 
 function workflowStateLabel(state: string) {
-  return ({ queued: 'Đang chờ', checking: 'Đang kiểm tra', preparing: 'Đang tạo bản nháp', prepared: 'Bản nháp đã xác minh', publishing: 'Đang đăng', published: 'Đã đăng', verified: 'Đã xác minh', allocating: 'Đang phân bổ tồn', completed: 'Hoàn tất', partial_failure: 'Hoàn tất một phần', failed: 'Thất bại', blocked: 'Cần xử lý', stale: 'Cần xem lại', pending: 'Đang chờ', running: 'Đang chạy', superseded: 'Đã được thay thế' } as Record<string, string>)[state] ?? state;
+  return ({ queued: 'Đang chờ', checking: 'Đang kiểm tra', preparing: 'Đang chuẩn bị sản phẩm', prepared: 'Đã xác minh SKU', publishing: 'Đang đăng', published: 'Đã đăng', verified: 'Đã xác minh', allocating: 'Đang phân bổ tồn', completed: 'Hoàn tất', partial_failure: 'Hoàn tất một phần', failed: 'Thất bại', blocked: 'Cần xử lý', stale: 'Cần xem lại', pending: 'Đang chờ', running: 'Đang chạy', superseded: 'Đã được thay thế' } as Record<string, string>)[state] ?? state;
 }
 
 function isDraftCreated(state?: string) { return ['succeeded', 'verified', 'completed', 'draft'].includes(state ?? ''); }

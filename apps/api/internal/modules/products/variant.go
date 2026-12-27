@@ -333,16 +333,7 @@ func (w *Service) UpdateVariant(ctx context.Context, productID, variantID, key s
 		// the worker re-reads the current revision and never touches inventory. A product that is
 		// not on WooCommerce, or whose link awaits approval, has nothing to update there: its
 		// price is saved in Core alone instead of failing the edit or creating a listing.
-		jobKey := "core-price-" + hash
-		if _, err := tx.Exec(ctx, `INSERT INTO woocommerce_product_sync_jobs(channel_id,product_id,product_version,operation,idempotency_key,request_sha256,actor_user_id)
-			SELECT c.id,$1::uuid,$2,'sync',$3,$4,$5::uuid FROM products p
-			JOIN channels c ON c.code='woocommerce' AND c.type='website' AND c.environment='development' AND c.status='connected'
-			JOIN woocommerce_connections w ON w.channel_id=c.id AND w.shop_id=c.shop_id AND w.connection_status='connected' AND w.currency=p.currency
-			JOIN woocommerce_product_publications wp ON wp.channel_id=c.id AND wp.product_id=p.id
-				AND wp.remote_product_id IS NOT NULL AND wp.mapping_state='mapped' AND wp.publication_state IN ('published','draft')
-			WHERE p.id=$1::uuid AND onboarding_product_write_allowed(c.id,p.id)
-				AND NOT EXISTS(SELECT 1 FROM channel_variant_prices cp WHERE cp.channel_id=c.id AND cp.variant_id=$6::uuid)
-			ON CONFLICT(channel_id,idempotency_key) DO NOTHING`, productID, productVersionAfter, jobKey, hash, actorID, id); err != nil {
+		if err := queueWooProductSync(ctx, tx, productID, productVersionAfter, "core-price-"+hash, hash, actorID, id); err != nil {
 			return Variant{}, err
 		}
 	}
