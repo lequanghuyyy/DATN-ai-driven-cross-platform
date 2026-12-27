@@ -171,7 +171,7 @@ Các ngày test đã được xem trong nghiên cứu trước. Nhiều mã tái
 Chạy từ gốc worktree bằng Python 3.12 với [các phiên bản thư viện của lần trước](../lightgbm_walk/requirements.txt). Dùng cache nguồn đã chuẩn bị theo [hướng dẫn H&M](../README.md). Đường dẫn bên dưới là môi trường dùng khi thực nghiệm.
 
 ```powershell
-$ai = 'D:/DATNCNTT/DATT-ai-driven-cross-platform/apps/ai'
+$ai = (Resolve-Path 'apps/ai').Path
 $py = "$ai/.venv-ai12/Scripts/python.exe"
 $env:HM_CACHE = "$ai/results/hm_all"
 $env:OPENBLAS_NUM_THREADS = '1'

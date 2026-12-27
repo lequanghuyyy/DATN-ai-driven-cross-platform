@@ -156,7 +156,7 @@ Mean7 làm trơn và hồi quy Poisson dùng phân phối Poisson. Hồi quy NB2
 Dùng Python 3.12 với [các gói của thí nghiệm LightGBM](../lightgbm_walk/requirements.txt). Chạy từ thư mục gốc worktree. Cần cache nguồn gồm ma trận, metadata, Parquet và `channel1.npy` của [quy trình cũ](../simulation/prepare_replay.py). Bốn tệp cây cùng JSON đi kèm nằm trong `apps/ai/results/hm_all/lightgbm_walk/` của worktree. Nếu chưa có bốn tệp này, tái tạo bằng [fit.py](../lightgbm_walk/fit.py) trước khi chạy. Mã kiểm tra thông tin và mã băm với thí nghiệm trước.
 
 ```powershell
-$ai = 'D:/DATNCNTT/DATT-ai-driven-cross-platform/apps/ai'
+$ai = (Resolve-Path 'apps/ai').Path
 $py = "$ai/.venv-ai12/Scripts/python.exe"
 $env:HM_CACHE = "$ai/results/hm_all"
 $env:OPENBLAS_NUM_THREADS = '1'

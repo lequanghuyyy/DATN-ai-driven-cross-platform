@@ -262,7 +262,7 @@ Khối tròn giả định biến động theo thời gian đủ ổn định v�
 Chạy từ gốc worktree với Python 3.12, [các thư viện đã dùng](../lightgbm_walk/requirements.txt), Go, [dữ liệu H&M](../README.md), cache `rows-<fold>-22` và model của [feature_stock_mode](../feature_stock_mode/README.md) cùng [feature_ablation](../feature_ablation/README.md). Cần các bảng kết quả đã kiểm chứng của [model_significance](../model_significance/README.md) để đối chiếu. Nếu chỉ chạy lại kiểm định từ sổ ngày, giữ hai tên cuối của vòng lặp, dùng NumPy 1.26.2.
 
 ```powershell
-$ai = 'D:/DATNCNTT/DATT-ai-driven-cross-platform/apps/ai'
+$ai = (Resolve-Path 'apps/ai').Path
 $py = "$ai/.venv-ai12/Scripts/python.exe"
 $env:HM_CACHE = "$ai/results/hm_all"
 $env:OPENBLAS_NUM_THREADS = '1'

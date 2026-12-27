@@ -84,10 +84,10 @@ Giữ nguyên kỳ vọng μ của LightGBM cho MAE và WAPE. Dùng NB2 có phư
 
 Đã chạy kiểm tra trên toàn bộ **9.993.613 lượt validation và 20.859.823 lượt test**. Sai khác tuyệt đối lớn nhất giữa phép tính độc lập bằng SciPy và quy trình LightGBM lần lượt là 7,20 × 10⁻¹², 1,02 × 10⁻¹², 3,08 × 10⁻¹² và 2,39 × 10⁻¹² qua bốn đợt. Điểm chấm lại của ba đối chứng khớp kết quả cũ trong dung sai tuyệt đối 10⁻¹⁰ ở cả hai nhóm, từng đợt và gộp. Kiểm tra tính lại điểm gộp từ điểm từng đợt đạt dung sai 10⁻¹².
 
-Chạy từ gốc worktree bằng Python 3.12 có các gói trong [requirements.txt](requirements.txt). Dùng cache đã chuẩn bị như [hướng dẫn gốc](../README.md). Nếu cache ở ngay worktree thì bỏ dòng đặt `HM_CACHE` và dùng Python tương ứng. Lệnh sau dùng lại đường dẫn có sẵn trên máy thử nghiệm.
+Chạy từ gốc worktree bằng Python 3.12 có các gói trong [requirements.txt](requirements.txt). Dùng cache đã chuẩn bị như [hướng dẫn gốc](../README.md). Nếu cache ở ngay worktree thì bỏ dòng đặt `HM_CACHE` và dùng Python tương ứng. Lệnh sau dùng cache và môi trường Python đặt trong `apps/ai`.
 
 ```powershell
-$ai = 'D:/DATNCNTT/DATT-ai-driven-cross-platform/apps/ai'
+$ai = (Resolve-Path 'apps/ai').Path
 $py = "$ai/.venv-ai12/Scripts/python.exe"
 $env:HM_CACHE = "$ai/results/hm_all"
 $env:OPENBLAS_NUM_THREADS = '1'

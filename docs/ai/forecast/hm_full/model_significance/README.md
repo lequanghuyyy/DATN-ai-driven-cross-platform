@@ -237,7 +237,7 @@ Khối tròn giả định biến động theo thời gian đủ ổn định v�
 Để tái lập kiểm định từ các sổ ngày, dùng Python 3.12 và NumPy 1.26.2, giữ hai tên cuối trong vòng lặp bên dưới. Để tạo lại sổ ngày, cần Go, [môi trường Python](../lightgbm_walk/requirements.txt), [cache H&M](../README.md), các tệp model của [stock_mode_go](../stock_mode_go/README.md) và [feature_stock_mode](../feature_stock_mode/README.md), các sổ ngày đã kiểm chứng của [feature_significance](../feature_significance/README.md). Chạy từ thư mục gốc worktree.
 
 ```powershell
-$ai = 'D:/DATNCNTT/DATT-ai-driven-cross-platform/apps/ai'
+$ai = (Resolve-Path 'apps/ai').Path
 $py = "$ai/.venv-ai12/Scripts/python.exe"
 $env:HM_CACHE = "$ai/results/hm_all"
 $env:OPENBLAS_NUM_THREADS = '1'

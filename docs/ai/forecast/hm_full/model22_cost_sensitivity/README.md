@@ -127,7 +127,7 @@ Phân tích hồi cứu này sử dụng model và kỳ đã xem, một seed, m�
 - [TABLES.md](TABLES.md) trình bày các ngưỡng chính xác, lưới r, phân kỳ và 64 kiểm định. Chạy từ gốc worktree với [môi trường của nghiên cứu 22 cột](../model22_significance/README.md), Go và matplotlib 3.8.2. Chỉ bước đầu cần model và cache H&M lớn. Khi dùng lại cả hai sổ đã lưu, bỏ tên đầu trong vòng lặp. Tệp Go thử nghiệm và lô tiến độ nằm ngoài Git trong `apps/ai/results/hm_all/model22_cost_sensitivity/`. Dùng thư mục cache thí nghiệm trống để tính lại toàn bộ k = 3 từ đầu.
 
 ```powershell
-$ai = 'D:/DATNCNTT/DATT-ai-driven-cross-platform/apps/ai'
+$ai = (Resolve-Path 'apps/ai').Path
 $py = "$ai/.venv-ai12/Scripts/python.exe"
 $env:HM_CACHE = "$ai/results/hm_all"
 $env:OPENBLAS_NUM_THREADS = '1'

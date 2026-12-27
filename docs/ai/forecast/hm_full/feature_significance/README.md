@@ -193,7 +193,7 @@ Suy luận có điều kiện trên model đã học, tập mã, một seed và 
 Để tính lại kiểm định từ hai CSV ngày, dùng Python 3.12 và NumPy 1.26.2. Từ gốc worktree, giữ hai tên cuối trong vòng lặp bên dưới và thiết lập đường dẫn Python. Để tạo lại cả hai CSV, chạy đủ bốn lệnh. Hai bước đầu cần Go, [môi trường Python](../lightgbm_walk/requirements.txt), mã nghiên cứu cùng [48 model và cache H&M đã chuẩn bị](../feature_stock_mode/README.md).
 
 ```powershell
-$ai = 'D:/DATNCNTT/DATT-ai-driven-cross-platform/apps/ai'
+$ai = (Resolve-Path 'apps/ai').Path
 $py = "$ai/.venv-ai12/Scripts/python.exe"
 $env:HM_CACHE = "$ai/results/hm_all"
 $env:OPENBLAS_NUM_THREADS = '1'

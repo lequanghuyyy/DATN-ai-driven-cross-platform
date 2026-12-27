@@ -38,7 +38,7 @@ Khi còn đủ cache của hai nghiên cứu nguồn, có thể chạy thêm [ba
 Dùng Go cùng [môi trường và cache 22 cột](../model22_significance/README.md). Biến HM_CACHE trỏ đến cache H&M chỉ đọc. Dữ liệu trung gian, tệp Go, chương trình thử và lô tiến độ nằm ngoài Git trong `apps/ai/results/hm_all/model22_k_search` ở worktree nghiên cứu. Để đo lại từ đầu dùng cache thí nghiệm trống. Chạy riêng audit.py chỉ cần NumPy, các sổ và kết quả đã lưu trong tài liệu.
 
 ```powershell
-$ai = 'D:/DATNCNTT/DATT-ai-driven-cross-platform/apps/ai'
+$ai = (Resolve-Path 'apps/ai').Path
 $py = "$ai/.venv-ai12/Scripts/python.exe"
 $env:HM_CACHE = "$ai/results/hm_all"
 $env:OPENBLAS_NUM_THREADS = '1'

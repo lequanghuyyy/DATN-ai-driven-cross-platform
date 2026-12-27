@@ -143,7 +143,7 @@ Mốc mã nguồn là `180ca63cee082b89f23b29eb048a04221c178e99`. [backend.py](b
 Dùng Go theo [go.mod](../../../../../apps/api/go.mod), Python 3.12 và [các gói đã cố định](../lightgbm_walk/requirements.txt). Chạy từ thư mục gốc của worktree. Cần cache H&M đã chuẩn bị, gồm ma trận, metadata, tám tệp Parquet và `channel1.npy`, cùng 12 model cục bộ của [thí nghiệm bốn mô hình](../simulation_four/README.md). Nếu thiếu model, dùng [fit.py](../lightgbm_walk/fit.py) cho 4 đợt cuối và [extend.py](../simulation_four/extend.py) cho 8 đợt đầu theo hướng dẫn trước. Các lệnh bên dưới không huấn luyện lại.
 
 ```powershell
-$ai = 'D:/DATNCNTT/DATT-ai-driven-cross-platform/apps/ai'
+$ai = (Resolve-Path 'apps/ai').Path
 $py = "$ai/.venv-ai12/Scripts/python.exe"
 $env:HM_CACHE = "$ai/results/hm_all"
 $env:OPENBLAS_NUM_THREADS = '1'

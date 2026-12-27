@@ -180,7 +180,7 @@ Nguồn k = 20 là [kết quả Go đã kiểm chứng](../stock_mode_go/results
 Từ gốc worktree, chạy lại phân tích bằng Python 3.12 với hai JSON đã lưu. [Biểu đồ](chart.py) dùng Matplotlib 3.8.2. Nếu cần tái chạy cả mô phỏng, chuẩn bị môi trường và cache như [lần chạy Go](../stock_mode_go/README.md), sau đó chạy thêm dòng chú thích trước bước phân tích.
 
 ```powershell
-$ai = 'D:/DATNCNTT/DATT-ai-driven-cross-platform/apps/ai'
+$ai = (Resolve-Path 'apps/ai').Path
 $py = "$ai/.venv-ai12/Scripts/python.exe"
 $env:HM_CACHE = "$ai/results/hm_all"
 $env:OPENBLAS_NUM_THREADS = '1'

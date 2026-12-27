@@ -149,7 +149,7 @@ Dùng 62 ngày khởi động, sau đó 12 đợt 56 ngày liên tiếp từ 21/
 Dùng Python 3.12 với [các phiên bản thư viện đã cố định](../lightgbm_walk/requirements.txt), Go theo [go.mod](../../../../../apps/api/go.mod) và [cache H&M](../README.md) gồm cả `channel1.npy`. Cần 12 model 12 cột theo [lightgbm_walk](../lightgbm_walk/README.md) và [simulation_four](../simulation_four/README.md), cùng 16 model theo [feature_ablation](../feature_ablation/README.md). Bốn tệp 12 cột cho giai đoạn cuối của hai nghiên cứu có cùng SHA-256. Lượt này chỉ dùng một bản mỗi đợt để dự báo. Chạy từ gốc worktree.
 
 ```powershell
-$ai = 'D:/DATNCNTT/DATT-ai-driven-cross-platform/apps/ai'
+$ai = (Resolve-Path 'apps/ai').Path
 $py = "$ai/.venv-ai12/Scripts/python.exe"
 $env:HM_CACHE = "$ai/results/hm_all"
 $env:OPENBLAS_NUM_THREADS = '1'
